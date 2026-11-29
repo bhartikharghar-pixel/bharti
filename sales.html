@@ -307,7 +307,7 @@
                     </div>
                 </div>
 
-                <!-- 3. DIRECT CUSTOM ITEM ENTRY (ALWAYS VISIBLE ON SAME PAGE) -->
+                <!-- 3. DIRECT CUSTOM ITEM ENTRY (ALWAYS VISIBLE + CUSTOM PURITY %) -->
                 <div class="card" style="border-left: 4px solid #333;">
                     <div class="card-header">
                         <div class="card-title"><i class="fas fa-pen-nib"></i> Custom Item Sale (Non-Barcode)</div>
@@ -325,6 +325,12 @@
                             <label>Purity / Karat</label>
                             <select id="mItemPurity" onchange="autoFillManualRate()"></select>
                         </div>
+                    </div>
+
+                    <!-- Custom Purity Input -->
+                    <div class="form-group" id="mCustomPurityDiv" style="display:none; background:#fff8e1; padding:10px; border-radius:8px; border:1px solid #ffe082;">
+                        <label style="color:#d84315;">Enter Custom Purity (%) <small>(e.g. 85, 91.6, 70)</small></label>
+                        <input type="number" id="mCustomPurityPct" step="0.01" placeholder="Enter Purity %" oninput="autoFillManualRate()">
                     </div>
                     
                     <div class="form-group">
@@ -576,7 +582,7 @@
         </div>
     </div>
 
-    <!-- NEW DETAILS MODAL -->
+    <!-- DETAILS MODAL -->
     <div id="detailsModal" class="modal">
         <div class="modal-content" style="max-width: 600px; max-height: 90vh; overflow-y: auto;">
             <button class="close-btn" onclick="closeModal('detailsModal')">&times;</button>
@@ -1060,7 +1066,7 @@
             document.getElementById('itemEntry').style.display = 'none';
         }
 
-        // --- SECTION 3: CUSTOM ITEM ENTRY (DIRECT SALE) ---
+        // --- SECTION 3: CUSTOM ITEM ENTRY (DIRECT SALE + CUSTOM PURITY %) ---
         function handleManualMetalChange() {
             const metal = document.getElementById('mMetalType').value;
             const puritySelect = document.getElementById('mItemPurity');
@@ -1077,6 +1083,7 @@
                         puritySelect.innerHTML += `<option value="${cp.name}">${cp.name}</option>`;
                     });
                 }
+                puritySelect.innerHTML += `<option value="CUSTOM">Custom Purity (%)</option>`;
                 document.getElementById('mMkType').value = 'pct';
                 document.getElementById('mMkVal').value = 12;
             } else {
@@ -1089,35 +1096,49 @@
                         puritySelect.innerHTML += `<option value="${cp.name}">${cp.name}</option>`;
                     });
                 }
+                puritySelect.innerHTML += `<option value="CUSTOM">Custom Purity (%)</option>`;
                 document.getElementById('mMkType').value = 'pct';
                 document.getElementById('mMkVal').value = 25;
             }
+
+            document.getElementById('mCustomPurityDiv').style.display = 'none';
+            document.getElementById('mCustomPurityPct').value = '';
             autoFillManualRate();
         }
 
         function autoFillManualRate() {
             const metal = document.getElementById('mMetalType').value;
             const purity = document.getElementById('mItemPurity').value;
+            const customDiv = document.getElementById('mCustomPurityDiv');
             
             let r = 0;
             const pureGoldRate = goldRates.rate24k / 10;
             const pureSilverRate = goldRates.rateSilver / 1000;
-            
-            if(purity === '22K') r = goldRates.rate22k / 10;
-            else if(purity === '24K') r = pureGoldRate;
-            else if(purity === '18K') r = (goldRates.rate18k || (goldRates.rate22k * 0.82)) / 10;
-            else if(purity === 'Silver') r = pureSilverRate;
-            else {
-                const cpList = (metal === 'Silver') ? goldRates.customSilverPurities : goldRates.customPurities;
-                const cp = cpList?.find(x => x.name === purity);
-                if(cp) {
-                    r = (metal === 'Silver') ? (pureSilverRate * (cp.pct / 100)) : (pureGoldRate * (cp.pct / 100));
-                } else {
-                    r = (metal === 'Silver') ? pureSilverRate * getPurityFactor(purity) : pureGoldRate * getPurityFactor(purity);
+
+            if (purity === 'CUSTOM') {
+                customDiv.style.display = 'block';
+                const customPct = getSafeNum(document.getElementById('mCustomPurityPct').value);
+                if (customPct > 0) {
+                    r = (metal === 'Silver') ? (pureSilverRate * (customPct / 100)) : (pureGoldRate * (customPct / 100));
+                }
+            } else {
+                customDiv.style.display = 'none';
+                if(purity === '22K') r = goldRates.rate22k / 10;
+                else if(purity === '24K') r = pureGoldRate;
+                else if(purity === '18K') r = (goldRates.rate18k || (goldRates.rate22k * 0.82)) / 10;
+                else if(purity === 'Silver') r = pureSilverRate;
+                else {
+                    const cpList = (metal === 'Silver') ? goldRates.customSilverPurities : goldRates.customPurities;
+                    const cp = cpList?.find(x => x.name === purity);
+                    if(cp) {
+                        r = (metal === 'Silver') ? (pureSilverRate * (cp.pct / 100)) : (pureGoldRate * (cp.pct / 100));
+                    } else {
+                        r = (metal === 'Silver') ? pureSilverRate * getPurityFactor(purity) : pureGoldRate * getPurityFactor(purity);
+                    }
                 }
             }
 
-            document.getElementById('mItemRate').value = parseFloat(r.toFixed(2));
+            document.getElementById('mItemRate').value = r > 0 ? parseFloat(r.toFixed(2)) : '';
             calcManualItem();
         }
 
@@ -1159,10 +1180,17 @@
             if(!name) return alert("Enter Custom Item Name / Description");
             if(netWt <= 0) return alert("Net Weight must be greater than 0");
 
-            const purity = document.getElementById('mItemPurity').value;
+            let purity = document.getElementById('mItemPurity').value;
+            if (purity === 'CUSTOM') {
+                const customPct = getSafeNum(document.getElementById('mCustomPurityPct').value);
+                if (customPct <= 0 || customPct > 100) return alert("Please enter valid Custom Purity % (1 to 100)");
+                purity = `${customPct}%`;
+            }
+
             const rate = getSafeNum(document.getElementById('mItemRate').value);
+            if(rate <= 0) return alert("Please enter valid Rate");
+
             const metalVal = netWt * rate;
-            
             const mkVal = getSafeNum(document.getElementById('mMkVal').value);
             const mkType = document.getElementById('mMkType').value;
             const gstPct = getSafeNum(document.getElementById('mItemGst').value);
@@ -1195,6 +1223,7 @@
             document.getElementById('mGrossWt').value = '';
             document.getElementById('mStoneWt').value = '';
             document.getElementById('mNetWt').value = '';
+            document.getElementById('mCustomPurityPct').value = '';
             document.getElementById('mMkVal').value = (metal === 'Silver') ? 25 : 12;
             calcManualItem();
         }
@@ -1377,7 +1406,7 @@
                     const goldVal = i.goldValue ? i.goldValue : Math.round((i.netWt || i.weight) * i.rate);
                     const mkAmt = Math.round(i.makingAmount || 0);
                     const mkTxt = i.makingType === 'pct' ? `${i.makingRate}% (₹${mkAmt.toLocaleString()})` : (i.makingType === 'gm' ? `₹${i.makingRate}/g (₹${mkAmt.toLocaleString()})` : `₹${mkAmt.toLocaleString()}`);
-                    descTxt += ` | Gold: ₹${goldVal.toLocaleString()} | Mk: ${mkTxt} | GST: ${i.gstPct}%`;
+                    descTxt += ` | Purity: ${i.purity} | Gold: ₹${goldVal.toLocaleString()} | Mk: ${mkTxt} | GST: ${i.gstPct}%`;
                 } else {
                     descTxt += ` | Purity: ${i.purity} | Fine: ${i.fineWt}g @ ₹${i.rate}/g`;
                 }
