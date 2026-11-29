@@ -2706,8 +2706,7 @@
             if(remModalMetal === 'Gold' && isSilv) return false;
             return true;
         });
-
-        if (remModalType === 'Loose') {
+if (remModalType === 'Loose') {
             filtered = filtered.filter(i => i.barcode && String(i.barcode).startsWith('LOOSE'));
             
             if(filtered.length === 0) {
@@ -2717,6 +2716,7 @@
             
             filtered.forEach(item => {
                 const gross = parseFloat(item.grossWt || item.weight).toFixed(3);
+                const availPcs = parseInt(item.pieces) || 0;
                 let rawSub = item.subFolder || "";
                 if (!rawSub && item.name && String(item.name).trim() !== '' && item.name !== item.category && !String(item.name).toLowerCase().includes('loose') && !String(item.name).toLowerCase().includes('mix')) rawSub = String(item.name).replace(/\s+\d+$/, '').trim();
                 const displayName = rawSub || item.category;
@@ -2725,15 +2725,21 @@
                     <div style="background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <div>
                             <div style="font-weight:bold; color:var(--info-blue);">${displayName}</div>
-                            <div style="font-size:0.8rem; color:#64748b;">${item.category} | ${item.purity} | Available: <span style="color:#10b981; font-weight:bold;">${gross}g</span></div>
+                            <div style="font-size:0.8rem; color:#64748b;">
+                                ${item.category} | ${item.purity} | Available: 
+                                <span style="color:#10b981; font-weight:bold;">${gross}g (${availPcs} Pcs)</span>
+                            </div>
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
+                            <input type="number" id="quick_rem_pcs_${item.id}" placeholder="Pcs" min="0" max="${availPcs}" style="width:72px; padding:10px; border:1px solid #ccc; border-radius:6px; outline:none; font-weight:bold;">
                             <input type="number" id="quick_rem_wt_${item.id}" placeholder="Minus g" step="0.001" style="width:100px; padding:10px; border:1px solid #ccc; border-radius:6px; outline:none; font-weight:bold;">
                             <button class="btn-sm btn-del" style="margin:0; padding:10px 15px;" onclick="quickRemoveLooseItem('${item.id}')"><i class="fas fa-minus"></i> Remove</button>
                         </div>
                     </div>
                 `;
             });
+            
+        }
             
         } else {
             filtered = filtered.filter(i => !(i.barcode && String(i.barcode).startsWith('LOOSE')) && i.category !== 'MIX');
@@ -2770,19 +2776,31 @@
         }
     }
 
-    async function quickRemoveLooseItem(id) {
+   async function quickRemoveLooseItem(id) {
         const wtInput = document.getElementById(`quick_rem_wt_${id}`);
-        const removeWt = parseFloat(wtInput.value);
-        if(!removeWt || removeWt <= 0) return appAlert("Pehle wajan (weight) likhein!");
+        const pcsInput = document.getElementById(`quick_rem_pcs_${id}`);
+        const removeWt = parseFloat(wtInput.value) || 0;
+        const removePcs = parseInt(pcsInput.value) || 0;
+
+        if (removeWt <= 0 && removePcs <= 0) {
+            return appAlert("Pehle wajan (weight) ya pieces likhein!");
+        }
 
         const item = allInventory.find(i => String(i.id) === String(id));
-        if(!item) return;
+        if (!item) return;
 
-        const currentWt = parseFloat(item.grossWt);
-        if(removeWt > currentWt + 0.005) return appAlert("Error: Utna wajan nahi hai jitna aap nikal rahe hain!");
+        const currentWt = parseFloat(item.grossWt || item.weight) || 0;
+        const currentPcs = parseInt(item.pieces) || 0;
 
-        const proceed = await appConfirm(`Kya aap sach me ${removeWt}g nikalna chahte hain?`);
-        if(!proceed) return;
+        if (removeWt > currentWt + 0.005) {
+            return appAlert("Error: Utna wajan nahi hai jitna aap nikal rahe hain!");
+        }
+        if (removePcs > currentPcs) {
+            return appAlert(`Error: Sirf ${currentPcs} pieces available hain!`);
+        }
+
+        const proceed = await appConfirm(`Kya aap sach me ${removeWt}g aur ${removePcs} Pcs nikalna chahte hain?`);
+        if (!proceed) return;
 
         const remDocNo = 'REM-' + Date.now();
         const dateStr = new Date().toISOString();
@@ -2794,6 +2812,7 @@
             removedPortion.grossWt = removeWt;
             removedPortion.netWt = removeWt;
             removedPortion.fineWt = removeWt * getPurityFactor(item.purity);
+            removedPortion.pieces = removePcs;
             removedPortion.status = 'removed';
             removedPortion.removeDocNo = remDocNo;
             removedPortion.removeDate = dateStr;
@@ -2801,9 +2820,10 @@
             await addItem('inventory', removedPortion);
 
             item.grossWt = Number((currentWt - removeWt).toFixed(3));
-            item.netWt = Number((parseFloat(item.netWt) - removeWt).toFixed(3));
+            item.netWt = Number((parseFloat(item.netWt || currentWt) - removeWt).toFixed(3));
             if (item.netWt < 0) item.netWt = 0;
             item.fineWt = Number((item.netWt * getPurityFactor(item.purity)).toFixed(3));
+            item.pieces = Math.max(0, currentPcs - removePcs);
             await updateItem('inventory', item);
         } else {
             item.status = 'removed';
@@ -2814,6 +2834,7 @@
 
         showToast("Stock Nikal Gaya!", "success");
         wtInput.value = '';
+        pcsInput.value = '';
         await loadInventory();
         renderQuickRemoveList(); 
     }
