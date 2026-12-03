@@ -4497,6 +4497,18 @@
             purchases.filter(p => isSameDay(p.date, today)).forEach(p => {
                 logTimeRec = p;
                 let mName = getMerchName(p.merchantId);
+                if (p.type === 'Rate Cut (Settlement)') {
+                    // Bhav kata: sirf vyapari khaate me sona <-> paisa. Naqad nahi, maal nahi - total me nahi judega
+                    const rcAmt = Math.abs(parseNum(p.totalAmount));
+                    const rcFine = Math.abs(parseNum(p.totalFineWeight));
+                    const rcRate = rcFine > 0 ? Math.round(rcAmt / rcFine) : 0;
+                    const toCash = parseNum(p.totalFineWeight) < 0 && parseNum(p.totalAmount) > 0 && p.cutMode !== 'cash_to_gold';
+                    const what = p.cutMode === 'cash_to_gold' ? 'Paisa → Sona' : 'Sona → Paisa';
+                    pushLog(toCash || parseNum(p.totalAmount) > 0 ? 'Vyapari Aaya' : 'Vyapari Diya', 0, mName,
+                        `Bhav Kata (${what}): ${rcFine.toFixed(3)}g @ ₹${rcRate.toLocaleString('en-IN')}/g = ₹${rcAmt.toLocaleString('en-IN')} (naqad nahi)`,
+                        '', true, [], `₹${rcAmt.toLocaleString('en-IN')}`);
+                    return;
+                }
                 let gross = Math.abs(parseNum(p.totalAmount || p.grandTotal)); 
                 let due = Math.abs(parseNum(p.pendingAmount || p.dueAmount));
                 let paid = Math.abs(parseNum(p.paidAmount || p.advanceAmount));
