@@ -3617,11 +3617,16 @@
         if (it.category && silverCategories.includes(it.category) && !goldCategories.includes(it.category)) return true;
         return false;
     }
-    function computeGoldStockForDate(inventory, sales, day) {
+    function stkIsOrderItem(item) {
+        return String(item.barcode || '').startsWith('ORD-') || String(item.source || '').startsWith('order_') || item.status === 'order_reserved';
+    }
+    // forOrders=false: dukaan ka stock (category ke hisab se). forOrders=true: order ka maal (har item alag)
+    function computeGoldStockForDate(inventory, sales, day, forOrders = false) {
         const g = {};
-        const row = k => (g[k] = g[k] || { cat: k, oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 });
+        const row = (k, item) => (g[k] = g[k] || { cat: k, item: item, oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 });
         (inventory || []).forEach(item => {
             if (!item || item.status === 'cancelled' || stkIsSilver(item)) return;
+            if (stkIsOrderItem(item) !== forOrders) return;
             const added = toLocalDateStr(item.addedDate);
             if (added && added > day) return;
             const act = toLocalDateStr(item.removeDate || item.soldDate || item.date || item.addedDate);
@@ -3629,12 +3634,12 @@
             if (gone && act && act < day) return;
             const pcs = parseInt(item.pieces) || 1;
             const wt = parseFloat(item.netWt || item.grossWt || item.weight || 0) || 0;
-            const r = row(item.category || 'Other');
+            const r = forOrders ? row(String(item.barcode || item.id), item) : row(item.category || 'Other');
             if (added === day) { r.aQ += pcs; r.aW += wt; } else { r.oQ += pcs; r.oW += wt; }
             if (gone && act === day && !(item.status === 'sold' && String(item.barcode || '').startsWith('LOOSE'))) { r.gQ += pcs; r.gW += wt; }
             if (item.status === 'stock' || item.status === 'order_reserved' || (gone && act > day)) { r.cQ += pcs; r.cW += wt; }
         });
-        (sales || []).forEach(sale => {
+        (forOrders ? [] : (sales || [])).forEach(sale => {
             if (sale.status === 'cancelled') return;
             const sd = toLocalDateStr(sale.date);
             if (!sd || sd < day) return;
@@ -3651,22 +3656,43 @@
         });
         return Object.values(g).filter(r => r.oQ || r.aQ || r.gQ || r.cQ).sort((a, b) => String(a.cat).localeCompare(String(b.cat)));
     }
-    function renderPrintStockPage(inventory, sales, day, old) {
+    function renderPrintStockPage(inventory, sales, day, old, orders) {
         const box = document.getElementById('printStockPage');
         if (!box) return;
-        const rows = computeGoldStockForDate(inventory, sales, day);
         const w = v => (v || 0).toFixed(3);
         const qw = (q, wt, sign) => (q || wt) ? `${sign || ''}${q} <span class="stk-sub">(${w(wt)} g)</span>` : '–';
-        let T = { oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 };
-        let body = rows.map(r => {
-            Object.keys(T).forEach(k => T[k] += r[k]);
-            return `<tr><td>${r.cat}</td><td class="n">${qw(r.oQ, r.oW)}</td><td class="n">${qw(r.aQ, r.aW, '+')}</td><td class="n">${qw(r.gQ, r.gW, '−')}</td><td class="n"><b>${qw(r.cQ, r.cW)}</b></td></tr>`;
+        const zero = () => ({ oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 });
+        const line = (label, r, bold) => `<tr${bold ? ' class="stk-tot"' : ''}><td>${label}</td><td class="n">${qw(r.oQ, r.oW)}</td><td class="n">${qw(r.aQ, r.aW, '+')}</td><td class="n">${qw(r.gQ, r.gW, '−')}</td><td class="n"><b>${qw(r.cQ, r.cW)}</b></td></tr>`;
+        const head = `<thead><tr><th style="text-align:left;">Item</th><th>Opening pcs (gram)</th><th>Aaya (+)</th><th>Gaya (−)</th><th>Closing pcs (gram)</th></tr></thead>`;
+
+        // 1. Dukaan ka stock
+        const T = zero();
+        let shop = computeGoldStockForDate(inventory, sales, day, false).map(r => { Object.keys(T).forEach(k => T[k] += r[k]); return line(r.cat, r); }).join('');
+        shop += line('KUL SONA (Dukaan)', T, true);
+
+        // 2. Order ka maal - har item alag, kis customer ka
+        const orderFor = it => (orders || []).find(o =>
+            String(it.source || '') === 'order_' + o.id ||
+            (o.orderItems || []).some(oi => oi.barcode && oi.barcode === it.barcode));
+        const OT = zero();
+        const ordRows = computeGoldStockForDate(inventory, sales, day, true);
+        let ord = ordRows.map(r => {
+            Object.keys(OT).forEach(k => OT[k] += r[k]);
+            const o = orderFor(r.item);
+            const who = o ? ` – ${getCustName(o.customerId)}` : '';
+            const st = r.item.status === 'order_reserved' ? ' <span class="stk-sub">[order ke liye rakha]</span>' : '';
+            return line(`${r.item.category || 'Item'} <span class="stk-sub">${r.item.barcode || ''}${who}</span>${st}`, r);
         }).join('');
-        body += `<tr class="stk-tot"><td>KUL SONA</td><td class="n">${qw(T.oQ, T.oW)}</td><td class="n">${qw(T.aQ, T.aW, '+')}</td><td class="n">${qw(T.gQ, T.gW, '−')}</td><td class="n">${qw(T.cQ, T.cW)}</td></tr>`;
-        body += `<tr class="stk-tot"><td>Purana Sona (Old Gold)</td><td class="n">${w(old.open)} g</td><td class="n">${old.inW ? '+' + w(old.inW) + ' g' : '–'}</td><td class="n">${old.outW ? '−' + w(old.outW) + ' g' : '–'}</td><td class="n">${w(old.close)} g</td></tr>`;
+        ord = ordRows.length ? ord + line('KUL ORDER KA MAAL', OT, true) : `<tr><td colspan="5" style="text-align:center;">Is din order ka koi maal nahi</td></tr>`;
+
         const [y, m, d] = day.split('-');
         box.innerHTML = `<div class="stk-title">सोने का स्टॉक (Gold Stock) — ता. ${d}/${m}/${y}</div>
-            <table class="stk-tbl"><thead><tr><th style="text-align:left;">Item</th><th>Opening pcs (gram)</th><th>Aaya (+)</th><th>Gaya (−)</th><th>Closing pcs (gram)</th></tr></thead><tbody>${body}</tbody></table>`;
+            <table class="stk-tbl">${head}<tbody>${shop}</tbody></table>
+            <div class="stk-title" style="font-size:10pt; margin-top:4mm;">ऑर्डर का माल (Order Items)</div>
+            <table class="stk-tbl">${head}<tbody>${ord}</tbody></table>
+            <table class="stk-tbl" style="margin-top:4mm;"><tbody>
+            <tr class="stk-tot"><td>Purana Sona (Old Gold)</td><td class="n">Opening ${w(old.open)} g</td><td class="n">${old.inW ? '+' + w(old.inW) + ' g' : '–'}</td><td class="n">${old.outW ? '−' + w(old.outW) + ' g' : '–'}</td><td class="n">Closing ${w(old.close)} g</td></tr>
+            </tbody></table>`;
     }
 
     async function updateDashboardAndLogs() {
@@ -4076,7 +4102,7 @@
             });
 
             let closingOld = lockedSnap ? parseNum(lockedSnap.closingOld) : (openOld + todayOldIn - todayOldOut);
-            try { renderPrintStockPage(inventory, sales, today, { open: lockedSnap ? parseNum(lockedSnap.openOld) : openOld, inW: todayOldIn, outW: todayOldOut, close: closingOld }); } catch (e) { console.error('Stock print page error:', e); }
+            try { renderPrintStockPage(inventory, sales, today, { open: lockedSnap ? parseNum(lockedSnap.openOld) : openOld, inW: todayOldIn, outW: todayOldOut, close: closingOld }, orders); } catch (e) { console.error('Stock print page error:', e); }
             let closingNet = lockedSnap ? parseNum(lockedSnap.closingNet) : liveInventoryStockNet;
             let closingMix = lockedSnap ? parseNum(lockedSnap.closingMix) : liveInventoryStockMix;
 
