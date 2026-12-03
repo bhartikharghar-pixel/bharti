@@ -2598,6 +2598,11 @@
             showToast(`🔒 ${selectedDate} लॉक है! पहले Unlock करें।`, "error");
             return;
         }
+        const laterLocked = Object.keys(cashMilanHistory || {}).filter(d => d > selectedDate && isDayLocked(d)).sort();
+        if (laterLocked.length) {
+            alert(`🔒 ${selectedDate} ke baad ka din ${laterLocked[0]} lock hai.\nIs purani date par entry karne se ${laterLocked[0]} ka hisab galat ho jayega.\n\nPehle ${laterLocked[laterLocked.length - 1] === laterLocked[0] ? laterLocked[0] : laterLocked.join(', ')} Unlock karein, phir entry karein.`);
+            return;
+        }
 
         const direction = document.getElementById('uniDirection').value;
         const reason = document.getElementById('uniReason').value;
@@ -3463,8 +3468,32 @@
                 if (bits.length) lines.push(`<b>${d}</b>: ${bits.join(', ')}`);
             });
 
+            // Do locked dino ke beech ke (khule) dino me lock ke baad entry judi/hati to agle locked din ka opening galat ho jaata hai
+            const lockedList = Object.keys(cashMilanHistory || {}).filter(d => getLockedSnapshot(d)).sort();
+            for (let i = 1; i < lockedList.length; i++) {
+                const P = lockedList[i - 1], L = lockedList[i];
+                const ps = getLockedSnapshot(P), ls = getLockedSnapshot(L);
+                let expCash = parseNum(ps.closingCash), expBank = parseNum(ps.closingBank);
+                cFlows.forEach(c => {
+                    const mType = getMoneyType(c.mode);
+                    if (mType === 'none') return;
+                    const d = toLocalDateStr(c.date);
+                    if (!(d > P && d < L)) return;
+                    const raw = parseNum(c.amount), amt = Math.abs(raw);
+                    let type = c.type || 'OUT';
+                    if (raw < 0 && c.type === 'IN') type = 'OUT';
+                    const sgn = type === 'IN' ? 1 : -1;
+                    if (mType === 'bank') expBank += sgn * amt; else expCash += sgn * amt;
+                });
+                const bits = [];
+                const dc = expCash - parseNum(ls.openCash), dbk = expBank - parseNum(ls.openBank);
+                if (Math.abs(dc) > 0.5) bits.push(`Cash ${dc > 0 ? '+' : '-'}₹${fmtNum(Math.abs(dc))}`);
+                if (Math.abs(dbk) > 0.5) bits.push(`Bank ${dbk > 0 ? '+' : '-'}₹${fmtNum(Math.abs(dbk))}`);
+                if (bits.length) lines.push(`<b>${addDaysStr(P, 1)} se ${addDaysStr(L, -1)}</b> (lock ke baad entry, ${L} ka opening galat): ${bits.join(', ')}`);
+            }
+
             if (lines.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
-            box.innerHTML = `⚠️ Locked din ke baad entry badli hai! Neeche ke din ka lock-hisab aur abhi ki entries alag hain, isliye ye paisa cash me nahi ginega:<br>${lines.join('<br>')}<br><span style="font-weight:400;">Kisi purani date par kahin se entry judi ya hati hogi. Us din ko Unlock karke dobara Cash Milan karein.</span>`;
+            box.innerHTML = `⚠️ Locked din ke baad entry badli hai! Neeche ke din ka lock-hisab aur abhi ki entries alag hain, isliye ye paisa cash me nahi ginega:<br>${lines.join('<br>')}<br><span style="font-weight:400;">Kisi purani date par kahin se entry judi ya hati hogi. Jis locked din ka hisab galat likha hai, use Unlock karke dobara Cash Milan karein.</span>`;
             box.style.display = 'block';
         } catch (e) {
             console.error('Locked-day mismatch check failed:', e);
