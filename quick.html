@@ -591,6 +591,14 @@
                 गल्ले के वास्तविक नोट गिनकर नीचे डालें। लॉक करने के बाद इस दिन का हिसाब किसी भी कारण से नहीं बदलेगा:
             </p>
 
+            <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:8px; padding:8px 10px; margin-bottom:10px;">
+                <label style="font-size:0.8rem; font-weight:800; color:#1e3a8a; display:block; margin-bottom:4px;">
+                    सीधा कुल रोकड़ डालें (Direct Total ₹) — नोट गिनने की ज़रूरत नहीं
+                </label>
+                <input type="number" id="milanDirectTotal" min="0" placeholder="जैसे 45000  (खाली छोड़ें तो नीचे के नोट जुड़ेंगे)" oninput="calcLiveCashMilan()" style="width:100%; padding:8px; font-size:1.1rem; font-weight:800; border:2px solid #60a5fa; border-radius:6px; box-sizing:border-box;">
+            </div>
+            <div style="text-align:center; font-size:0.75rem; color:#64748b; font-weight:700; margin:-4px 0 6px;">— या नोट गिनकर डालें —</div>
+
             <table class="denom-table">
                 <thead>
                     <tr>
@@ -661,9 +669,12 @@
             <div id="milanNormalActions" style="display:flex; gap:10px;">
                 <button type="button" class="pin-btn-cancel" onclick="closeModal('cashMilanModal')">बाद में (Cancel)</button>
                 <button type="button" class="pin-btn-confirm" style="flex:1.6; background:#059669;" onclick="confirmAndLockCashMilan()">
-                    <i class="fas fa-lock"></i> Save & Permanent Lock Day
+                    <i class="fas fa-lock"></i> <span id="milanLockBtnText">Save & Permanent Lock Day</span>
                 </button>
             </div>
+            <button type="button" id="milanPrintOnlyBtn" onclick="printWithoutMilan()" style="display:none; width:100%; margin-top:8px; padding:8px; border:1px solid #94a3b8; background:#fff; color:#475569; border-radius:8px; font-weight:700; cursor:pointer; font-family:inherit;">
+                <i class="fas fa-print"></i> बिना मिलान के सिर्फ़ Print करें
+            </button>
 
             <div id="milanLockedActions" style="display:none; gap:10px;">
                 <button type="button" class="pin-btn-cancel" onclick="closeModal('cashMilanModal')">बंद करें (Close)</button>
@@ -671,6 +682,9 @@
                     <i class="fas fa-unlock-alt"></i> PIN डालकर Unlock करें
                 </button>
             </div>
+            <button type="button" onclick="closeModal('cashMilanModal'); doPrintRojmel();" style="width:100%; margin-top:8px; padding:9px; border:none; background:#1d4ed8; color:#fff; border-radius:8px; font-weight:800; cursor:pointer; font-family:inherit;">
+                <i class="fas fa-print"></i> Print करें
+            </button>
         </div>
     </div>
 
@@ -1006,7 +1020,7 @@
         <div class="header-actions">
             <input type="date" id="selectedDate" class="date-input" onchange="updateDashboardAndLogs()" title="Select Date for Rojmel">
             <button id="milanBtnMain" class="milan-btn" onclick="openCashMilanModal()"><i class="fas fa-calculator"></i> Day-End Cash Milan</button>
-            <button class="print-btn" onclick="printBahiKhataRojmel()"><i class="fas fa-print"></i> Print</button>
+            <button class="print-btn" onclick="printBahiKhataRojmel()"><i class="fas fa-print"></i> Day-End Milan + Print</button>
             <button class="refresh-btn" onclick="updateDashboardAndLogs()"><i class="fas fa-sync-alt"></i> Refresh</button>
         </div>
     </div>
@@ -1243,6 +1257,7 @@
         <span>॥ श्री गणेशाय प्रसन्न: ॥</span>
         <span id="printDateHeading">ता. --/--/----</span>
     </div>
+    <div id="printMilanLine" style="text-align:center; font-size:8pt; font-weight:800; margin:2px 0 4px;"></div>
 
     <div class="bk-two-col">
         <!-- LEFT COLUMN: JAMA (IN) + BANK SE GAYA + TOTAL JAMA -->
@@ -1361,9 +1376,21 @@
     function openModal(id) { document.getElementById(id).style.display = 'flex'; }
     function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
-    function printBahiKhataRojmel() {
+    // Print dabane par: din lock nahi hai to pehle Day-End Cash Milan, lock hote hi print
+    let printAfterMilan = false;
+    function doPrintRojmel() {
         document.body.classList.remove('printing-invoice');
         window.print();
+    }
+    function printBahiKhataRojmel() {
+        const selDate = document.getElementById('selectedDate').value || getTodayLocalStr();
+        if (isDayLocked(selDate)) { doPrintRojmel(); return; }
+        openCashMilanModal(true);
+    }
+    function printWithoutMilan() {
+        printAfterMilan = false;
+        closeModal('cashMilanModal');
+        doPrintRojmel();
     }
 
     let myExpenseCategories = JSON.parse(localStorage.getItem('my_expense_cats')) || ['Tea & Snacks', 'Petrol', 'Shop Rent', 'Electricity Bill', 'Packaging', ' Puja & Temple'];
@@ -1455,11 +1482,17 @@
         return Boolean(c.isCashMilanAdj) || cat.includes('cash milan') || note.includes('[cash-milan-adj]');
     }
 
-    function openCashMilanModal() {
+    function openCashMilanModal(forPrint = false) {
         let selDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         let record = cashMilanHistory[selDate] || {};
         let savedDenom = record.denoms || {};
         let locked = isDayLocked(selDate);
+        printAfterMilan = (forPrint === true) && !locked;
+        document.getElementById('milanPrintOnlyBtn').style.display = printAfterMilan ? 'block' : 'none';
+        document.getElementById('milanLockBtnText').innerText = printAfterMilan ? 'Lock करें और Print करें' : 'Save & Permanent Lock Day';
+        const directEl = document.getElementById('milanDirectTotal');
+        directEl.value = (savedDenom.directTotal !== undefined && savedDenom.directTotal !== null) ? savedDenom.directTotal : '';
+        directEl.disabled = locked;
 
         ['d500','d200','d100','d50','d20','d10','dCoins'].forEach(id => {
             let el = document.getElementById(id);
@@ -1486,7 +1519,7 @@
 
         calcLiveCashMilan();
         openModal('cashMilanModal');
-        if (!locked) setTimeout(() => document.getElementById('d500').focus(), 100);
+        if (!locked) setTimeout(() => document.getElementById('milanDirectTotal').focus(), 100);
     }
 
     function getCountedDenomTotal() {
@@ -1506,6 +1539,8 @@
         document.getElementById('tot10').innerText  = `₹${fmtNum(n10 * 10)}`;
         document.getElementById('totCoins').innerText = `₹${fmtNum(coins)}`;
 
+        const directStr = (document.getElementById('milanDirectTotal')?.value || '').trim();
+        if (directStr !== '') return Math.max(0, parseNum(directStr) || 0); // sidha kul daala hai to wahi
         return (n500 * 500) + (n200 * 200) + (n100 * 100) + (n50 * 50) + (n20 * 20) + (n10 * 10) + coins;
     }
 
@@ -1563,6 +1598,7 @@
     }
 
     async function confirmAndLockCashMilan() {
+        let shouldPrintNow = false;
         let selDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         let actualCounted = getCountedDenomTotal();
         let diff = actualCounted - milanExpectedGallaCash;
@@ -1660,7 +1696,8 @@
                     d50:  parseInt(document.getElementById('d50').value) || 0,
                     d20:  parseInt(document.getElementById('d20').value) || 0,
                     d10:  parseInt(document.getElementById('d10').value) || 0,
-                    dCoins: parseNum(document.getElementById('dCoins').value) || 0
+                    dCoins: parseNum(document.getElementById('dCoins').value) || 0,
+                    directTotal: (document.getElementById('milanDirectTotal').value || '').trim() !== '' ? (parseNum(document.getElementById('milanDirectTotal').value) || 0) : null
                 }
             };
             const lockSaved = await saveCashMilanHistory();
@@ -1671,6 +1708,7 @@
                 alert(`⚠️ ${selDate} ka Day-End LOCK SAVE NAHI HUA (internet / Firebase problem).\n\nDin abhi lock nahi hai. Internet check karke Lock button dobara dabayein.`);
             } else {
                 showToast(`🔒 ${selDate} स्थायी रूप से लॉक हो गया! अब इसका हिसाब कभी नहीं बदलेगा।`, "success");
+                if (printAfterMilan) shouldPrintNow = true;
             }
         } catch (err) {
             console.error("Cash Milan Lock Error:", err);
@@ -1678,7 +1716,9 @@
         }
 
         closeModal('cashMilanModal');
+        printAfterMilan = false;
         await updateDashboardAndLogs();
+        if (shouldPrintNow) setTimeout(doPrintRojmel, 300);
     }
 
     function requestUnlockDayWithPin() {
@@ -5014,6 +5054,19 @@
             const daysHi = ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'];
             const dayName = !isNaN(dObj.getTime()) ? daysHi[dObj.getDay()] : '';
             document.getElementById('printDateHeading').innerText = `वार: ${dayName} | ता. ${dateParts[2]}/${dateParts[1]}/${dateParts[0]}`;
+            {
+                const pm = document.getElementById('printMilanLine');
+                const h = cashMilanHistory[today];
+                if (pm) {
+                    if (h && h.isLocked && !h.autoLocked) {
+                        const df = parseNum(h.diff);
+                        const dfTxt = Math.abs(df) < 0.5 ? 'बराबर ✓' : (df < 0 ? `₹${fmtNum(Math.abs(df))} कम` : `₹${fmtNum(df)} ज़्यादा`);
+                        pm.innerText = `रोकड़ मिलान: सिस्टम ₹${fmtNum(h.expectedGalla)} | गिनी ₹${fmtNum(h.actualGalla)} | फ़र्क: ${dfTxt}`;
+                    } else {
+                        pm.innerText = 'रोकड़ मिलान: नहीं हुआ';
+                    }
+                }
+            }
 
             let jamaSectionsHtml = '';
             let namaSectionsHtml = '';
