@@ -1283,7 +1283,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="db.js?v=40"></script>
+<script src="db.js?v=80"></script>
 
 <script>
     // --- 🔒 MASTER SECURITY PIN ---
@@ -1468,6 +1468,7 @@
             if (typeof saveSetting === 'function') await saveSetting('cash_milan_history', cashMilanHistory);
             else if (typeof setSetting === 'function') await setSetting('cash_milan_history', cashMilanHistory);
             else if (typeof addItem === 'function') await addItem('settings', { id: 'cash_milan_history', key: 'cash_milan_history', value: cashMilanHistory });
+            if (typeof _lockCache !== 'undefined') _lockCache.at = 0; // db.js ki lock list taaza karo
             return true;
         } catch(e) {
             console.error('Cash Milan history cloud save failed:', e);
@@ -2268,11 +2269,17 @@
     // =========================================================================
     // 🔥 UNIVERSAL SMART MODAL LOGIC
     // =========================================================================
-    function openUniversalModal(direction, defaultReason = null) {
+    async function openUniversalModal(direction, defaultReason = null) {
         let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         if (isDayLocked(selectedDate)) {
-            showToast(`🔒 ${selectedDate} लॉक है! नई एंट्री के लिए पहले Day-End Unlock करें।`, "error");
-            return;
+            // Lock ke baad ki entry agle khule din par (bahi ki tarah)
+            let next = addDaysStr(selectedDate, 1);
+            while (isDayLocked(next)) next = addDaysStr(next, 1);
+            const [y, m, d] = selectedDate.split('-'); const [ny, nm, nd] = next.split('-');
+            if (!confirm(`🔒 ${d}/${m}/${y} ka din LOCK ho chuka hai (Day-End Cash Milan ho gaya).\n\nYe entry ${nd}/${nm}/${ny} (agle din) ki date par darj hogi.\n\nOK = haan, agle din par entry karo\nCancel = entry mat karo`)) return;
+            document.getElementById('selectedDate').value = next;
+            await updateDashboardAndLogs();
+            selectedDate = next;
         }
 
         document.getElementById('uniDirection').value = direction;
