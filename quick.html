@@ -314,6 +314,15 @@
         .gst-summary-table td { border: 1px solid #6c1122; padding: 4px; }
 
         @media print {
+            .bk-stock-page { page-break-before: always; break-before: page; padding-top: 4mm; }
+            .bk-stock-page.stk-off { display: none !important; }
+            .stk-title { text-align: center; font-size: 11pt; font-weight: 800; text-decoration: underline; margin-bottom: 3mm; }
+            .stk-tbl { width: 100%; border-collapse: collapse; font-size: 9pt; }
+            .stk-tbl th, .stk-tbl td { border: 1px solid #000; padding: 1.2mm 2mm; }
+            .stk-tbl th { background: #eee; font-size: 8pt; }
+            .stk-tbl td.n { text-align: right; white-space: nowrap; }
+            .stk-tbl tr.stk-tot td { font-weight: 800; background: #f3f3f3; }
+            .stk-sub { font-size: 7.5pt; color: #333; }
             @page { size: A4 portrait; margin: 12mm 8mm 8mm 8mm; }
             body {
                 background: #fff !important;
@@ -1021,6 +1030,7 @@
             <input type="date" id="selectedDate" class="date-input" onchange="updateDashboardAndLogs()" title="Select Date for Rojmel">
             <button id="milanBtnMain" class="milan-btn" onclick="openCashMilanModal()"><i class="fas fa-calculator"></i> Day-End Cash Milan</button>
             <button class="print-btn" onclick="printBahiKhataRojmel()"><i class="fas fa-print"></i> Day-End Milan + Print</button>
+            <label title="Print ke peechhe wale page par sone ka stock" style="font-size:0.75rem; font-weight:700; display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap;"><input type="checkbox" id="chkPrintStock" onchange="try{localStorage.setItem('bj_print_stock', this.checked ? '1' : '0')}catch(e){}" checked> Stock bhi</label>
             <button class="refresh-btn" onclick="updateDashboardAndLogs()"><i class="fas fa-sync-alt"></i> Refresh</button>
         </div>
     </div>
@@ -1278,6 +1288,8 @@
             <div class="bk-col-bottom-area" id="printNamaBottomArea"></div>
         </div>
     </div>
+    <!-- Peechhe wala page: Sone ka stock (sirf total) -->
+    <div id="printStockPage" class="bk-stock-page"></div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
@@ -1380,6 +1392,9 @@
     let printAfterMilan = false;
     function doPrintRojmel() {
         document.body.classList.remove('printing-invoice');
+        const sp = document.getElementById('printStockPage');
+        const on = document.getElementById('chkPrintStock');
+        if (sp) sp.classList.toggle('stk-off', !(on && on.checked));
         window.print();
     }
     function printBahiKhataRojmel() {
@@ -3472,6 +3487,7 @@
         if(!dateEl.value) {
             dateEl.value = getTodayLocalStr();
         }
+        try { const ps = localStorage.getItem('bj_print_stock'); if (ps === '0') document.getElementById('chkPrintStock').checked = false; } catch (e) {}
         await loadUchinaRecords();
         await loadCashMilanHistory();
         await updateDashboardAndLogs();
@@ -3584,6 +3600,73 @@
             console.error('Missed milan banner failed:', e);
             box.style.display = 'none';
         }
+    }
+
+    // ─── PRINT KA PEECHHE WALA PAGE: SONE KA STOCK (category ka total, Daybook jaisa hisab) ───
+    function stkIsSilver(it) {
+        if (!it) return false;
+        const m = String(it.metal || it.metalType || '').toUpperCase();
+        if (m === 'SILVER') return true;
+        if (m === 'GOLD') return false;
+        const p = String(it.purity || '').toUpperCase(), b = String(it.barcode || '').toUpperCase(), c = String(it.category || '').toUpperCase();
+        const n = (String(it.name || '') + ' ' + String(it.subFolder || '') + ' ' + String(it.description || '')).toUpperCase();
+        if (b.includes('SIL') || b.includes('CHANDI')) return true;
+        if (n.includes('SILVER') || n.includes('CHANDI') || n.includes('SIL ') || n.includes('PAYAL') || n.includes('BICHHIYA') || n.includes('BARTAN')) return true;
+        if (c.includes('SILVER') || c.includes('CHANDI') || c.includes('PAYAL') || c.startsWith('S BOX') || c.startsWith('SBOX')) return true;
+        if (p.includes('SIL') || p.includes('92.5') || p.includes('99.9') || p.includes('CHANDI')) return true;
+        if (it.category && silverCategories.includes(it.category) && !goldCategories.includes(it.category)) return true;
+        return false;
+    }
+    function computeGoldStockForDate(inventory, sales, day) {
+        const g = {};
+        const row = k => (g[k] = g[k] || { cat: k, oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 });
+        (inventory || []).forEach(item => {
+            if (!item || item.status === 'cancelled' || stkIsSilver(item)) return;
+            const added = toLocalDateStr(item.addedDate);
+            if (added && added > day) return;
+            const act = toLocalDateStr(item.removeDate || item.soldDate || item.date || item.addedDate);
+            const gone = (item.status === 'sold' || item.status === 'removed' || item.status === 'extracted');
+            if (gone && act && act < day) return;
+            const pcs = parseInt(item.pieces) || 1;
+            const wt = parseFloat(item.netWt || item.grossWt || item.weight || 0) || 0;
+            const r = row(item.category || 'Other');
+            if (added === day) { r.aQ += pcs; r.aW += wt; } else { r.oQ += pcs; r.oW += wt; }
+            if (gone && act === day && !(item.status === 'sold' && String(item.barcode || '').startsWith('LOOSE'))) { r.gQ += pcs; r.gW += wt; }
+            if (item.status === 'stock' || item.status === 'order_reserved' || (gone && act > day)) { r.cQ += pcs; r.cW += wt; }
+        });
+        (sales || []).forEach(sale => {
+            if (sale.status === 'cancelled') return;
+            const sd = toLocalDateStr(sale.date);
+            if (!sd || sd < day) return;
+            (sale.items || []).forEach(si => {
+                if (!si.barcode || !String(si.barcode).startsWith('LOOSE') || stkIsSilver(si)) return;
+                const k = si.category || 'Other';
+                if (!g[k]) return;
+                const q = parseInt(si.sellQty || si.sellPieces || si.qty || 1);
+                let w = parseFloat(si.sellWt || si.saleWt || si.soldWt);
+                if (isNaN(w) || w <= 0) w = parseFloat(si.netWt || si.weight || si.grossWt || 0) || 0;
+                if (sd === day) { g[k].gQ += q; g[k].gW += w; g[k].oQ += q; g[k].oW += w; }
+                else { g[k].oQ += q; g[k].oW += w; g[k].cQ += q; g[k].cW += w; }
+            });
+        });
+        return Object.values(g).filter(r => r.oQ || r.aQ || r.gQ || r.cQ).sort((a, b) => String(a.cat).localeCompare(String(b.cat)));
+    }
+    function renderPrintStockPage(inventory, sales, day, old) {
+        const box = document.getElementById('printStockPage');
+        if (!box) return;
+        const rows = computeGoldStockForDate(inventory, sales, day);
+        const w = v => (v || 0).toFixed(3);
+        const qw = (q, wt, sign) => (q || wt) ? `${sign || ''}${q} <span class="stk-sub">(${w(wt)} g)</span>` : '–';
+        let T = { oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 };
+        let body = rows.map(r => {
+            Object.keys(T).forEach(k => T[k] += r[k]);
+            return `<tr><td>${r.cat}</td><td class="n">${qw(r.oQ, r.oW)}</td><td class="n">${qw(r.aQ, r.aW, '+')}</td><td class="n">${qw(r.gQ, r.gW, '−')}</td><td class="n"><b>${qw(r.cQ, r.cW)}</b></td></tr>`;
+        }).join('');
+        body += `<tr class="stk-tot"><td>KUL SONA</td><td class="n">${qw(T.oQ, T.oW)}</td><td class="n">${qw(T.aQ, T.aW, '+')}</td><td class="n">${qw(T.gQ, T.gW, '−')}</td><td class="n">${qw(T.cQ, T.cW)}</td></tr>`;
+        body += `<tr class="stk-tot"><td>Purana Sona (Old Gold)</td><td class="n">${w(old.open)} g</td><td class="n">${old.inW ? '+' + w(old.inW) + ' g' : '–'}</td><td class="n">${old.outW ? '−' + w(old.outW) + ' g' : '–'}</td><td class="n">${w(old.close)} g</td></tr>`;
+        const [y, m, d] = day.split('-');
+        box.innerHTML = `<div class="stk-title">सोने का स्टॉक (Gold Stock) — ता. ${d}/${m}/${y}</div>
+            <table class="stk-tbl"><thead><tr><th style="text-align:left;">Item</th><th>Opening pcs (gram)</th><th>Aaya (+)</th><th>Gaya (−)</th><th>Closing pcs (gram)</th></tr></thead><tbody>${body}</tbody></table>`;
     }
 
     async function updateDashboardAndLogs() {
@@ -3993,6 +4076,7 @@
             });
 
             let closingOld = lockedSnap ? parseNum(lockedSnap.closingOld) : (openOld + todayOldIn - todayOldOut);
+            try { renderPrintStockPage(inventory, sales, today, { open: lockedSnap ? parseNum(lockedSnap.openOld) : openOld, inW: todayOldIn, outW: todayOldOut, close: closingOld }); } catch (e) { console.error('Stock print page error:', e); }
             let closingNet = lockedSnap ? parseNum(lockedSnap.closingNet) : liveInventoryStockNet;
             let closingMix = lockedSnap ? parseNum(lockedSnap.closingMix) : liveInventoryStockMix;
 
