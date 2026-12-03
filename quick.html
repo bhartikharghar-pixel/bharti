@@ -473,6 +473,7 @@
                 text-align: center;
                 line-height: 1.15;
             }
+            .bk-time { font-size: 6.5pt; font-weight: 600; color: #444; white-space: nowrap; }
             .bk-cell-lbl {
                 font-size: 7pt;
                 color: #000;
@@ -1293,6 +1294,29 @@
             }
         }
         return str.split('T')[0].split(' ')[0].trim();
+    }
+
+    // Entry ka time (jaise "2:35 pm"). Date me asli time na ho to record ke id (banne ka time) se nikalta hai, par tabhi jab wo usi din ka ho.
+    function fmtClock(d) {
+        return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+    }
+    function getEntryTimeStr(rec) {
+        try {
+            if (!rec) return '';
+            const raw = rec.date || rec.orderDate || rec.startDate || '';
+            const s = String(raw);
+            if (s.includes('T') && !/T00:00:00(\.000)?Z$/.test(s) && !/T00:00:00$/.test(s)) {
+                const d = new Date(s);
+                if (!isNaN(d.getTime())) return fmtClock(d);
+            }
+            const idStr = String(rec.id || '');
+            if (raw && /^\d{13}$/.test(idStr)) {
+                const d = new Date(parseInt(idStr, 10));
+                const y = d.getFullYear();
+                if (y >= 2020 && y <= 2040 && toLocalDateStr(d.toISOString()) === toLocalDateStr(raw)) return fmtClock(d);
+            }
+        } catch (e) {}
+        return '';
     }
 
     function isSameDay(dateVal, targetDate) {
@@ -3895,6 +3919,7 @@
             let sumJama = openingTotal;
             let sumNama = 0;
 
+            let logTimeRec = null; // jis record ki entry abhi ban rahi hai (print me time dikhane ke liye)
             const pushLog = (key, amt, midStr, rightStr, splitStr, isIN, metalFlows = [], amtOverride = null, printTopLabel = null) => {
                 if(amt === 0 && metalFlows.length === 0 && !amtOverride) return;
                 
@@ -3935,6 +3960,7 @@
                         amtText: amt > 0 ? fmtNum(amt) : stripHtml(amtOverride),
                         name: cleanMid,
                         detail: cleanRight,
+                        time: getEntryTimeStr(logTimeRec),
                         topLabel: printTopLabel || (wtVal ? `${cleanMid} ${wtVal}` : cleanMid)
                     });
                 }
@@ -3945,6 +3971,7 @@
 
             orders.forEach(o => {
                 if (o.status === 'cancelled' && o.oldGoldReturned) return;
+                logTimeRec = o;
                 let oDate = toLocalDateStr(o.orderDate || o.date);
                 let cName = getCustName(o.customerId);
                 
@@ -4025,6 +4052,7 @@
             });
 
             sales.filter(s => s.status !== 'cancelled' && isSameDay(s.date, today)).forEach(s => {
+                logTimeRec = s;
                 let isRepairSale = String(s.jobType || s.type || '').toLowerCase().includes('repair');
                 if (isRepairSale) return; 
 
@@ -4120,6 +4148,7 @@
             });
 
             purchases.filter(p => isSameDay(p.date, today)).forEach(p => {
+                logTimeRec = p;
                 let mName = getMerchName(p.merchantId);
                 let gross = Math.abs(parseNum(p.totalAmount || p.grandTotal)); 
                 let due = Math.abs(parseNum(p.pendingAmount || p.dueAmount));
@@ -4186,6 +4215,7 @@
 
             mPayments.forEach(mp => {
                 if (!isSameDay(mp.date, today)) return;
+                logTimeRec = mp;
                 let mName = mp.merchantName || getMerchName(mp.merchantId);
 
                 if (isGold(mp)) {
@@ -4243,6 +4273,7 @@
             });
 
             loans.forEach(l => {
+                logTimeRec = l;
                 let cName = getCustName(l.customerId);
                 let cNameWithId = `${cName} [L-${l.id}]`; 
                 let itemN = l.description || l.itemName || l.item || 'Item';
@@ -4274,6 +4305,7 @@
                 
                 if (l.payments && l.payments.length > 0) {
                     l.payments.filter(p => isSameDay(p.date, today)).forEach(p => {
+                        logTimeRec = p;
                         let intAmt = Math.abs(parseNum(p.interestPaid));
                         let prinAmt = Math.abs(parseNum(p.principalPaid));
                         let totalAmt = Math.abs(parseNum(p.totalAmount || p.amount));
@@ -4323,6 +4355,7 @@
             });
 
             oldGold.filter(d => isSameDay(d.date, today)).forEach(d => {
+                logTimeRec = d;
                 const isSilv = d.metal ? (d.metal === 'Silver') : checkIsSilver(d.purity);
 
                 if (d.type === 'MELT') {
@@ -4381,11 +4414,13 @@
             });
 
             schemes.forEach(sch => {
+                logTimeRec = sch;
                 let cName = getCustName(sch.customerId);
                 let schTitle = `${cName} [BC-${sch.id}]`;
                 
                 let payments = sch.payments || sch.installments || [];
                 payments.filter(p => isSameDay(p.date, today)).forEach(p => {
+                    logTimeRec = p;
                     let pAmt = Math.abs(parseNum(p.amount || p.paidAmount || p.totalAmount));
                     if (pAmt > 0) {
                         let spl = getSplitStr([p], p.mode || p.paymentMode || 'Cash', pAmt, pAmt);
@@ -4467,6 +4502,7 @@
             };
 
             cFlows.filter(c => isSameDay(c.date, today) && !c.alreadyHandled).forEach(c => {
+                logTimeRec = c;
                 let amt = Math.abs(parseNum(c.amount));
                 if(amt === 0 || getMoneyType(c.mode) === 'none') return;
                 
@@ -4795,7 +4831,7 @@
                 items.forEach(sItem => {
                     cellsHtml += `
                         <div class="bk-bracket-cell">
-                            <span class="bk-cell-lbl">${sItem.topLabel || sItem.name}</span>
+                            <span class="bk-cell-lbl">${sItem.topLabel || sItem.name}${sItem.time ? `<span class="bk-time"> ${sItem.time}</span>` : ''}</span>
                             <span class="bk-cell-val">${sItem.amtText}</span>
                         </div>
                     `;
@@ -4859,7 +4895,7 @@
                     rowsHtml += `
                         <div class="bk-line-item">
                             <span class="bk-line-amt">${item.amtText}</span>
-                            <span class="bk-line-desc">${descText}</span>
+                            <span class="bk-line-desc">${descText}${item.time ? ` <span class="bk-time">(${item.time})</span>` : ''}</span>
                         </div>
                     `;
                 });
