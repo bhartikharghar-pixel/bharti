@@ -206,11 +206,22 @@
                 </select>
             </div>
 
+            <div class="form-group">
+                <label>Kya Fix Karna Hai?</label>
+                <select id="cutMode" onchange="onCutModeChange()" style="font-weight:700;">
+                    <option value="gold">Sona → Paisa (Gold ka bhav katna)</option>
+                    <option value="cash">Paisa → Sona (Amount ka bhav katna)</option>
+                </select>
+            </div>
             <div class="info-box" id="goldBalanceDisplay">
                 Select a merchant to see their pending Gold Liability.
             </div>
+            <div class="form-group" id="cutAmountGroup" style="display:none;">
+                <label>Amount to Fix (₹)</label>
+                <input type="number" id="cutAmount" step="1" placeholder="e.g. 50000" oninput="calcTotal()">
+            </div>
 
-            <div class="form-group">
+            <div class="form-group" id="cutWeightGroup">
                 <label>Weight to Fix (g)</label>
                 <input type="number" id="cutWeight" step="0.001" placeholder="e.g. 50.000" oninput="calcTotal()">
             </div>
@@ -235,7 +246,7 @@
             <div class="pure-rate-hint" id="pureRateHint"></div>
 
             <div class="form-group" style="margin-top:12px; background:#ffebee; padding:15px; border-radius:8px; border: 1px dashed #ef9a9a;">
-                <label style="color:var(--active-red); font-size:0.9rem;">Total Value (Converted to Cash Debt)</label>
+                <label style="color:var(--active-red); font-size:0.9rem;" id="cutTotalLbl">Total Value (Converted to Cash Debt)</label>
                 <input type="text" id="cutTotal" readonly style="font-weight:bold; color:var(--active-red); background:transparent; border:none; font-size:1.5rem; padding:0;">
             </div>
 
@@ -296,6 +307,9 @@
             document.getElementById('cutTotal').value = '';
             document.getElementById('cutMerchant').value = "";
             document.getElementById('cutRateBasis').value = '99.5';
+            document.getElementById('cutMode').value = 'gold';
+            document.getElementById('cutAmount').value = '';
+            onCutModeChange();
             document.getElementById('goldBalanceDisplay').innerHTML = "Select a merchant to see their pending Gold Liability.";
             autoFillRate();
         }
@@ -321,6 +335,16 @@
             document.getElementById('total-gold-liability').innerText = totalGoldLiab.toFixed(3) + " g";
         }
 
+        function getCutMode() { return document.getElementById('cutMode').value; }
+
+        function onCutModeChange() {
+            const isCash = getCutMode() === 'cash';
+            document.getElementById('cutAmountGroup').style.display = isCash ? 'block' : 'none';
+            document.getElementById('cutWeightGroup').style.display = isCash ? 'none' : 'block';
+            document.getElementById('cutTotalLbl').innerText = isCash ? 'Itna Fine Sona (99.9) Khaate Me Chadhega' : 'Total Value (Converted to Cash Debt)';
+            if (document.getElementById('cutMerchant').value) updateMerchantBalance(); else calcTotal();
+        }
+
         function updateMerchantBalance() {
             const mId = document.getElementById('cutMerchant').value;
             if (!mId) {
@@ -330,6 +354,19 @@
                 return;
             }
             selectedMerchant = allMerchants.find(m => m.id == mId);
+
+            if (getCutMode() === 'cash') {
+                const cashBal = parseFloat(selectedMerchant.balance) || 0;
+                const absC = Math.abs(cashBal);
+                const dirC = cashBal < 0 ? "(Vyapari ke paas aapka paisa / Advance diya)" : "(Aapko vyapari ko paisa dena hai)";
+                const colC = cashBal < 0 ? "var(--success-green)" : "var(--active-red)";
+                document.getElementById('goldBalanceDisplay').innerHTML = `
+                    Paise ka Balance ${dirC}: <br><strong style="color:${colC}; font-size:1.4rem;">₹${absC.toLocaleString('en-IN')}</strong><br>
+                    <small style="color:#666;">Jitne paise ka bhav katna hai wo neeche daalein.</small>`;
+                document.getElementById('cutAmount').value = absC > 0 ? Math.round(absC) : '';
+                calcTotal();
+                return;
+            }
             
             const goldBal = selectedMerchant.goldBalance || 0;
             const absBal = Math.abs(goldBal);
@@ -404,12 +441,74 @@
                 hintEl.style.display = 'none';
             }
 
+            if (getCutMode() === 'cash') {
+                const amt = parseFloat(document.getElementById('cutAmount').value) || 0;
+                const fine = pureRate > 0 ? amt / pureRate : 0;
+                const at995 = enteredRate > 0 && basis === '99.5' ? ` (= ${(amt / enteredRate).toFixed(3)} g @ 99.5)` : '';
+                document.getElementById('cutTotal').value = fine.toFixed(3) + " g fine" + at995;
+                return;
+            }
+
             const total = Math.round(wt * pureRate);
             document.getElementById('cutTotal').value = "₹" + total.toLocaleString();
         }
 
         // --- SAVE LOGIC ---
+        // Paisa -> Sona: jitne rupaye ka bhav kata, utna fine sona khaate me
+        async function saveCashToGoldCut() {
+            const amt = Math.round(parseFloat(document.getElementById('cutAmount').value) || 0);
+            const enteredRate = parseFloat(document.getElementById('cutRate').value);
+            const basis = document.getElementById('cutRateBasis').value;
+            const purity = document.getElementById('cutPurity').value;
+            if (!selectedMerchant) return showToast("Please select a merchant.", "error");
+            if (!amt || !enteredRate) return showToast("Amount aur Rate dono daalein.", "error");
+
+            const pureRate = getEffectivePureRate();
+            const lockedPureRate = parseFloat(pureRate.toFixed(2));
+            const fine = parseFloat((amt / pureRate).toFixed(3));
+            const cashBal = parseFloat(selectedMerchant.balance) || 0;
+            if (amt > Math.round(Math.abs(cashBal))) {
+                return alert(`Error: Is vyapari ka paise ka balance sirf ₹${Math.round(Math.abs(cashBal)).toLocaleString('en-IN')} hai. Aapne ₹${amt.toLocaleString('en-IN')} daala.`);
+            }
+            // s = 1: vyapari ke paas aapka paisa tha -> ab vyapari aapko sona dega. s = -1: aapko paisa dena tha -> ab sona dena hai
+            const s = cashBal < 0 ? 1 : -1;
+            const dirTxt = s === 1 ? 'Vyapari aapko itna sona dega' : 'Aapko vyapari ko itna sona dena hoga';
+            const rateDetailMsg = basis === '99.5' ? `99.5 Bhav: ₹${enteredRate}/g ➔ Pure: ₹${lockedPureRate}/g` : `Pure Rate: ₹${lockedPureRate}/g`;
+            if (!confirm(`Paise ka Rate Cut?\n\n₹${amt.toLocaleString('en-IN')} ➔ ${fine.toFixed(3)} g fine (99.9)\n${rateDetailMsg}\n${dirTxt}.`)) return;
+
+            try {
+                let newGold = (parseFloat(selectedMerchant.goldBalance) || 0) - s * fine;
+                if (Math.abs(newGold) < 0.001) newGold = 0;
+                let newCash = cashBal + s * amt;
+                if (Math.abs(newCash) < 0.5) newCash = 0;
+                selectedMerchant.goldBalance = parseFloat(newGold.toFixed(3));
+                selectedMerchant.balance = newCash;
+                await updateItem('merchants', selectedMerchant.id, selectedMerchant);
+
+                const now = new Date().toISOString();
+                const catSuffix = basis === '99.5' ? ` [99.5 @ ₹${enteredRate}]` : '';
+                await addItem('purchases', {
+                    merchantId: selectedMerchant.id, date: now,
+                    type: 'Rate Cut (Settlement)', cutMode: 'cash_to_gold',
+                    category: `Rate Cut Amount→Gold (${purity})${catSuffix}`,
+                    totalFineWeight: -s * fine, dueAmount: s * amt, paidAmount: 0, totalAmount: s * amt,
+                    itemDetails: []
+                });
+                await addItem('rate_cuts', {
+                    merchantId: selectedMerchant.id, weight: s * fine, purity: purity,
+                    rate: lockedPureRate, enteredRate: enteredRate, rateBasis: basis,
+                    amount: s * amt, date: now, status: 'active', cutMode: 'cash_to_gold'
+                });
+                showToast(`Rate Cut ho gaya: ₹${amt.toLocaleString('en-IN')} = ${fine.toFixed(3)} g`, "success");
+                closeModal(); loadMerchants(); loadHistory();
+            } catch (error) {
+                console.error("Firebase Save Error:", error);
+                showToast("Error saving rate cut! Check console.", "error");
+            }
+        }
+
         async function saveRateCut() {
+            if (getCutMode() === 'cash') return saveCashToGoldCut();
             const wt = parseFloat(document.getElementById('cutWeight').value);
             const enteredRate = parseFloat(document.getElementById('cutRate').value);
             const basis = document.getElementById('cutRateBasis').value;
@@ -546,7 +645,9 @@
                 const absWt = Math.abs(c.weight);
                 const absAmt = Math.abs(c.amount);
                 
-                const dirBadge = c.weight >= 0 ? '<span style="color:#d32f2f; font-size:0.7rem;">(Shop Owed)</span>' : '<span style="color:#2e7d32; font-size:0.7rem;">(Karigar Owed)</span>';
+                const dirBadge = c.cutMode === 'cash_to_gold'
+                    ? '<span style="color:#1d4ed8; font-size:0.7rem;">(Paisa → Sona)</span>'
+                    : (c.weight >= 0 ? '<span style="color:#d32f2f; font-size:0.7rem;">(Shop Owed)</span>' : '<span style="color:#2e7d32; font-size:0.7rem;">(Karigar Owed)</span>');
                 const basisSub = c.rateBasis === '99.5' && c.enteredRate 
                     ? `<br><span style="color:#b45309; font-size:0.72rem;">(99.5 Bhav: ₹${c.enteredRate}/g)</span>` 
                     : '';
