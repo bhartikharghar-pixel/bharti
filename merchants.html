@@ -124,7 +124,16 @@
 
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.75); z-index: 2100; align-items: center; justify-content: center; backdrop-filter: blur(3px); }
         /* Khata (reportModal) ke upar khulne wali khidkiyan */
-        #payModal, #mismatchModal, #saveModal { z-index: 2300; }
+        #payModal, #mismatchModal, #saveModal, #oldEntryModal { z-index: 2300; }
+        .b-old { background: #ede9fe; color: #5b21b6; border: 1px solid #a78bfa; }
+        .oe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        @media (max-width: 700px) { .oe-grid { grid-template-columns: 1fr; } }
+        .oe-side { border-radius: 10px; padding: 12px; }
+        .oe-side h4 { margin: 0 0 8px; font-size: 1rem; }
+        .oe-side label { font-size: 0.75rem; font-weight: 700; color: #475569; display: block; margin: 6px 0 2px; }
+        .oe-side input, .oe-side select { width: 100%; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 0.9rem; }
+        .oe-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+        .oe-fine { font-weight: 800; color: #0f172a; background: #fef9c3 !important; }
         .modal-content { background: white; padding: 30px; width: 95%; max-width: 500px; border-radius: 16px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1); max-height: 90vh; overflow-y: auto; position: relative; animation: slideUp 0.3s ease-out;}
         @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
         .close-btn { position: absolute; top: 20px; right: 25px; font-size: 1.8rem; cursor: pointer; background: none; border: none; color: #94a3b8; transition: 0.2s; z-index: 10;}
@@ -402,6 +411,76 @@
         </div>
     </div>
 
+    <!-- PURANI ENTRY MODAL (sirf vyapari khaate me, cashbook/stock me nahi) -->
+    <div id="oldEntryModal" class="modal">
+        <div class="modal-content" style="max-width:820px;">
+            <button class="close-btn" onclick="closeModal('oldEntryModal')">&times;</button>
+            <h3 style="margin-top:0; color:#5b21b6; font-size:1.3rem;"><i class="fas fa-history"></i> Purani Entry — <span id="oePartyName"></span></h3>
+            <div style="background:#f5f3ff; border:1px solid #c4b5fd; padding:8px 12px; border-radius:8px; font-size:0.8rem; color:#5b21b6; margin-bottom:12px;">
+                Ye entry <b>sirf is vyapari ke khaate</b> me judegi. Cashbook, galla, stock, purchase me kuch nahi badlega.
+            </div>
+            <input type="hidden" id="oeMerchantId">
+            <div class="oe-row" style="grid-template-columns:1fr 2fr; margin-bottom:10px;">
+                <div><label style="font-size:0.8rem; font-weight:700;">Date</label><input type="date" id="oeDate" style="width:100%; padding:7px;"></div>
+                <div><label style="font-size:0.8rem; font-weight:700;">Note (optional)</label><input type="text" id="oeNote" placeholder="jaise Purani diary" style="width:100%; padding:7px;"></div>
+            </div>
+            <div class="oe-grid">
+                <div class="oe-side" style="background:#f0fdf4; border:2px solid #15803d;">
+                    <h4 style="color:#15803d;">⬅ LIYA / JAMA (vyapari se aaya)</h4>
+                    <div class="oe-row" style="grid-template-columns:1fr 2fr;">
+                        <div><label>Metal</label><select id="oeLMetal" onchange="calcOldEntry()"><option value="Gold">Sona</option><option value="Silver">Chandi</option></select></div>
+                        <div><label>Item</label><input type="text" id="oeLItem" placeholder="jaise Chain, Payal"></div>
+                    </div>
+                    <div class="oe-row">
+                        <div><label>Wazan (g)</label><input type="number" step="0.001" id="oeLWt" oninput="calcOldEntry()"></div>
+                        <div><label>Purity</label><input type="number" step="0.01" id="oeLPur" placeholder="92" oninput="calcOldEntry()"></div>
+                        <div><label>Wastage</label><input type="number" step="0.01" id="oeLWst" placeholder="0" oninput="calcOldEntry()"></div>
+                    </div>
+                    <label>Final Pure Fine (g)</label>
+                    <input type="number" step="0.001" id="oeLFine" class="oe-fine" oninput="this.dataset.manual='1'; calcOldEntry(true)">
+                    <label style="margin-top:8px;"><input type="checkbox" id="oeLCut" onchange="calcOldEntry()" style="width:auto;"> Iska rate bhi saath me kata tha</label>
+                    <div id="oeLCutBox" style="display:none;">
+                        <div class="oe-row" style="grid-template-columns:2fr 1fr;">
+                            <div><label>Bhav (₹/g)</label><input type="number" id="oeLRate" oninput="calcOldEntry()"></div>
+                            <div><label>Bhav kiska</label><select id="oeLBasis" onchange="calcOldEntry()"><option value="99.5">99.5</option><option value="pure">Pure</option></select></div>
+                        </div>
+                    </div>
+                    <div id="oeLCutInfo" style="font-size:0.78rem; font-weight:700; color:#334155; margin-top:4px;"></div>
+                    <label>Amount (₹) liya</label>
+                    <input type="number" id="oeLCash" placeholder="0" oninput="calcOldEntry()">
+                </div>
+                <div class="oe-side" style="background:#fef2f2; border:2px solid #b91c1c;">
+                    <h4 style="color:#b91c1c;">DIYA / NAMA (vyapari ko diya) ➡</h4>
+                    <div class="oe-row" style="grid-template-columns:1fr 2fr;">
+                        <div><label>Metal</label><select id="oeDMetal" onchange="calcOldEntry()"><option value="Gold">Sona</option><option value="Silver">Chandi</option></select></div>
+                        <div><label>Item</label><input type="text" id="oeDItem" placeholder="jaise Chain, Payal"></div>
+                    </div>
+                    <div class="oe-row">
+                        <div><label>Wazan (g)</label><input type="number" step="0.001" id="oeDWt" oninput="calcOldEntry()"></div>
+                        <div><label>Purity</label><input type="number" step="0.01" id="oeDPur" placeholder="92" oninput="calcOldEntry()"></div>
+                        <div><label>Wastage</label><input type="number" step="0.01" id="oeDWst" placeholder="0" oninput="calcOldEntry()"></div>
+                    </div>
+                    <label>Final Pure Fine (g)</label>
+                    <input type="number" step="0.001" id="oeDFine" class="oe-fine" oninput="this.dataset.manual='1'; calcOldEntry(true)">
+                    <label style="margin-top:8px;"><input type="checkbox" id="oeDCut" onchange="calcOldEntry()" style="width:auto;"> Iska rate bhi saath me kata tha</label>
+                    <div id="oeDCutBox" style="display:none;">
+                        <div class="oe-row" style="grid-template-columns:2fr 1fr;">
+                            <div><label>Bhav (₹/g)</label><input type="number" id="oeDRate" oninput="calcOldEntry()"></div>
+                            <div><label>Bhav kiska</label><select id="oeDBasis" onchange="calcOldEntry()"><option value="99.5">99.5</option><option value="pure">Pure</option></select></div>
+                        </div>
+                    </div>
+                    <div id="oeDCutInfo" style="font-size:0.78rem; font-weight:700; color:#334155; margin-top:4px;"></div>
+                    <label>Amount (₹) diya</label>
+                    <input type="number" id="oeDCash" placeholder="0" oninput="calcOldEntry()">
+                </div>
+            </div>
+            <div id="oeSummary" style="margin-top:12px; padding:10px; background:#f8fafc; border:1px dashed #94a3b8; border-radius:8px; font-size:0.85rem; font-weight:700;"></div>
+            <button class="btn-block" style="background:#5b21b6; color:#fff; margin-top:10px;" id="btnSaveOldEntry" onclick="saveOldEntry()">
+                <i class="fas fa-check-circle"></i> Purani Entry Save Karein
+            </button>
+        </div>
+    </div>
+
     <!-- PAY / SETTLEMENT MODAL -->
     <div id="payModal" class="modal">
         <div class="modal-content">
@@ -517,6 +596,9 @@
                 <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                     <button class="btn-pay" style="background:var(--accent-gold); color:#000;" onclick="openPay(currentReportMeta.id)">
                         <i class="fas fa-plus-circle"></i> Add Entry
+                    </button>
+                    <button class="btn-pay" style="background:#7c3aed; color:#fff;" onclick="openOldEntryModal(currentReportMeta.id)" title="Purani entry sirf is khaate me (Cashbook/Stock me nahi)">
+                        <i class="fas fa-history"></i> Purani Entry
                     </button>
                     <button class="btn-mismatch" onclick="openMismatchModal(currentReportMeta.id)" title="Add Mismatch Balance">
                         <i class="fas fa-sliders-h"></i> Add Mismatch
@@ -845,6 +927,7 @@
                     txs.push({ date: getSafeDateISO(p.date), gold: goldChange, silver: silverChange, cash: cashChange });
                 });
 
+                buildOldEntryTxs(m).forEach(t => txs.push({ date: t.date, gold: t.gold, silver: t.silver, cash: t.cash }));
                 txs.sort((a, b) => new Date(a.date) - new Date(b.date));
 
                 // Cut off at last "Hisab Clear (Zero)" if any
@@ -1665,6 +1748,147 @@
         }
 
         // ─── GENERATE PAPER KHATA REPORT (PAGED BOOK VIEW) ──────────────────────
+        // ─── PURANI ENTRY (sirf merchant khaate me) ───────────────────────────
+        // Liya = vyapari se aaya: sona +fine (aapko dena) ya rate kata to paisa +; amount liya to paisa +
+        // Diya = vyapari ko diya: ulta (-)
+        function oePureRate(rate, basis) {
+            rate = parseFloat(rate) || 0;
+            return basis === '99.5' ? rate / 0.995 : rate;
+        }
+        function oeReadSide(key) {
+            const g = id => document.getElementById('oe' + key + id);
+            const wt = parseFloat(g('Wt').value) || 0;
+            const pur = parseFloat(g('Pur').value) || 0;
+            const wst = parseFloat(g('Wst').value) || 0;
+            const fine = parseFloat(g('Fine').value) || 0;
+            const cut = g('Cut').checked;
+            const rate = parseFloat(g('Rate').value) || 0;
+            const basis = g('Basis').value;
+            const cash = parseFloat(g('Cash').value) || 0;
+            const cutAmt = cut && rate > 0 ? Math.round(fine * oePureRate(rate, basis)) : 0;
+            return { metal: g('Metal').value, item: g('Item').value.trim(), wt, purity: pur, wastage: wst, fine, rateCut: cut, rate, basis, cutAmount: cutAmt, cash };
+        }
+        function calcOldEntry(fineEdited = false) {
+            ['L', 'D'].forEach(key => {
+                const g = id => document.getElementById('oe' + key + id);
+                const wt = parseFloat(g('Wt').value) || 0;
+                const pur = parseFloat(g('Pur').value) || 0;
+                const wst = parseFloat(g('Wst').value) || 0;
+                if (g('Fine').dataset.manual !== '1') {
+                    g('Fine').value = (wt > 0 && (pur + wst) > 0) ? (wt * (pur + wst) / 100).toFixed(3) : '';
+                }
+                g('CutBox').style.display = g('Cut').checked ? 'block' : 'none';
+                const sd = oeReadSide(key);
+                g('CutInfo').innerText = sd.rateCut && sd.rate > 0 && sd.fine > 0 ? `${sd.fine.toFixed(3)} g × ₹${oePureRate(sd.rate, sd.basis).toFixed(2)} = ₹${sd.cutAmount.toLocaleString('en-IN')} (sona nahi, paisa chadhega)` : '';
+            });
+            const L = oeReadSide('L'), D = oeReadSide('D');
+            const eff = (sd, s) => ({
+                gold: sd.metal === 'Gold' && !sd.rateCut ? s * sd.fine : 0,
+                silver: sd.metal === 'Silver' && !sd.rateCut ? s * sd.fine : 0,
+                cash: s * (sd.cutAmount + sd.cash)
+            });
+            const a = eff(L, 1), b = eff(D, -1);
+            const G = a.gold + b.gold, S = a.silver + b.silver, C = a.cash + b.cash;
+            const t = (v, u, dec) => v === 0 ? '0' : `${v > 0 ? '+' : '−'}${u === '₹' ? '₹' + Math.abs(Math.round(v)).toLocaleString('en-IN') : Math.abs(v).toFixed(dec) + ' g'}`;
+            document.getElementById('oeSummary').innerHTML = `Khaate par asar → Sona: ${t(G, 'g', 3)} &nbsp;|&nbsp; Chandi: ${t(S, 'g', 3)} &nbsp;|&nbsp; Paisa: ${t(C, '₹')}<br><span style="font-weight:500; color:#64748b; font-size:0.75rem;">(+ = aapko vyapari ko dena, − = vyapari se lena)</span>`;
+        }
+        function openOldEntryModal(mId) {
+            const m = allMerchants.find(x => String(x.id) === String(mId));
+            if (!m) return;
+            document.getElementById('oeMerchantId').value = m.id;
+            document.getElementById('oePartyName').innerText = m.name;
+            document.getElementById('oeDate').value = '';
+            document.getElementById('oeNote').value = '';
+            ['L', 'D'].forEach(key => {
+                ['Item', 'Wt', 'Pur', 'Wst', 'Fine', 'Rate', 'Cash'].forEach(f => { const el = document.getElementById('oe' + key + f); el.value = ''; delete el.dataset.manual; });
+                document.getElementById('oe' + key + 'Cut').checked = false;
+                document.getElementById('oe' + key + 'Basis').value = '99.5';
+                document.getElementById('oe' + key + 'Metal').value = m.category === 'Silver' ? 'Silver' : 'Gold';
+            });
+            calcOldEntry();
+            document.getElementById('oldEntryModal').style.display = 'flex';
+        }
+        async function saveOldEntry() {
+            const mId = document.getElementById('oeMerchantId').value;
+            const m = allMerchants.find(x => String(x.id) === String(mId));
+            if (!m) return;
+            const dateVal = document.getElementById('oeDate').value;
+            if (!dateVal) return alert('Date daalein (purani entry kis din ki hai).');
+            const note = document.getElementById('oeNote').value.trim();
+            const entries = [];
+            [['L', 'LIYA'], ['D', 'DIYA']].forEach(([key, side]) => {
+                const sd = oeReadSide(key);
+                if (sd.fine > 0 || sd.cash > 0) {
+                    entries.push({ id: 'oe' + Date.now() + key, side, date: dateVal, note, ...sd, createdAt: new Date().toISOString() });
+                }
+            });
+            if (entries.length === 0) return alert('Liya ya Diya me koi wazan/fine ya amount daalein.');
+            if (entries.some(e => e.rateCut && !(e.rate > 0))) return alert('"Rate kata tha" tick hai to Bhav bhi daalein.');
+            if (m.lastClearDate && new Date(dateVal + 'T12:00:00') <= new Date(m.lastClearDate)) {
+                const cd = new Date(m.lastClearDate).toLocaleDateString('en-IN');
+                if (!confirm(`⚠️ Is vyapari ka ${cd} ko "Hisab Clear" hua tha.\nUsse pehle ki date (${dateVal}) ki entry khaate me dikhegi ("Show all history" me), par abhi ke balance me NAHI judegi, kyunki clear ke waqt sab barabar maana gaya tha.\n\nBalance me jodna hai to ${cd} ke baad ki date daalein.\n\nFir bhi isi date se save karein?`)) return;
+            }
+            const btn = document.getElementById('btnSaveOldEntry');
+            btn.disabled = true;
+            try {
+                const list = Array.isArray(m.oldEntries) ? [...m.oldEntries] : [];
+                list.push(...entries);
+                await updateItem('merchants', m.id, { oldEntries: list });
+                m.oldEntries = list;
+                closeModal('oldEntryModal');
+                showToast('✅ Purani entry khaate me jud gayi', 'success');
+                await loadMerchants();
+                await generateReport(m.id);
+            } catch (e) {
+                console.error('Old entry save error:', e);
+                alert('Purani entry save nahi hui. Internet check karke dobara try karein.');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+        async function deleteOldEntry(mId, entryId) {
+            const m = allMerchants.find(x => String(x.id) === String(mId));
+            if (!m || !confirm('Ye purani entry hata dein?')) return;
+            try {
+                const list = (m.oldEntries || []).filter(e => e.id !== entryId);
+                await updateItem('merchants', m.id, { oldEntries: list });
+                m.oldEntries = list;
+                showToast('Purani entry hata di', 'success');
+                await loadMerchants();
+                await generateReport(m.id);
+            } catch (e) {
+                console.error(e);
+                alert('Hata nahi paye. Dobara try karein.');
+            }
+        }
+        function buildOldEntryTxs(m) {
+            return (Array.isArray(m.oldEntries) ? m.oldEntries : []).map(e => {
+                const s = e.side === 'LIYA' ? 1 : -1;
+                const fine = parseFloat(e.fine) || 0;
+                const cutAmt = e.rateCut ? (parseFloat(e.cutAmount) || 0) : 0;
+                const cash = parseFloat(e.cash) || 0;
+                const isSil = e.metal === 'Silver';
+                const mName = isSil ? 'Chandi' : 'Sona';
+                let parts = [];
+                if (fine > 0) {
+                    parts.push(`${mName}${e.item ? ' ' + e.item : ''}: ${(parseFloat(e.wt) || 0).toFixed(3)}g × (${e.purity || 0} + ${e.wastage || 0}) = <b>${fine.toFixed(3)}g fine</b>`);
+                    if (e.rateCut) parts.push(`Rate kata @ ₹${e.rate}${e.basis === '99.5' ? ' (99.5)' : ' (pure)'} = ₹${cutAmt.toLocaleString('en-IN')}`);
+                }
+                if (cash > 0) parts.push(`Amount ₹${cash.toLocaleString('en-IN')} ${s === 1 ? 'liya' : 'diya'}`);
+                if (e.note) parts.push(e.note);
+                const del = ` <a href="javascript:void(0)" onclick="deleteOldEntry('${m.id}','${e.id}')" style="color:#b91c1c; font-size:0.72rem;">[hatao]</a>`;
+                return {
+                    date: getSafeDateISO(e.date + 'T12:00:00'),
+                    type: `Purani Entry (${s === 1 ? 'Liya' : 'Diya'})`,
+                    desc: parts.join(' | ') + del,
+                    gold: (!isSil && !e.rateCut) ? s * fine : 0,
+                    silver: (isSil && !e.rateCut) ? s * fine : 0,
+                    cash: s * (cutAmt + cash),
+                    badge: 'b-old'
+                };
+            });
+        }
+
         async function generateReport(mId) {
             try {
                 document.getElementById('reportModal').style.display = 'flex';
@@ -1825,6 +2049,7 @@
                     transactions.push({ date: pSafeDate, type: `Settlement (${p.paymentType})`, desc: descParts.join(' <hr style="margin:4px 0; border:0; border-top:1px dashed #cbd5e1;"> '), gold: goldChange, silver: silverChange, cash: cashChange, badge: 'b-pay' });
                 }
 
+                transactions.push(...buildOldEntryTxs(merchant));
                 transactions.sort((a, b) => new Date(a.date) - new Date(b.date));
 
                 let lastClearIdx = -1;
