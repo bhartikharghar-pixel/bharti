@@ -1110,6 +1110,9 @@
         </div>
     </div>
 
+    <!-- ⚠️ JAMA = NAMA CHECK: farq hone par hi dikhega -->
+    <div id="balanceCheckBanner" class="milan-diff-banner milan-diff-short" style="margin:15px 0 0 0;"></div>
+
     <div class="grand-totals-bar" style="margin-bottom: 40px;">
         <div class="g-jama">Total Cash Jama: <span id="uiTotalJama">₹0</span></div>
         <div class="g-nama">Total Cash Nama: <span id="uiTotalNama">₹0</span></div>
@@ -4317,6 +4320,62 @@
                 return s === 'cash buy' || s === 'walk-in' || s === 'customer' || s === 'udhari' || s === 'due payment' || s.startsWith('payment for');
             };
 
+            // ✅ NAAM SIRF TABHI DIKHE JAB ENTRY ME SAVE HO — koi andaza (guess) nahi
+            const findCustomerById = (id) => allCustomers.find(x => String(x.id) === String(id));
+
+            const resolveSavedCustomerName = (c) => {
+                // 1) customerId se (exact ID match)
+                if (c.customerId) {
+                    let cust = findCustomerById(c.customerId);
+                    if (cust && cust.name && !isGenericPlaceholderName(cust.name)) return String(cust.name).trim();
+                }
+                // 2) Entry me seedha saved naam
+                if (c.customerName && !isGenericPlaceholderName(c.customerName)) return String(c.customerName).trim();
+                if (c.partyName && !isGenericPlaceholderName(c.partyName)) return String(c.partyName).trim();
+                // 3) Pakka link: saleId / refId / billId / orderId = usi bill ya order ki asli ID ya invoice no.
+                let linkIds = [c.saleId, c.refId, c.billId, c.orderId].filter(Boolean).map(v => String(v).toLowerCase());
+                for (let lid of linkIds) {
+                    let sale = sales.find(x => String(x.id).toLowerCase() === lid || (x.invoiceNo && String(x.invoiceNo).toLowerCase() === lid));
+                    if (sale) {
+                        let sc = sale.customerId ? findCustomerById(sale.customerId) : null;
+                        let nm = (sc && sc.name) ? sc.name : sale.customerName;
+                        if (nm && !isGenericPlaceholderName(nm)) return String(nm).trim();
+                    }
+                    let ord = orders.find(x => String(x.id).toLowerCase() === lid || (x.invoiceNo && String(x.invoiceNo).toLowerCase() === lid));
+                    if (ord) {
+                        let oc = ord.customerId ? findCustomerById(ord.customerId) : null;
+                        if (oc && oc.name && !isGenericPlaceholderName(oc.name)) return String(oc.name).trim();
+                    }
+                }
+                return ''; // naam saved nahi hai -> kuch nahi dikhana
+            };
+
+            const resolveSavedMerchantName = (c) => {
+                // 1) merchantId se (exact ID match)
+                let mId = c.merchantId || c.merchant_id || c.partyId || c.party_id || c.ledgerId || c.ledger_id || c.accountId || c.userId;
+                if (mId) {
+                    let m = allMerchants.find(x => String(x.id) === String(mId));
+                    if (m && m.name) return String(m.name).trim();
+                }
+                // 2) Entry me seedha saved naam
+                let saved = c.merchantName || c.merchant_name || c.partyName || c.party_name || c.party || c.ledgerName || c.name || '';
+                if (saved && !isGenericPlaceholderName(saved) && String(saved).trim().toLowerCase() !== 'merchant') return String(saved).trim();
+                // 3) refId / note ka "#ID" = merchant_payments ki asli ID (sirf exact match)
+                let ids = [];
+                if (c.refId) ids.push(String(c.refId));
+                let nm = c.note ? String(c.note).match(/(?:#|\bid\b)\s*[:\-]?\s*([a-zA-Z0-9_-]+)/i) : null;
+                if (nm && nm[1]) ids.push(nm[1]);
+                for (let pid of ids) {
+                    let mp = mPayments.find(x => String(x.id) === pid);
+                    if (mp) {
+                        let m2 = mp.merchantId ? allMerchants.find(x => String(x.id) === String(mp.merchantId)) : null;
+                        let n2 = mp.merchantName || (m2 && m2.name) || '';
+                        if (n2 && String(n2).trim().toLowerCase() !== 'merchant') return String(n2).trim();
+                    }
+                }
+                return '';
+            };
+
             cFlows.filter(c => isSameDay(c.date, today) && !c.alreadyHandled).forEach(c => {
                 let amt = Math.abs(parseNum(c.amount));
                 if(amt === 0 || getMoneyType(c.mode) === 'none') return;
@@ -4376,97 +4435,15 @@
                     return; 
                 }
 
-                let vyapariName = c.merchantName || c.merchant_name || '';
-                let mId = c.merchantId || c.merchant_id || c.partyId || c.party_id || c.ledgerId || c.ledger_id || c.accountId || c.userId;
-
-                if (!vyapariName && mId) {
-                    vyapariName = getMerchName(mId);
-                }
-
-                if ((!vyapariName || vyapariName === 'Merchant') && (note.includes('settlement') || isVyapariPayment)) {
-                    let match = c.note ? c.note.match(/(?:#|id)\s*[:\-]?\s*([a-zA-Z0-9_-]+)/i) : null;
-                    if (match && match[1]) {
-                        let mp = mPayments.find(x => String(x.id) === String(match[1]));
-                        if (mp) vyapariName = mp.merchantName || getMerchName(mp.merchantId);
-                    }
-                }
-
-                if (!vyapariName || vyapariName === 'Merchant') {
-                    vyapariName = c.partyName || c.party_name || c.party || c.ledgerName || c.name || '';
-                }
-
-                if (!vyapariName || vyapariName === 'Merchant') {
-                    let foundMerch = allMerchants.find(m => m.name && (note.includes(m.name.toLowerCase()) || cat.includes(m.name.toLowerCase())));
-                    if (foundMerch) {
-                        vyapariName = foundMerch.name;
-                        isVyapariPayment = true;
-                    }
-                }
-
-                if ((!vyapariName || vyapariName === 'Merchant') && isVyapariPayment && c.note) {
-                    let nameMatch = c.note.match(/(?:to|from|for|merchant|vyapari|settlement)\s*[:\-]?\s*([a-zA-Z\s]+)/i);
-                    if (nameMatch && nameMatch[1] && nameMatch[1].trim().length > 1) {
-                        vyapariName = nameMatch[1].trim();
-                    }
-                }
-
-                let cNameFromFlow = '';
-                if (!isVyapariPayment) {
-                    if (c.customerId && getCustName(c.customerId) !== 'Walk-in') {
-                        cNameFromFlow = getCustName(c.customerId);
-                    }
-                    if (!cNameFromFlow && c.customerName && !isGenericPlaceholderName(c.customerName)) {
-                        cNameFromFlow = c.customerName;
-                    }
-                    if (!cNameFromFlow && c.partyName && !isGenericPlaceholderName(c.partyName)) {
-                        cNameFromFlow = c.partyName;
-                    }
-
-                    let sId = c.saleId || c.refId || c.billId;
-                    if (!sId && c.note) {
-                        let bMatch = c.note.match(/(?:bill|inv|sale|ord)\s*(?:#|-|:)?\s*([a-zA-Z0-9_-]+)/i);
-                        if (bMatch) sId = bMatch[1];
-                    }
-                    if (!cNameFromFlow && sId) {
-                        let matchedSale = sales.find(x => String(x.id) === String(sId) || String(x.invoiceNo).toLowerCase() === String(sId).toLowerCase() || String(x.id).endsWith(sId));
-                        if (matchedSale) {
-                            let scName = getCustName(matchedSale.customerId);
-                            cNameFromFlow = (scName && scName !== 'Walk-in') ? scName : (matchedSale.customerName || '');
-                        }
-                        if (!cNameFromFlow) {
-                            let matchedOrd = orders.find(x => String(x.id) === String(sId) || String(x.invoiceNo).toLowerCase() === String(sId).toLowerCase());
-                            if (matchedOrd) cNameFromFlow = getCustName(matchedOrd.customerId);
-                        }
-                    }
-
-                    if (!cNameFromFlow && c.note) {
-                        let matchedCust = allCustomers.find(cust => cust.name && cust.name.trim().length > 2 && note.includes(cust.name.trim().toLowerCase()));
-                        if (matchedCust) cNameFromFlow = matchedCust.name;
-                    }
-
-                    if (!cNameFromFlow && note.includes('from ')) {
-                        let parts = c.note.split(/from\s+/i);
-                        if (parts.length > 1 && !isGenericPlaceholderName(parts[1])) {
-                            cNameFromFlow = parts[1].trim();
-                        }
-                    }
-
-                    if ((!cNameFromFlow || isGenericPlaceholderName(cNameFromFlow)) && (cat.includes('udhari') || note.includes('udhari') || cat.includes('due') || note.includes('due'))) {
-                        let matchSaleByDue = sales.find(x => x.customerId && getCustName(x.customerId) !== 'Walk-in' && (
-                            Math.abs(parseNum(x.paidAmount)) === amt || Math.abs(parseNum(x.pendingAmount)) === amt ||
-                            (x.payments && x.payments.some(p => Math.abs(parseNum(p.amount)) === amt))
-                        ));
-                        if (matchSaleByDue) {
-                            cNameFromFlow = getCustName(matchSaleByDue.customerId);
-                        }
-                    }
-                }
+                // ✅ Naam: sirf Entry me saved naam / pakki ID se. Andaza (amount ya note-text match) bilkul nahi.
+                let vyapariName = isVyapariPayment ? resolveSavedMerchantName(c) : '';
+                let cNameFromFlow = isVyapariPayment ? '' : resolveSavedCustomerName(c);
 
                 let entityName = '';
-                if (isVyapariPayment && vyapariName && vyapariName !== 'Merchant') {
-                    entityName = vyapariName; 
-                } else if (cNameFromFlow && !isGenericPlaceholderName(cNameFromFlow)) {
-                    entityName = cNameFromFlow; 
+                if (isVyapariPayment && vyapariName) {
+                    entityName = vyapariName;
+                } else if (cNameFromFlow) {
+                    entityName = cNameFromFlow;
                 } else {
                     entityName = c.note || c.category || (isVyapariPayment ? 'Vyapari' : 'Customer');
                 }
@@ -4557,6 +4534,19 @@
             document.getElementById('uiTotalJama').innerText = `₹${fmtNum(sumJama)}`;
             document.getElementById('uiTotalNama').innerText = `₹${fmtNum(sumNama)}`;
 
+            // ✅ Jama = Nama check: asli farq dikhao, chhupao mat
+            const balDiff = Math.round((sumJama - sumNama) * 100) / 100;
+            const balBanner = document.getElementById('balanceCheckBanner');
+            if (balBanner) {
+                if (Math.abs(balDiff) >= 1) {
+                    balBanner.style.display = 'flex';
+                    balBanner.innerHTML = `<div><i class="fas fa-exclamation-triangle"></i> <strong>जमा और नामे में ₹${fmtNum(Math.abs(balDiff))} का फ़र्क है</strong> (${balDiff > 0 ? 'जमा ज़्यादा' : 'नामे ज़्यादा'}) — कोई Entry छूटी है या दो बार चढ़ी है, जाँचें। Print में भी यही असली फ़र्क दिखेगा।</div>`;
+                } else {
+                    balBanner.style.display = 'none';
+                    balBanner.innerHTML = '';
+                }
+            }
+
             for(let key in logs) {
                 let logElement = document.getElementById('log-' + key);
                 let wrapElement = document.getElementById('wrap-' + key);
@@ -4589,7 +4579,6 @@
 
             let finalRokadInHand = closingCash;
             let finalBahiNamaTotal = totalNamaWithBankMe + finalRokadInHand;
-            finalBahiJamaTotal = finalBahiNamaTotal;
 
             let openUchinaList = (lockedSnap && Array.isArray(lockedSnap.openUchinaList))
                 ? lockedSnap.openUchinaList
