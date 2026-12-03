@@ -2151,19 +2151,24 @@
 
             document.getElementById('paperPageBadge').innerText = `Page ${currentPaperPage} of ${totalPages}`;
 
+            // Har line ke aakhir me ek "Bacha Balance" khaana: Sona / Chandi / Paisa alag rang me.
+            // Jo is entry se badla wo gaadha, baaki feeka.
+            const nCols = 2 + (showGold ? 2 : 0) + (showSilver ? 2 : 0) + 2 + 1;
+            const bdrL = 'border-left:2px solid #cbd5e1;';
             document.getElementById('reportTable').innerHTML = `
                 <thead>
                     <tr>
                         <th rowspan="2" class="col-date">Date</th>
                         <th rowspan="2" class="col-desc">Particulars</th>
-                        ${showGold ? '<th colspan="3" style="color:var(--accent-gold); border-bottom:2px solid var(--accent-gold);">Gold (g)</th>' : ''}
-                        ${showSilver ? '<th colspan="3" style="color:#64748b; border-bottom:2px solid #64748b;">Silver (g)</th>' : ''}
-                        <th colspan="3" style="color:#1976d2; border-bottom:2px solid #1976d2;">Cash (₹)</th>
+                        ${showGold ? '<th colspan="2" style="color:#b45309; border-bottom:2px solid #b45309;">Sona (g)</th>' : ''}
+                        ${showSilver ? '<th colspan="2" style="color:#475569; border-bottom:2px solid #475569;">Chandi (g)</th>' : ''}
+                        <th colspan="2" style="color:#1d4ed8; border-bottom:2px solid #1d4ed8;">Paisa (₹)</th>
+                        <th rowspan="2" style="background:#fef9c3; min-width:150px;">Entry ke baad<br>Bacha Balance</th>
                     </tr>
                     <tr>
-                        ${showGold ? '<th>Jama (In)</th><th>Nama (Out)</th><th>Balance</th>' : ''}
-                        ${showSilver ? '<th>Jama (In)</th><th>Nama (Out)</th><th>Balance</th>' : ''}
-                        <th>Jama (In)</th><th>Nama (Out)</th><th>Balance</th>
+                        ${showGold ? '<th>Jama</th><th>Nama</th>' : ''}
+                        ${showSilver ? '<th>Jama</th><th>Nama</th>' : ''}
+                        <th>Jama</th><th>Nama</th>
                     </tr>
                 </thead>
                 <tbody id="reportBody"></tbody>
@@ -2171,18 +2176,25 @@
 
             const tbody = document.getElementById('reportBody');
 
-            const formatB = (val, isCash = false) => {
+            const balLine = (label, color, val, isCash, changed) => {
                 let v = Math.abs(val) || 0;
                 if (isCash && v < 0.5) v = 0;
                 if (!isCash && v < 0.0005) v = 0;
-                
-                let s = (v > 0 && val > 0) ? ' Dena' : ((v > 0 && val < 0) ? ' Lena' : '');
-                let sCol = val > 0 ? 'var(--active-red)' : (val < 0 ? 'var(--success-green)' : '#94a3b8');
-                let t = v > 0 ? `<small style="color:${sCol}; font-size:0.72rem; display:block; line-height:1; margin-top:2px; font-weight:700;">${s}</small>` : `<small style="color:#94a3b8; font-size:0.7rem; display:block; line-height:1; margin-top:2px;">Neel</small>`;
-                
-                if (isCash) return `₹${v.toLocaleString()}${t}`;
-                return `${v.toFixed(3)}${t}`;
+                const dir = v === 0 ? 'Neel' : (val > 0 ? 'Dena' : 'Lena');
+                const dirCol = v === 0 ? '#94a3b8' : (val > 0 ? 'var(--active-red)' : 'var(--success-green)');
+                const num = isCash ? `₹${Math.round(v).toLocaleString('en-IN')}` : `${v.toFixed(3)} g`;
+                const style = changed
+                    ? `font-weight:800; opacity:1; font-size:0.86rem;`
+                    : `font-weight:500; opacity:0.38; font-size:0.76rem;`;
+                return `<div style="display:flex; justify-content:space-between; gap:6px; white-space:nowrap; ${style}">
+                    <span style="color:${color};">${label}</span>
+                    <span><span style="color:${color};">${num}</span> <small style="color:${dirCol}; font-weight:700;">${dir}</small></span></div>`;
             };
+            const balCell = (g, sv, c, chG, chS, chC, bg) => `<td class="val-bal" style="text-align:left; padding:6px 8px; ${bdrL} background:${bg || '#fffdf2'};">
+                ${showGold ? balLine('Sona', '#b45309', g, false, chG) : ''}
+                ${showSilver ? balLine('Chandi', '#475569', sv, false, chS) : ''}
+                ${balLine('Paisa', '#1d4ed8', c, true, chC)}</td>`;
+            const emptyCols = () => `${showGold ? `<td colspan="2" style="${bdrL}"></td>` : ''}${showSilver ? `<td colspan="2" style="${bdrL}"></td>` : ''}<td colspan="2" style="${bdrL}"></td>`;
 
             const openLabel = currentPaperPage === 1 
                 ? (isFreshStart ? 'OPENING BALANCE (Fresh Start)' : 'OPENING BALANCE') 
@@ -2192,14 +2204,13 @@
             trOp.style.background = '#f1f5f9';
             trOp.innerHTML = `
                 <td class="text-left" colspan="2" style="font-weight:700; color:#334155;">${openLabel}</td>
-                ${showGold ? `<td colspan="2" style="border-left:2px solid #cbd5e1;"></td><td class="val-bal" style="border-right:2px solid #cbd5e1;">${formatB(bfGold)}</td>` : ''}
-                ${showSilver ? `<td colspan="2" ${!showGold ? 'style="border-left:2px solid #cbd5e1;"' : ''}></td><td class="val-bal" style="border-right:2px solid #cbd5e1;">${formatB(bfSilver)}</td>` : ''}
-                <td colspan="2"></td><td class="val-bal">${formatB(bfCash, true)}</td>
+                ${emptyCols()}
+                ${balCell(bfGold, bfSilver, bfCash, true, true, true, '#f1f5f9')}
             `;
             tbody.appendChild(trOp);
 
             if (pageSlice.length === 0) {
-                tbody.innerHTML += '<tr><td colspan="11" style="text-align:center; padding:35px; color:#94a3b8; font-style:italic;">Abhi is khate me koi naya transaction darj nahi hai.</td></tr>';
+                tbody.innerHTML += `<tr><td colspan="${nCols}" style="text-align:center; padding:35px; color:#94a3b8; font-style:italic;">Abhi is khate me koi naya transaction darj nahi hai.</td></tr>`;
             } else {
                 pageSlice.forEach(t => {
                     let gJ = t.gold > 0 ? t.gold : 0, gN = t.gold < 0 ? Math.abs(t.gold) : 0;
@@ -2212,9 +2223,10 @@
                     const tr = document.createElement('tr');
                     
                     if (t.isClearEntry) {
-                        tr.innerHTML = `<td colspan="11" class="clear-separator">--- HISAB CLEARED & SETTLED TO ZERO (NEEL) ON ${dateStr} ---</td>`;
+                        tr.innerHTML = `<td colspan="${nCols}" class="clear-separator">--- HISAB CLEARED & SETTLED TO ZERO (NEEL) ON ${dateStr} ---</td>`;
                         tbody.appendChild(tr);
                     } else {
+                        const chG = Math.abs(t.gold) >= 0.0005, chS = Math.abs(t.silver) >= 0.0005, chC = Math.abs(t.cash) >= 0.5;
                         tr.innerHTML = `
                             <td class="text-left" style="color:#64748b; font-size:0.8rem; white-space:nowrap;">${dateStr}</td>
                             <td class="text-left">
@@ -2222,16 +2234,14 @@
                                 <span class="badge ${t.badge}">${t.type}</span>
                             </td>
                             ${showGold ? `
-                            <td class="val-jama" style="border-left:2px solid #cbd5e1;">${gJ > 0 ? gJ.toFixed(3) : '-'}</td>
-                            <td class="val-nama">${gN > 0 ? gN.toFixed(3) : '-'}</td>
-                            <td class="val-bal" style="border-right:2px solid #cbd5e1;">${formatB(t.runGold)}</td>` : ''}
+                            <td class="val-jama" style="${bdrL}">${gJ > 0 ? gJ.toFixed(3) : '-'}</td>
+                            <td class="val-nama">${gN > 0 ? gN.toFixed(3) : '-'}</td>` : ''}
                             ${showSilver ? `
-                            <td class="val-jama" ${!showGold ? 'style="border-left:2px solid #cbd5e1;"' : ''}>${sJ > 0 ? sJ.toFixed(3) : '-'}</td>
-                            <td class="val-nama">${sN > 0 ? sN.toFixed(3) : '-'}</td>
-                            <td class="val-bal" style="border-right:2px solid #cbd5e1;">${formatB(t.runSilver)}</td>` : ''}
-                            <td class="val-jama">${cJ > 0 ? '₹' + cJ.toLocaleString() : '-'}</td>
+                            <td class="val-jama" style="${bdrL}">${sJ > 0 ? sJ.toFixed(3) : '-'}</td>
+                            <td class="val-nama">${sN > 0 ? sN.toFixed(3) : '-'}</td>` : ''}
+                            <td class="val-jama" style="${bdrL}">${cJ > 0 ? '₹' + cJ.toLocaleString() : '-'}</td>
                             <td class="val-nama">${cN > 0 ? '₹' + cN.toLocaleString() : '-'}</td>
-                            <td class="val-bal">${formatB(t.runCash, true)}</td>
+                            ${balCell(t.runGold, t.runSilver, t.runCash, chG, chS, chC)}
                         `;
                         tbody.appendChild(tr);
                     }
@@ -2247,9 +2257,8 @@
             trClose.style.borderTop = '2px solid #b45309';
             trClose.innerHTML = `
                 <td class="text-left" colspan="2" style="font-weight:800; color:#92400e;">${currentPaperPage < totalPages ? `C/F TO PAGE ${currentPaperPage + 1}` : 'FINAL CLOSING BALANCE (BAKI HISAB)'}</td>
-                ${showGold ? `<td colspan="2" style="border-left:2px solid #cbd5e1;"></td><td class="val-bal" style="border-right:2px solid #cbd5e1; background:#fef9c3;">${formatB(endGold)}</td>` : ''}
-                ${showSilver ? `<td colspan="2" ${!showGold ? 'style="border-left:2px solid #cbd5e1;"' : ''}></td><td class="val-bal" style="border-right:2px solid #cbd5e1; background:#fef9c3;">${formatB(endSilver)}</td>` : ''}
-                <td colspan="2"></td><td class="val-bal" style="background:#fef9c3;">${formatB(endCash, true)}</td>
+                ${emptyCols()}
+                ${balCell(endGold, endSilver, endCash, true, true, true, '#fef9c3')}
             `;
             tbody.appendChild(trClose);
 
