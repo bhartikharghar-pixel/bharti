@@ -665,12 +665,20 @@
                     if(d.type === 'DUE_CORRECTION') pendingSales += parseFloat(d.amount) || 0;
                 });
                 
+                // Orders: chalu (abhi deliver/bill nahi hue) aur unka jama advance
+                const myOrd = dbOrders.filter(o => String(o.customerId) === String(c.id) && o.status !== 'cancelled');
+                const activeOrd = myOrd.filter(o => !['billed', 'delivered'].includes(o.status));
+                const ordAdv = activeOrd.reduce((acc, o) => acc + (Array.isArray(o.payments) && o.payments.length ? o.payments.reduce((x, p) => x + (parseFloat(p.amount) || 0), 0) : (parseFloat(o.advancePaid) || 0)), 0);
+
                 return { 
                     ...c, 
                     totalSales, 
                     pendingSales, 
                     activeLoanPrin, 
                     depBalance, 
+                    totalOrders: myOrd.length,
+                    activeOrders: activeOrd.length,
+                    activeOrderAdv: ordAdv, 
                     inquiries: c.inquiries || [],
                     tags: c.tags || [],
                     availableCoins: availableCoins
@@ -738,6 +746,7 @@
                             <div class="stat-item">Loyalty Coins<span class="stat-val" style="color:#f57f17;"><i class="fas fa-coins"></i> ${c.availableCoins.toLocaleString()}</span></div>
                             <div class="stat-item">Active Loans<span class="stat-val text-blue">₹${c.activeLoanPrin.toLocaleString()}</span></div>
                             <div class="stat-item">Jama (Deposits)<span class="stat-val text-green">₹${c.depBalance.toLocaleString()}</span></div>
+                            <div class="stat-item" style="grid-column:1 / -1; ${c.activeOrders > 0 ? 'background:#fff7ed; border-color:#fed7aa;' : ''}">Orders (chalu / kul)<span class="stat-val" style="color:#c2410c;"><i class="fas fa-hammer"></i> ${c.activeOrders} / ${c.totalOrders}${c.activeOrders > 0 ? ` <small style="font-size:0.75rem; color:#15803d;">Advance ₹${Math.round(c.activeOrderAdv).toLocaleString('en-IN')}</small>` : ''}</span></div>
                         </div>
                         <div class="cust-actions">
                             <button class="btn-action btn-primary" onclick="open360Modal('${c.id}')"><i class="fas fa-book-open"></i> Open Profile</button>
@@ -1131,15 +1140,19 @@
             if(myOrders.length === 0) bOrders.innerHTML = '<tr><td colspan="6" style="text-align:center;">No Custom Orders found.</td></tr>';
             else {
                 myOrders.forEach(o => {
-                    let badge = `<span class="badge bg-blue">${o.status}</span>`;
+                    let badge = `<span class="badge bg-blue">${o.status || 'pending'}</span>`;
                     if(o.status === 'completed') badge = `<span class="badge bg-green">Ready</span>`;
-                    if(o.status === 'delivered') badge = `<span class="badge bg-gold">Delivered</span>`;
+                    if(o.status === 'delivered' || o.status === 'billed') badge = `<span class="badge bg-gold">Delivered</span>`;
+                    if(o.status === 'cancelled') badge = `<span class="badge bg-red">Cancelled</span>`;
+                    const oItem = o.description || o.itemName || (o.orderItems && o.orderItems[0] && o.orderItems[0].description) || o.category || o.jobType || 'Order';
+                    const oTotal = parseFloat(o.grandTotal || o.estAmount || 0) || 0;
+                    const oAdv = Array.isArray(o.payments) && o.payments.length ? o.payments.reduce((x, p) => x + (parseFloat(p.amount) || 0), 0) : (parseFloat(o.advancePaid) || 0);
                     bOrders.innerHTML += `
                         <tr>
-                            <td>${new Date(o.orderDate).toLocaleDateString()}</td>
-                            <td>${o.category}</td>
-                            <td>₹${(o.estAmount||0).toLocaleString()}</td>
-                            <td class="text-green">₹${(o.advancePaid||0).toLocaleString()}</td>
+                            <td>${new Date(o.orderDate).toLocaleDateString('en-IN')}</td>
+                            <td>${oItem}</td>
+                            <td>₹${Math.round(oTotal).toLocaleString('en-IN')}</td>
+                            <td class="text-green">₹${Math.round(oAdv).toLocaleString('en-IN')}</td>
                             <td>${badge}</td>
                             <td style="text-align:center;"><a href="orders.html" class="btn-small"><i class="fas fa-arrow-right"></i> Manage</a></td>
                         </tr>
