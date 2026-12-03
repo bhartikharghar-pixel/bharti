@@ -264,7 +264,7 @@
         }
 
         let currentMetalFilter = 'ALL';
-        let rawPurchases = [];
+        let rawInventory = [];
         let rawSales = [];
         let defaultCategories = new Set(['Ring', 'Chain', 'Bangle', 'Necklace', 'Earring', 'Pendant', 'Mangalsutra', 'Payal', 'Bracelet', 'Coin', 'MIX', 'Other']);
         
@@ -273,7 +273,8 @@
             const today = new Date();
             document.getElementById('filterTo').valueAsDate = today;
             const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-            document.getElementById('filterFrom').value = firstDay.toISOString().split('T')[0];
+            document.getElementById('filterFrom').value = slLocalDay(firstDay);
+            document.getElementById('filterTo').value = slLocalDay(today);
 
             // Load Custom Categories from Settings if configured
             const savedGoldCats = await getSetting('gold_categories');
@@ -281,21 +282,23 @@
             if (savedGoldCats && Array.isArray(savedGoldCats)) savedGoldCats.forEach(c => defaultCategories.add(c));
             if (savedSilvCats && Array.isArray(savedSilvCats)) savedSilvCats.forEach(c => defaultCategories.add(c));
 
-            // Populate Category Selector Dropdown
-            const catSelect = document.getElementById('filterCategory');
-            defaultCategories.forEach(cat => {
-                catSelect.innerHTML += `<option value="${cat}">${cat}</option>`;
-            });
-
-            // Fetch Real Data from IndexedDB Core Tables
+            // Fetch Real Data
             try {
-                rawPurchases = await getAllItems('purchases') || [];
+                rawInventory = await getAllItems('inventory') || [];
                 rawSales = await getAllItems('sales') || [];
-                processAndRenderLedger();
             } catch (err) {
                 console.error("Error loading ledger data tables:", err);
                 showToast("Failed to fetch data records from core database.");
             }
+            rawInventory.forEach(i => { if (i && i.category) defaultCategories.add(i.category); });
+
+            // Populate Category Selector Dropdown
+            const catSelect = document.getElementById('filterCategory');
+            Array.from(defaultCategories).sort((a, b) => a.localeCompare(b)).forEach(cat => {
+                catSelect.innerHTML += `<option value="${cat}">${cat}</option>`;
+            });
+
+            processAndRenderLedger();
         };
 
         function setMetalFilter(metal) {
@@ -310,201 +313,114 @@
             processAndRenderLedger();
         }
 
-        // Helper to infer if category is Silver based on common naming or explicit labels
-        function isSilverCategory(category) {
-            const silvList = ['PAYAL', 'BRACELET', 'SILVER', 'UTENSILS', 'IDOL', 'MURTI', 'COIN'];
-            return silvList.some(keyword => category.toUpperCase().includes(keyword));
+        // ─── STOCK HISAB: har gehne ki aane ki tarikh aur jaane ki tarikh/haal se (Daybook Inventory Match jaisa) ───
+        function slLocalDay(v) {
+            if (!v) return '';
+            if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+            const s = String(v);
+            if (s.includes('T')) { const d = new Date(s); if (!isNaN(d)) return slLocalDay(d); }
+            return s.split('T')[0].split(' ')[0];
+        }
+        function slAddDay(day, n) { const [y, m, d] = day.split('-').map(Number); return slLocalDay(new Date(y, m - 1, d + n)); }
+        function slIsSilver(it) {
+            if (!it) return false;
+            const m = String(it.metal || it.metalType || '').toUpperCase();
+            if (m === 'SILVER') return true;
+            if (m === 'GOLD') return false;
+            const p = String(it.purity || '').toUpperCase(), b = String(it.barcode || '').toUpperCase(), c = String(it.category || '').toUpperCase();
+            const n = (String(it.name || '') + ' ' + String(it.subFolder || '') + ' ' + String(it.description || '')).toUpperCase();
+            if (b.includes('SIL') || b.includes('CHANDI')) return true;
+            if (n.includes('SILVER') || n.includes('CHANDI') || n.includes('SIL ') || n.includes('PAYAL') || n.includes('BICHHIYA') || n.includes('BARTAN')) return true;
+            if (c.includes('SILVER') || c.includes('CHANDI') || c.includes('PAYAL') || c.startsWith('S BOX') || c.startsWith('SBOX')) return true;
+            if (p.includes('SIL') || p.includes('92.5') || p.includes('99.9') || p.includes('CHANDI')) return true;
+            return false;
+        }
+        // Ek din ka hisab: category => opening / aaya / gaya / closing (pcs + net gram)
+        function slComputeDay(day, metalFilter, catFilter) {
+            const g = {};
+            const row = (k, sil) => (g[k] = g[k] || { cat: k, isSilver: sil, oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 });
+            const pass = it => {
+                const sil = slIsSilver(it);
+                if (metalFilter === 'GOLD' && sil) return false;
+                if (metalFilter === 'SILVER' && !sil) return false;
+                if (catFilter !== 'ALL' && (it.category || 'Other') !== catFilter) return false;
+                return true;
+            };
+            rawInventory.forEach(item => {
+                if (!item || item.status === 'cancelled' || !pass(item)) return;
+                const added = slLocalDay(item.addedDate);
+                if (added && added > day) return;
+                const act = slLocalDay(item.removeDate || item.soldDate || item.date || item.addedDate);
+                const gone = (item.status === 'sold' || item.status === 'removed' || item.status === 'extracted');
+                if (gone && act && act < day) return;
+                const pcs = parseInt(item.pieces) || 1;
+                const wt = parseFloat(item.netWt || item.grossWt || item.weight || 0) || 0;
+                const r = row(item.category || 'Other', slIsSilver(item));
+                if (added === day) { r.aQ += pcs; r.aW += wt; } else { r.oQ += pcs; r.oW += wt; }
+                if (gone && act === day && !(item.status === 'sold' && String(item.barcode || '').startsWith('LOOSE'))) { r.gQ += pcs; r.gW += wt; }
+                if (item.status === 'stock' || item.status === 'order_reserved' || (gone && act > day)) { r.cQ += pcs; r.cW += wt; }
+            });
+            // Loose maal jo bik gaya (loose ka wazan bikri par kam hota hai)
+            rawSales.forEach(sale => {
+                if (sale.status === 'cancelled') return;
+                const sd = slLocalDay(sale.date);
+                if (!sd || sd < day) return;
+                (sale.items || []).forEach(si => {
+                    if (!si.barcode || !String(si.barcode).startsWith('LOOSE') || !pass(si)) return;
+                    const k = si.category || 'Other';
+                    if (!g[k]) return;
+                    const q = parseInt(si.sellQty || si.sellPieces || si.qty || 1);
+                    let w = parseFloat(si.sellWt || si.saleWt || si.soldWt);
+                    if (isNaN(w) || w <= 0) w = parseFloat(si.netWt || si.weight || si.grossWt || 0) || 0;
+                    if (sd === day) { g[k].gQ += q; g[k].gW += w; g[k].oQ += q; g[k].oW += w; }
+                    else { g[k].oQ += q; g[k].oW += w; g[k].cQ += q; g[k].cW += w; }
+                });
+            });
+            return g;
         }
 
         function processAndRenderLedger() {
             const fromDateStr = document.getElementById('filterFrom').value;
             const toDateStr = document.getElementById('filterTo').value;
             const categoryFilter = document.getElementById('filterCategory').value;
+            if (!fromDateStr || !toDateStr || fromDateStr > toDateStr) { showToast("Please enter a valid date range."); return; }
 
-            if (!fromDateStr || !toDateStr) {
-                showToast("Please enter a valid date range.");
-                return;
-            }
-
-            // Step 1: Gather and sort all unique historic dates chronologically
-            let transactionDates = new Set();
-            rawPurchases.forEach(p => transactionDates.add(p.date.split('T')[0]));
-            rawSales.forEach(s => { if(s.status !== 'cancelled') transactionDates.add(s.date.split('T')[0]); });
-
-            // Ensure dates within filter range are captured even if no active transactions occurred
-            let dateCursor = new Date(fromDateStr);
-            const endDateObj = new Date(toDateStr);
-            while(dateCursor <= endDateObj) {
-                transactionDates.add(dateCursor.toISOString().split('T')[0]);
-                dateCursor.setDate(dateCursor.getDate() + 1);
-            }
-
-            let sortedDates = Array.from(transactionDates).sort();
-
-            // Step 2: Initialize full-scale historic running balances container for each unique Category
-            let runningStock = {};
-            defaultCategories.forEach(cat => {
-                runningStock[cat] = { pieces: 0, weight: 0 };
-            });
-            
-            // Dynamically register extra unseen categories if detected inside the dataset
-            rawPurchases.forEach(p => { if(p.category && !runningStock[p.category]) runningStock[p.category] = { pieces: 0, weight: 0 }; });
-            rawSales.forEach(s => {
-                if(s.status !== 'cancelled' && s.items) {
-                    s.items.forEach(i => { if(i.category && !runningStock[i.category]) runningStock[i.category] = { pieces: 0, weight: 0 }; });
-                }
-            });
-
-            const allCategoriesList = Object.keys(runningStock);
-            let completeLedgerHistory = [];
-
-            // Step 3: Run algorithm to compute Opening, Add, Less, and Closing day-by-day chronologically
-            sortedDates.forEach(date => {
-                let dailyData = {
-                    date: date,
-                    categories: {},
-                    total: { openingPcs: 0, openingWt: 0, addPcs: 0, addWt: 0, lessPcs: 0, lessWt: 0, closingPcs: 0, closingWt: 0 }
-                };
-
-                // Compute aggregated daily movements for this specific date
-                allCategoriesList.forEach(cat => {
-                    // Match metal toggle restrictions
-                    const isSilver = isSilverCategory(cat);
-                    if (currentMetalFilter === 'GOLD' && isSilver) return;
-                    if (currentMetalFilter === 'SILVER' && !isSilver) return;
-
-                    // Match category dropdown parameters
-                    if (categoryFilter !== 'ALL' && cat !== categoryFilter) return;
-
-                    let opPcs = runningStock[cat].pieces;
-                    let opWt = runningStock[cat].weight;
-
-                    // Calculate Add entries (From Purchases records)
-                    let addedPcs = 0;
-                    let addedWt = 0;
-                    rawPurchases.forEach(p => {
-                        if (p.date.split('T')[0] === date && p.category === cat) {
-                            addedPcs += parseInt(p.totalPieces) || 0;
-                            addedWt += parseFloat(p.totalWeight) || 0;
-                        }
-                    });
-
-                    // Calculate Less entries (From Sales records where status is active and item is not trade-in exchange old gold)
-                    let subPcs = 0;
-                    let subWt = 0;
-                    rawSales.forEach(s => {
-                        if (s.status !== 'cancelled' && s.date.split('T')[0] === date && s.items) {
-                            s.items.forEach(i => {
-                                if (i.category === cat && !i.isOldGold) {
-                                    subPcs += parseInt(i.sellQty) || 1;
-                                    subWt += parseFloat(i.grossWt || i.weight) || 0;
-                                }
-                            });
-                        }
-                    });
-
-                    let clPcs = opPcs + addedPcs - subPcs;
-                    let clWt = opWt + addedWt - subWt;
-
-                    // Update the global running state machine
-                    runningStock[cat].pieces = clPcs;
-                    runningStock[cat].weight = clWt;
-
-                    // Keep record only if there is a stock baseline or transaction occurrence
-                    if (opPcs !== 0 || opWt !== 0 || addedPcs !== 0 || addedWt !== 0 || subPcs !== 0 || subWt !== 0) {
-                        dailyData.categories[cat] = {
-                            openingPcs: opPcs, openingWt: opWt,
-                            addPcs: addedPcs, addWt: addedWt,
-                            lessPcs: subPcs, lessWt: subWt,
-                            closingPcs: clPcs, closingWt: clWt,
-                            isSilver: isSilver
-                        };
-
-                        // Accumulate date-level group totals
-                        dailyData.total.openingPcs += opPcs; dailyData.total.openingWt += opWt;
-                        dailyData.total.addPcs += addedPcs; dailyData.total.addWt += addedWt;
-                        dailyData.total.lessPcs += subPcs; dailyData.total.lessWt += subWt;
-                        dailyData.total.closingPcs += clPcs; dailyData.total.closingWt += clWt;
-                    }
-                });
-
-                if (Object.keys(dailyData.categories).length > 0) {
-                    completeLedgerHistory.push(dailyData);
-                }
-            });
-
-            // Step 4: Render the computed results to screen table filtered by the targeted date view
             const tbody = document.getElementById('ledgerBody');
-            tbody.innerHTML = '';
+            const days = [];
+            for (let d = fromDateStr; d <= toDateStr && days.length < 400; d = slAddDay(d, 1)) days.push(d);
 
-            let filteredHistory = completeLedgerHistory.filter(d => d.date >= fromDateStr && d.date <= toDateStr);
-
-            if (filteredHistory.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:30px; color:#888;">No active stock profiles found for this selection/period.</td></tr>';
-                updateSummaryDashboard(0, 0, 0, 0, 0, 0, 0, 0);
-                return;
-            }
-
-            // Global dashboard stats initialization parameters
-            let totalPeriodOpPcs = 0, totalPeriodOpWt = 0;
-            let totalPeriodAddPcs = 0, totalPeriodAddWt = 0;
-            let totalPeriodLessPcs = 0, totalPeriodLessWt = 0;
-            let totalPeriodClPcs = 0, totalPeriodClWt = 0;
-
-            filteredHistory.forEach(day => {
-                const formattedDisplayDate = new Date(day.date).toLocaleDateString('en-IN', {
-                    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+            let html = '';
+            let first = null, last = null, sumA = { q: 0, w: 0 }, sumG = { q: 0, w: 0 };
+            const qw = (q, w) => `${q} <span class="sub-text">${(w || 0).toFixed(3)} g</span>`;
+            days.forEach(day => {
+                const g = slComputeDay(day, currentMetalFilter, categoryFilter);
+                const rows = Object.values(g).filter(r => r.oQ || r.aQ || r.gQ || r.cQ).sort((a, b) => String(a.cat).localeCompare(String(b.cat)));
+                const T = rows.reduce((t, r) => { ['oQ','oW','aQ','aW','gQ','gW','cQ','cW'].forEach(k => t[k] += r[k]); return t; }, { oQ: 0, oW: 0, aQ: 0, aW: 0, gQ: 0, gW: 0, cQ: 0, cW: 0 });
+                if (!first) first = T;
+                last = T;
+                sumA.q += T.aQ; sumA.w += T.aW; sumG.q += T.gQ; sumG.w += T.gW;
+                const moved = rows.filter(r => r.aQ || r.gQ || Math.abs(r.aW) > 0.0005 || Math.abs(r.gW) > 0.0005);
+                if (moved.length === 0 && day !== fromDateStr && day !== toDateStr) return; // bina aane-jaane ke din chhod do
+                const fd = new Date(day + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+                html += `<tr class="date-group-header"><td colspan="6"><i class="fas fa-calendar-day"></i> ${fd}</td></tr>`;
+                (moved.length ? moved : []).forEach(r => {
+                    const badge = r.isSilver ? '<span class="badge b-silver">Silver</span>' : '<span class="badge b-gold">Gold</span>';
+                    html += `<tr><td class="text-bold">${r.cat}</td><td>${badge}</td>
+                        <td class="text-center text-bold">${qw(r.oQ, r.oW)}</td>
+                        <td class="text-center text-bold" style="color: var(--success-green);">${qw(r.aQ, r.aW)}</td>
+                        <td class="text-center text-bold" style="color: var(--active-red);">${qw(r.gQ, r.gW)}</td>
+                        <td class="text-center text-bold" style="color: var(--info-blue);">${qw(r.cQ, r.cW)}</td></tr>`;
                 });
-
-                // Inject Date Group Heading Row
-                tbody.innerHTML += `
-                    <tr class="date-group-header">
-                        <td colspan="6"><i class="fas fa-calendar-day"></i> ${formattedDisplayDate}</td>
-                    </tr>
-                `;
-
-                // Render each sub-category record for the date
-                Object.keys(day.categories).forEach(cat => {
-                    const info = day.categories[cat];
-                    const metalBadge = info.isSilver ? '<span class="badge b-silver">Silver</span>' : '<span class="badge b-gold">Gold</span>';
-
-                    tbody.innerHTML += `
-                        <tr>
-                            <td class="text-bold">${cat}</td>
-                            <td>${metalBadge}</td>
-                            <td class="text-center text-bold">${info.openingPcs} <span class="sub-text">${info.openingWt.toFixed(3)} g</span></td>
-                            <td class="text-center text-bold" style="color: var(--success-green);">${info.addPcs} <span class="sub-text">${info.addWt.toFixed(3)} g</span></td>
-                            <td class="text-center text-bold" style="color: var(--active-red);">${info.lessPcs} <span class="sub-text">${info.lessWt.toFixed(3)} g</span></td>
-                            <td class="text-center text-bold" style="color: var(--info-blue);">${info.closingPcs} <span class="sub-text">${info.closingWt.toFixed(3)} g</span></td>
-                        </tr>
-                    `;
-                });
-
-                // Inject the Date-wise Total Row Summary
-                tbody.innerHTML += `
-                    <tr class="total-row">
-                        <td colspan="2"><i class="fas fa-calculator"></i> DAILY TOTAL</td>
-                        <td class="text-center">${day.total.openingPcs} Pcs <span class="sub-text">${day.total.openingWt.toFixed(3)} g</span></td>
-                        <td class="text-center" style="color: var(--success-green);">${day.total.addPcs} Pcs <span class="sub-text">${day.total.addWt.toFixed(3)} g</span></td>
-                        <td class="text-center" style="color: var(--active-red);">${day.total.lessPcs} Pcs <span class="sub-text">${day.total.lessWt.toFixed(3)} g</span></td>
-                        <td class="text-center" style="color: var(--info-blue);">${day.total.closingPcs} Pcs <span class="sub-text">${day.total.closingWt.toFixed(3)} g</span></td>
-                    </tr>
-                `;
-
-                // Accumulate to find period stats summary values
-                totalPeriodAddPcs += day.total.addPcs; totalPeriodAddWt += day.total.addWt;
-                totalPeriodLessPcs += day.total.lessPcs; totalPeriodLessWt += day.total.lessWt;
+                if (!moved.length) html += `<tr><td colspan="6" style="text-align:center; color:#94a3b8;">Is din koi maal aaya-gaya nahi</td></tr>`;
+                html += `<tr class="total-row"><td colspan="2"><i class="fas fa-calculator"></i> DAILY TOTAL (sab category)</td>
+                    <td class="text-center">${T.oQ} Pcs <span class="sub-text">${T.oW.toFixed(3)} g</span></td>
+                    <td class="text-center" style="color: var(--success-green);">${T.aQ} Pcs <span class="sub-text">${T.aW.toFixed(3)} g</span></td>
+                    <td class="text-center" style="color: var(--active-red);">${T.gQ} Pcs <span class="sub-text">${T.gW.toFixed(3)} g</span></td>
+                    <td class="text-center" style="color: var(--info-blue);">${T.cQ} Pcs <span class="sub-text">${T.cW.toFixed(3)} g</span></td></tr>`;
             });
-
-            // Set dashboard counters using first and last records in filtered period
-            if(filteredHistory.length > 0) {
-                totalPeriodOpPcs = filteredHistory[0].total.openingPcs;
-                totalPeriodOpWt = filteredHistory[0].total.openingWt;
-                totalPeriodClPcs = filteredHistory[filteredHistory.length - 1].total.closingPcs;
-                totalPeriodClWt = filteredHistory[filteredHistory.length - 1].total.closingWt;
-            }
-
-            updateSummaryDashboard(totalPeriodOpPcs, totalPeriodOpWt, totalPeriodAddPcs, totalPeriodAddWt, totalPeriodLessPcs, totalPeriodLessWt, totalPeriodClPcs, totalPeriodClWt);
+            tbody.innerHTML = html || '<tr><td colspan="6" style="text-align:center; padding:30px; color:#888;">No active stock profiles found for this selection/period.</td></tr>';
+            if (first && last) updateSummaryDashboard(first.oQ, first.oW, sumA.q, sumA.w, sumG.q, sumG.w, last.cQ, last.cW);
+            else updateSummaryDashboard(0, 0, 0, 0, 0, 0, 0, 0);
         }
 
         function updateSummaryDashboard(opPcs, opWt, addPcs, addWt, lessPcs, lessWt, clPcs, clWt) {
