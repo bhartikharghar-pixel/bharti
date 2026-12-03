@@ -1865,7 +1865,8 @@
                     gold: (!isSil && !e.rateCut) ? s * fine : 0,
                     silver: (isSil && !e.rateCut) ? s * fine : 0,
                     cash: s * (cutAmt + cash),
-                    badge: 'b-old'
+                    badge: 'b-old',
+                    fx: (e.rateCut && fine > 0) ? [{ metal: isSil ? 'Silver' : 'Gold', wt: fine, rate: e.rate, side: s === 1 ? 'J' : 'N' }] : []
                 };
             });
         }
@@ -1974,6 +1975,7 @@
                     let rawCash = parseFloat(p.amount !== undefined ? p.amount : (p.cash || 0)) || 0;
                     let cashChange = rawCash * pmtMult;
                     let goldChange = 0, silverChange = 0;
+                    let fx = []; // bhav kata hua maal (sirf dikhane ke liye, balance me nahi)
 
                     if (p.isClearEntry || p.mode === 'Hisab Clear (Neel)') {
                         if (rawCash > 0) descParts.push(`Hisab Clear (Cash ₹${rawCash.toLocaleString()})`);
@@ -2018,6 +2020,7 @@
                             cashChange += (fVal * pmtMult);
                             let mathNote = grossWt !== actualFineWt ? ` (${parseFloat(grossWt).toFixed(3)}g × ${displayPurity} = ${actualFineWt.toFixed(3)}g Pure)` : '';
                             descParts.push(`Fixed ${metalName} ${actualFineWt.toFixed(3)}g @ ₹${p.rate}/g${mathNote}`);
+                            fx.push({ metal: metalName === 'Silver' ? 'Silver' : 'Gold', wt: actualFineWt, rate: p.rate, side: pmtMult === 1 ? 'J' : 'N' });
                         } else {
                             if (metalName === 'Silver') silverChange = actualFineWt * pmtMult;
                             else goldChange = actualFineWt * pmtMult;
@@ -2027,7 +2030,9 @@
                         }
                     }
                     let pSafeDate = getSafeDateISO(p.date);
-                    transactions.push({ date: pSafeDate, type: `Settlement (${p.paymentType})`, desc: descParts.join(' <hr style="margin:4px 0; border:0; border-top:1px dashed #cbd5e1;"> '), gold: goldChange, silver: silverChange, cash: cashChange, badge: 'b-pay' });
+                    let pType = `Settlement (${p.paymentType})`;
+                    if (fx.length) pType = `${fx[0].metal === 'Silver' ? 'Chandi' : 'Sona'} ${fx[0].side === 'J' ? 'Aayi' : 'Gayi'} + Bhav Kata`;
+                    transactions.push({ date: pSafeDate, type: pType, desc: descParts.join(' <hr style="margin:4px 0; border:0; border-top:1px dashed #cbd5e1;"> '), gold: goldChange, silver: silverChange, cash: cashChange, badge: 'b-pay', fx });
                 }
 
                 transactions.push(...buildOldEntryTxs(merchant));
@@ -2227,6 +2232,15 @@
                         tbody.appendChild(tr);
                     } else {
                         const chG = Math.abs(t.gold) >= 0.0005, chS = Math.abs(t.silver) >= 0.0005, chC = Math.abs(t.cash) >= 0.5;
+                        // Bhav kata hua maal: wazan par line (cross), niche "bhav kata"
+                        const fxCell = (metal, side, realVal) => {
+                            const items = (t.fx || []).filter(f => f.metal === metal && f.side === side && f.wt > 0);
+                            let html = realVal > 0 ? realVal.toFixed(3) : '';
+                            items.forEach(f => {
+                                html += `${html ? '<br>' : ''}<span style="opacity:0.6;"><s>${parseFloat(f.wt).toFixed(3)} g</s><br><small style="font-size:0.66rem; font-weight:700; white-space:nowrap;">bhav kata ₹${f.rate}/g</small></span>`;
+                            });
+                            return html || '-';
+                        };
                         tr.innerHTML = `
                             <td class="text-left" style="color:#64748b; font-size:0.8rem; white-space:nowrap;">${dateStr}</td>
                             <td class="text-left">
@@ -2234,11 +2248,11 @@
                                 <span class="badge ${t.badge}">${t.type}</span>
                             </td>
                             ${showGold ? `
-                            <td class="val-jama" style="${bdrL}">${gJ > 0 ? gJ.toFixed(3) : '-'}</td>
-                            <td class="val-nama">${gN > 0 ? gN.toFixed(3) : '-'}</td>` : ''}
+                            <td class="val-jama" style="${bdrL}">${fxCell('Gold', 'J', gJ)}</td>
+                            <td class="val-nama">${fxCell('Gold', 'N', gN)}</td>` : ''}
                             ${showSilver ? `
-                            <td class="val-jama" style="${bdrL}">${sJ > 0 ? sJ.toFixed(3) : '-'}</td>
-                            <td class="val-nama">${sN > 0 ? sN.toFixed(3) : '-'}</td>` : ''}
+                            <td class="val-jama" style="${bdrL}">${fxCell('Silver', 'J', sJ)}</td>
+                            <td class="val-nama">${fxCell('Silver', 'N', sN)}</td>` : ''}
                             <td class="val-jama" style="${bdrL}">${cJ > 0 ? '₹' + cJ.toLocaleString() : '-'}</td>
                             <td class="val-nama">${cN > 0 ? '₹' + cN.toLocaleString() : '-'}</td>
                             ${balCell(t.runGold, t.runSilver, t.runCash, chG, chS, chC)}
