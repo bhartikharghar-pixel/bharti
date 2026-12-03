@@ -1044,6 +1044,8 @@
     <!-- 🔥 MASTER MONEY IN & MONEY OUT BUTTONS -->
     <div id="lockedMismatchBanner" style="display:none; margin:8px 12px; padding:10px 14px; background:#fff3e0; border:2px solid #ef6c00; border-radius:8px; color:#bf360c; font-size:0.85rem; font-weight:600;"></div>
 
+    <div id="missedMilanBanner" style="display:none; margin:8px 12px; padding:10px 14px; background:#fffde7; border:2px solid #f9a825; border-radius:8px; color:#6d4c00; font-size:0.85rem; font-weight:600;"></div>
+
     <div id="masterActionBar" class="master-action-bar">
         <button type="button" class="btn-master btn-master-in" onclick="openUniversalModal('IN')">
             <i class="fas fa-arrow-down-left" style="font-size:1.4rem;"></i>
@@ -3470,6 +3472,44 @@
         }
     }
 
+    // Pichle 15 dino me jin dino entry hui par asli Cash Milan (rokad ginti) nahi hua - unki list
+    function jumpToMilanDate(d) {
+        document.getElementById('selectedDate').value = d;
+        updateDashboardAndLogs();
+    }
+
+    function showMissedMilanBanner(cFlows, viewDate) {
+        const box = document.getElementById('missedMilanBanner');
+        if (!box) return;
+        try {
+            const todayStr = getTodayLocalStr();
+            const fromStr = addDaysStr(todayStr, -15);
+            const days = new Set();
+            cFlows.forEach(c => {
+                const d = toLocalDateStr(c.date);
+                if (d && d >= fromStr && d < todayStr) days.add(d);
+            });
+
+            const missed = [];
+            Array.from(days).sort().forEach(d => {
+                const h = cashMilanHistory && cashMilanHistory[d];
+                const counted = h && h.isLocked === true && !h.autoLocked;
+                if (!counted) missed.push({ d, auto: !!(h && h.autoLocked && h.isLocked) });
+            });
+
+            if (missed.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
+            const chips = missed.map(m => {
+                const [y, mo, dd] = m.d.split('-');
+                return `<span onclick="jumpToMilanDate('${m.d}')" style="cursor:pointer; display:inline-block; margin:3px 4px 0 0; padding:3px 9px; background:#fff; border:1px solid #f9a825; border-radius:14px; font-weight:700;">${dd}/${mo}${m.auto ? ' 🔒auto' : ''}</span>`;
+            }).join('');
+            box.innerHTML = `⚠️ In dino ka <b>Cash Milan (rokad ginti) nahi hua</b> (pichle 15 din):<br>${chips}<br><span style="font-weight:400; font-size:0.78rem;">Date par dabayein to wo din khulega. "🔒auto" = tarikh badalne par system ne lock kiya, rokad gini nahi gayi. Milan ke liye din Unlock karke Day-End Cash Milan karein.</span>`;
+            box.style.display = 'block';
+        } catch (e) {
+            console.error('Missed milan banner failed:', e);
+            box.style.display = 'none';
+        }
+    }
+
     async function updateDashboardAndLogs() {
         try {
             let dateEl = document.getElementById('selectedDate');
@@ -3574,6 +3614,7 @@
 
             let cFlows = await safeGetAll('cashflow');
             checkLockedDayMismatch(cFlows);
+            showMissedMilanBanner(cFlows, today);
             let sales = await safeGetAll('sales');
             allSalesCache = sales;
             let purchases = await safeGetAll('purchases');
