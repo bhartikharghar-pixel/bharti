@@ -1068,6 +1068,8 @@
     <!-- 🔥 MASTER MONEY IN & MONEY OUT BUTTONS -->
     <div id="lockedMismatchBanner" style="display:none; margin:8px 12px; padding:10px 14px; background:#fff3e0; border:2px solid #ef6c00; border-radius:8px; color:#bf360c; font-size:0.85rem; font-weight:600;"></div>
 
+    <div id="bhavKataBanner" style="display:none; margin:8px 12px; padding:8px 14px; background:#eff6ff; border:2px solid #60a5fa; border-radius:8px; color:#1e3a8a; font-size:0.85rem; font-weight:600;"></div>
+
     <div id="missedMilanBanner" style="display:none; margin:8px 12px; padding:10px 14px; background:#fffde7; border:2px solid #f9a825; border-radius:8px; color:#6d4c00; font-size:0.85rem; font-weight:600;"></div>
 
     <div id="masterActionBar" class="master-action-bar">
@@ -1268,6 +1270,7 @@
         <span id="printDateHeading">ता. --/--/----</span>
     </div>
     <div id="printMilanLine" style="text-align:center; font-size:8pt; font-weight:800; margin:2px 0 4px;"></div>
+    <div id="printBhavKata" style="display:none; border:1px dashed #000; padding:1.5mm 3mm; margin:0 0 2mm; font-size:8pt;"></div>
 
     <div class="bk-two-col">
         <!-- LEFT COLUMN: JAMA (IN) + BANK SE GAYA + TOTAL JAMA -->
@@ -4494,6 +4497,7 @@
                 }
             });
 
+            let bhavKataList = []; // Jama/Nama me nahi - upar alag dibbe me
             purchases.filter(p => isSameDay(p.date, today)).forEach(p => {
                 logTimeRec = p;
                 let mName = getMerchName(p.merchantId);
@@ -4504,9 +4508,7 @@
                     const rcRate = rcFine > 0 ? Math.round(rcAmt / rcFine) : 0;
                     const toCash = parseNum(p.totalFineWeight) < 0 && parseNum(p.totalAmount) > 0 && p.cutMode !== 'cash_to_gold';
                     const what = p.cutMode === 'cash_to_gold' ? 'Paisa → Sona' : 'Sona → Paisa';
-                    pushLog(toCash || parseNum(p.totalAmount) > 0 ? 'Vyapari Aaya' : 'Vyapari Diya', 0, mName,
-                        `Bhav Kata (${what}): ${rcFine.toFixed(3)}g @ ₹${rcRate.toLocaleString('en-IN')}/g = ₹${rcAmt.toLocaleString('en-IN')} (naqad nahi)`,
-                        '', true, [], `₹${rcAmt.toLocaleString('en-IN')}`);
+                    bhavKataList.push({ name: mName, what, fine: rcFine, rate: rcRate, amt: rcAmt, time: getEntryTimeStr(p) });
                     return;
                 }
                 let gross = Math.abs(parseNum(p.totalAmount || p.grandTotal)); 
@@ -4571,6 +4573,15 @@
                 }
                 if(due > 0) pushLog('PurchaseDue', due, mName, 'Credit', '', true);
             });
+            {
+                const bkLines = bhavKataList.map(b => `${b.name}: ${b.fine.toFixed(3)} g × ₹${b.rate.toLocaleString('en-IN')}/g = ₹${b.amt.toLocaleString('en-IN')} <span style="font-weight:400;">(${b.what}${b.time ? ', ' + b.time : ''})</span>`);
+                const pb = document.getElementById('printBhavKata'), sb = document.getElementById('bhavKataBanner');
+                if (bkLines.length) {
+                    const head = '<b>भाव काटा (Bhav Kata)</b> — sirf vyapari khaate me, naqad nahi. Jama/Nama me <u>nahi</u> joda:';
+                    pb.innerHTML = head + '<br>' + bkLines.join('<br>'); pb.style.display = 'block';
+                    sb.innerHTML = '⚖️ ' + head + '<br>' + bkLines.join('<br>'); sb.style.display = 'block';
+                } else { pb.style.display = 'none'; pb.innerHTML = ''; sb.style.display = 'none'; sb.innerHTML = ''; }
+            }
 
             mPayments.forEach(mp => {
                 if (!isSameDay(mp.date, today)) return;
