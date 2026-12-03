@@ -709,7 +709,11 @@
         }
 
         // Jama / Nama ledger: Jama = money customer gave us, Nama = pending bills / money returned / due corrections
+        let ledgerShowAll = false, ledgerCustId = null;
+        function toggleLedgerHistory() { ledgerShowAll = !ledgerShowAll; if (selectedCustData) renderLedger(selectedCustData); }
+
         function renderLedger(k) {
+            if (String(ledgerCustId) !== String(k.id)) { ledgerCustId = k.id; ledgerShowAll = false; }
             const rows = [];
             (k.deposits || []).forEach(d => {
                 const amt = parseFloat(d.amount) || 0;
@@ -738,9 +742,28 @@
             }
 
             const f = n => '₹' + Math.abs(n).toLocaleString('en-IN');
+
+            // Jahan balance ₹0 ho gaya, uske upar ka hisab clear hai -> default me chhupa do
+            let cut = -1, chk = 0;
+            rows.forEach((r, i) => { chk += r.jama - r.nama; if (Math.abs(chk) < 0.5) cut = i; });
+            const hideCount = ledgerShowAll ? 0 : cut + 1;
+
             let run = 0, tJ = 0, tN = 0, html = '';
-            rows.forEach(r => {
-                run += r.jama - r.nama; tJ += r.jama; tN += r.nama;
+            if (cut >= 0) {
+                const clearedMsg = ledgerShowAll
+                    ? `Purane clear entries chhupayein`
+                    : `${hideCount} purani entries clear hain (₹0 ho chuka). Dikhayein`;
+                html += `<tr><td colspan="5" style="text-align:center; padding:8px;">
+                    <button onclick="toggleLedgerHistory()" style="background:none; border:1px solid #666; color:#ccc; border-radius:15px; padding:4px 12px; cursor:pointer; font-size:0.78rem;">
+                    <i class="fas ${ledgerShowAll ? 'fa-eye-slash' : 'fa-eye'}"></i> ${clearedMsg}</button></td></tr>`;
+            }
+            if (hideCount >= rows.length) {
+                html += `<tr><td colspan="5" style="text-align:center; color:#66bb6a; padding:12px;">Hisab clear hai — ₹0 baki. Nayi entry aane par yahan dikhegi.</td></tr>`;
+            }
+            rows.forEach((r, i) => {
+                run += r.jama - r.nama;
+                if (i < hideCount) return;
+                tJ += r.jama; tN += r.nama;
                 const ds = r._t ? new Date(r._t).toLocaleDateString('en-IN') : '-';
                 const runCls = run > 0.5 ? 'jn-jama' : (run < -0.5 ? 'jn-nama' : '');
                 const runTxt = run > 0.5 ? f(run) + ' Jama' : (run < -0.5 ? f(run) + ' Baki' : '₹0');
