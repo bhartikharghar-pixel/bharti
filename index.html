@@ -595,6 +595,20 @@
     <!-- ========================================================================= -->
     <!-- 🔥 UNIVERSAL MONEY IN / MONEY OUT SMART MODAL (WITH QUICK SALE + URD + SPLIT) -->
     <!-- ========================================================================= -->
+    <!-- 10 DIN SE BAKI UDHARI (roz pehli baar kholne par) -->
+    <div id="dueAlertModal" class="modal">
+        <div class="modal-content" style="max-width:640px; max-height:88vh; overflow-y:auto; background:#fff; border-radius:12px; padding:18px; position:relative;">
+            <button onclick="document.getElementById('dueAlertModal').style.display='none'" style="position:absolute; top:10px; right:14px; border:none; background:none; font-size:1.6rem; cursor:pointer; color:#64748b;">&times;</button>
+            <h3 style="margin:0 0 4px; color:#b91c1c;"><i class="fas fa-exclamation-circle"></i> Udhari 10 din me nahi aayi</h3>
+            <p style="margin:0 0 10px; font-size:0.8rem; color:#64748b;">Bill ke 10 din baad tak baki paisa nahi aaya. Due date = bill ki tarikh + 10 din.</p>
+            <div id="dueAlertList"></div>
+            <div style="display:flex; gap:8px; margin-top:12px;">
+                <a href="deposits.html" style="flex:1; text-align:center; background:#16a34a; color:#fff; padding:10px; border-radius:8px; font-weight:700; text-decoration:none;"><i class="fas fa-book"></i> Khata me Paisa Lein</a>
+                <button onclick="document.getElementById('dueAlertModal').style.display='none'" style="flex:1; background:#334155; color:#fff; border:none; padding:10px; border-radius:8px; font-weight:700; cursor:pointer;">Theek hai</button>
+            </div>
+        </div>
+    </div>
+
     <div id="universalModal" class="modal">
         <div class="modal-content" id="uniModalBox">
             <button class="close-btn" onclick="closeModal('universalModal')">&times;</button>
@@ -992,6 +1006,59 @@
             try { return (await getAllItems(storeName)) || []; } catch(e) { return []; }
         }
 
+        // --- UDHARI 10 DIN SE BAKI ---
+        const DUE_DAYS = 10;
+        async function getOverdueDues() {
+            const [sales, custs, deps] = await Promise.all([safeFetch('sales'), safeFetch('customers'), safeFetch('deposits')]);
+            const now = new Date(); now.setHours(0, 0, 0, 0);
+            const byCust = {};
+            sales.forEach(s => {
+                if (s.status === 'cancelled') return;
+                const due = getSafeNum(s.pendingAmount);
+                if (due < 1) return;
+                const d = new Date(s.date); if (isNaN(d)) return;
+                d.setHours(0, 0, 0, 0);
+                const dueDate = new Date(d); dueDate.setDate(dueDate.getDate() + DUE_DAYS);
+                const late = Math.floor((now - dueDate) / 86400000);
+                if (late < 1) return; // abhi 10 din pure nahi hue / aaj due hai
+                const k = String(s.customerId || 'x');
+                const c = custs.find(x => String(x.id) === k) || {};
+                if (!byCust[k]) byCust[k] = { name: c.name || s.customerName || 'Customer', mobile: c.mobile || '', due: 0, bills: [], maxLate: 0 };
+                byCust[k].due += due;
+                byCust[k].bills.push({ no: s.invoiceNo || String(s.id).slice(-5), due, dueDate, late });
+                byCust[k].maxLate = Math.max(byCust[k].maxLate, late);
+            });
+            // Deposits page jaisa: customer ka jama (advance) pehle baki se katega
+            const out = [];
+            Object.keys(byCust).forEach(k => {
+                let adv = 0;
+                deps.filter(d => String(d.customerId) === k).forEach(d => {
+                    const a = getSafeNum(d.amount);
+                    if (d.type === 'IN' || d.type === 'ADV_CORRECTION') adv += a;
+                    if (d.type === 'OUT') adv -= a;
+                    if (d.type === 'DUE_CORRECTION') adv -= a;
+                });
+                const x = byCust[k];
+                if (adv > 0) { x.jama = adv; x.due = x.due - adv; }
+                if (x.due >= 1) out.push(x);
+            });
+            return out.sort((a, b) => b.maxLate - a.maxLate);
+        }
+        async function showOverdueDues(list) {
+            const od = list || await getOverdueDues();
+            const f = d => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+            const tot = od.reduce((a, x) => a + x.due, 0);
+            document.getElementById('dueAlertList').innerHTML = od.length === 0 ? '<p style="text-align:center; color:#16a34a; font-weight:700;">Koi udhari 10 din se baki nahi ✓</p>' :
+                od.map(x => `<div style="border:1px solid #fecaca; background:#fff5f5; border-radius:8px; padding:8px 10px; margin-bottom:6px;">
+                    <div style="display:flex; justify-content:space-between; gap:8px; font-weight:800;">
+                        <span>${x.name}${x.mobile ? ` <small style="font-weight:500; color:#475569;">📞 ${x.mobile}</small>` : ''}</span>
+                        <span style="color:#b91c1c; white-space:nowrap;">₹${Math.round(x.due).toLocaleString('en-IN')}${x.jama ? `<small style="display:block; font-size:0.68rem; color:#15803d; font-weight:600;">(jama ₹${Math.round(x.jama).toLocaleString('en-IN')} kaat ke)</small>` : ''}</span>
+                    </div>
+                    <div style="font-size:0.75rem; color:#475569; margin-top:3px;">${x.bills.map(b => `Bill ${b.no}: ₹${Math.round(b.due).toLocaleString('en-IN')} (due ${f(b.dueDate)}, <b style="color:#b91c1c;">${b.late} din late</b>)`).join(' &nbsp;|&nbsp; ')}</div>
+                </div>`).join('') + `<div style="text-align:right; font-weight:800; margin-top:6px;">Kul baki: ₹${Math.round(tot).toLocaleString('en-IN')}</div>`;
+            document.getElementById('dueAlertModal').style.display = 'flex';
+        }
+
         // --- SMART ALERTS (ORDERS DUE TODAY & HIGH RISK LOANS) ---
         async function loadSmartAlerts() {
             try {
@@ -1039,6 +1106,20 @@
                         pills.push(`<a href="loans.html" class="alert-pill danger"><i class="fas fa-exclamation-triangle"></i> ${riskyCount} High-Risk Loan</a>`);
                     }
                 }
+
+                // Udhari: bill ke 10 din baad bhi baki
+                try {
+                    const od = await getOverdueDues();
+                    if (od.length > 0) {
+                        const tot = od.reduce((a, x) => a + x.due, 0);
+                        pills.push(`<a href="javascript:void(0)" onclick="showOverdueDues()" class="alert-pill danger"><i class="fas fa-hand-holding-usd"></i> ${od.length} customer ki udhari 10 din se baki (₹${Math.round(tot).toLocaleString('en-IN')})</a>`);
+                        let seen = null; try { seen = localStorage.getItem('bj_due_popup_day'); } catch (e) {}
+                        if (seen !== todayKey) {
+                            try { localStorage.setItem('bj_due_popup_day', todayKey); } catch (e) {}
+                            showOverdueDues(od);
+                        }
+                    }
+                } catch (e) { console.error('Overdue dues check failed:', e); }
 
                 if (pills.length > 0) {
                     strip.innerHTML = pills.join('');
