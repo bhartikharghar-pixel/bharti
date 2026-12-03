@@ -1129,12 +1129,15 @@
                     }
                 }
 
+                let keepBarcodes = []; // edit par purane tag (barcode) wahi rahein
                 if (editId) {
                     const safeToEdit = await checkInventoryStatus(document.getElementById('oldInvId').value);
                     if (!safeToEdit) {
                         btn.disabled = false;
                         return showToast("Cannot Edit: Item already Sold or locked.", "error");
                     }
+                    const oldP = findPurchaseById(editId);
+                    keepBarcodes = ((oldP && oldP.itemDetails) || []).map(i => i.barcode).filter(b => b && !String(b).toUpperCase().startsWith('LOOSE') && !String(b).toUpperCase().startsWith('BL'));
                     await deletePurchaseInternal(editId, true);
                 }
 
@@ -1193,7 +1196,7 @@
                         const stonePP = pieces === 1 ? totalStone : (parseFloat(stoneInputs[i]?.value) || 0);
                         if (grossPP <= 0) continue;
 
-                        const barcode = await generateCustomBarcode(isSilv ? ('S' + catPrefix) : catPrefix);
+                        const barcode = keepBarcodes[i] || await generateCustomBarcode(isSilv ? ('S' + catPrefix) : catPrefix);
                         const npp = Math.max(0, grossPP - stonePP);
                         const singleWastage = wastMode === 'pct' ? (npp * wastValInput / 100) : wastValPP;
                         const singleFine = (npp * effectivePurityFactor) + singleWastage;
@@ -1469,6 +1472,8 @@
         async function editPurchase(id) {
             const p = findPurchaseById(id);
             if (!p) return showToast("Record not found", "error");
+            if (specialPurchaseBlock(p, 'edit karne')) return;
+            if (await purchaseLockBlock(p, 'edit karne')) return;
 
             if (p.itemDetails && Array.isArray(p.itemDetails)) {
                 for (let i of p.itemDetails) {
@@ -1545,6 +1550,36 @@
                 });
             }
             calcTotals();
+        }
+
+        // Locked din (Day-End Cash Milan) ki purchase badalne/hatane se locked hisab bigadta hai
+        // Rate Cut aur Order (karigar) ki entries purchase nahi hain - yahan se edit/delete nahi
+        function specialPurchaseBlock(p, actionWord) {
+            if (p.type === 'Rate Cut (Settlement)') {
+                alert(`Ye "Rate Cut (Bhav Kata)" ki entry hai, khareedi nahi.\nIse Purchase page se ${actionWord} se vyapari ka khaata galat ho jayega.`);
+                return true;
+            }
+            if (String(p.category || '').startsWith('Jobwork Liability')) {
+                alert(`Ye Order ki karigar wali entry hai (Orders page se bani), khareedi nahi.\nIse Orders page se hi badlein.`);
+                return true;
+            }
+            return false;
+        }
+
+        async function purchaseLockBlock(p, actionWord) {
+            try {
+                const h = (await getSetting('cash_milan_history')) || {};
+                const locked = Object.keys(h).filter(k => h[k] && h[k].isLocked === true).sort();
+                if (!locked.length) return false;
+                const d = new Date(p.date);
+                const day = isNaN(d) ? String(p.date || '').slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                const last = locked[locked.length - 1];
+                if (day <= last) {
+                    alert(`🔒 Ye purchase ${day.split('-').reverse().join('/')} ki hai, aur ${last.split('-').reverse().join('/')} tak ka hisab LOCK ho chuka hai.\n\nIse ${actionWord} se locked din ka cash aur stock badal jayega.\nPehle Quick page par us din ko Unlock karein, phir ${actionWord}.`);
+                    return true;
+                }
+            } catch (e) { console.warn('lock check failed', e); }
+            return false;
         }
 
         // --- DELETE PURCHASE (SAFE DELTA REVERSAL) ---
@@ -1625,6 +1660,8 @@
                     }
                 }
             }
+            if (specialPurchaseBlock(p, 'delete karne')) return;
+            if (await purchaseLockBlock(p, 'delete karne')) return;
             if (!confirm("Delete this purchase? Stock & merchant balance will be reversed.")) return;
             await deletePurchaseInternal(id, false);
         }
