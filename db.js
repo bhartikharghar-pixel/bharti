@@ -119,8 +119,24 @@ async function _applyDayLockGuard(storeName, data) {
     }
 }
 
+// Naya customer: mobile pehle se kisi customer ka ho to rokna (purane customers ko nahi chhedte)
+function _normMobile(v) { return String(v || '').replace(/\D/g, '').slice(-10); }
+async function _checkDuplicateCustomerMobile(data) {
+    const mob = _normMobile(data.mobile);
+    if (!mob || /^0+$/.test(mob)) return; // khaali / 0000000000 (walk-in) par check nahi
+    const snap = await db.collection('customers').get();
+    const same = snap.docs.map(d => d.data()).filter(c => _normMobile(c.mobile) === mob);
+    if (same.length === 0) return;
+    const names = same.slice(0, 5).map(c => c.name || 'Customer').join(', ') + (same.length > 5 ? ` aur ${same.length - 5} aur` : '');
+    alert(`⚠️ Mobile ${data.mobile} pehle se in customer ka hai: ${names}\n\nIs number se naya customer nahi banega.\n• Agar ye wahi customer hai, to naya mat banaiye - search karke purana customer chuniye.\n• Alag insaan hai, to uska doosra mobile number daaliye.`);
+    throw new Error('Duplicate mobile: ' + data.mobile);
+}
+
 async function addItem(storeName, data) {
     if (!data) throw new Error("No data provided to addItem");
+    if (storeName === 'customers' && (data.id === undefined || data.id === null || data.id === '')) {
+        await _checkDuplicateCustomerMobile(data);
+    }
     await _applyDayLockGuard(storeName, data);
     
     // Safely check if data.id exists before calling toString()
