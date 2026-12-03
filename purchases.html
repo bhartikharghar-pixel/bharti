@@ -392,7 +392,7 @@
                     <div class="sec-label"><i class="fas fa-user-tag"></i> Supplier & Bill Info</div>
                     <div class="form-group">
                         <label>Merchant * <span style="float:right; color:var(--info-blue); cursor:pointer;" onclick="promptNewMerchant()">+ Add New</span></label>
-                        <select id="merchantSelect" onchange="displayMerchantBalance()"><option value="">Select Merchant</option></select>
+                        <select id="merchantSelect" onchange="displayMerchantBalance(); applyMerchantMetal()"><option value="">Select Merchant</option></select>
                         <div id="merchantBalanceDisplay" style="margin-top: 6px; font-size: 0.78rem; display: none; padding: 7px 10px; border-radius: 7px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; font-weight: 600;"></div>
                     </div>
                     <div class="grid-3">
@@ -754,7 +754,8 @@
             document.getElementById('applyGstCheck').checked = false;
             document.getElementById('purchaseGstPct').value = 3;
 
-            document.getElementById('itemMetal').value = currentMetalFilter === 'SILVER' ? 'Silver' : 'Gold';
+            applyMerchantMetal();
+            if ([...document.getElementById('itemMetal').options].some(o => o.value === (currentMetalFilter === 'SILVER' ? 'Silver' : 'Gold'))) document.getElementById('itemMetal').value = currentMetalFilter === 'SILVER' ? 'Silver' : 'Gold';
             populateCategoryDropdown();
             populatePurityDropdowns();
 
@@ -777,6 +778,19 @@
             toggleTypeUI();
             handlePurchaseCategoryChange();
             calcTotals();
+        }
+
+        // Vyapari sirf Gold / sirf Silver ka ho to Metal me wahi aaye (Both par dono)
+        function applyMerchantMetal(keepMetal) {
+            const sel = document.getElementById('itemMetal');
+            const m = findMerchantById(document.getElementById('merchantSelect').value);
+            const cat = m ? (m.category || 'Both') : 'Both';
+            const allowed = cat === 'Gold' ? ['Gold'] : (cat === 'Silver' ? ['Silver'] : ['Gold', 'Silver']);
+            if (keepMetal && !allowed.includes(keepMetal)) allowed.push(keepMetal); // purani entry edit ho rahi ho to uska metal rehne do
+            const cur = keepMetal || sel.value;
+            sel.innerHTML = allowed.map(x => `<option value="${x}">${x}</option>`).join('');
+            sel.value = allowed.includes(cur) ? cur : allowed[0];
+            populateCategoryDropdown(); populatePurityDropdowns(); autoFillRate(); handlePurchaseCategoryChange();
         }
 
         async function displayMerchantBalance() {
@@ -1063,6 +1077,11 @@
                 const merchObj = findMerchantById(mIdRaw);
                 if (!merchObj) { btn.disabled = false; return showToast("Select Merchant", "error"); }
                 const mId = merchObj.id;
+                const metalSel = document.getElementById('itemMetal').value;
+                if (!document.getElementById('editPurchaseId').value && ((merchObj.category === 'Gold' && metalSel !== 'Gold') || (merchObj.category === 'Silver' && metalSel !== 'Silver'))) {
+                    btn.disabled = false;
+                    return showToast(`${merchObj.name} sirf ${merchObj.category} ka vyapari hai. ${metalSel} ki purchase iske naam nahi ho sakti.`, "error");
+                }
 
                 const pieces = parseInt(document.getElementById('itemPieces').value) || 1;
                 const totalGross = parseFloat(document.getElementById('totalGrossWt').value) || 0;
@@ -1521,6 +1540,7 @@
             const invItem = p.itemDetails && p.itemDetails[0] ? p.itemDetails[0] : {};
             const puritySaved = invItem.purity || p.purity || '';
             const isSilv = p.metal === 'Silver' || checkIsSilver(puritySaved);
+            applyMerchantMetal(isSilv ? 'Silver' : 'Gold');
             document.getElementById('itemMetal').value = isSilv ? 'Silver' : 'Gold';
             populateCategoryDropdown();
             populatePurityDropdowns();
