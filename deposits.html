@@ -90,6 +90,20 @@
         .bill-list { margin-top: 15px; max-height: 250px; overflow-y: auto; padding-right: 5px; }
         .bill-item { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.05); padding: 10px; border-radius: 6px; border: 1px solid #444; margin-bottom: 8px; font-size: 0.9rem;}
         
+        /* Jama / Nama ledger */
+        .jn-wrap { margin-top: 15px; border: 1px solid #444; border-radius: 8px; overflow: hidden; }
+        .jn-scroll { max-height: 320px; overflow: auto; }
+        .jn-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        .jn-table th { position: sticky; top: 0; background: #2a2a2a; color: #ccc; text-align: left; padding: 8px; font-size: 0.75rem; text-transform: uppercase; z-index: 1; }
+        .jn-table td { padding: 8px; border-top: 1px solid #333; vertical-align: top; }
+        .jn-table .num { text-align: right; white-space: nowrap; font-weight: 600; }
+        .jn-jama { color: #66bb6a; }
+        .jn-nama { color: #ef5350; }
+        .jn-sub { color: #888; font-size: 0.72rem; font-weight: normal; }
+        .jn-total { background: #2a2a2a; padding: 10px 12px; border-top: 2px solid var(--accent-gold); }
+        .jn-total-row { display: flex; justify-content: space-between; font-size: 0.9rem; padding: 2px 0; }
+        .jn-final { font-size: 1.05rem; font-weight: 800; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #555; }
+
         .pay-chips { display: flex; gap: 8px; margin: 15px 0; }
         .pay-chip { background: rgba(255,255,255,0.1); padding: 8px 15px; border-radius: 20px; font-size: 0.9rem; cursor: pointer; border: 1px solid transparent; color: white; transition: 0.2s;}
         .pay-chip.active { border-color: var(--accent-gold); color: var(--accent-gold); background: rgba(197, 160, 89, 0.1); font-weight: bold;}
@@ -240,6 +254,20 @@
                     </div>
 
                     <div style="font-weight:600; font-size:1.1rem; border-bottom:1px solid #444; padding-bottom:10px; display:flex; justify-content:space-between;">
+                        <span><i class="fas fa-book"></i> Jama / Nama Khata</span>
+                        <span style="font-size:0.8rem; color:#aaa; font-weight:normal;">Jama = customer ne diya &nbsp;|&nbsp; Nama = bill / wapas diya</span>
+                    </div>
+                    <div class="jn-wrap">
+                        <div class="jn-scroll">
+                            <table class="jn-table">
+                                <thead><tr><th>Date</th><th>Detail</th><th class="num">Jama (+)</th><th class="num">Nama (−)</th><th class="num">Balance</th></tr></thead>
+                                <tbody id="kLedgerBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="jn-total" id="kLedgerTotal"></div>
+                    </div>
+
+                    <div style="font-weight:600; font-size:1.1rem; border-bottom:1px solid #444; padding-bottom:10px; margin-top:20px; display:flex; justify-content:space-between;">
                         <span><i class="fas fa-file-invoice"></i> Pending Bills (<span id="kBillCount">0</span>)</span>
                         <span style="font-size:0.8rem; color:#aaa; font-weight:normal;">Auto-adjusts oldest first (FIFO)</span>
                     </div>
@@ -532,6 +560,7 @@
                         totalDue: totalDue,
                         totalAdvance: totalAdvance,
                         netBalance: netBalance,
+                        deposits: custDeposits,
                         pendingBills: pendingBills.sort((a,b) => new Date(a.date) - new Date(b.date))
                     });
                 }
@@ -648,6 +677,8 @@
                 refundBtn.style.display = 'none';
             }
 
+            renderLedger(k);
+
             const bList = document.getElementById('kBillList');
             bList.innerHTML = '';
             
@@ -671,6 +702,67 @@
                     `;
                 });
             }
+        }
+
+        function escHtml(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        }
+
+        // Jama / Nama ledger: Jama = money customer gave us, Nama = pending bills / money returned / due corrections
+        function renderLedger(k) {
+            const rows = [];
+            (k.deposits || []).forEach(d => {
+                const amt = parseFloat(d.amount) || 0;
+                if (!amt) return;
+                const mode = d.mode ? ` (${escHtml(d.mode)})` : '';
+                if (d.type === 'IN') rows.push({ date: d.date, text: 'Advance Jama' + mode, note: d.note, jama: amt, nama: 0 });
+                else if (d.type === 'ADV_CORRECTION') rows.push({ date: d.date, text: 'Jama (Correction)', note: d.note, jama: amt, nama: 0 });
+                else if (d.type === 'OUT') rows.push({ date: d.date, text: 'Wapas Diya (Refund)' + mode, note: d.note, jama: 0, nama: amt });
+                else if (d.type === 'DUE_CORRECTION') rows.push({ date: d.date, text: 'Baki (Correction)', note: d.note, jama: 0, nama: amt });
+            });
+            (k.pendingBills || []).forEach(b => {
+                const pend = parseFloat(b.pendingAmount) || 0;
+                const bNo = b.invoiceNo || `INV-${String(b.id).slice(-4).toUpperCase()}`;
+                const tot = parseFloat(b.grandTotal) || 0;
+                rows.push({ date: b.date, text: 'Bill ' + escHtml(bNo), note: tot > pend ? `Bill ₹${tot.toLocaleString('en-IN')}, baki ₹${pend.toLocaleString('en-IN')}` : (b.isOldKhataEntry ? b.note : ''), jama: 0, nama: pend });
+            });
+            rows.forEach(r => { const t = new Date(r.date).getTime(); r._t = isNaN(t) ? 0 : t; });
+            rows.sort((a, b) => a._t - b._t);
+
+            const body = document.getElementById('kLedgerBody');
+            const totEl = document.getElementById('kLedgerTotal');
+            if (rows.length === 0) {
+                body.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#888; padding:15px;">Koi entry nahi hai.</td></tr>`;
+                totEl.innerHTML = '';
+                return;
+            }
+
+            const f = n => '₹' + Math.abs(n).toLocaleString('en-IN');
+            let run = 0, tJ = 0, tN = 0, html = '';
+            rows.forEach(r => {
+                run += r.jama - r.nama; tJ += r.jama; tN += r.nama;
+                const ds = r._t ? new Date(r._t).toLocaleDateString('en-IN') : '-';
+                const runCls = run > 0.5 ? 'jn-jama' : (run < -0.5 ? 'jn-nama' : '');
+                const runTxt = run > 0.5 ? f(run) + ' Jama' : (run < -0.5 ? f(run) + ' Baki' : '₹0');
+                html += `<tr>
+                    <td>${ds}</td>
+                    <td>${r.text}${r.note ? `<div class="jn-sub">${escHtml(r.note)}</div>` : ''}</td>
+                    <td class="num jn-jama">${r.jama ? f(r.jama) : ''}</td>
+                    <td class="num jn-nama">${r.nama ? f(r.nama) : ''}</td>
+                    <td class="num ${runCls}">${runTxt}</td>
+                </tr>`;
+            });
+            body.innerHTML = html;
+
+            const net = tJ - tN;
+            let finalTxt, finalCls;
+            if (net > 0.5) { finalTxt = `Customer ka ${f(net)} jama hai (hume dena hai)`; finalCls = 'jn-jama'; }
+            else if (net < -0.5) { finalTxt = `Customer se ${f(net)} lena hai`; finalCls = 'jn-nama'; }
+            else { finalTxt = 'Hisab barabar (₹0)'; finalCls = ''; }
+            totEl.innerHTML = `
+                <div class="jn-total-row"><span>Total Jama (+)</span><span class="jn-jama">${f(tJ)}</span></div>
+                <div class="jn-total-row"><span>Total Nama (−)</span><span class="jn-nama">${f(tN)}</span></div>
+                <div class="jn-total-row jn-final"><span>Net Lena-Dena</span><span class="${finalCls}">${finalTxt}</span></div>`;
         }
 
         function setPayMode(el, mode) {
