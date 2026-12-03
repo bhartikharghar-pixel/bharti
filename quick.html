@@ -4119,11 +4119,17 @@
                     let ogAmt = Math.abs(parseNum(o.oldGoldValue || o.oldGoldAmount || o.oldGoldAmt || 0));
                     let ogWt = checkIsSilver(o.oldGoldPurity) ? 0 : Math.abs(parseNum(o.oldGoldNet || 0));
                     // advancePaid me baad ke saare payment bhi jud jaate hain - order ke din sirf usi din ke payment gino
+                    // Sabse pakka: cashbook me is order ki usi din ki IN entries
                     let advCash;
-                    if (Array.isArray(o.payments) && o.payments.length > 0) {
-                        advCash = o.payments
-                            .filter(p => !p.date || isSameDay(p.date, oDate))
-                            .reduce((acc, p) => acc + Math.abs(parseNum(p.amount)), 0);
+                    const linkedCF = cFlows.filter(c => (c.type || 'OUT') === 'IN' && isSameDay(c.date, today) &&
+                        (String(c.orderId) === String(o.id) || String(c.note || '').includes(String(o.id))));
+                    const datedPays = Array.isArray(o.payments) ? o.payments.filter(p => p.date && isSameDay(p.date, oDate)) : [];
+                    if (linkedCF.length > 0) {
+                        advCash = linkedCF.reduce((acc, c) => acc + Math.abs(parseNum(c.amount)), 0);
+                    } else if (datedPays.length > 0) {
+                        advCash = datedPays.reduce((acc, p) => acc + Math.abs(parseNum(p.amount)), 0);
+                    } else if (Array.isArray(o.payments) && o.payments.length > 0) {
+                        advCash = 0; // payment hain par kisi par is din ki date nahi - baad (bill) ke payment hain
                     } else {
                         advCash = Math.abs(parseNum(o.advancePaid || o.advanceAmount || o.paidAmount || 0));
                     }
@@ -4145,7 +4151,7 @@
                     });
 
                     if (totalIn > 0) {
-                        let dayPays = Array.isArray(o.payments) ? o.payments.filter(p => !p.date || isSameDay(p.date, oDate)) : o.payments;
+                        let dayPays = Array.isArray(o.payments) ? o.payments.filter(p => p.date && isSameDay(p.date, oDate)) : o.payments;
                         let spl = getSplitStr(dayPays, matchedMode, advCash, totalIn);
                         pushLog('Order In', totalIn, `${cName} - ${itemN}`, 'Adv + OG', spl, true);
                     }
@@ -4208,6 +4214,11 @@
                 let isOrderBill = advance > 0 || String(s.jobType || s.orderType || '').toLowerCase().includes('order');
                 let cName = s.customerName || getCustName(s.customerId);
                 let currentUdhari = Math.abs(parseNum(s.pendingAmount));
+                // Bill ke baad ke dino me (khata se) aaya paisa us din ka hai, bill wale din ka nahi -> bill ke din wo udhari tha
+                let laterPaid = (s.payments || [])
+                    .filter(p => p.date && toLocalDateStr(p.date) > today)
+                    .reduce((acc, p) => acc + Math.abs(parseNum(p.amount)), 0);
+                currentUdhari += laterPaid;
                 
                 if (isOrderBill) {
                     let udhariPaidToday = 0;
@@ -4232,13 +4243,15 @@
                     let originalUdhari = currentUdhari + udhariPaidToday;
 
                     if (originalUdhari > 0) {
+                        // bill ka udhari wala hissa jama me bhi (maal diya), aur nama me udhari - dono barabar
+                        pushLog('Order In', originalUdhari, cName, 'Order Bill (Udhari)', '', true);
                         pushLog('SaleDueGiven', originalUdhari, cName, 'Order Udhari', '', false);
                     }
                     return; 
                 }
                 
                 let udhari = currentUdhari;
-                let paid = Math.abs(parseNum(s.paidAmount));
+                let paid = Math.max(0, Math.abs(parseNum(s.paidAmount)) - laterPaid);
                 let og = isOrderBill ? 0 : Math.abs(parseNum(s.oldGoldDeduction));
                 
                 cFlows.forEach(c => {
