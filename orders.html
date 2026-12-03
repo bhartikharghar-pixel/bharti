@@ -543,7 +543,7 @@
                     <div>
                         <h4 style="margin:0 0 5px 0; font-size:1.2rem;" id="vCustName"></h4>
                         <p style="margin:0 0 5px 0; font-size:0.9rem; color:#555;"><i class="fas fa-info-circle"></i> <span id="vDesc"></span></p>
-                        <p style="margin:0 0 10px 0; font-size:0.85rem; color:#1976d2; font-weight:600;"><i class="fas fa-calendar-alt"></i> Ordered On: <span id="vOrderDateDisplay"></span></p>
+                        <p style="margin:0 0 10px 0; font-size:0.85rem; color:#1976d2; font-weight:600;"><i class="fas fa-calendar-alt"></i> Ordered On: <span id="vOrderDateDisplay"></span><span id="vBilledWrap" style="display:none;">&nbsp;&nbsp;|&nbsp; Delivered On: <span id="vBilledDate"></span></span></p>
                     </div>
                     <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
                         <span id="vStatusBadge" class="badge"></span>
@@ -1261,7 +1261,9 @@
                         <div class="o-desc">${thumbHtml} <span>${displayCat} - ${displayDesc}</span></div>
                         <div class="o-meta">
                             <div><span>Order Date</span><strong style="color:var(--bill-blue);">${orderDateStr}</strong></div>
-                            <div><span>Due Date</span><strong style="${dateStyle}">${due.toLocaleDateString()}</strong></div>
+                            ${ ((o.status === 'billed' || o.status === 'delivered') && o.billedDate)
+                                ? `<div><span>Delivered On</span><strong style="color:#2e7d32;">${new Date(o.billedDate).toLocaleDateString()}</strong></div>`
+                                : `<div><span>Due Date</span><strong style="${dateStyle}">${due.toLocaleDateString()}</strong></div>` }
                             <div><span>Weight</span><strong>${displayWt}</strong></div>
                             <div><span>Advance Paid</span><strong style="color:#2e7d32;">₹${adv.toLocaleString()}</strong></div>
                         </div>
@@ -1811,6 +1813,39 @@
         }
 
         // ==================== VIEW MODAL ====================
+        // Payment date text. Payments taken at billing time used to be saved without a date,
+        // so fall back to the order's billed date, or a placeholder filled in from the linked sale.
+        function fmtPayDate(p, o, withTime) {
+            const raw = (p && p.date) ? p.date : (o && o.billedDate ? o.billedDate : null);
+            const dt = raw ? new Date(raw) : null;
+            if (!dt || isNaN(dt.getTime())) return '<span class="pd-missing">Date not recorded</span>';
+            return withTime
+                ? dt.toLocaleString('en-IN', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'})
+                : dt.toLocaleDateString('en-IN');
+        }
+
+        // Older billed orders have no billedDate: read it from the sale that was created for the order.
+        async function fillBilledDateFromSale(o) {
+            try {
+                const ids = [String(o.id)];
+                if (isFinite(Number(o.id))) ids.push(Number(o.id));
+                const snap = await db.collection('sales').where('orderId', 'in', ids).get();
+                if (snap.empty) return;
+                const sale = snap.docs[0].data();
+                const dt = sale && sale.date ? new Date(sale.date) : null;
+                if (!dt || isNaN(dt.getTime())) return;
+                o.billedDate = sale.date;
+                if (!activeJobData || String(activeJobData.id) !== String(o.id)) return;
+                document.querySelectorAll('#vPaymentHistoryList .pd-missing').forEach(el => {
+                    el.textContent = dt.toLocaleString('en-IN', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
+                    el.classList.remove('pd-missing');
+                });
+                setText('vBilledDate', dt.toLocaleDateString('en-IN'));
+                const bw = document.getElementById('vBilledWrap');
+                if (bw) bw.style.display = '';
+            } catch (e) { console.warn('Billed date lookup failed', e); }
+        }
+
         function openViewModal(id) {
             const o = allOrders.find(x => x.id == id);
             if(!o) return;
@@ -1842,6 +1877,14 @@
             if(o.orderItems && o.orderItems.length > 1) { displayCat = 'Multiple Items'; displayDesc = `${o.orderItems[0].category} + ${o.orderItems.length-1} more`; }
             setText('vDesc', `${displayCat} - ${displayDesc}`);
             setText('vOrderDateDisplay', o.orderDate ? new Date(o.orderDate).toLocaleDateString() : 'Unknown');
+            {
+                const bw = document.getElementById('vBilledWrap');
+                const isDone = (o.status === 'billed' || o.status === 'delivered');
+                if (bw) {
+                    if (isDone && o.billedDate) { setText('vBilledDate', new Date(o.billedDate).toLocaleDateString('en-IN')); bw.style.display = ''; }
+                    else { bw.style.display = 'none'; if (isDone) fillBilledDateFromSale(o); }
+                }
+            }
 
             const vPhotoInput = document.getElementById('vOrderPhotoInput');
             if (vPhotoInput) vPhotoInput.value = '';
@@ -1920,7 +1963,7 @@
             let paymentsHtml = '';
             if(o.payments && o.payments.length > 0) {
                 o.payments.forEach((p, idx) => {
-                    const pDate = new Date(p.date).toLocaleString('en-IN', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
+                    const pDate = fmtPayDate(p, o, true);
                     paymentsHtml += `<div style="display:flex; justify-content:space-between; font-size:0.85rem; border-bottom:1px dashed #a5d6a7; padding:6px 0; color:#333;">
                         <span><span style="color:#555; font-size:0.75rem;">${idx+1}.</span> ${pDate} <small>(${p.mode})</small></span>
                         <strong style="color:#2e7d32;">₹${parseFloat(p.amount).toLocaleString()}</strong>
@@ -2269,7 +2312,7 @@
             totalBase += fOther;
             const fGrand = totalBase + fGstAmt;
 
-            o.status = 'completed'; 
+            o.status = 'completed'; o.readyDate = new Date().toISOString();
             o.barcode = [...new Set(allBarcodes)].join(', '); 
             o.finalGross = totalGross; o.finalNet = totalNet; o.finalFineWt = totalFine;
             o.wastageVal = wastageVal; o.wastageMode = wastageMode;
@@ -2386,7 +2429,7 @@
             if(o.payments && o.payments.length > 0) {
                 advanceHtml += `<div style="font-weight:bold; color:#2e7d32; margin-bottom:5px;">Advance History:</div>`;
                 o.payments.forEach((p) => {
-                    advanceHtml += `<div style="display:flex; justify-content:space-between; color:#555; padding:2px 0;"><span>${new Date(p.date).toLocaleDateString('en-IN')} (${p.mode})</span><strong>₹${parseFloat(p.amount).toLocaleString()}</strong></div>`;
+                    advanceHtml += `<div style="display:flex; justify-content:space-between; color:#555; padding:2px 0;"><span>${fmtPayDate(p, o, false)} (${p.mode})</span><strong>₹${parseFloat(p.amount).toLocaleString()}</strong></div>`;
                 });
             } else { advanceHtml = `<div style="color:#888;">No advance payments found.</div>`; }
             document.getElementById('billAdvanceHistoryList').innerHTML = advanceHtml;
@@ -2731,7 +2774,7 @@
             const amt = parseFloat(document.getElementById('billPayAmt').value);
             const mode = document.getElementById('billPayMode').value;
             if(!amt || amt <= 0) return showToast("Enter a valid payment amount", "error");
-            billingPayments.push({ mode: mode, amount: amt });
+            billingPayments.push({ mode: mode, amount: amt, date: new Date().toISOString(), stage: 'billing' });
             document.getElementById('billPayAmt').value = '';
             renderBillPayments();
         }
@@ -2915,7 +2958,7 @@
                 }
             }
 
-            o.status = 'billed'; o.customerId = finalCustId;
+            o.status = 'billed'; o.billedDate = new Date().toISOString(); o.customerId = finalCustId;
             if(!o.payments) o.payments = []; o.payments.push(...billingPayments);
             await updateItem('orders', o);
 
