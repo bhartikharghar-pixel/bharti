@@ -861,6 +861,27 @@
                 <select id="uniExpCatSelect"></select>
             </div>
 
+            <!-- G. GIRVI (Loan) - yahan se banega to Loans page par bhi banega -->
+            <div id="secGirvi" style="display:none; background:#fff7ed; border:1px solid #fdba74; border-radius:8px; padding:10px 12px; margin-bottom:13px;">
+                <div id="girviNewBox">
+                    <div style="display:grid; grid-template-columns:2fr 1fr 1fr; gap:8px;">
+                        <div><label style="font-size:0.78rem;">Gehna *</label><input type="text" id="girviDesc" placeholder="jaise Ring, Chain"></div>
+                        <div><label style="font-size:0.78rem;">Wazan (g)</label><input type="number" step="0.001" id="girviWt"></div>
+                        <div><label style="font-size:0.78rem;">Purity</label><select id="girviPurity"><option value="22">22 K</option><option value="18">18 K</option><option value="24">24 K</option></select></div>
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px;">
+                        <div><label style="font-size:0.78rem;">Byaaj % (mahina)</label><input type="number" step="0.1" id="girviRate" value="2.0"></div>
+                        <div><label style="font-size:0.78rem;">Kitne mahine</label><input type="number" id="girviMonths" value="6"></div>
+                    </div>
+                    <div style="font-size:0.75rem; color:#9a3412; margin-top:6px;">Ye loan Girvi (Loans) page par bhi ban jayega. Photo wahan jaake laga sakte hain.</div>
+                </div>
+                <div id="girviTopBox" style="display:none;">
+                    <label style="font-size:0.78rem;">Kis loan me paisa dena hai? *</label>
+                    <select id="girviLoanSel"><option value="">-- Pehle customer chunein --</option></select>
+                    <div style="font-size:0.75rem; color:#9a3412; margin-top:6px;">Ye paisa us loan me Top-Up judega (Loans page par bhi), uska byaaj alag lagega.</div>
+                </div>
+            </div>
+
             <!-- F. CONTRA / BANK INFO BANNER -->
             <div id="secContraInfo" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:9px 10px; border-radius:8px; font-size:0.78rem; font-weight:600; margin-bottom:12px;">
                 <i class="fas fa-exchange-alt"></i> <span id="contraInfoText">Cash & Bank balance dono automatic adjust ho jayenge.</span>
@@ -935,6 +956,8 @@
             { id: 'employee_out', icon: 'fa-user-tie', label: 'Employee / Salary' },
             { id: 'customer_out', icon: 'fa-hand-holding-usd', label: 'Customer Udhari / Out' },
             { id: 'bank_deposit', icon: 'fa-piggy-bank', label: 'Bank Me Jama Kiya' },
+        { id: 'girvi_new', icon: 'fa-ring', label: 'Naya Girvi (Loan)' },
+        { id: 'girvi_topup', icon: 'fa-plus-circle', label: 'Girvi par Extra Paisa' },
         { id: 'others_out', icon: 'fa-pen', label: 'Others (Narration)' }
         ];
 
@@ -1765,6 +1788,7 @@
             document.getElementById('secEmployee').style.display = 'none';
             document.getElementById('secExpenseCat').style.display = 'none';
             document.getElementById('secContraInfo').style.display = 'none';
+            document.getElementById('secGirvi').style.display = 'none';
 
             const topGrid = document.getElementById('uniTopAmtGrid');
             const modeGroup = document.getElementById('uniModeGroup');
@@ -1818,7 +1842,15 @@
                 document.getElementById('secContraInfo').style.display = 'block';
                 document.getElementById('contraInfoText').innerText = 'Bank से पैसे कटेंगे (OUT) और गल्ले (Cash) में जुड़ेंगे (IN)।';
             } 
-            else if (reasonId === 'bank_deposit') {
+            else if (reasonId === 'girvi_new' || reasonId === 'girvi_topup') {
+            document.getElementById('secCustomer').style.display = 'block';
+            document.getElementById('lblCustSearch').innerText = reasonId === 'girvi_new' ? 'Customer chunein (Girvi kiska) *' : 'Customer chunein (jiska loan chal raha hai) *';
+            document.getElementById('secGirvi').style.display = 'block';
+            document.getElementById('girviNewBox').style.display = reasonId === 'girvi_new' ? 'block' : 'none';
+            document.getElementById('girviTopBox').style.display = reasonId === 'girvi_topup' ? 'block' : 'none';
+            if (reasonId === 'girvi_topup') onGirviCustChange();
+        }
+        else if (reasonId === 'bank_deposit') {
                 document.getElementById('secContraInfo').style.display = 'block';
                 document.getElementById('contraInfoText').innerText = 'गल्ले (Cash) से पैसे कटेंगे (OUT) और Bank में जुड़ेंगे (IN)।';
             }
@@ -1856,6 +1888,7 @@
                         const chip = document.getElementById('uniCustChip');
                         chip.style.display = 'flex';
                         document.getElementById('uniCustChipText').innerHTML = `<i class="fas fa-user"></i> ${c.name} (${c.mobile || ''}) ${totalDue > 0 ? ' • Pending: ₹'+totalDue : ''}`;
+                    if (document.getElementById('uniReason').value === 'girvi_topup') onGirviCustChange();
                         if (totalDue > 0 && !document.getElementById('uniAmt').value && document.getElementById('uniReason').value === 'customer_in') {
                             document.getElementById('uniAmt').value = totalDue;
                         }
@@ -1865,7 +1898,76 @@
             }
         }
 
-        function clearUniCustomer() {
+            // ─── GIRVI (Quick se Loan) ───
+    let girviLoansCache = [];
+    async function onGirviCustChange() {
+        const sel = document.getElementById('girviLoanSel');
+        const cId = document.getElementById('uniCustId').value;
+        if (!cId) { sel.innerHTML = '<option value="">-- Pehle customer chunein --</option>'; return; }
+        girviLoansCache = await safeFetch('loans');
+        const my = girviLoansCache.filter(l => String(l.customerId) === String(cId) && l.status === 'active');
+        if (my.length === 0) { sel.innerHTML = '<option value="">Is customer ka koi chalu loan nahi</option>'; return; }
+        sel.innerHTML = my.map(l => {
+            let prin = (l.ledger && l.ledger.length) ? getSafeNum(l.ledger[l.ledger.length - 1].closingPrincipal) : getSafeNum(l.amount);
+            (l.topUps || []).forEach(t => prin += Math.max(0, getSafeNum(t.amount) - getSafeNum(t.paidPrincipal)));
+            return `<option value="${l.id}">Loan #${l.loanNo || l.id} — ${l.description || 'Gehna'} ${getSafeNum(l.weight) ? getSafeNum(l.weight) + 'g' : ''} — Baki ₹${Math.round(prin).toLocaleString('en-IN')}</option>`;
+        }).join('');
+    }
+    async function saveGirviFromQuick(reason, amount, mode, dateIso, rawNote) {
+        const cId = document.getElementById('uniCustId').value;
+        const cust = customersCache.find(c => String(c.id) === String(cId));
+        if (!cust) { showToast('Pehle list se Customer chunein (naya customer Girvi page se banayein)', 'error'); return false; }
+        const loanMode = (mode !== 'Cash') ? 'Bank' : 'Cash';
+        if (reason === 'girvi_new') {
+            const rate = parseFloat(document.getElementById('girviRate').value);
+            const months = parseInt(document.getElementById('girviMonths').value) || 6;
+            const desc = document.getElementById('girviDesc').value.trim();
+            if (!desc) { showToast('Gehne ka naam daalein', 'error'); return false; }
+            if (isNaN(rate) || rate < 0) { showToast('Byaaj % daalein', 'error'); return false; }
+            const loans = await safeFetch('loans');
+            const nextNo = (loans.length ? Math.max(...loans.map(x => x.loanNo || 0)) : 0) + 1;
+            const start = new Date(dateIso);
+            const due = new Date(start); due.setMonth(due.getMonth() + months);
+            const monthStr = start.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+            const loan = {
+                loanNo: nextNo, customerId: cust.id, custName: cust.name, custMobile: cust.mobile || '',
+                description: desc, weight: parseFloat(document.getElementById('girviWt').value) || 0,
+                purity: document.getElementById('girviPurity').value, itemPhoto: '', photo: '',
+                amount: amount, ratePercent: rate, durationVal: months, durationUnit: 'Months',
+                date: start.toISOString(), dueDate: due.toISOString(), status: 'active',
+                ledger: [{ month: monthStr, openPrincipal: amount, interestCharged: Math.round(amount * rate / 100), paidInterest: 0, paidPrincipal: 0, closingPrincipal: amount, status: 'active' }],
+                topUps: [], payments: [], createdFrom: 'quick'
+            };
+            await addItem('loans', loan);
+            await addItem('cashflow', {
+                date: loan.date, type: 'OUT', mode: loanMode, category: 'New Gold Loan', amount: amount,
+                note: `Principal disbursed (${loanMode}) for Loan #${nextNo} (${cust.name})${rawNote ? ' - ' + rawNote : ''}`, customerId: cust.id
+            });
+            showToast(`✅ Loan #${nextNo} ban gaya (${cust.name}) - Girvi page par bhi dikhega`, 'success');
+            return true;
+        }
+        // Top-Up
+        const lId = document.getElementById('girviLoanSel').value;
+        if (!lId) { showToast('Loan chunein', 'error'); return false; }
+        const l = await getItem('loans', lId);
+        if (!l) { showToast('Loan nahi mila', 'error'); return false; }
+        const d = new Date(dateIso);
+        if (!l.topUps) l.topUps = [];
+        l.topUps.push({
+            date: d.toISOString(), amount: amount, paidPrincipal: 0, mode: mode,
+            ledger: [{ month: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }), interestCharged: Math.round(amount * getSafeNum(l.ratePercent) / 100), paidInterest: 0 }]
+        });
+        // Pehle cashbook (din-lock ki chetavani yahin aati hai), phir loan
+        await addItem('cashflow', {
+            date: d.toISOString(), type: 'OUT', mode: mode, category: 'Loan Top-Up', amount: amount,
+            note: `Extra money given for Loan #${l.loanNo || lId}${rawNote ? ' - ' + rawNote : ''}`, customerId: l.customerId
+        });
+        await updateItem('loans', l);
+        showToast(`✅ Loan #${l.loanNo || lId} me ₹${amount.toLocaleString('en-IN')} jud gaye`, 'success');
+        return true;
+    }
+
+    function clearUniCustomer() {
             document.getElementById('uniCustId').value = '';
             document.getElementById('uniCustSaleId').value = '';
             document.getElementById('uniCustSearch').value = '';
@@ -2187,7 +2289,14 @@
                     return;
                 }
 
-                if (reason === 'customer_out') {
+                            if (reason === 'girvi_new' || reason === 'girvi_topup') {
+                const ok = await saveGirviFromQuick(reason, amount, mode, dateIso, rawNote);
+                btn.innerHTML = oldHtml; btn.disabled = false;
+                if (ok) { closeModal('universalModal'); await loadPassbookData(); }
+                return;
+            }
+
+            if (reason === 'customer_out') {
                     let cId = document.getElementById('uniCustId').value;
                     let cSearchStr = document.getElementById('uniCustSearch').value.trim();
 
