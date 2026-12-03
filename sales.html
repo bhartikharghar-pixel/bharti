@@ -545,6 +545,26 @@
         </div>
     </div>
 
+    <!-- SIRF BAKI PAISA LENA (bill edit kiye bina) -->
+    <div id="dueModal" class="modal">
+        <div class="modal-content" style="max-width:420px;">
+            <button class="close-btn" onclick="closeModal('dueModal')">&times;</button>
+            <h3 style="margin-top:0; color:#15803d;"><i class="fas fa-hand-holding-usd"></i> Baki Paisa Lein</h3>
+            <input type="hidden" id="dueSaleId">
+            <div id="dueInfo" style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:10px; font-size:0.9rem; margin-bottom:12px;"></div>
+            <label style="font-weight:700; font-size:0.85rem;">Kitna aaya (₹)</label>
+            <input type="number" id="dueAmt" style="width:100%; padding:10px; font-size:1.3rem; font-weight:800; border:2px solid #16a34a; border-radius:8px; box-sizing:border-box; margin:4px 0 10px;">
+            <div style="display:flex; gap:8px;">
+                <div style="flex:1;"><label style="font-weight:700; font-size:0.85rem;">Mode</label>
+                    <select id="dueMode" style="width:100%; padding:8px; border-radius:6px;"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option></select></div>
+                <div style="flex:1;"><label style="font-weight:700; font-size:0.85rem;">Date</label>
+                    <input type="date" id="dueDate" style="width:100%; padding:7px; border-radius:6px; box-sizing:border-box;"></div>
+            </div>
+            <button id="btnSaveDue" onclick="saveDuePayment()" style="width:100%; margin-top:14px; padding:12px; background:#16a34a; color:#fff; border:none; border-radius:8px; font-weight:800; font-size:1rem; cursor:pointer;"><i class="fas fa-check-circle"></i> Paisa Jama Karein</button>
+            <p style="font-size:0.75rem; color:#64748b; text-align:center; margin:8px 0 0;">Bill ke items nahi badlenge. Sirf baki kam hoga aur Cashbook me "Purani Udhari Jama" judegi.</p>
+        </div>
+    </div>
+
     <div id="cancelModal" class="modal">
         <div class="modal-content">
             <button class="close-btn" onclick="closeModal('cancelModal')">&times;</button>
@@ -1833,6 +1853,62 @@
             }
         }
 
+        // ─── SIRF BAKI PAISA LENA ───
+        function openDueModal(id) {
+            const sale = allSalesData.find(s => String(s.id) === String(id));
+            if (!sale) return;
+            const due = parseFloat(sale.pendingAmount) || 0;
+            const cName = ((window.__histCusts || []).find(c => String(c.id) === String(sale.customerId)) || {}).name || sale.customerName || '';
+            document.getElementById('dueSaleId').value = sale.id;
+            document.getElementById('dueInfo').innerHTML = `Bill <b>${sale.invoiceNo || sale.id}</b>${cName ? ' — ' + cName : ''}<br>Bill: ₹${(parseFloat(sale.grandTotal) || 0).toLocaleString('en-IN')} &nbsp;|&nbsp; Jama: ₹${(parseFloat(sale.paidAmount) || 0).toLocaleString('en-IN')} &nbsp;|&nbsp; <b style="color:#b91c1c;">Baki: ₹${due.toLocaleString('en-IN')}</b>`;
+            document.getElementById('dueAmt').value = due;
+            document.getElementById('dueMode').value = 'Cash';
+            const t = new Date();
+            document.getElementById('dueDate').value = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+            openModal('dueModal');
+            setTimeout(() => document.getElementById('dueAmt').select(), 100);
+        }
+        async function saveDuePayment() {
+            const id = document.getElementById('dueSaleId').value;
+            const sale = await getItem('sales', id);
+            if (!sale) return alert('Bill nahi mila.');
+            const due = parseFloat(sale.pendingAmount) || 0;
+            const amt = parseFloat(document.getElementById('dueAmt').value) || 0;
+            if (amt <= 0) return alert('Raqam daalein.');
+            if (amt > due + 0.5) return alert(`Baki sirf ₹${due.toLocaleString('en-IN')} hai. Isse zyada nahi le sakte.`);
+            const mode = document.getElementById('dueMode').value;
+            const dStr = document.getElementById('dueDate').value;
+            const t = new Date();
+            const todayStr = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+            const dateIso = (!dStr || dStr === todayStr) ? t.toISOString() : new Date(`${dStr}T${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:00`).toISOString();
+            const btn = document.getElementById('btnSaveDue');
+            btn.disabled = true;
+            try {
+                const cust = await getItem('customers', sale.customerId);
+                const cName = (cust && cust.name) || sale.customerName || 'Customer';
+                const inv = sale.invoiceNo || sale.id;
+                // Pehle cashbook (yahan din-lock ki chetavani aa sakti hai), phir bill
+                await addItem('cashflow', {
+                    date: dateIso, type: 'IN', mode: mode, category: 'Purani Udhari Jama', amount: amt,
+                    customerId: sale.customerId, customerName: cName, partyName: cName, saleId: sale.id,
+                    note: `Purani Udhari Jama from ${cName} (Bill #${inv})`, isManual: true
+                });
+                sale.pendingAmount = Math.max(0, Math.round((due - amt) * 100) / 100);
+                sale.paidAmount = (parseFloat(sale.paidAmount) || 0) + amt;
+                if (!Array.isArray(sale.payments)) sale.payments = [];
+                sale.payments.push({ mode: mode, amount: amt, date: dateIso, note: 'Due Payment' });
+                await updateItem('sales', sale);
+                closeModal('dueModal');
+                alert(`✅ ₹${amt.toLocaleString('en-IN')} jama ho gaye. Bill ${inv} ka baki ab ₹${sale.pendingAmount.toLocaleString('en-IN')} hai.`);
+                await loadHistory();
+            } catch (e) {
+                console.error('Due payment error:', e);
+                if (!String(e.message || '').includes('lock')) alert('Paisa jama nahi hua. Internet check karke dobara try karein.');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
         async function editSale(id) {
             if(!confirm("Edit this bill? This will load the items back into the cart. Add your new payment and click Update.")) return;
             
@@ -1954,7 +2030,7 @@
         async function filterHistory() {
             const term = document.getElementById('histSearch').value.toLowerCase();
             const status = document.getElementById('histStatusFilter').value;
-            const custs = await getAllItems('customers');
+            const custs = await getAllItems('customers'); window.__histCusts = custs;
 
             let filtered = allSalesData.filter(s => {
                 const c = custs.find(x => String(x.id) === String(s.customerId));
@@ -1974,7 +2050,7 @@
         }
 
        async function renderHistory(list) {
-            const custs = await getAllItems('customers');
+            const custs = await getAllItems('customers'); window.__histCusts = custs;
             const div = document.getElementById('histList');
             div.innerHTML = '';
             
@@ -2003,7 +2079,7 @@
                 const paidHtml = `<div style="font-size:0.85rem; color:#2e7d32;">Paid: ₹${s.paidAmount.toLocaleString()}</div>`;
                 const dueHtml = s.pendingAmount > 0 ? `<div style="font-size:0.85rem; color:#c62828; font-weight:bold;">Due: ₹${s.pendingAmount.toLocaleString()}</div>` : '';
                 
-                const payDueBtn = s.pendingAmount > 0 && !isCancelled ? `<button style="flex:1; padding:8px; border-radius:6px; border:none; background:var(--accent-gold); color:#000; font-weight:bold; cursor:pointer;" onclick="editSale('${s.id}')"><i class="fas fa-hand-holding-usd"></i> Receive Due</button>` : '';
+                const payDueBtn = s.pendingAmount > 0 && !isCancelled ? `<button style="flex:1; padding:8px; border-radius:6px; border:none; background:var(--accent-gold); color:#000; font-weight:bold; cursor:pointer;" onclick="openDueModal('${s.id}')"><i class="fas fa-hand-holding-usd"></i> Receive Due</button>` : '';
 
                 let itemsSoldHtml = '';
                 if (s.items && s.items.length > 0) {
