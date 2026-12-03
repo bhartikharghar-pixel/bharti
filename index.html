@@ -509,6 +509,25 @@
 
         <!-- 3. WIDGETS ROW: REMINDERS, PENDING UDHARI & KARIGAR REPAIR -->
         <div class="widgets-grid">
+
+            <!-- MAHINE KA KHARCHA (category ke hisab se) -->
+            <div class="side-card">
+                <div class="side-header" style="display:flex; justify-content:space-between; align-items:center;">
+                    <span><i class="fas fa-receipt" style="color:#dc2626;"></i> Mahine ka Kharcha</span>
+                    <span style="display:flex; align-items:center; gap:4px; font-size:0.8rem;">
+                        <button onclick="changeExpMonth(-1)" style="border:1px solid #cbd5e1; background:#fff; border-radius:5px; cursor:pointer; padding:1px 7px;">◀</button>
+                        <b id="expMonthLbl"></b>
+                        <button onclick="changeExpMonth(1)" style="border:1px solid #cbd5e1; background:#fff; border-radius:5px; cursor:pointer; padding:1px 7px;">▶</button>
+                    </span>
+                </div>
+                <div style="padding:8px 4px;">
+                    <div style="display:flex; justify-content:space-between; align-items:baseline; border-bottom:2px solid #fecaca; padding-bottom:6px; margin-bottom:6px;">
+                        <span style="font-weight:700; color:#475569;">Kul Kharcha</span>
+                        <span id="expMonthTotal" style="font-size:1.4rem; font-weight:800; color:#dc2626;">₹0</span>
+                    </div>
+                    <div id="expCatList" style="max-height:260px; overflow-y:auto;"></div>
+                </div>
+            </div>
             
             <!-- COLUMN 1: DAILY TO-DO / REMINDER -->
             <div class="side-card">
@@ -2575,6 +2594,54 @@
         }
 
         // --- DATA LOADING & PASSBOOK RENDERING ---
+        // --- MAHINE KA KHARCHA ---
+        // Kharcha = cashbook ki OUT entries jo vyapari, girvi, deposit, transfer, khareedi, refund jaisi nahi hain
+        let expMonthOffset = 0;
+        const EXP_NOT = ['vyapari', 'merchant', 'contra', 'transfer', 'loan', 'girvi', 'deposit', 'purchase', 'khareed', 'refund', 'reversal', 'cancel', 'settlement', 'cash milan', 'old gold', 'bank me', 'scheme', 'bc ', 'udhari', 'order', 'repair'];
+        function isExpenseFlow(c) {
+            if ((c.type || 'OUT') !== 'OUT') return false;
+            const cat = String(c.category || '').toLowerCase();
+            if (myExpenseCategories.some(x => x.toLowerCase() === cat)) return true;
+            if (cat.includes('expense') || cat.includes('kharcha') || cat === 'salary') return true;
+            if (!c.isManual) return false;
+            return !EXP_NOT.some(w => cat.includes(w));
+        }
+        function changeExpMonth(d) { expMonthOffset = Math.min(0, expMonthOffset + d); loadExpenseBox(); }
+        async function loadExpenseBox() {
+            try {
+                const flows = await safeFetch('cashflow');
+                const now = new Date();
+                const m = new Date(now.getFullYear(), now.getMonth() + expMonthOffset, 1);
+                const ym = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+                document.getElementById('expMonthLbl').innerText = m.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+                const sums = {};
+                const label = {};
+                myExpenseCategories.forEach(c => { sums[c.toLowerCase()] = 0; label[c.toLowerCase()] = c; });
+                let total = 0;
+                flows.forEach(c => {
+                    const d = new Date(c.date); if (isNaN(d)) return;
+                    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                    if (k !== ym || !isExpenseFlow(c)) return;
+                    const amt = Math.abs(getSafeNum(c.amount));
+                    const cat = String(c.category || 'Other').trim() || 'Other';
+                    const key = cat.toLowerCase();
+                    if (!label[key]) label[key] = cat;
+                    sums[key] = (sums[key] || 0) + amt;
+                    total += amt;
+                });
+                document.getElementById('expMonthTotal').innerText = '₹' + Math.round(total).toLocaleString('en-IN');
+                const rows = Object.keys(sums).sort((a, b) => sums[b] - sums[a]);
+                document.getElementById('expCatList').innerHTML = rows.map(k => {
+                    const v = sums[k];
+                    const pct = total > 0 ? Math.round(v * 100 / total) : 0;
+                    return `<div style="padding:4px 0; ${v ? '' : 'opacity:0.45;'}">
+                        <div style="display:flex; justify-content:space-between; font-size:0.85rem;"><span>${label[k]}</span><b>₹${Math.round(v).toLocaleString('en-IN')}</b></div>
+                        <div style="height:4px; background:#f1f5f9; border-radius:3px;"><div style="height:4px; width:${pct}%; background:#f87171; border-radius:3px;"></div></div>
+                    </div>`;
+                }).join('') || '<div style="color:#94a3b8; text-align:center; padding:10px;">Is mahine koi kharcha nahi</div>';
+            } catch (e) { console.error('Expense box error:', e); }
+        }
+
         async function loadPassbookData() {
             try {
                 const r = await getSetting('gold_rates'); 
@@ -2599,7 +2666,7 @@
                 renderTodos(); 
                 renderKarigarRepairs();
                 loadPendingUdhari();
-                loadSmartAlerts();
+                loadSmartAlerts(); loadExpenseBox();
             } catch(e) {
                 document.getElementById('passbookBody').innerHTML = `<tr><td colspan="9" style="text-align:center; color:red;">Failed to load data.</td></tr>`;
                 document.getElementById('passbookMobileBody').innerHTML = `<div style="text-align:center; padding:20px; color:red;">Failed to load data.</div>`;
