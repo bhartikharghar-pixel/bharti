@@ -2910,6 +2910,8 @@
                     netWt: w,
                     rate: i.rate,
                     makingAmount: mk,
+                    grossWt: (i.finalGross !== undefined && i.finalGross !== null && i.finalGross !== '') ? i.finalGross : w,
+                    sellQty: 1,
                     total: Math.round(w * i.rate + mk)
                 });
 
@@ -2934,10 +2936,14 @@
                 if(invData) { invData.status = 'sold'; invData.soldDate = new Date().toISOString(); await updateItem('inventory', invData); }
             }
 
-            await addItem('sales', {
+            // Extra info so the Sales bill prints correctly (does not change any amounts)
+            const billExchWt = (o.oldGoldItems || []).reduce((a, g) => a + (parseFloat(g.netWt) || 0), 0);
+            const billPayList = [...(o.payments || []), ...billingPayments];
+            const orderSaleId = await addItem('sales', {
                 date: new Date().toISOString(), customerId: finalCustId, jobType: 'Order', invoiceNo: invoiceNo, orderId: o.id,
                 items: salesItems, subTotal: o.baseAmount, discount: o.discount, gst: o.gstAmount, oldGoldDeduction: o.oldGoldValue, roundOff: o.roundOff, grandTotal: o.grandTotal,
-                paidAmount: totalCashReceived, pendingAmount: remainingDue, status: 'completed'
+                paidAmount: totalCashReceived, pendingAmount: remainingDue, status: 'completed',
+                isGstBill: o.gstAmount > 0, totalExchWt: billExchWt, orderPayments: billPayList
             });
 
             const allInventory = await getAllItems('inventory');
@@ -2966,6 +2972,7 @@
 
             showToast("Order Billed & Completed!", "success"); 
             closeModal('billingModal'); 
+            if (orderSaleId) { window.location.href = 'sales.html?view=' + encodeURIComponent(orderSaleId); return; }
             printReceiptEngine(o.id); 
             await loadOrders(); await loadInventoryForDropdowns();
         }
@@ -3043,9 +3050,24 @@
             }
         }
 
-        function printReceiptEngine(targetId = null) {
+        // Find the Sales bill that was created when this order was billed
+        async function findSaleIdForOrder(o) {
+            try {
+                const ids = [String(o.id)];
+                if (isFinite(Number(o.id))) ids.push(Number(o.id));
+                const snap = await db.collection('sales').where('orderId', 'in', ids).get();
+                if (!snap.empty) return snap.docs[0].id;
+            } catch (e) { console.warn('Sale lookup failed', e); }
+            return null;
+        }
+
+        async function printReceiptEngine(targetId = null) {
             const o = targetId ? allOrders.find(x => x.id == targetId) : activeJobData;
             if(!o) return;
+            if (o.status === 'billed' || o.status === 'delivered') {
+                const saleIdForPrint = await findSaleIdForOrder(o);
+                if (saleIdForPrint) { window.location.href = 'sales.html?view=' + encodeURIComponent(saleIdForPrint); return; }
+            }
             const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
 
