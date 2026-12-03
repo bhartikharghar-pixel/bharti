@@ -3316,6 +3316,103 @@
         return (tmp.textContent || tmp.innerText || "").trim();
     }
 
+    // =========================================================================
+    // 🔒 AUTO-LOCK: tarikh badalte hi (ya computer dobara khulte hi) beete hue din lock
+    // Sirf "aakhri locked din ke baad" ke un dino ko lock karta hai jinme koi entry hai.
+    // Rokad gini nahi jaati - system ka hisab hi lock hota hai (diff = 0), aur din par AUTO-LOCK likha aata hai.
+    // =========================================================================
+    let autoLockRunning = false;
+    let lastSeenToday = getTodayLocalStr();
+
+    function addDaysStr(dateStr, n) {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const dt = new Date(y, m - 1, d + n);
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    }
+
+    async function autoLockPastDays() {
+        if (autoLockRunning) return;
+        autoLockRunning = true;
+        const dateEl = document.getElementById('selectedDate');
+        const originalSel = dateEl.value;
+        let lockedNow = [];
+        try {
+            await loadCashMilanHistory();
+            const todayStr = getTodayLocalStr();
+            const lockedDates = Object.keys(cashMilanHistory || {}).filter(d => isDayLocked(d)).sort();
+            if (lockedDates.length === 0) return; // pehle kabhi lock nahi hua - purana hisab apne-aap lock nahi karenge
+
+            const lastLocked = lockedDates[lockedDates.length - 1];
+            const cf = await safeGetAll('cashflow');
+            const activeDays = new Set(cf.map(c => toLocalDateStr(c.date)));
+
+            const days = [];
+            for (let d = addDaysStr(lastLocked, 1); d < todayStr && days.length < 60; d = addDaysStr(d, 1)) {
+                if (activeDays.has(d)) days.push(d);
+            }
+            if (days.length === 0) return;
+
+            for (const d of days) {
+                dateEl.value = d;
+                await updateDashboardAndLogs();
+                if (isDayLocked(d)) continue;
+                const snap = currentComputedSnapshot;
+                if (!snap || snap.forDate !== d) throw new Error('Snapshot mismatch for ' + d);
+                if (milanExistingAdjEntry) continue; // is din ka cash-milan adjust pehle se bana hai - haath se hi lock karein
+
+                const closeGalla = snap.closeGallaCash || 0;
+                const closeUchina = snap.closeUchinaSum || 0;
+                const closingCashTotal = closeGalla + closeUchina;
+                const closingBank = snap.closingBank || 0;
+                const nowIso = new Date().toISOString();
+
+                cashMilanHistory[d] = {
+                    date: d, isLocked: true, autoLocked: true, lockedAt: nowIso,
+                    expectedGalla: milanExpectedGallaCash, actualGalla: milanExpectedGallaCash, diff: 0,
+                    snapshot: {
+                        date: d,
+                        openCash: snap.openCash || 0, openBank: snap.openBank || 0, openingTotal: snap.openingTotal || 0,
+                        todayCashIn: snap.baseTodayCashIn || 0, todayBankIn: snap.todayBankIn || 0,
+                        todayCashOut: snap.baseTodayCashOut || 0, todayBankOut: snap.todayBankOut || 0,
+                        closingCash: closingCashTotal, closingBank: closingBank, closingTotal: closingCashTotal + closingBank,
+                        closeGallaCash: closeGalla, closeUchinaSum: closeUchina,
+                        openUchinaList: snap.openUchinaList || [], closeUchinaList: snap.closeUchinaList || [],
+                        openNet: snap.openNet || 0, openOld: snap.openOld || 0, openMix: snap.openMix || 0,
+                        closingNet: snap.closingNet || 0, closingOld: snap.closingOld || 0, closingMix: snap.closingMix || 0,
+                        diff: 0
+                    },
+                    denoms: {}
+                };
+                if (!(await saveCashMilanHistory())) {
+                    delete cashMilanHistory[d];
+                    localStorage.setItem('bharti_cash_milan_history', JSON.stringify(cashMilanHistory));
+                    alert(`⚠️ ${d} ka AUTO-LOCK save nahi hua (internet / Firebase problem). Din abhi lock nahi hai. Page dobara kholne par phir koshish hogi.`);
+                    break;
+                }
+                lockedNow.push(d);
+            }
+        } catch (e) {
+            console.error('Auto-lock failed:', e);
+        } finally {
+            autoLockRunning = false;
+            dateEl.value = originalSel || getTodayLocalStr();
+            await updateDashboardAndLogs();
+            if (lockedNow.length) showToast(`🔒 Auto-lock: ${lockedNow.join(', ')} apne-aap lock ho gaya.`, "success");
+        }
+    }
+
+    // Tarikh badli (raat 12 baje ya computer sleep se jagne par) to pata karke auto-lock chalao
+    async function checkDateRollover() {
+        const nowStr = getTodayLocalStr();
+        if (nowStr === lastSeenToday) return;
+        const dateEl = document.getElementById('selectedDate');
+        if (dateEl.value === lastSeenToday) dateEl.value = nowStr; // screen purane "aaj" par thi to naye aaj par le jao
+        lastSeenToday = nowStr;
+        await autoLockPastDays();
+    }
+    setInterval(checkDateRollover, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDateRollover(); });
+
     window.onload = async function() {
         let dateEl = document.getElementById('selectedDate');
         if(!dateEl.value) {
@@ -3324,6 +3421,7 @@
         await loadUchinaRecords();
         await loadCashMilanHistory();
         await updateDashboardAndLogs();
+        await autoLockPastDays();
     };
 
     // --- 🔥 MASTER ROJMEL & METAL ENGINE (WITH PERMANENT LOCK & 100% CASH/PRINT MATCH) ---
@@ -4725,6 +4823,7 @@
                 : (closeGallaCash - todayAdjSignedAmt);
 
             currentComputedSnapshot = {
+                forDate: today,
                 openCash: openCash,
                 openBank: openBank,
                 openingTotal: openingTotal,
@@ -4756,6 +4855,9 @@
                 let diffText = lockedDiff === 0
                     ? `100% रोकड़ मिलान बराबर`
                     : `गल्ले में ₹${fmtNum(Math.abs(lockedDiff))} ${isShort ? 'कम पड़ा (Shortage)' : 'ज़्यादा मिला (Excess)'}`;
+                if (cashMilanHistory[today] && cashMilanHistory[today].autoLocked) {
+                    diffText = `<span style="color:#e65100;">⚙️ AUTO-LOCK (तारीख बदलने पर अपने-आप लॉक, रोकड़ गिनी नहीं गई — सिस्टम का हिसाब)</span> | ` + diffText;
+                }
                 milanBannerEl.innerHTML = `
                     <div>
                         <i class="fas fa-lock"></i>
