@@ -1041,6 +1041,8 @@
     <div id="milanStatusBanner" class="milan-diff-banner"></div>
 
     <!-- 🔥 MASTER MONEY IN & MONEY OUT BUTTONS -->
+    <div id="lockedMismatchBanner" style="display:none; margin:8px 12px; padding:10px 14px; background:#fff3e0; border:2px solid #ef6c00; border-radius:8px; color:#bf360c; font-size:0.85rem; font-weight:600;"></div>
+
     <div id="masterActionBar" class="master-action-bar">
         <button type="button" class="btn-master btn-master-in" onclick="openUniversalModal('IN')">
             <i class="fas fa-arrow-down-left" style="font-size:1.4rem;"></i>
@@ -1394,7 +1396,10 @@
                 localStorage.setItem('bharti_cash_milan_history', JSON.stringify(saved));
                 return;
             }
-        } catch(e) {}
+        } catch(e) {
+            console.error('Cash Milan history cloud load failed:', e);
+            showToast("⚠️ Cash Milan ka cloud record nahi mila - is browser ki purani copy use ho rahi hai. Internet check karein.", "error");
+        }
         try {
             let local = JSON.parse(localStorage.getItem('bharti_cash_milan_history') || '{}');
             cashMilanHistory = (local && typeof local === 'object') ? local : {};
@@ -1403,13 +1408,18 @@
         }
     }
 
+    // Returns true only when the cloud (Firebase) save really succeeded
     async function saveCashMilanHistory() {
         localStorage.setItem('bharti_cash_milan_history', JSON.stringify(cashMilanHistory));
         try {
             if (typeof saveSetting === 'function') await saveSetting('cash_milan_history', cashMilanHistory);
             else if (typeof setSetting === 'function') await setSetting('cash_milan_history', cashMilanHistory);
             else if (typeof addItem === 'function') await addItem('settings', { id: 'cash_milan_history', key: 'cash_milan_history', value: cashMilanHistory });
-        } catch(e) {}
+            return true;
+        } catch(e) {
+            console.error('Cash Milan history cloud save failed:', e);
+            return false;
+        }
     }
 
     function isCashMilanAdjFlow(c) {
@@ -1608,6 +1618,7 @@
                 diff: diff
             };
 
+            const prevMilanEntry = cashMilanHistory[selDate];
             cashMilanHistory[selDate] = {
                 date: selDate,
                 isLocked: true,
@@ -1626,9 +1637,15 @@
                     dCoins: parseNum(document.getElementById('dCoins').value) || 0
                 }
             };
-            await saveCashMilanHistory();
+            const lockSaved = await saveCashMilanHistory();
 
-            showToast(`🔒 ${selDate} स्थायी रूप से लॉक हो गया! अब इसका हिसाब कभी नहीं बदलेगा।`, "success");
+            if (!lockSaved) {
+                if (prevMilanEntry) cashMilanHistory[selDate] = prevMilanEntry; else delete cashMilanHistory[selDate];
+                localStorage.setItem('bharti_cash_milan_history', JSON.stringify(cashMilanHistory));
+                alert(`⚠️ ${selDate} ka Day-End LOCK SAVE NAHI HUA (internet / Firebase problem).\n\nDin abhi lock nahi hai. Internet check karke Lock button dobara dabayein.`);
+            } else {
+                showToast(`🔒 ${selDate} स्थायी रूप से लॉक हो गया! अब इसका हिसाब कभी नहीं बदलेगा।`, "success");
+            }
         } catch (err) {
             console.error("Cash Milan Lock Error:", err);
             showToast("Error locking Day-End!", "error");
@@ -1794,8 +1811,13 @@
             let d = action.date;
             if (cashMilanHistory[d]) {
                 cashMilanHistory[d].isLocked = false;
-                await saveCashMilanHistory();
-                showToast(`🔓 ${d} अब Unlock हो गया है।`, "success");
+                if (await saveCashMilanHistory()) {
+                    showToast(`🔓 ${d} अब Unlock हो गया है।`, "success");
+                } else {
+                    cashMilanHistory[d].isLocked = true;
+                    localStorage.setItem('bharti_cash_milan_history', JSON.stringify(cashMilanHistory));
+                    alert(`⚠️ ${d} Unlock SAVE NAHI HUA (internet / Firebase problem). Din abhi bhi locked hai. Dobara try karein.`);
+                }
                 await updateDashboardAndLogs();
             }
             return;
@@ -2634,7 +2656,10 @@
                             fullMerch.cashBalance = (pType === 'OUT') ? (curBal - amount) : (curBal + amount);
                             await updateItem('merchants', fullMerch);
                         }
-                    } catch(e) {}
+                    } catch(e) {
+                        console.error('Merchant balance update failed:', e);
+                        alert(`⚠️ ${mName} ka balance UPDATE NAHI HUA.\nPayment record ho raha hai, par Merchants page me iska balance purana dikhega. Entry save hone ke baad Merchants page par check/theek karein.`);
+                    }
                 }
 
                 await addItem('cashflow', {
@@ -2773,7 +2798,10 @@
                     await addItem('salary_payments', {
                         date: dateIso, employeeId: empId || empName, employeeName: empName, amount: amount, mode: mode, note: rawNote || 'Salary/Advance'
                     });
-                } catch(e) {}
+                } catch(e) {
+                    console.error('Salary record save failed:', e);
+                    alert(`⚠️ ${empName} ka salary/advance record SAVE NAHI HUA.\nCashbook me paisa chadh jayega, par Employee Salary page me ye entry nahi dikhegi. Wahan haath se entry daal lein.`);
+                }
 
                 await addItem('cashflow', {
                     date: dateIso,
@@ -3006,7 +3034,10 @@
                     saleId: saleDocId,
                     isPos: true
                 });
-            } catch(e) {}
+            } catch(e) {
+                console.error('Old gold (URD) record save failed:', e);
+                alert(`⚠️ Purane sone/chandi (URD) ka record SAVE NAHI HUA.\nSale ban gayi hai, par Old Metal page me ye URD dikhega nahi. Wahan haath se entry daal lein.`);
+            }
         }
 
         const urdNoteSuffix = (urd.active && urd.amount > 0) ? ` + URD ₹${urd.amount}` : '';
@@ -3272,6 +3303,51 @@
     };
 
     // --- 🔥 MASTER ROJMEL & METAL ENGINE (WITH PERMANENT LOCK & 100% CASH/PRINT MATCH) ---
+    // Locked din ka snapshot vs abhi ki cashflow entries: lock ke baad koi entry judi/hati to chetavani
+    function checkLockedDayMismatch(cFlows) {
+        const box = document.getElementById('lockedMismatchBanner');
+        if (!box) return;
+        try {
+            const sums = {};
+            cFlows.forEach(c => {
+                const mType = getMoneyType(c.mode);
+                if (mType === 'none') return;
+                const raw = parseNum(c.amount);
+                const amt = Math.abs(raw);
+                let type = c.type || 'OUT';
+                if (raw < 0 && c.type === 'IN') type = 'OUT';
+                const d = toLocalDateStr(c.date);
+                if (!d || !isDayLocked(d)) return;
+                const key = d + '|' + mType + '|' + type;
+                sums[key] = (sums[key] || 0) + amt;
+            });
+
+            const lines = [];
+            Object.keys(cashMilanHistory || {}).sort().forEach(d => {
+                const snap = getLockedSnapshot(d);
+                if (!snap) return;
+                const exp = { 'Cash IN': parseNum(snap.todayCashIn), 'Cash OUT': parseNum(snap.todayCashOut), 'Bank IN': parseNum(snap.todayBankIn), 'Bank OUT': parseNum(snap.todayBankOut) };
+                const got = {
+                    'Cash IN': sums[d + '|cash|IN'] || 0, 'Cash OUT': sums[d + '|cash|OUT'] || 0,
+                    'Bank IN': sums[d + '|bank|IN'] || 0, 'Bank OUT': sums[d + '|bank|OUT'] || 0
+                };
+                const bits = [];
+                Object.keys(exp).forEach(k => {
+                    const diff = got[k] - exp[k];
+                    if (Math.abs(diff) > 0.5) bits.push(`${k} ${diff > 0 ? '+' : '-'}₹${fmtNum(Math.abs(diff))}`);
+                });
+                if (bits.length) lines.push(`<b>${d}</b>: ${bits.join(', ')}`);
+            });
+
+            if (lines.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
+            box.innerHTML = `⚠️ Locked din ke baad entry badli hai! Neeche ke din ka lock-hisab aur abhi ki entries alag hain, isliye ye paisa cash me nahi ginega:<br>${lines.join('<br>')}<br><span style="font-weight:400;">Kisi purani date par kahin se entry judi ya hati hogi. Us din ko Unlock karke dobara Cash Milan karein.</span>`;
+            box.style.display = 'block';
+        } catch (e) {
+            console.error('Locked-day mismatch check failed:', e);
+            box.style.display = 'none';
+        }
+    }
+
     async function updateDashboardAndLogs() {
         try {
             let dateEl = document.getElementById('selectedDate');
@@ -3375,6 +3451,7 @@
             };
 
             let cFlows = await safeGetAll('cashflow');
+            checkLockedDayMismatch(cFlows);
             let sales = await safeGetAll('sales');
             allSalesCache = sales;
             let purchases = await safeGetAll('purchases');
