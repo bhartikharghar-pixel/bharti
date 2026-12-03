@@ -4118,7 +4118,15 @@
                     let itemN = o.itemName || o.item || o.description || o.jobType || 'Order';
                     let ogAmt = Math.abs(parseNum(o.oldGoldValue || o.oldGoldAmount || o.oldGoldAmt || 0));
                     let ogWt = checkIsSilver(o.oldGoldPurity) ? 0 : Math.abs(parseNum(o.oldGoldNet || 0));
-                    let advCash = Math.abs(parseNum(o.advancePaid || o.advanceAmount || o.paidAmount || 0)); 
+                    // advancePaid me baad ke saare payment bhi jud jaate hain - order ke din sirf usi din ke payment gino
+                    let advCash;
+                    if (Array.isArray(o.payments) && o.payments.length > 0) {
+                        advCash = o.payments
+                            .filter(p => !p.date || isSameDay(p.date, oDate))
+                            .reduce((acc, p) => acc + Math.abs(parseNum(p.amount)), 0);
+                    } else {
+                        advCash = Math.abs(parseNum(o.advancePaid || o.advanceAmount || o.paidAmount || 0));
+                    }
                     let totalIn = advCash + ogAmt;
                     
                     let matchedMode = 'Cash';
@@ -4137,7 +4145,8 @@
                     });
 
                     if (totalIn > 0) {
-                        let spl = getSplitStr(o.payments, matchedMode, advCash, totalIn);
+                        let dayPays = Array.isArray(o.payments) ? o.payments.filter(p => !p.date || isSameDay(p.date, oDate)) : o.payments;
+                        let spl = getSplitStr(dayPays, matchedMode, advCash, totalIn);
                         pushLog('Order In', totalIn, `${cName} - ${itemN}`, 'Adv + OG', spl, true);
                     }
                     if (ogAmt > 0) {
