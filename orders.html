@@ -372,6 +372,17 @@
                             <input type="number" id="oiStone" step="0.001" value="0" oninput="calcOIItem()">
                         </div>
                     </div>
+                    <div id="oiStoneOwnerBox" style="display:none; background:#f3e5f5; border:1px solid #ce93d8; border-radius:6px; padding:10px; margin-bottom:12px;">
+                        <div class="form-group" style="margin-bottom:8px;"><label style="color:#6a1b9a;"><i class="fas fa-gem"></i> Stone kiska hai?</label>
+                            <select id="oiStoneOwner" onchange="calcOIItem()"><option value="customer">Customer ka stone</option><option value="shop">Dukan ka stone (₹)</option></select>
+                        </div>
+                        <div id="oiCustStoneFields" class="form-grid">
+                            <div class="form-group" style="margin-bottom:0;"><label>Stone pcs</label><input type="number" id="oiStonePcs" step="1" placeholder="e.g. 1"></div>
+                            <div class="form-group" style="margin-bottom:0;"><label>Kaunsa stone</label><input type="text" id="oiStoneDesc" placeholder="e.g. Ruby"></div>
+                        </div>
+                        <div id="oiShopStoneFields" class="form-group" style="display:none; margin-bottom:0;"><label>Stone ka daam (₹)</label><input type="number" id="oiStoneAmt" step="1" value="0" oninput="calcOIItem()"></div>
+                        <div id="oiStoneBreak" style="margin-top:8px; font-size:0.85rem; font-weight:bold; color:#6a1b9a;"></div>
+                    </div>
                     <div class="form-grid mk-row">
                         <div class="form-group">
                             <label>Making Charge Logic</label>
@@ -1520,7 +1531,15 @@
             const goldVal = net * rate;
             let mkTot = mkType === 'pct' ? goldVal * (mkVal/100) : net * mkVal;
 
-            document.getElementById('oiItemEstDisplay').innerText = `Item Est: ₹${Math.round(goldVal + mkTot).toLocaleString()}`;
+            const owner = document.getElementById('oiStoneOwner').value;
+            const stoneAmt = (stone > 0 && owner === 'shop') ? (parseFloat(document.getElementById('oiStoneAmt').value) || 0) : 0;
+            document.getElementById('oiStoneOwnerBox').style.display = stone > 0 ? 'block' : 'none';
+            document.getElementById('oiCustStoneFields').style.display = owner === 'customer' ? 'grid' : 'none';
+            document.getElementById('oiShopStoneFields').style.display = owner === 'shop' ? 'block' : 'none';
+            document.getElementById('oiStoneBreak').innerText = stone > 0
+                ? `Sona (iska bill): ${net.toFixed(3)} g  |  Stone: ${stone.toFixed(3)} g ${owner === 'customer' ? '(customer ka, paisa nahi)' : '(dukan ka, ₹' + stoneAmt + ')'}  |  Kul wazan: ${gross.toFixed(3)} g`
+                : '';
+            document.getElementById('oiItemEstDisplay').innerText = `Item Est: ₹${Math.round(goldVal + mkTot + stoneAmt).toLocaleString()}`;
         }
 
         function addOrderItem() {
@@ -1556,6 +1575,16 @@
                 barcode: stockBarcode,
                 fromStock: Boolean(stockId)
             };
+            if (stone > 0 && !stockId) {
+                const owner = document.getElementById('oiStoneOwner').value;
+                itemObj.stoneOwner = owner;
+                if (owner === 'customer') {
+                    itemObj.custStonePcs = parseInt(document.getElementById('oiStonePcs').value) || 0;
+                    itemObj.custStoneDesc = document.getElementById('oiStoneDesc').value.trim();
+                } else {
+                    itemObj.stoneAmt = parseFloat(document.getElementById('oiStoneAmt').value) || 0;
+                }
+            }
 
             if (stockId) {
                 itemObj.finalGross = gross;
@@ -1569,6 +1598,10 @@
             document.getElementById('oiDesc').value = '';
             document.getElementById('oiGross').value = '';
             document.getElementById('oiStone').value = '0';
+            document.getElementById('oiStonePcs').value = '';
+            document.getElementById('oiStoneDesc').value = '';
+            document.getElementById('oiStoneAmt').value = '0';
+            document.getElementById('oiStoneOwner').value = 'customer';
             document.getElementById('oiMakingVal').value = '12';
             clearSelectedStockForOrder();
 
@@ -1592,13 +1625,13 @@
             }
             table.style.display = 'table';
             newOrderItems.forEach(i => {
-                const stockBadge = i.fromStock ? `<br><span class="stock-tag"><i class="fas fa-barcode"></i> Stock: ${i.barcode}</span>` : '';
+                const stockBadge = (i.fromStock ? `<br><span class="stock-tag"><i class="fas fa-barcode"></i> Stock: ${i.barcode}</span>` : '') + stoneNoteHtml(i);
                 tbody.innerHTML += `
                     <tr>
                         <td><b>${i.category}</b><br><small>${i.description}</small>${stockBadge}</td>
                         <td>${i.netWt}g <br><small>(${i.purity})</small></td>
                         <td>₹${i.rate}/g</td>
-                        <td>₹${Math.round(i.baseTotal).toLocaleString()}<br><small>(+₹${Math.round(i.makingTotal)} Mk)</small></td>
+                        <td>₹${Math.round(i.baseTotal + (i.stoneAmt || 0)).toLocaleString()}<br><small>(+₹${Math.round(i.makingTotal)} Mk${i.stoneAmt ? ', +₹' + i.stoneAmt + ' Stone' : ''})</small></td>
                         <td><button type="button" class="remove-btn" onclick="removeOrderItem('${i.id}')"><i class="fas fa-times-circle"></i></button></td>
                     </tr>
                 `;
@@ -1681,9 +1714,15 @@
             });
         }
 
+        function stoneNoteHtml(i) {
+            if (!(i.stoneWt > 0) || !i.stoneOwner) return '';
+            if (i.stoneOwner === 'customer') return `<br><small style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-gem"></i> Customer ka stone: ${i.stoneWt}g${i.custStonePcs ? ', ' + i.custStonePcs + ' pcs' : ''}${i.custStoneDesc ? ' (' + i.custStoneDesc + ')' : ''}</small>`;
+            return `<br><small style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-gem"></i> Dukan ka stone: ${i.stoneWt}g = ₹${i.stoneAmt || 0}</small>`;
+        }
+
         function calcOrderGrandTotal() {
             let totalBase = 0;
-            newOrderItems.forEach(i => totalBase += i.baseTotal);
+            newOrderItems.forEach(i => totalBase += i.baseTotal + (i.stoneAmt || 0));
 
             let totalOG = 0;
             newOldGoldItems.forEach(i => totalOG += i.value);
@@ -1769,6 +1808,8 @@
                     ogFine += i.fineWt; ogVal += i.value;
                 });
 
+                const stoneSum = newOrderItems.reduce((a, i) => a + (parseFloat(i.stoneAmt) || 0), 0);
+                tBase += stoneSum;
                 const gst = parseFloat(document.getElementById('oGstAmountVal').value) || 0;
                 const grand = tBase + gst + roundOff;
                 const adv = parseFloat(document.getElementById('oAdv').value) || 0;
@@ -1795,6 +1836,7 @@
                     purity: newOrderItems.length === 1 ? newOrderItems[0].purity : 'Mixed',
                     grossWt: tGross, stoneWt: tStone, netWt: tNet, fineWt: tFine,
                     makingCharge: tMk, baseAmount: tBase, roundOff: roundOff,
+                    otherCharge: stoneSum,
 
                     finalGross: allFromStock ? tGross : 0,
                     finalNet: allFromStock ? tNet : 0,
@@ -1979,7 +2021,7 @@
                 let stockBadge = (i.fromStock || i.stockId) ? `<span class="stock-tag" style="margin-left:6px;"><i class="fas fa-barcode"></i> Order Box: ${i.barcode}</span>` : '';
                 orderItemsHtml += `
                     <div style="background:#fff; border:1px solid #ddd; padding:8px; border-radius:6px; margin-bottom:5px; font-size:0.85rem;">
-                        <strong style="color:#1976d2;">${i.category}</strong> - ${i.description} ${stockBadge}<br>
+                        <strong style="color:#1976d2;">${i.category}</strong> - ${i.description} ${stockBadge}${stoneNoteHtml(i)}<br>
                         <div style="display:flex; justify-content:space-between; margin-top:4px;">
                             <span>${w}g (${i.purity}) @ ₹${i.rate}/g + Mk ₹${Math.round(m || 0)}</span>
                             <strong>₹${Math.round(b).toLocaleString()}</strong>
@@ -2128,7 +2170,16 @@
                 document.getElementById('aProvideShopGold').checked = false;
                 toggleShopGoldSection();
             }
-            const st = o.issuedStones || {};
+            let st = o.issuedStones || {};
+            if (!o.issuedStones) {
+                const cs = (o.orderItems || []).filter(i => !i.fromStock && !i.stockId && i.stoneOwner === 'customer' && i.stoneWt > 0);
+                if (cs.length) {
+                    st = { given: true, unit: 'g',
+                        wt: parseFloat(cs.reduce((a, i) => a + (parseFloat(i.stoneWt) || 0), 0).toFixed(3)),
+                        pcs: cs.reduce((a, i) => a + (parseInt(i.custStonePcs) || 0), 0) || '',
+                        desc: 'Customer ka stone' + (cs.map(i => i.custStoneDesc).filter(Boolean).length ? ': ' + cs.map(i => i.custStoneDesc).filter(Boolean).join(', ') : '') };
+                }
+            }
             document.getElementById('aGiveStone').checked = !!st.given;
             document.getElementById('aStoneDesc').value = st.desc || '';
             document.getElementById('aStonePcs').value = st.pcs || '';
