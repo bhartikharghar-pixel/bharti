@@ -628,6 +628,7 @@
                 </div>
 
                 <!-- Old Gold Breakdown -->
+                <div id="vKarigarBox" style="display:none; background:#fff8e1; border:2px solid #fb8c00; border-radius:10px; padding:10px; margin-bottom:15px; font-size:0.88rem;"></div>
                 <div id="vPendPurityBox" style="display:none; background:#fff3e0; border:2px dashed #ef6c00; border-radius:8px; padding:10px; margin-bottom:15px;">
                     <div style="font-weight:bold; color:#e65100; margin-bottom:6px;"><i class="fas fa-flask"></i> Karigar ko diye purane sone ki purity abhi baaki hai</div>
                     <div id="vPendPurityInfo" style="font-size:0.85rem; margin-bottom:8px;"></div>
@@ -2150,13 +2151,33 @@
                     </div>
                 `;
             });
-            {
-                const ks = [];
-                if (o.issuedStones && o.issuedStones.given) ks.push(`<div><i class="fas fa-gem"></i> Karigar ko stone diye: <b>${escHtmlV(stoneGivenText(o.issuedStones))}</b></div>`);
-                if (o.karigarNote) ks.push(`<div><i class="fas fa-sticky-note"></i> Karigar note: <b>${escHtmlV(o.karigarNote)}</b></div>`);
-                if (ks.length) orderItemsHtml += `<div style="background:#fffde7; border:2px dashed #fbc02d; border-radius:8px; padding:8px; font-size:0.85rem; margin-bottom:8px;">${ks.join('')}</div>`;
-            }
             document.getElementById('vOrderItemsList').innerHTML = orderItemsHtml;
+            {
+                const kb = document.getElementById('vKarigarBox');
+                const withK = (o.status === 'in_progress' || o.status === 'with_karigar');
+                const hadK = !!o.merchantId && !withK && o.status !== 'pending';
+                if ((withK || hadK) && o.merchantId) {
+                    const km = allMerchants.find(x => String(x.id) === String(o.merchantId));
+                    const f3 = v => (parseFloat(v) || 0).toFixed(3);
+                    const rowK = (lbl, val) => `<div style="display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px dashed #ffcc80;"><span style="color:#6d4c41;">${lbl}</span><b style="text-align:right;">${val}</b></div>`;
+                    let h = `<div style="font-weight:800; color:#e65100; font-size:1rem; margin-bottom:6px;"><i class="fas fa-user-cog"></i> ${withK ? 'Abhi karigar ke paas' : 'Karigar ko diya tha'}: ${escHtmlV(km ? km.name : 'Karigar')}${km && km.mobile ? ' <small style="font-weight:600; color:#555;">(' + escHtmlV(km.mobile) + ')</small>' : ''}</div>`;
+                    if (o.assignedDate) h += rowK('Kab diya', new Date(o.assignedDate).toLocaleDateString('en-IN'));
+                    const mk = (o.orderItems || []).filter(i => !i.fromStock && !i.stockId);
+                    if (mk.length) h += rowK('Banana hai', mk.map(i => `${escHtmlV(i.category)} ${f3(i.netWt)}g (${escHtmlV(i.purity || '')})${i.size ? ' Size ' + escHtmlV(i.size) : ''}`).join('<br>'));
+                    if (parseFloat(o.issuedGrossWt) > 0) {
+                        let src = o.issuedFromOldGold ? 'Purana sona (Old Gold Box)' : (o.sourceStockBarcode ? 'Stock: ' + escHtmlV(o.sourceStockBarcode) : 'Bahar se / bina stock');
+                        let pur = o.issuedPurityPending ? `<span style="color:#d32f2f;">Purity baaki${o.issuedEstPurity ? ' (andaaz ' + o.issuedEstPurity + '%)' : ''}</span>` : escHtmlV(o.issuedPurity || '-');
+                        h += rowK('Sona diya', `${f3(o.issuedGrossWt)} g @ ${pur}`);
+                        h += rowK('Fine (karigar ke khate)', o.issuedPurityPending ? (o.issuedEstPurity ? `≈ ${f3(o.issuedGrossWt * o.issuedEstPurity / 100)} g (andaaz)` : '-') : `${f3(o.issuedFineWt)} g`);
+                        h += rowK('Kahan se diya', src);
+                    } else {
+                        h += rowK('Sona diya', 'Nahi (sirf majdoori / karigar ka sona)');
+                    }
+                    if (o.issuedStones && o.issuedStones.given) h += rowK('Stone diye', escHtmlV(stoneGivenText(o.issuedStones)));
+                    if (o.karigarNote) h += rowK('Note', escHtmlV(o.karigarNote));
+                    kb.innerHTML = h; kb.style.display = 'block';
+                } else { kb.style.display = 'none'; kb.innerHTML = ''; }
+            }
             {
                 const pb = document.getElementById('vPendPurityBox');
                 if (o.issuedPurityPending && !o.isDeleted && o.status !== 'cancelled') {
@@ -2528,6 +2549,7 @@
 
             o.status = 'in_progress';
             o.merchantId = mId; 
+            o.assignedDate = new Date().toISOString();
             o.sourceStockId = srcItem ? srcItem.id : null; 
             o.sourceStockBarcode = srcItem ? (srcItem.barcode || '') : '';
             o.issuedGrossWt = provideShopGold ? issuedGrossWt : 0; 
