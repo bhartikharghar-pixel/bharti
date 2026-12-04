@@ -510,6 +510,15 @@
         <!-- 3. WIDGETS ROW: REMINDERS, PENDING UDHARI & KARIGAR REPAIR -->
         <div class="widgets-grid">
 
+            <!-- ORDERS: DHYAN DEIN (delivery date + karigar late) -->
+            <div class="side-card" id="ordAlertCard" style="display:none;">
+                <div class="side-header" style="display:flex; justify-content:space-between; align-items:center;">
+                    <span><i class="fas fa-bell" style="color:#ea580c;"></i> Orders — Dhyan Dein</span>
+                    <a href="orders.html" style="font-size:0.75rem; color:#2563eb; font-weight:700;">Sab orders →</a>
+                </div>
+                <div id="ordAlertList" style="padding:6px 4px; max-height:340px; overflow-y:auto;"></div>
+            </div>
+
             <!-- MAHINE KA KHARCHA (category ke hisab se) -->
             <div class="side-card">
                 <div class="side-header" style="display:flex; justify-content:space-between; align-items:center;">
@@ -2784,6 +2793,58 @@
             if (!c.isManual) return false;
             return !EXP_NOT.some(w => cat.includes(w));
         }
+        const KARIGAR_LATE_DAYS = 10;
+        async function loadOrderAlerts() {
+            try {
+                const [orders, custs, merchs] = await Promise.all([safeFetch('orders'), safeFetch('customers'), safeFetch('merchants')]);
+                const pad = n => String(n).padStart(2, '0');
+                const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+                const now = new Date();
+                const today = dstr(now);
+                const tm = new Date(now); tm.setDate(tm.getDate() + 1);
+                const tomorrow = dstr(tm);
+                const nm = id => { const c = custs.find(x => String(x.id) === String(id)); return c ? c.name : ''; };
+                const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+                const fmt = ds => { if (!ds) return '-'; const [y, m, d] = ds.split('-'); return `${d}/${m}`; };
+                const groups = { late: [], today: [], tomorrow: [], ready: [], karigar: [] };
+                orders.forEach(o => {
+                    if (o.isDeleted || (o.jobType && o.jobType !== 'Order')) return;
+                    const st = o.status;
+                    if (!['pending', 'in_progress', 'with_karigar', 'completed'].includes(st)) return;
+                    const due = o.dueDate ? String(o.dueDate).slice(0, 10) : '';
+                    const base = { id: o.id, inv: o.invoiceNo || ('ORD-' + o.id), name: o.custName || nm(o.customerId) || 'Customer', due };
+                    if (st === 'completed') { groups.ready.push(base); return; }
+                    if (due && due < today) groups.late.push({ ...base, days: Math.round((new Date(today) - new Date(due)) / 86400000) });
+                    else if (due === today) groups.today.push(base);
+                    else if (due === tomorrow) groups.tomorrow.push(base);
+                    if ((st === 'in_progress' || st === 'with_karigar') && o.merchantId) {
+                        const since = o.assignedDate || o.orderDate;
+                        const days = since ? Math.floor((now - new Date(since)) / 86400000) : 0;
+                        if (days >= KARIGAR_LATE_DAYS) {
+                            const m = merchs.find(x => String(x.id) === String(o.merchantId));
+                            groups.karigar.push({ ...base, days, karigar: m ? m.name : 'Karigar', approx: !o.assignedDate });
+                        }
+                    }
+                });
+                groups.late.sort((a, b) => b.days - a.days);
+                groups.karigar.sort((a, b) => b.days - a.days);
+                const row = (x, right, color) => `<a href="orders.html?open=${encodeURIComponent(x.id)}" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
+                    <span><b>${esc(x.name)}</b> <small style="color:#64748b;">${esc(x.inv)}</small></span><span style="color:${color}; font-weight:700; white-space:nowrap;">${right}</span></a>`;
+                const sec = (title, bg, fg, arr, fn) => arr.length ? `<div style="background:${bg}; color:${fg}; font-weight:800; font-size:0.78rem; padding:4px 6px; border-radius:5px; margin-top:6px;">${title} (${arr.length})</div>${arr.map(fn).join('')}` : '';
+                let html = '';
+                html += sec('🔴 LATE — date nikal gayi', '#fee2e2', '#b91c1c', groups.late, x => row(x, `${x.days} din late (${fmt(x.due)})`, '#b91c1c'));
+                html += sec('🟠 AAJ DENA HAI', '#ffedd5', '#c2410c', groups.today, x => row(x, 'Aaj', '#c2410c'));
+                html += sec('🟡 KAL DENA HAI', '#fef9c3', '#a16207', groups.tomorrow, x => row(x, 'Kal', '#a16207'));
+                html += sec('🟢 TAIYAR HAI — customer ko bulao', '#dcfce7', '#15803d', groups.ready, x => row(x, x.due ? 'Date ' + fmt(x.due) : 'Ready', '#15803d'));
+                html += sec(`🛠️ KARIGAR KE PAAS ${KARIGAR_LATE_DAYS}+ DIN`, '#ede9fe', '#6d28d9', groups.karigar, x => row(x, `${esc(x.karigar)} • ${x.days} din${x.approx ? '*' : ''}`, '#6d28d9'));
+                if (groups.karigar.some(x => x.approx)) html += `<div style="font-size:0.7rem; color:#94a3b8; padding:3px 6px;">* order ki date se gina (karigar ko dene ki date save nahi thi)</div>`;
+                const card = document.getElementById('ordAlertCard');
+                if (!html) { card.style.display = 'none'; return; }
+                document.getElementById('ordAlertList').innerHTML = html;
+                card.style.display = '';
+            } catch (e) { console.error('Order alerts error:', e); }
+        }
+
         function changeExpMonth(d) { expMonthOffset = Math.min(0, expMonthOffset + d); loadExpenseBox(); }
         async function loadExpenseBox() {
             try {
@@ -2844,7 +2905,7 @@
                 renderTodos(); 
                 renderKarigarRepairs();
                 loadPendingUdhari();
-                loadSmartAlerts(); loadExpenseBox();
+                loadSmartAlerts(); loadExpenseBox(); loadOrderAlerts();
             } catch(e) {
                 document.getElementById('passbookBody').innerHTML = `<tr><td colspan="9" style="text-align:center; color:red;">Failed to load data.</td></tr>`;
                 document.getElementById('passbookMobileBody').innerHTML = `<div style="text-align:center; padding:20px; color:red;">Failed to load data.</div>`;
