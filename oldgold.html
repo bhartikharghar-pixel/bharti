@@ -222,6 +222,7 @@
                 <option value="POS">POS Exchanges</option>
                 <option value="ORDER">Custom Orders</option>
                 <option value="MELT">Sent to Refinery</option>
+                <option value="KARIGAR">Karigar ko diya</option>
             </select>
             <button class="btn-filter" onclick="loadOldGoldLedger()"><i class="fas fa-search"></i> Apply</button>
         </div>
@@ -541,6 +542,17 @@
                         rate: 0, amount: parseFloat(d.charges || 0),
                         isSilverItem: isSilv
                     });
+                } else if (d.type === 'KARIGAR_ISSUE') {
+                    const km = (typeof allMerchants !== 'undefined' && Array.isArray(allMerchants)) ? allMerchants.find(x => String(x.id) === String(d.merchantId)) : null;
+                    combinedLedger.push({
+                        rawId: d.orderId || d.id, source: 'KARIGAR', date: d.date,
+                        customerName: km ? km.name : 'KARIGAR', customerPhone: '-',
+                        description: `Order ke liye karigar ko diya${d.purity ? '' : (d.estPurity ? ' (andaaz ' + d.estPurity + '%)' : '')}`,
+                        purity: d.purity || 'Pending',
+                        netWt: -parseFloat(d.sentWt || 0),
+                        rate: 0, amount: 0,
+                        isSilverItem: isSilv
+                    });
                 } else if (d.type === 'BUY') { 
                     const c = allCustomers.find(x => x.id == d.customerId);
                     const custName = c ? c.name : 'Unknown';
@@ -647,12 +659,14 @@
                 if(t.source === 'ORDER') formattedRef = 'ORD-' + String(t.rawId).padStart(4, '0');
                 if(t.source === 'DIRECT') formattedRef = 'DIR-' + String(t.rawId).padStart(4, '0');
                 if(t.source === 'MELT') formattedRef = 'MLT-' + String(t.rawId).padStart(4, '0');
+                if(t.source === 'KARIGAR') formattedRef = 'ORD-' + String(t.rawId).padStart(4, '0');
                 
                 let badgeClass = '', badgeText = '', linkUrl = '';
                 if(t.source === 'POS') { badgeClass = 'b-pos'; badgeText = 'POS Exch'; linkUrl = `sales.html?edit=${t.rawId}`; }
                 if(t.source === 'ORDER') { badgeClass = 'b-order'; badgeText = 'Order Adv'; linkUrl = `orders.html`; }
                 if(t.source === 'DIRECT') { badgeClass = 'b-direct'; badgeText = 'Cash Buy'; }
                 if(t.source === 'MELT') { badgeClass = 'b-melt'; badgeText = 'Melting'; }
+                if(t.source === 'KARIGAR') { badgeClass = 'b-melt'; badgeText = 'Karigar ko'; linkUrl = 'orders.html'; }
 
                 let actionBtn = '';
                 if (t.source === 'DIRECT') {
@@ -669,7 +683,7 @@
                     actionBtn = `<button style="padding:5px 10px; background:#f0f0f0; border:1px solid #ddd; border-radius:4px; cursor:pointer; font-weight:bold; font-size:0.8rem; color:#333;" onclick="window.location.href='${linkUrl}'">Source</button>`;
                 }
 
-                let amountText = t.source === 'MELT' ? `(Fee) ₹${t.amount.toLocaleString()}` : `₹${t.amount.toLocaleString()}`;
+                let amountText = t.source === 'MELT' ? `(Fee) ₹${t.amount.toLocaleString()}` : (t.source === 'KARIGAR' ? '-' : `₹${t.amount.toLocaleString()}`);
                 if(t.source === 'DIRECT') amountText += `<br><span style="font-size:0.75rem; color:#666;"><i class="fas fa-wallet"></i> ${t.mode}</span>`;
 
                 const wtColor = t.netWt < 0 ? 'color:var(--out-red);' : '';

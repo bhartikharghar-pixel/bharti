@@ -628,6 +628,11 @@
                 </div>
 
                 <!-- Old Gold Breakdown -->
+                <div id="vPendPurityBox" style="display:none; background:#fff3e0; border:2px dashed #ef6c00; border-radius:8px; padding:10px; margin-bottom:15px;">
+                    <div style="font-weight:bold; color:#e65100; margin-bottom:6px;"><i class="fas fa-flask"></i> Karigar ko diye purane sone ki purity abhi baaki hai</div>
+                    <div id="vPendPurityInfo" style="font-size:0.85rem; margin-bottom:8px;"></div>
+                    <div style="display:flex; gap:8px;"><input type="number" id="vPendPurity" step="0.01" placeholder="Asli purity % (report se)" style="flex:1;"><button type="button" class="btn-primary" style="margin:0; width:auto; background:#ef6c00; padding:8px 14px;" onclick="savePendingPurityFromView()">Save</button></div>
+                </div>
                 <div id="vOldGoldWrapper" style="position:relative; margin-bottom:15px;">
                     <div id="vOldGoldDetailsBox" style="display:none; background:#f3e5f5; padding:10px; border-radius:8px; font-size:0.85rem; border-left: 4px solid var(--old-gold);">
                         <strong style="color:var(--old-gold); display:block; margin-bottom:5px;"><i class="fas fa-sync-alt"></i> Old Gold Exchanged:</strong>
@@ -706,6 +711,12 @@
                     <div style="font-size:0.8rem; margin-bottom:10px; color:#d84315;">*Total Expected Fine required (Custom items): <strong id="aTotalFineReq">0g</strong></div>
                     <div class="form-group" style="margin-bottom: 15px;"><label id="aSourceLabel" style="color:#d32f2f;"><i class="fas fa-boxes"></i> Select Inventory Source (Optional)</label><select id="aRepSourceSelect" style="border: 2px solid #ffcc80; padding: 10px; border-radius: 6px; width: 100%;" onchange="autoFillAssignSource()"></select><small id="aSourceAvail" style="color:#2e7d32; font-weight:bold;"></small></div>
                     <div class="form-grid"><div class="form-group" style="margin-bottom:0;"><label>Issued Purity</label><select id="aIssuedPurity" onchange="calcAssignFine()" style="font-weight:bold; color:#333; text-align:center; padding: 10px; border-radius: 6px; border: 1px solid #ccc; width: 100%;"></select><input type="number" id="aIssuedPurityPct" step="0.01" placeholder="Purity % (e.g. 91.6)" oninput="calcAssignFine()" style="display:none; margin-top:6px; font-weight:bold; border:2px solid #ffcc80;"></div><div class="form-group" style="margin-bottom:0;"><label>Weight to Issue (g)</label><input type="number" id="aIssuedWt" step="0.001" placeholder="e.g. 15.000" oninput="calcAssignFine()"></div></div>
+                    <div id="aOldGoldBox" style="display:none; margin-top:10px; background:#f3e5f5; border:1px dashed #ab47bc; border-radius:6px; padding:8px;">
+                        <div style="font-size:0.8rem; color:#6a1b9a; font-weight:bold; margin-bottom:6px;">Purana sona: asli purity abhi pata nahi ho to Purity % khaali chhod do, baad me bhar sakte ho.</div>
+                        <label style="color:#6a1b9a;">Andaaz Purity % (sirf reference)</label>
+                        <input type="number" id="aEstPurity" step="0.01" placeholder="e.g. 75" oninput="calcAssignFine()">
+                        <div id="aEstFineTxt" style="font-size:0.8rem; color:#6a1b9a; margin-top:4px;"></div>
+                    </div>
                     <div class="form-group" style="margin-top:10px; margin-bottom:0;"><label>Calculated Fine Gold Liability (g)</label><input type="number" id="aIssuedFineWt" readonly style="background:#fff3e0; color:#e65100; font-weight:bold; border-color:#ffcc80;"></div>
                 </div>
             </div>
@@ -744,6 +755,11 @@
                 <div style="text-align:right;"><div style="color:#2e7d32; font-weight:bold;">Total Issued Fine:</div><strong id="rIssuedWtDisplay" style="font-size:1.1rem; color:#1b5e20;">0.000 g</strong></div>
             </div>
 
+            <div id="rPendPurityBox" style="display:none; background:#fff3e0; border:2px dashed #ef6c00; border-radius:8px; padding:10px; margin-bottom:15px;">
+                <label style="color:#e65100; font-weight:bold;"><i class="fas fa-flask"></i> Diye purane sone ki asli purity % (zaroori)</label>
+                <input type="number" id="rPendPurity" step="0.01" placeholder="e.g. 76.5" oninput="calcReceiveTotals()">
+                <small id="rPendEst" style="color:#6a1b9a;"></small>
+            </div>
             <div id="rNoteBox" style="display:none; background:#fffde7; padding:12px; border-radius:8px; border:2px dashed #fbc02d; margin-bottom:15px; font-size:0.9rem;">
                 <div style="color:#f57f17; font-weight:bold; margin-bottom:4px;"><i class="fas fa-sticky-note"></i> Dete waqt likha tha:</div>
                 <div id="rNoteTxt" style="white-space:pre-wrap; color:#333; font-weight:600;"></div>
@@ -2141,6 +2157,14 @@
                 if (ks.length) orderItemsHtml += `<div style="background:#fffde7; border:2px dashed #fbc02d; border-radius:8px; padding:8px; font-size:0.85rem; margin-bottom:8px;">${ks.join('')}</div>`;
             }
             document.getElementById('vOrderItemsList').innerHTML = orderItemsHtml;
+            {
+                const pb = document.getElementById('vPendPurityBox');
+                if (o.issuedPurityPending && !o.isDeleted && o.status !== 'cancelled') {
+                    pb.style.display = 'block';
+                    document.getElementById('vPendPurity').value = '';
+                    document.getElementById('vPendPurityInfo').innerText = `Diya: ${(parseFloat(o.issuedGrossWt) || 0).toFixed(3)} g purana sona` + (o.issuedEstPurity ? ` | Andaaz: ${o.issuedEstPurity}% (≈ ${((parseFloat(o.issuedGrossWt) || 0) * o.issuedEstPurity / 100).toFixed(3)} g fine)` : '');
+                } else pb.style.display = 'none';
+            }
 
             const gst = o.gstAmount || 0;
             const grandTotal = o.grandTotal || o.estAmount || 0;
@@ -2290,6 +2314,8 @@
                 document.getElementById('aShopGoldWrapper').style.display = 'block';
                 document.getElementById('aProvideShopGold').checked = false;
                 toggleShopGoldSection();
+                document.getElementById('aEstPurity').value = '';
+                document.getElementById('aOldGoldBox').style.display = 'none';
                 populateAssignSource();
             }
             let st = o.issuedStones || {};
@@ -2356,10 +2382,38 @@
             return bc.startsWith('BARGLD') || txt.includes('MIXED GOLD') || txt.includes('REFINED') || txt.includes('FINE') || i.purity === '24K' || pf >= 0.99;
         }
 
+        let oldGoldBoxAvail = 0;
+        function ogIsSilver(purity) {
+            if (!purity) return false;
+            const p = String(purity).toUpperCase();
+            if (p.includes('SIL') || p.includes('92.5') || p.includes('99.9')) return true;
+            return !!(goldRates.customSilverPurities || []).find(cp => String(cp.name).toUpperCase() === p);
+        }
+        // Old Gold page jaisa hi box balance (sona): aaya − melt − karigar ko diya
+        async function calcOldGoldBoxAvail() {
+            let tot = 0;
+            const sales = (await getAllItems('sales')) || [];
+            sales.forEach(sl => { if (sl.status === 'cancelled') return; (sl.items || []).forEach(it => { if (it.isOldGold && !ogIsSilver(it.purity)) tot += parseFloat(it.weight) || 0; }); });
+            const ords = (await getAllItems('orders')) || [];
+            ords.forEach(od => { if (od.status === 'cancelled' && od.oldGoldReturned) return; if (od.oldGoldValue > 0 && !ogIsSilver(od.oldGoldPurity)) tot += parseFloat(od.oldGoldNet) || 0; });
+            let recs = []; try { recs = (await getAllItems('old_gold')) || []; } catch (e) {}
+            recs.forEach(d => {
+                const isS = d.metal ? d.metal === 'Silver' : ogIsSilver(d.purity);
+                if (isS) return;
+                if (d.type === 'MELT' || d.type === 'KARIGAR_ISSUE') tot -= parseFloat(d.sentWt) || 0;
+                else if (d.type === 'BUY' && !d.saleId && !d.isPos) tot += parseFloat(d.netWt) || 0;
+            });
+            return Math.max(0, tot);
+        }
+
         async function populateAssignSource() {
             const sel = document.getElementById('aRepSourceSelect');
             sel.innerHTML = '<option value="">-- Stock se nahi (bahar se diya) --</option>';
             document.getElementById('aSourceAvail').innerText = '';
+            try {
+                oldGoldBoxAvail = await calcOldGoldBoxAvail();
+                sel.innerHTML += `<option value="__oldgold">Old Gold Box (purana sona, bina pighla) | ~${oldGoldBoxAvail.toFixed(3)}g</option>`;
+            } catch (e) { console.warn(e); }
             try {
                 const inv = (await getAllItems('inventory')) || [];
                 assignSourceItems = inv.filter(isFineOrMeltSource);
@@ -2373,6 +2427,13 @@
 
         function autoFillAssignSource() {
             const id = document.getElementById('aRepSourceSelect').value;
+            document.getElementById('aOldGoldBox').style.display = id === '__oldgold' ? 'block' : 'none';
+            if (id === '__oldgold') {
+                document.getElementById('aIssuedPurity').value = '__custom';
+                document.getElementById('aIssuedPurityPct').value = '';
+                document.getElementById('aSourceAvail').innerText = `Old Gold Box me lagbhag: ${oldGoldBoxAvail.toFixed(3)} g`;
+                calcAssignFine(); return;
+            }
             const it = assignSourceItems.find(x => String(x.id) === String(id));
             if (!it) { document.getElementById('aSourceAvail').innerText = ''; calcAssignFine(); return; }
             const purSel = document.getElementById('aIssuedPurity');
@@ -2387,6 +2448,30 @@
             calcAssignFine();
         }
 
+        async function fillIssuedPurity(pct) {
+            const o = activeJobData;
+            pct = parseFloat(pct);
+            if (!o || !(pct > 0 && pct <= 100)) { showToast("Purity % sahi bharein (jaise 75)", "error"); return false; }
+            o.issuedPurity = pct + '%';
+            o.issuedFineWt = parseFloat(((parseFloat(o.issuedGrossWt) || 0) * pct / 100).toFixed(3));
+            o.issuedPurityPending = false;
+            await updateItem('orders', o);
+            try {
+                const recs = (await getAllItems('old_gold')) || [];
+                const r = recs.find(x => x.type === 'KARIGAR_ISSUE' && String(x.orderId) === String(o.id));
+                if (r) { r.purity = o.issuedPurity; r.status = 'DONE'; await updateItem('old_gold', r); }
+            } catch (e) { console.warn(e); }
+            return true;
+        }
+
+        async function savePendingPurityFromView() {
+            const ok = await fillIssuedPurity(document.getElementById('vPendPurity').value);
+            if (!ok) return;
+            showToast("Purity save ho gayi!", "success");
+            await loadOrders();
+            openViewModal(activeJobData.id);
+        }
+
         function getAssignPurity() {
             const sel = document.getElementById('aIssuedPurity').value;
             if (sel !== '__custom') return sel;
@@ -2399,6 +2484,8 @@
             const isCustom = document.getElementById('aIssuedPurity').value === '__custom';
             document.getElementById('aIssuedPurityPct').style.display = isCustom ? 'block' : 'none';
             const purity = getAssignPurity();
+            const est = parseFloat(document.getElementById('aEstPurity').value) || 0;
+            document.getElementById('aEstFineTxt').innerText = est > 0 ? `Andaaz fine: ${(grossWt * est / 100).toFixed(3)} g (hisab me nahi judega)` : '';
             if(!purity) { document.getElementById('aIssuedFineWt').value = '0.000'; return; }
             document.getElementById('aIssuedFineWt').value = (grossWt * getPurityFactor(purity)).toFixed(3);
         }
@@ -2428,10 +2515,12 @@
             const issuedFineWt = parseFloat(document.getElementById('aIssuedFineWt').value) || 0;
 
             if (provideShopGold && issuedGrossWt <= 0) return showToast("Weight to Issue must be greater than zero!", "error");
-            if (provideShopGold && !issuedPurity) return showToast("Purity % bharein", "error");
             const srcId = provideShopGold ? document.getElementById('aRepSourceSelect').value : '';
+            const fromOldGold = srcId === '__oldgold';
+            if (provideShopGold && !issuedPurity && !fromOldGold) return showToast("Purity % bharein", "error");
+            if (fromOldGold && issuedGrossWt > oldGoldBoxAvail + 0.0005 && !confirm(`Old Gold Box me lagbhag ${oldGoldBoxAvail.toFixed(3)} g hi dikh raha hai. Phir bhi ${issuedGrossWt} g dena hai?`)) return;
             let srcItem = null;
-            if (srcId) {
+            if (srcId && !fromOldGold) {
                 srcItem = await getItem('inventory', srcId);
                 if (!srcItem || srcItem.status !== 'stock') return showToast("Ye stock item ab available nahi hai", "error");
                 if (issuedGrossWt > (parseFloat(srcItem.netWt) || 0) + 0.0005) return showToast(`Stock me sirf ${(parseFloat(srcItem.netWt)||0).toFixed(3)} g hai`, "error");
@@ -2444,6 +2533,10 @@
             o.issuedGrossWt = provideShopGold ? issuedGrossWt : 0; 
             o.issuedPurity = provideShopGold ? issuedPurity : 'N/A'; 
             o.issuedFineWt = provideShopGold ? issuedFineWt : 0; 
+            o.issuedFromOldGold = provideShopGold && fromOldGold;
+            o.issuedPurityPending = provideShopGold && fromOldGold && !issuedPurity;
+            if (o.issuedPurityPending) o.issuedPurity = 'Pending';
+            o.issuedEstPurity = o.issuedFromOldGold ? (parseFloat(document.getElementById('aEstPurity').value) || null) : null;
             o.issuedStones = stones;
             o.karigarNote = document.getElementById('aKarigarNote').value.trim();
 
@@ -2460,6 +2553,10 @@
             }
 
             await updateItem('orders', o);
+            if (o.issuedFromOldGold) {
+                await addItem('old_gold', { type: 'KARIGAR_ISSUE', metal: 'Gold', status: o.issuedPurityPending ? 'PENDING' : 'DONE', date: new Date().toISOString(),
+                    sentWt: issuedGrossWt, purity: o.issuedPurityPending ? '' : issuedPurity, estPurity: o.issuedEstPurity, orderId: o.id, merchantId: mId, charges: 0 });
+            }
             showToast("Assigned to Karigar!", "success"); closeModal('assignModal'); await loadOrders(); 
 
             setTimeout(() => {
@@ -2479,6 +2576,9 @@
             document.getElementById('rOrderId').value = o.id;
 
             document.getElementById('rIssuedGrossDisplay').innerText = `${o.issuedGrossWt || 0}g (${o.issuedPurity || '-'})`;
+            document.getElementById('rPendPurityBox').style.display = o.issuedPurityPending ? 'block' : 'none';
+            document.getElementById('rPendPurity').value = '';
+            document.getElementById('rPendEst').innerText = o.issuedEstPurity ? `Andaaz tha: ${o.issuedEstPurity}%` : '';
             document.getElementById('rIssuedWtDisplay').innerText = `${(o.issuedFineWt || 0).toFixed(3)} g`;
 
             const listDiv = document.getElementById('receiveItemsList');
@@ -2590,7 +2690,12 @@
                 wm.style.color = lessStone ? '#6a1b9a' : 'var(--active-red)';
             }
 
-            const issuedFine = o.issuedFineWt || 0;
+            let issuedFine = o.issuedFineWt || 0;
+            if (o.issuedPurityPending) {
+                const pp = parseFloat(document.getElementById('rPendPurity').value) || 0;
+                issuedFine = (parseFloat(o.issuedGrossWt) || 0) * pp / 100;
+                document.getElementById('rIssuedWtDisplay').innerText = pp > 0 ? `${issuedFine.toFixed(3)} g` : 'Purity baaki';
+            }
             const diff = totalFineForDiff - issuedFine;
             const diffEl = document.getElementById('rWtDiff');
             if (diff > 0) { diffEl.value = `+${diff.toFixed(3)} g (Karigar Added / You Owe)`; diffEl.style.color = "var(--active-red)"; } 
@@ -2611,6 +2716,10 @@
 
         async function confirmReceiveOrder() {
             const o = activeJobData;
+            if (o.issuedPurityPending) {
+                const ok = await fillIssuedPurity(document.getElementById('rPendPurity').value);
+                if (!ok) return;
+            }
             let items = o.orderItems || [];
 
             let totalGross = 0; let totalNet = 0; let totalFine = 0; let totalBase = 0;
@@ -3567,7 +3676,7 @@
                 <h4 style="margin: 20px 0 5px 0; border-bottom: 1px dashed #000; padding-bottom: 5px;">Metal Issued Info</h4>
                 <table style="width:100%; border-collapse: collapse; margin-top:10px;" border="1">
                     <tr><th style="padding:8px; text-align:center;">Gross Wt Issued</th><th style="padding:8px; text-align:center;">Purity Issued</th><th style="padding:8px; text-align:center;">Fine Wt (Liability)</th></tr>
-                    <tr><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? o.issuedGrossWt.toFixed(3) + 'g' : '0.000g'}</td><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? (o.issuedPurity || 'N/A') : '-'}</td><td style="padding:8px; text-align:center; font-weight:bold;">${o.issuedGrossWt > 0 ? (o.issuedFineWt || 0).toFixed(3) + 'g' : '0.000 (Pure Labor)'}</td></tr>
+                    <tr><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? o.issuedGrossWt.toFixed(3) + 'g' : '0.000g'}</td><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? (o.issuedPurityPending ? 'Pending' + (o.issuedEstPurity ? ' (~' + o.issuedEstPurity + '%)' : '') : (o.issuedPurity || 'N/A')) + (o.issuedFromOldGold ? '<br><small>Purana sona</small>' : '') : '-'}</td><td style="padding:8px; text-align:center; font-weight:bold;">${o.issuedGrossWt > 0 ? (o.issuedFineWt || 0).toFixed(3) + 'g' : '0.000 (Pure Labor)'}</td></tr>
                 </table>
                 ${(o.issuedStones && o.issuedStones.given) ? `<h4 style="margin: 20px 0 5px 0; border-bottom: 1px dashed #000; padding-bottom: 5px;">Stones Issued</h4><div style="padding:8px; border:1px solid #000; font-weight:bold;">${stoneGivenText(o.issuedStones)}</div>` : ''}
                 ${o.karigarNote ? `<h4 style="margin: 20px 0 5px 0; border-bottom: 1px dashed #000; padding-bottom: 5px;">Note</h4><div style="padding:8px; border:1px solid #000; white-space:pre-wrap;">${String(o.karigarNote).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>` : ''}
@@ -3608,7 +3717,7 @@
             if (!itemLines) itemLines = "No custom items to build.\n";
 
             let metalInfo = (o.issuedGrossWt && o.issuedGrossWt > 0)
-                ? `Issued Gold: *${o.issuedGrossWt.toFixed(3)}g* (${o.issuedPurity}) | Fine: *${(o.issuedFineWt || 0).toFixed(3)}g*`
+                ? (o.issuedPurityPending ? `Issued Old Gold: *${o.issuedGrossWt.toFixed(3)}g* | Purity: *Pending${o.issuedEstPurity ? ' (~' + o.issuedEstPurity + '%)' : ''}* — melt karke report bhejein` : `Issued Gold: *${o.issuedGrossWt.toFixed(3)}g* (${o.issuedPurity}) | Fine: *${(o.issuedFineWt || 0).toFixed(3)}g*`)
                 : `Metal: *Pure Labor / No Gold Issued*`;
             if (o.issuedStones && o.issuedStones.given) metalInfo += `\nStones Issued: *${stoneGivenText(o.issuedStones)}*`;
             if (o.karigarNote) metalInfo += `\nNote: ${o.karigarNote}`;
