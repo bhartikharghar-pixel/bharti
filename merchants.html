@@ -1959,6 +1959,7 @@
 
                 // 2. Orders/Jobwork Processing 
                 let pendingGoldAcc = 0, pendingSilverAcc = 0;
+                let pendPurityList = [];
                 myOrders.filter(o => o.status === 'in_progress').forEach(o => {
                     if (o.issuedFineWt > 0) {
                         const isSilv = (o.metal === 'Silver') || (o.category && String(o.category).toUpperCase().includes('SILVER')) || (o.issuedPurity && (String(o.issuedPurity).toUpperCase().includes('SIL') || String(o.issuedPurity).includes('92.5')));
@@ -1974,9 +1975,10 @@
                     } else if (o.issuedPurityPending && parseFloat(o.issuedGrossWt) > 0) {
                         const g = parseFloat(o.issuedGrossWt);
                         const est = parseFloat(o.issuedEstPurity) || 0;
+                        pendPurityList.push({ id: o.id, g, est });
                         transactions.push({ date: getSafeDateISO(o.assignedDate || o.orderDate), type: 'Jobwork Issued (Purity Baaki)',
                             desc: `Order ORD-${o.id}: ${g.toFixed(3)}g purana sona diya — <b style="color:#d32f2f;">purity baaki</b>${est ? ` (andaaz ${est}% ≈ ${(g * est / 100).toFixed(3)}g)` : ''}<br><small>Balance me tab judega jab order me purity bharoge</small>`,
-                            gold: 0, silver: 0, cash: 0, badge: 'b-unfix' });
+                            gold: 0, silver: 0, cash: 0, badge: 'b-unfix', pendingGross: g, pendingEst: est });
                     }
                 });
 
@@ -2100,7 +2102,8 @@
                     openSilver: effOp.openS,
                     openCash: effOp.openC,
                     lastClearDate: merchant.lastClearDate || null,
-                    hasClear: lastClearIdx !== -1
+                    hasClear: lastClearIdx !== -1,
+                    pendPurity: pendPurityList
                 };
 
                 currentPaperPage = 1;
@@ -2261,7 +2264,7 @@
                             </td>
                             ${showGold ? `
                             <td class="val-jama" style="${bdrL}">${fxCell('Gold', 'J', gJ)}</td>
-                            <td class="val-nama">${fxCell('Gold', 'N', gN)}</td>` : ''}
+                            <td class="val-nama">${t.pendingGross ? `<span style="color:#d32f2f; font-style:italic; opacity:0.8;">${t.pendingGross.toFixed(3)} g<br><small style="font-size:0.66rem; font-weight:700;">purity baaki</small></span>` : fxCell('Gold', 'N', gN)}</td>` : ''}
                             ${showSilver ? `
                             <td class="val-jama" style="${bdrL}">${fxCell('Silver', 'J', sJ)}</td>
                             <td class="val-nama">${fxCell('Silver', 'N', sN)}</td>` : ''}
@@ -2287,6 +2290,20 @@
                 ${balCell(endGold, endSilver, endCash, true, true, true, '#fef9c3')}
             `;
             tbody.appendChild(trClose);
+
+            const pp = (currentReportMeta.pendPurity || []);
+            if (pp.length && currentPaperPage >= totalPages) {
+                const tg = pp.reduce((a, x) => a + x.g, 0);
+                const te = pp.reduce((a, x) => a + (x.est ? x.g * x.est / 100 : 0), 0);
+                const allEst = pp.every(x => x.est);
+                const trP = document.createElement('tr');
+                trP.style.background = '#fff1f2';
+                trP.innerHTML = `<td class="text-left" colspan="${nCols}" style="border-top:2px dashed #d32f2f; padding:10px;">
+                    <div style="font-weight:800; color:#b91c1c; font-size:0.95rem;"><i class="fas fa-flask"></i> PURITY BAAKI — iske alawa karigar se lena hai: ${tg.toFixed(3)} g purana sona${te > 0 ? ` (andaaz ≈ ${te.toFixed(3)} g fine${allEst ? '' : ', kuch ka andaaz nahi'})` : ''}</div>
+                    <div style="font-size:0.8rem; color:#7f1d1d; margin-top:4px;">${pp.map(x => `ORD-${x.id}: ${x.g.toFixed(3)} g${x.est ? ` @ ~${x.est}% ≈ ${(x.g * x.est / 100).toFixed(3)} g` : ''}`).join(' &nbsp;|&nbsp; ')}</div>
+                    <div style="font-size:0.75rem; color:#64748b; margin-top:2px;">Order me purity bharte hi ye upar ke Sona balance me jud jayega.</div></td>`;
+                tbody.appendChild(trP);
+            }
 
             document.getElementById('btnPrevPage').disabled = currentPaperPage <= 1;
             document.getElementById('btnNextPage').disabled = currentPaperPage >= totalPages;
