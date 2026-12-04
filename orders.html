@@ -106,6 +106,14 @@
         .input-group input { border: none; flex: 1; border-radius: 0; }
         .input-group select { width: 100px; border: none; border-left: 1px solid #ddd; background: #eee; font-weight: 600; }
         .input-group { min-width: 0; }
+        .vi-card { background:#fff; border:2px solid #90caf9; border-radius:10px; padding:10px; margin-bottom:10px; }
+        .vi-head { font-size:1rem; font-weight:700; color:#0d47a1; margin-bottom:8px; }
+        .vi-chips { display:grid; grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); gap:6px; margin-bottom:8px; }
+        .vi-chip { border-radius:8px; padding:6px 8px; text-align:center; }
+        .vi-chip small { display:block; font-size:0.68rem; font-weight:700; text-transform:uppercase; opacity:0.8; }
+        .vi-chip b { font-size:1.05rem; }
+        .vi-money { display:flex; justify-content:space-between; align-items:center; background:#fafafa; border-top:1px dashed #ccc; padding:6px 4px 0; font-size:0.82rem; color:#555; }
+        .vi-money strong { font-size:1rem; color:#d32f2f; }
         @media (max-width: 600px) { .mk-row { grid-template-columns: 1fr; } }
         .input-group input { flex: 1 1 0; width: 0; min-width: 60px; font-size: 1rem; font-weight: 600; }
         .input-group select { flex: 0 0 64px; width: 64px; min-width: 0; padding-left: 4px; padding-right: 4px; }
@@ -351,6 +359,10 @@
                             <label>Description (Style/Design)</label>
                             <input type="text" id="oiDesc" placeholder="e.g. Mens Gold Ring">
                         </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Size / Naap <small style="font-weight:normal; color:#777;">(optional)</small></label>
+                        <input type="text" id="oiSize" placeholder="e.g. Ring size 14, Chain 20 inch">
                     </div>
                     <div class="form-grid">
                         <div class="form-group">
@@ -1589,6 +1601,7 @@
             let itemObj = {
                 id: 'oi_' + Date.now() + Math.random(),
                 category: cat, description: desc, purity: pur,
+                size: (document.getElementById('oiSize').value || '').trim(),
                 grossWt: gross, stoneWt: stone, netWt: net,
                 rate: rate, makingType: mkType, makingVal: mkVal,
                 makingTotal: mkTot, baseTotal: goldVal + mkTot,
@@ -1617,6 +1630,7 @@
             newOrderItems.push(itemObj);
 
             document.getElementById('oiDesc').value = '';
+            document.getElementById('oiSize').value = '';
             document.getElementById('oiGross').value = '';
             document.getElementById('oiNet').value = '';
             oiWtMode = 'gross';
@@ -1765,6 +1779,8 @@
                 `;
             });
         }
+
+        function escHtmlV(t) { return String(t == null ? '' : t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
         function stoneNoteHtml(i) {
             if (!(i.stoneWt > 0) || !i.stoneOwner) return '';
@@ -2099,16 +2115,31 @@
                 let m = isFinalized ? (i.finalMaking !== undefined ? i.finalMaking : i.makingTotal) : i.makingTotal;
                 let b = isFinalized ? (w * i.rate + m) : i.baseTotal;
                 let stockBadge = (i.fromStock || i.stockId) ? `<span class="stock-tag" style="margin-left:6px;"><i class="fas fa-barcode"></i> Order Box: ${i.barcode}</span>` : '';
+                const gW = isFinalized ? (i.finalGross || i.grossWt) : i.grossWt;
+                const sW = isFinalized ? (i.finalStone != null ? i.finalStone : i.stoneWt) : i.stoneWt;
+                const f3 = v => (parseFloat(v) || 0).toFixed(3);
+                let chips = `<div class="vi-chip" style="background:#fff8e1; border:2px solid #fbc02d; grid-column: span 2;"><small>${isFinalized ? 'Sona (Net)' : 'Banana hai (Sona)'}</small><b style="color:#e65100; font-size:1.35rem;">${f3(w)} g</b></div>
+                    <div class="vi-chip" style="background:#e8f5e9; border:2px solid #66bb6a;"><small>Purity</small><b style="color:#1b5e20;">${i.purity || '-'}</b></div>`;
+                if (i.size) chips += `<div class="vi-chip" style="background:#e3f2fd; border:2px solid #42a5f5;"><small>Size</small><b style="color:#0d47a1;">${escHtmlV(i.size)}</b></div>`;
+                if (parseFloat(sW) > 0) chips += `<div class="vi-chip" style="background:#f3e5f5; border:2px solid #ab47bc;"><small>Stone</small><b style="color:#6a1b9a;">${f3(sW)} g</b></div>
+                    <div class="vi-chip" style="background:#eceff1; border:2px solid #90a4ae;"><small>Kul (Gross)</small><b style="color:#37474f;">${f3(gW)} g</b></div>`;
                 orderItemsHtml += `
-                    <div style="background:#fff; border:1px solid #ddd; padding:8px; border-radius:6px; margin-bottom:5px; font-size:0.85rem;">
-                        <strong style="color:#1976d2;">${i.category}</strong> - ${i.description} ${stockBadge}${stoneNoteHtml(i)}<br>
-                        <div style="display:flex; justify-content:space-between; margin-top:4px;">
-                            <span>${w}g (${i.purity}) @ ₹${i.rate}/g + Mk ₹${Math.round(m || 0)}</span>
+                    <div class="vi-card">
+                        <div class="vi-head"><i class="fas fa-ring"></i> ${i.category} <span style="font-weight:500; color:#333;">— ${escHtmlV(i.description || '')}</span> ${stockBadge}${stoneNoteHtml(i)}</div>
+                        <div class="vi-chips">${chips}</div>
+                        <div class="vi-money">
+                            <span>${f3(w)}g × ₹${i.rate}/g + Making ₹${Math.round(m || 0).toLocaleString()}${i.stoneAmt ? ' + Stone ₹' + i.stoneAmt : ''}</span>
                             <strong>₹${Math.round(b).toLocaleString()}</strong>
                         </div>
                     </div>
                 `;
             });
+            {
+                const ks = [];
+                if (o.issuedStones && o.issuedStones.given) ks.push(`<div><i class="fas fa-gem"></i> Karigar ko stone diye: <b>${escHtmlV(stoneGivenText(o.issuedStones))}</b></div>`);
+                if (o.karigarNote) ks.push(`<div><i class="fas fa-sticky-note"></i> Karigar note: <b>${escHtmlV(o.karigarNote)}</b></div>`);
+                if (ks.length) orderItemsHtml += `<div style="background:#fffde7; border:2px dashed #fbc02d; border-radius:8px; padding:8px; font-size:0.85rem; margin-bottom:8px;">${ks.join('')}</div>`;
+            }
             document.getElementById('vOrderItemsList').innerHTML = orderItemsHtml;
 
             const gst = o.gstAmount || 0;
@@ -2141,9 +2172,19 @@
                 toggleDisplay('vOldGoldDetailsBox', 'block');
                 let ogHtml = '';
                 o.oldGoldItems.forEach(i => {
-                    ogHtml += `<div style="display:flex; justify-content:space-between; border-bottom:1px solid #e1bee7; padding:4px 0;">
-                        <span>${i.description} (${i.purity}) - ${i.netWt}g</span>
-                        <strong>₹${Math.round(i.value).toLocaleString()}</strong>
+                    const f3 = v => (parseFloat(v) || 0).toFixed(3);
+                    const g = parseFloat(i.grossWt) || parseFloat(i.netWt) || 0, st = parseFloat(i.stoneWt) || 0, n = parseFloat(i.netWt) || Math.max(0, g - st);
+                    const pp = parseFloat((getPurityFactor(i.purity) * 100).toFixed(2));
+                    const fine = parseFloat(i.fineWt) || n * pp / 100;
+                    ogHtml += `<div style="background:#fff; border:2px solid #ce93d8; border-radius:10px; padding:8px; margin-bottom:8px;">
+                        <div style="font-weight:700; color:#6a1b9a; margin-bottom:6px;"><i class="fas fa-sync-alt"></i> ${escHtmlV(i.description || 'Old Gold')}</div>
+                        <div class="vi-chips">
+                            <div class="vi-chip" style="background:#eceff1; border:2px solid #90a4ae;"><small>Wazan</small><b>${f3(g)} g</b></div>
+                            <div class="vi-chip" style="background:#ffebee; border:2px solid #ef9a9a;"><small>Kam (stone/mitti)</small><b style="color:#c62828;">− ${f3(st)} g</b></div>
+                            <div class="vi-chip" style="background:#e8f5e9; border:2px solid #66bb6a;"><small>Purity</small><b style="color:#1b5e20;">${pp}%</b></div>
+                            <div class="vi-chip" style="background:#fff8e1; border:2px solid #fbc02d;"><small>Pure Sona</small><b style="color:#e65100;">${f3(fine)} g</b></div>
+                        </div>
+                        <div class="vi-money"><span>${f3(g)} − ${f3(st)} = ${f3(n)} g × ${pp}% = ${f3(fine)} g × ₹${i.rate}/g</span><strong style="color:#6a1b9a;">₹${Math.round(i.value).toLocaleString()}</strong></div>
                     </div>`;
                 });
                 document.getElementById('vOldGoldList').innerHTML = ogHtml;
@@ -3392,7 +3433,7 @@
             let items = o.orderItems || [];
             items.forEach(i => {
                 if (!i.fromStock && !i.stockId) {
-                    html += `<tr><td style="padding:8px;"><b>${i.category}</b><br><small>${i.description}</small></td><td style="padding:8px; text-align:center;">${i.purity}</td><td style="padding:8px; text-align:center;">${i.grossWt}g</td></tr>`;
+                    html += `<tr><td style="padding:8px;"><b>${i.category}</b><br><small>${i.description}</small>${i.size ? `<br><b>Size: ${i.size}</b>` : ''}</td><td style="padding:8px; text-align:center;">${i.purity}</td><td style="padding:8px; text-align:center;">${i.grossWt}g</td></tr>`;
                 }
             });
 
@@ -3433,7 +3474,7 @@
             let count = 1;
             items.forEach(i => {
                 if (!i.fromStock && !i.stockId) {
-                    itemLines += `${count}. *${i.category}* - ${i.description}\n   Purity: ${i.purity} | Est. Wt: *${i.grossWt}g*\n`;
+                    itemLines += `${count}. *${i.category}* - ${i.description}\n   Purity: ${i.purity} | Est. Wt: *${i.grossWt}g*${i.size ? ' | Size: *' + i.size + '*' : ''}\n`;
                     count++;
                 }
             });
