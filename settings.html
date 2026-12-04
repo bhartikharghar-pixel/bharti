@@ -258,6 +258,17 @@
             <button class="btn btn-success" onclick="saveDefaults()" style="width:100%; padding:14px; background:#2e7d32; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Save Defaults</button>
         </div>
 
+        <div class="card" style="border-top:4px solid #6d28d9;">
+            <h3 style="color:#6d28d9;"><i class="fas fa-key"></i> Security PIN (Din Unlock / Uchina)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Quick page par lock din kholne aur uchina wapas lene ke liye ye PIN lagta hai. Pehli baar purana PIN <b>1234</b> hai.</p>
+            <div class="form-grid">
+                <div class="form-group"><label>Purana PIN</label><input type="password" id="pinOld" inputmode="numeric" autocomplete="off"></div>
+                <div class="form-group"><label>Naya PIN (kam se kam 4 ank)</label><input type="password" id="pinNew" inputmode="numeric" autocomplete="off"></div>
+                <div class="form-group"><label>Naya PIN dobara</label><input type="password" id="pinNew2" inputmode="numeric" autocomplete="off"></div>
+            </div>
+            <button onclick="changeSecurityPin()" style="width:100%; padding:14px; background:#6d28d9; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> PIN Badlo</button>
+        </div>
+
         <div class="card backup-zone">
             <h3 style="color:#1976d2;"><i class="fas fa-database"></i> Backup & Restore</h3>
             <p style="font-size:0.85rem; color:#555; margin-bottom:20px;">Download a secure offline copy of your entire database. This includes ALL modules (Sales, Orders, Old Gold, Cashbook, etc.).</p>
@@ -530,6 +541,28 @@
         };
         await updateItem('settings', data);
         showToast('Billing Defaults Saved!');
+    }
+
+    // --- SECURITY PIN ---
+    async function pinHash(pin) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bharti-pin:' + pin));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    async function changeSecurityPin() {
+        const oldP = document.getElementById('pinOld').value.trim();
+        const n1 = document.getElementById('pinNew').value.trim();
+        const n2 = document.getElementById('pinNew2').value.trim();
+        if (!/^\d{4,8}$/.test(n1)) return appAlert('Naya PIN 4 se 8 ank ka hona chahiye (sirf number).');
+        if (n1 !== n2) return appAlert('Naya PIN dono jagah ek jaisa nahi hai.');
+        if (n1 === '1234') return appAlert('1234 sabko pata hai, koi aur PIN rakhein.');
+        try {
+            const cur = await getSetting('security_pin');
+            const ok = (cur && cur.hash) ? (await pinHash(oldP)) === cur.hash : oldP === '1234';
+            if (!ok) return appAlert('Purana PIN galat hai.');
+            await updateItem('settings', { id: 'security_pin', key: 'security_pin', value: { hash: await pinHash(n1), changedAt: new Date().toISOString() } });
+            ['pinOld', 'pinNew', 'pinNew2'].forEach(id => document.getElementById(id).value = '');
+            showToast('Security PIN badal gaya!');
+        } catch (e) { appAlert('PIN save nahi hua: ' + e.message); }
     }
 
     // --- DANGER: RESET CLOUD DB ---

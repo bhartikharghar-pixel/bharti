@@ -1326,7 +1326,18 @@
 
 <script>
     // --- 🔒 MASTER SECURITY PIN ---
-    const UCHINA_SECURITY_PIN = "1234";
+    const UCHINA_SECURITY_PIN = "1234"; // sirf tab jab Settings me naya PIN set na ho
+    async function checkSecurityPin(pin) {
+        let cur = null;
+        try { cur = await getSetting('security_pin'); } catch (e) { console.warn('PIN load', e); }
+        if (cur && cur.hash) {
+            try {
+                const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bharti-pin:' + pin));
+                return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('') === cur.hash;
+            } catch (e) { console.warn('PIN check', e); return false; }
+        }
+        return pin === UCHINA_SECURITY_PIN;
+    }
     let pendingPinAction = null;
 
     // --- 🧮 STATE VARIABLES FOR DAY-END CASH MILAN & PERMANENT LOCK ---
@@ -1911,7 +1922,7 @@
 
     async function confirmSecurityPin() {
         let enteredPin = (document.getElementById('uchinaPinInput').value || '').trim();
-        if (enteredPin !== UCHINA_SECURITY_PIN) {
+        if (!(await checkSecurityPin(enteredPin))) {
             document.getElementById('uchinaPinError').innerText = '❌ Galat Code! Sahi Security PIN dalein.';
             document.getElementById('uchinaPinInput').value = '';
             document.getElementById('uchinaPinInput').focus();
