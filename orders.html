@@ -705,7 +705,7 @@
                 <div id="aShopGoldSection" style="display: none; border-left: 4px solid var(--merchant-orange); padding: 10px 15px; background: #fffaf0; margin-bottom: 15px; border-radius: 0 6px 6px 0;">
                     <div style="font-size:0.8rem; margin-bottom:10px; color:#d84315;">*Total Expected Fine required (Custom items): <strong id="aTotalFineReq">0g</strong></div>
                     <div class="form-group" style="margin-bottom: 15px;"><label id="aSourceLabel" style="color:#d32f2f;"><i class="fas fa-boxes"></i> Select Inventory Source (Optional)</label><select id="aRepSourceSelect" style="border: 2px solid #ffcc80; padding: 10px; border-radius: 6px; width: 100%;" onchange="autoFillAssignSource()"></select></div>
-                    <div class="form-grid"><div class="form-group" style="margin-bottom:0;"><label>Issued Purity</label><select id="aIssuedPurity" onchange="calcAssignFine()" style="font-weight:bold; color:#333; text-align:center; padding: 10px; border-radius: 6px; border: 1px solid #ccc; width: 100%;"></select></div><div class="form-group" style="margin-bottom:0;"><label>Weight to Issue (g)</label><input type="number" id="aIssuedWt" step="0.001" placeholder="e.g. 15.000" oninput="calcAssignFine()"></div></div>
+                    <div class="form-grid"><div class="form-group" style="margin-bottom:0;"><label>Issued Purity</label><select id="aIssuedPurity" onchange="calcAssignFine()" style="font-weight:bold; color:#333; text-align:center; padding: 10px; border-radius: 6px; border: 1px solid #ccc; width: 100%;"></select><input type="number" id="aIssuedPurityPct" step="0.01" placeholder="Purity % (e.g. 91.6)" oninput="calcAssignFine()" style="display:none; margin-top:6px; font-weight:bold; border:2px solid #ffcc80;"></div><div class="form-group" style="margin-bottom:0;"><label>Weight to Issue (g)</label><input type="number" id="aIssuedWt" step="0.001" placeholder="e.g. 15.000" oninput="calcAssignFine()"></div></div>
                     <div class="form-group" style="margin-top:10px; margin-bottom:0;"><label>Calculated Fine Gold Liability (g)</label><input type="number" id="aIssuedFineWt" readonly style="background:#fff3e0; color:#e65100; font-weight:bold; border-color:#ffcc80;"></div>
                 </div>
             </div>
@@ -1217,7 +1217,7 @@
                 goldRates.customPurities.forEach(cp => { opts += `<option value="${cp.name}">${cp.name}</option>`; });
             }
             const puritySelects = ['oiPurity', 'aIssuedPurity'];
-            puritySelects.forEach(id => { const el = document.getElementById(id); if(el) el.innerHTML = opts; });
+            puritySelects.forEach(id => { const el = document.getElementById(id); if(el) el.innerHTML = opts + (id === 'aIssuedPurity' ? '<option value="__custom">Custom % ...</option>' : ''); });
 
             await loadMerchants(); await loadCustomers(); await loadOrders(); await loadInventoryForDropdowns();
         };
@@ -2345,10 +2345,19 @@
             }
         }
 
+        function getAssignPurity() {
+            const sel = document.getElementById('aIssuedPurity').value;
+            if (sel !== '__custom') return sel;
+            const pct = parseFloat(document.getElementById('aIssuedPurityPct').value) || 0;
+            return pct > 0 ? pct + '%' : '';
+        }
+
         function calcAssignFine() {
             const grossWt = parseFloat(document.getElementById('aIssuedWt').value) || 0;
-            const purity = document.getElementById('aIssuedPurity').value;
-            if(!purity) return;
+            const isCustom = document.getElementById('aIssuedPurity').value === '__custom';
+            document.getElementById('aIssuedPurityPct').style.display = isCustom ? 'block' : 'none';
+            const purity = getAssignPurity();
+            if(!purity) { document.getElementById('aIssuedFineWt').value = '0.000'; return; }
             document.getElementById('aIssuedFineWt').value = (grossWt * getPurityFactor(purity)).toFixed(3);
         }
 
@@ -2373,10 +2382,11 @@
 
             const provideShopGold = document.getElementById('aProvideShopGold').checked;
             const issuedGrossWt = parseFloat(document.getElementById('aIssuedWt').value) || 0;
-            const issuedPurity = document.getElementById('aIssuedPurity').value;
+            const issuedPurity = getAssignPurity();
             const issuedFineWt = parseFloat(document.getElementById('aIssuedFineWt').value) || 0;
 
             if (provideShopGold && issuedGrossWt <= 0) return showToast("Weight to Issue must be greater than zero!", "error");
+            if (provideShopGold && !issuedPurity) return showToast("Purity % bharein", "error");
 
             o.status = 'in_progress';
             o.merchantId = mId; 
