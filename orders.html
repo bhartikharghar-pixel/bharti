@@ -471,6 +471,10 @@
                             <input type="number" id="ogRate" step="1" oninput="calcOGItem()">
                         </div>
                     </div>
+                    <div class="form-group">
+                        <label style="color:var(--old-gold); font-weight:bold;">Final Amount (₹) <small style="font-weight:normal; color:#777;">— badlo to Purity apne-aap adjust</small></label>
+                        <input type="number" id="ogFinalAmt" step="1" oninput="ogFinalEdited()" style="border:2px solid #ce93d8; font-weight:bold;">
+                    </div>
                     <div id="ogCalcLine" style="font-size:0.85rem; font-weight:bold; color:#6a1b9a; margin-bottom:8px;"></div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                         <div style="font-size:1rem; font-weight:bold; color:var(--old-gold);" id="ogItemEstDisplay">Amount: ₹0</div>
@@ -514,6 +518,11 @@
                         <span>Less Old Gold Exchanged:</span>
                         <span class="summary-val" id="oOldGoldTotalDisplay">-₹0</span>
                     </div>
+                    <div class="summary-row" style="border-top:2px solid #fbc02d; padding-top:8px; margin-top:8px; align-items:center;">
+                        <span style="font-weight:bold;">Final Amount (₹)<br><small style="font-weight:normal; opacity:0.8;">badlo to Making apne-aap adjust</small></span>
+                        <input type="number" id="oFinalAmt" step="1" style="width:120px; padding:6px; text-align:right; font-size:1rem; color:#000; font-weight:bold; border:2px solid #fbc02d;" oninput="setOrderFinalAmount()">
+                    </div>
+                    <div id="oFinalWarn" style="display:none; color:#ff8a80; font-size:0.8rem; font-weight:bold; text-align:right;"></div>
                 </div>
 
                 <div class="summary-row" style="margin-top:15px; align-items:center; background:rgba(0,0,0,0.05); padding:10px; border-radius:6px;">
@@ -1657,7 +1666,23 @@
             calcOGItem();
         }
 
+        let ogFinalLocked = false;
+        function ogFinalEdited() {
+            const finEl = document.getElementById('ogFinalAmt');
+            if (finEl.value === '') { ogFinalLocked = false; calcOGItem(); return; }
+            const amt = parseFloat(finEl.value) || 0;
+            const gross = parseFloat(document.getElementById('ogGross').value) || 0;
+            const stone = parseFloat(document.getElementById('ogStone').value) || 0;
+            const rate = parseFloat(document.getElementById('ogRate').value) || 0;
+            const net = Math.max(0, gross - stone);
+            if (net <= 0 || rate <= 0) return;
+            document.getElementById('ogPurityPct').value = parseFloat((amt / (net * rate) * 100).toFixed(2));
+            ogFinalLocked = true;
+            calcOGItem();
+        }
+
         function calcOGItem() {
+            if (document.activeElement && ['ogGross','ogStone','ogPurityPct','ogRate'].includes(document.activeElement.id)) ogFinalLocked = false;
             const gross = parseFloat(document.getElementById('ogGross').value) || 0;
             const stone = parseFloat(document.getElementById('ogStone').value) || 0;
             const rate = parseFloat(document.getElementById('ogRate').value) || 0;
@@ -1665,7 +1690,10 @@
 
             const net = Math.max(0, gross - stone);
             const fine = net * pp / 100;
-            const val = Math.round(fine * rate);
+            let val = Math.round(fine * rate);
+            const finEl = document.getElementById('ogFinalAmt');
+            if (ogFinalLocked && finEl.value !== '') val = Math.round(parseFloat(finEl.value) || 0);
+            else if (document.activeElement !== finEl) finEl.value = (gross > 0 && pp > 0) ? val : '';
 
             document.getElementById('ogCalcLine').innerText = gross > 0
                 ? `${gross.toFixed(3)} − ${stone.toFixed(3)} = ${net.toFixed(3)} g × ${pp}% = ${fine.toFixed(3)} g pure × ₹${rate}`
@@ -1687,8 +1715,10 @@
             if(stone >= gross) return showToast("Kam (stone/mitti) wazan se zyada nahi ho sakta", "error");
 
             const net = Math.max(0, gross - stone);
-            const fine = parseFloat((net * pp / 100).toFixed(3));
-            const val = Math.round(fine * rate);
+            let fine = parseFloat((net * pp / 100).toFixed(3));
+            let val = Math.round(fine * rate);
+            const finTyped = parseFloat(document.getElementById('ogFinalAmt').value);
+            if (ogFinalLocked && finTyped > 0 && rate > 0) { val = Math.round(finTyped); fine = parseFloat((val / rate).toFixed(3)); }
 
             newOldGoldItems.push({
                 id: 'og_' + Date.now() + Math.random(),
@@ -1701,6 +1731,8 @@
             document.getElementById('ogGross').value = '';
             document.getElementById('ogStone').value = '0';
             document.getElementById('ogPurityPct').value = '';
+            document.getElementById('ogFinalAmt').value = '';
+            ogFinalLocked = false;
             calcOGItem();
 
             renderOldGoldItems();
@@ -1771,6 +1803,13 @@
                 document.getElementById('oOldGoldTotalDisplay').innerText = `-₹${totalOG.toLocaleString()}`;
             } else { document.getElementById('oOldGoldSummaryRow').style.display = 'none'; }
 
+            const finEl = document.getElementById('oFinalAmt');
+            if (document.activeElement !== finEl) finEl.value = newOrderItems.length ? Math.round(grandTotal - totalOG) : '';
+            const totalMk = newOrderItems.reduce((a, i) => a + (parseFloat(i.makingTotal) || 0), 0);
+            const warnEl = document.getElementById('oFinalWarn');
+            if (mkAdj < 0 && -mkAdj > totalMk) { warnEl.style.display = 'block'; warnEl.innerText = `Dhyan dein: Making (₹${Math.round(totalMk).toLocaleString()}) se zyada kam ho raha hai, sone ke bhav se neeche bech rahe ho`; }
+            else warnEl.style.display = 'none';
+
             const adv = parseFloat(document.getElementById('oAdv').value) || 0;
             const pending = grandTotal - totalOG - adv;
 
@@ -1784,6 +1823,28 @@
                 pendingEl.style.color = "#d32f2f";
                 document.getElementById('oPendingLabel').innerText = "Est. Net Payable:";
             }
+        }
+
+        function setOrderFinalAmount() {
+            const raw = document.getElementById('oFinalAmt').value;
+            if (raw === '' || !newOrderItems.length) return;
+            const target = parseFloat(raw) || 0;
+            let totalBase = 0; newOrderItems.forEach(i => totalBase += i.baseTotal + (i.stoneAmt || 0));
+            let totalOG = 0; newOldGoldItems.forEach(i => totalOG += i.value);
+            const roundOff = parseFloat(document.getElementById('oRoundOff').value) || 0;
+            const g = document.getElementById('oApplyGST').checked ? 0.03 : 0;
+            let adjBase = (target + totalOG - roundOff) / (1 + g);
+            let mkAdj = Math.round(adjBase - totalBase);
+            // GST rounding ke chalte 1-2 ₹ ka farak theek karo
+            for (let k = 0; k < 3; k++) {
+                const ab = totalBase + mkAdj;
+                const got = ab + (g ? Math.round(ab * g) : 0) + roundOff - totalOG;
+                const d = Math.round(target - got);
+                if (!d) break;
+                mkAdj += d;
+            }
+            document.getElementById('oMakingAdj').value = mkAdj || '';
+            calcOrderGrandTotal();
         }
 
         async function saveJob() {
