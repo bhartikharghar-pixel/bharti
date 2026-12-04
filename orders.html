@@ -953,7 +953,15 @@
     </div>
 
     <!-- CANCEL MODAL -->
-    <div id="cancelModal" class="modal"><div class="modal-content"><button class="close-btn" onclick="closeModal('cancelModal')">&times;</button><h3 style="margin-top:0; color:#c62828;"><i class="fas fa-undo"></i> Cancel Order</h3><input type="hidden" id="cOrderId"><div style="background:#f9f9f9; padding:15px; border-radius:8px; margin-bottom:15px; border:1px solid #eee;"><div style="display:flex; justify-content:space-between; margin-bottom:5px;"><span>Advance Paid:</span> <strong id="cOrderAdv" style="color:#2e7d32;">₹0</strong></div><div id="cOrderOldGoldDiv" style="display:flex; justify-content:space-between; color:var(--old-gold); border-top:1px dashed #ccc; padding-top:5px; margin-top:5px;"><span>Old Gold Held:</span> <strong id="cOrderOldGold">0g</strong></div></div><div class="form-grid"><div class="form-group"><label>Refund via Cash (₹)</label><input type="number" id="cRefundCash" placeholder="0"></div><div class="form-group"><label>Refund via UPI/GPay (₹)</label><input type="number" id="cRefundUPI" placeholder="0"></div></div><div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff3e0; padding:10px; border-radius:6px; border:1px solid #ffe0b2;"><input type="checkbox" id="cReturnOldGold" checked style="width:20px; height:20px; accent-color:#ef6c00;"> <label for="cReturnOldGold" style="margin:0; color:#ef6c00; font-weight:bold; cursor:pointer;">Return Old Gold to Customer?</label></div><button type="button" class="btn btn-danger" style="width:100%; padding:12px; background:#d32f2f; color:white; border:none; border-radius:8px; font-weight:bold; cursor:pointer;" onclick="confirmCancelOrder()"><i class="fas fa-ban"></i> Confirm Cancellation</button></div></div>
+    <div id="cancelModal" class="modal"><div class="modal-content"><button class="close-btn" onclick="closeModal('cancelModal')">&times;</button><h3 style="margin-top:0; color:#c62828;"><i class="fas fa-undo"></i> Cancel Order</h3><input type="hidden" id="cOrderId"><div style="background:#f9f9f9; padding:15px; border-radius:8px; margin-bottom:15px; border:1px solid #eee;"><div style="display:flex; justify-content:space-between; margin-bottom:5px;"><span>Advance Paid:</span> <strong id="cOrderAdv" style="color:#2e7d32;">₹0</strong></div><div id="cOrderOldGoldDiv" style="display:flex; justify-content:space-between; color:var(--old-gold); border-top:1px dashed #ccc; padding-top:5px; margin-top:5px;"><span>Old Gold Held:</span> <strong id="cOrderOldGold">0g</strong></div></div><div class="form-grid"><div class="form-group"><label>Refund via Cash (₹)</label><input type="number" id="cRefundCash" placeholder="0"></div><div class="form-group"><label>Refund via UPI/GPay (₹)</label><input type="number" id="cRefundUPI" placeholder="0"></div></div><div id="cKarigarBox" style="display:none; background:#fff8e1; border:2px solid #fb8c00; border-radius:8px; padding:10px; margin-bottom:12px;">
+                <div style="font-weight:bold; color:#e65100; margin-bottom:6px;"><i class="fas fa-user-cog"></i> Karigar ko diye sone ka kya karein?</div>
+                <div id="cKarigarInfo" style="font-size:0.85rem; margin-bottom:8px;"></div>
+                <label style="display:flex; gap:8px; align-items:center; margin-bottom:6px; cursor:pointer;"><input type="radio" name="cKMode" value="keep" checked onchange="cKarigarModeChanged()" style="width:auto;"> Karigar ke paas hi rahega (khaate me naam, aage adjust)</label>
+                <label style="display:flex; gap:8px; align-items:center; margin-bottom:6px; cursor:pointer;"><input type="radio" name="cKMode" value="return" onchange="cKarigarModeChanged()" style="width:auto;"> Karigar ne sona wapas kar diya</label>
+                <div id="cKReturnRow" style="display:none;" class="form-group"><label>Kitna wapas aaya (g)</label><input type="number" id="cKReturnWt" step="0.001" oninput="cKarigarModeChanged()"></div>
+                <div id="cKPurityRow" style="display:none;" class="form-group"><label style="color:#d32f2f;">Purity % (abhi baaki hai, khaate ke liye zaroori)</label><input type="number" id="cKPurity" step="0.01" placeholder="report ya andaaz" oninput="cKarigarModeChanged()"></div>
+                <div id="cKSummary" style="font-size:0.85rem; font-weight:bold; color:#6a1b9a;"></div>
+            </div><div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff3e0; padding:10px; border-radius:6px; border:1px solid #ffe0b2;"><input type="checkbox" id="cReturnOldGold" checked style="width:20px; height:20px; accent-color:#ef6c00;"> <label for="cReturnOldGold" style="margin:0; color:#ef6c00; font-weight:bold; cursor:pointer;">Return Old Gold to Customer?</label></div><button type="button" class="btn btn-danger" style="width:100%; padding:12px; background:#d32f2f; color:white; border:none; border-radius:8px; font-weight:bold; cursor:pointer;" onclick="confirmCancelOrder()"><i class="fas fa-ban"></i> Confirm Cancellation</button></div></div>
 
     <div id="invoice-area"></div>
     <div id="challan-area"></div>
@@ -2821,10 +2829,22 @@
 
             await updateItem('orders', o);
 
-            if(o.merchantId && metalDiffToKarigar !== 0 && hasNewCustomItems) {
-                let m = await getItem('merchants', o.merchantId);
-                if (m) { m.goldBalance = (parseFloat(m.goldBalance)||0) + metalDiffToKarigar; await updateItem('merchants', m); }
-                await addItem('purchases', { merchantId: o.merchantId, date: new Date().toISOString(), type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id})`, totalFineWeight: metalDiffToKarigar, paidAmount: 0, dueAmount: 0, totalAmount: 0 });
+            if(o.merchantId && hasNewCustomItems) {
+                const issueFine = parseFloat(o.issuedFineWt) || 0;
+                const recvFine = parseFloat((karigarCustomFine + wastageWt).toFixed(3));
+                if (metalDiffToKarigar !== 0) {
+                    let m = await getItem('merchants', o.merchantId);
+                    if (m) { m.goldBalance = (parseFloat(m.goldBalance)||0) + metalDiffToKarigar; await updateItem('merchants', m); }
+                }
+                const nowIso = new Date().toISOString();
+                if (issueFine > 0) {
+                    await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - Sona Diya${o.assignedDate ? ' ' + new Date(o.assignedDate).toLocaleDateString('en-IN') : ''}`,
+                        totalFineWeight: -issueFine, totalNetWeight: parseFloat(o.issuedGrossWt) || 0, purity: o.issuedPurity || '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'issue' });
+                }
+                if (recvFine > 0) {
+                    await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - Maal Aaya`,
+                        totalFineWeight: recvFine, totalNetWeight: parseFloat(karigarCustomNet.toFixed(3)), purity: wastageWt ? `Fine + Ghaat ${parseFloat(wastageWt.toFixed(3))}g` : '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'receive' });
+                }
             }
 
             showToast("Items Received to Stock!", "success"); closeModal('receiveModal'); await loadOrders(); await loadInventoryForDropdowns();
@@ -3499,11 +3519,89 @@
                 document.getElementById('cOrderOldGoldDiv').style.display = 'flex';
                 document.getElementById('cOrderOldGold').innerText = `Total Val: ₹${o.oldGoldValue.toLocaleString()}`;
             } else { document.getElementById('cOrderOldGoldDiv').style.display = 'none'; }
+            const kb = document.getElementById('cKarigarBox');
+            const withK = (o.status === 'in_progress' || o.status === 'with_karigar') && o.merchantId && (parseFloat(o.issuedGrossWt) || 0) > 0;
+            kb.style.display = withK ? 'block' : 'none';
+            if (withK) {
+                const km = allMerchants.find(x => String(x.id) === String(o.merchantId));
+                document.getElementById('cKarigarInfo').innerHTML = `<b>${escHtmlV(km ? km.name : 'Karigar')}</b> ko diya: <b>${(parseFloat(o.issuedGrossWt)||0).toFixed(3)} g</b> @ ${o.issuedPurityPending ? 'purity baaki' + (o.issuedEstPurity ? ' (andaaz ' + o.issuedEstPurity + '%)' : '') : escHtmlV(o.issuedPurity || '')}${o.issuedFromOldGold ? ' — purana sona' : (o.sourceStockBarcode ? ' — stock ' + escHtmlV(o.sourceStockBarcode) : '')}`;
+                document.querySelector('input[name="cKMode"][value="keep"]').checked = true;
+                document.getElementById('cKReturnWt').value = (parseFloat(o.issuedGrossWt) || 0);
+                document.getElementById('cKPurity').value = o.issuedPurityPending ? (o.issuedEstPurity || '') : '';
+                cKarigarModeChanged();
+            }
             closeModal('viewJobModal'); openModal('cancelModal');
+        }
+
+        function cKarigarCalc() {
+            const o = activeJobData;
+            const mode = (document.querySelector('input[name="cKMode"]:checked') || {}).value || 'keep';
+            const gross = parseFloat(o.issuedGrossWt) || 0;
+            const ret = mode === 'return' ? Math.min(gross, Math.max(0, parseFloat(document.getElementById('cKReturnWt').value) || 0)) : 0;
+            const short = parseFloat((gross - ret).toFixed(3));
+            let pct = null;
+            if (o.issuedPurityPending) pct = parseFloat(document.getElementById('cKPurity').value) || 0;
+            else pct = (o.issuedPurity && o.issuedPurity !== 'N/A') ? getPurityFactor(o.issuedPurity) * 100 : (gross > 0 ? (parseFloat(o.issuedFineWt) || 0) / gross * 100 : 0);
+            let naamFine = parseFloat((short * pct / 100).toFixed(3));
+            if (!o.issuedPurityPending && Math.abs(short - gross) < 0.0005) naamFine = parseFloat(o.issuedFineWt) || naamFine;
+            return { mode, gross, ret, short, pct, naamFine, needPurity: o.issuedPurityPending && short > 0.0005 };
+        }
+
+        function cKarigarModeChanged() {
+            const c = cKarigarCalc();
+            document.getElementById('cKReturnRow').style.display = c.mode === 'return' ? 'block' : 'none';
+            document.getElementById('cKPurityRow').style.display = c.needPurity ? 'block' : 'none';
+            let t = '';
+            if (c.mode === 'return') t += `Wapas stock me: ${c.ret.toFixed(3)} g. `;
+            if (c.short > 0.0005) t += c.needPurity && !(c.pct > 0) ? `${c.short.toFixed(3)} g karigar ke paas — purity bharo` : `Karigar ke khaate me naam: ${c.naamFine.toFixed(3)} g fine (${c.short.toFixed(3)} g × ${parseFloat(c.pct.toFixed(2))}%)`;
+            else t += 'Karigar ka khaata saaf, kuch naam nahi.';
+            document.getElementById('cKSummary').innerText = t;
+        }
+
+        async function settleKarigarOnCancel(o) {
+            const c = cKarigarCalc();
+            if (c.needPurity && !(c.pct > 0 && c.pct <= 100)) { showToast("Karigar ke paas wale sone ki purity % bharein", "error"); return false; }
+            const now = new Date().toISOString();
+            // 1. Wapas aaya maal jahan se gaya tha wahan wapas
+            if (c.ret > 0) {
+                if (o.issuedFromOldGold) {
+                    const recs = (await getAllItems('old_gold')) || [];
+                    const r = recs.find(x => x.type === 'KARIGAR_ISSUE' && String(x.orderId) === String(o.id));
+                    if (r) { r.sentWt = parseFloat(((parseFloat(r.sentWt) || 0) - c.ret).toFixed(3)); r.returnedWt = (parseFloat(r.returnedWt) || 0) + c.ret; r.returnNote = 'Order cancel, karigar ne wapas kiya'; await updateItem('old_gold', r); }
+                } else if (o.sourceStockId) {
+                    const it = await getItem('inventory', o.sourceStockId);
+                    if (it) {
+                        const pf = parseFloat(it.fineWt) > 0 && parseFloat(it.netWt) > 0 ? parseFloat(it.fineWt) / parseFloat(it.netWt) : null;
+                        it.netWt = parseFloat(((parseFloat(it.netWt) || 0) + c.ret).toFixed(3));
+                        it.grossWt = parseFloat(((parseFloat(it.grossWt) || 0) + c.ret).toFixed(3));
+                        it.weight = it.netWt;
+                        if (pf !== null) it.fineWt = parseFloat((it.netWt * pf).toFixed(3));
+                        else if (it.fineWt != null && c.pct > 0) it.fineWt = parseFloat(((parseFloat(it.fineWt) || 0) + c.ret * c.pct / 100).toFixed(3));
+                        it.status = 'stock';
+                        it.issueLog = (it.issueLog || []).concat([{ date: now, wt: -c.ret, orderId: o.id, note: 'Order cancel, karigar ne wapas kiya' }]);
+                        await updateItem('inventory', it);
+                    }
+                }
+            }
+            // 2. Jo karigar ke paas raha wo khaate me naam
+            if (c.naamFine > 0.0005) {
+                await addItem('purchases', { merchantId: o.merchantId, date: now, type: 'Unfixed',
+                    category: `Jobwork Liability (Ord #${o.id}) - Order Cancel, sona karigar ke paas`,
+                    totalFineWeight: -c.naamFine, totalNetWeight: c.short, purity: parseFloat(c.pct.toFixed(2)) + '%', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'cancel' });
+                const m = await getItem('merchants', o.merchantId);
+                if (m) { m.goldBalance = parseFloat(((parseFloat(m.goldBalance) || 0) - c.naamFine).toFixed(3)); await updateItem('merchants', m); }
+            }
+            if (o.issuedPurityPending && c.pct > 0) { o.issuedPurity = parseFloat(c.pct.toFixed(2)) + '%'; o.issuedPurityPending = false; }
+            o.karigarCancelSettle = { mode: c.mode, returnedWt: c.ret, keptWt: c.short, keptFine: c.naamFine, date: now };
+            return true;
         }
 
         async function confirmCancelOrder() {
             const o = activeJobData;
+            if (document.getElementById('cKarigarBox').style.display !== 'none' && !o.karigarCancelSettle) {
+                const ok = await settleKarigarOnCancel(o);
+                if (!ok) return;
+            }
             const refundCash = parseFloat(document.getElementById('cRefundCash').value) || 0;
             const refundUPI = parseFloat(document.getElementById('cRefundUPI').value) || 0;
             const totalRefundAmt = refundCash + refundUPI;
