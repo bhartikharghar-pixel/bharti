@@ -968,48 +968,43 @@
             const id = document.getElementById('viewSchemeId').value;
             const refVal = document.getElementById('redeemRefInput').value.trim() || 'Wallet Transfer';
             
-            const db = await dbPromise;
-            const tx = db.transaction(['schemes', 'customers', 'cashflow'], 'readwrite');
-            
-            let parsedId = isNaN(id) ? id : parseInt(id);
-            let sReq = tx.objectStore('schemes').get(parsedId);
-            sReq.onsuccess = (e) => {
-                const s = e.target.result;
-                if(s.status === 'redeemed') return; 
-                
+            try {
+                const s = await getItem('schemes', id);
+                if (!s) return alert("Scheme nahi mili. Page refresh karke dobara try karein.");
+                if (s.status === 'redeemed') return alert("Ye scheme pehle hi redeem ho chuki hai.");
+
                 const totalReq = (parseInt(s.paidMonthsRequired) || 11) + (parseInt(s.bonusMonthsRequired) || 1);
                 const maturityVal = getSafeNum(s.amount) * totalReq;
                 const bonusValue = getSafeNum(s.amount) * (parseInt(s.bonusMonthsRequired) || 1);
-                
-                // 1. Update Scheme Status
+
+                // 1. Customer ke BC Wallet me paisa
+                const cust = await getItem('customers', s.customerId);
+                if (!cust) return alert("Is scheme ka customer nahi mila, redeem nahi kiya.");
+                cust.bcBalance = getSafeNum(cust.bcBalance) + maturityVal;
+                await updateItem('customers', cust);
+
+                // 2. Scheme band
                 s.status = 'redeemed';
                 s.redeemDate = new Date().toISOString();
-                s.redeemRef = refVal; // Save invoice/reference number
-                tx.objectStore('schemes').put(s);
-                
-                // 2. Update Customer Wallet Balance
-                let cReq = tx.objectStore('customers').get(parseInt(s.customerId));
-                cReq.onsuccess = (ce) => {
-                    const cust = ce.target.result;
-                    if(cust) {
-                        cust.bcBalance = (getSafeNum(cust.bcBalance)) + maturityVal;
-                        tx.objectStore('customers').put(cust);
-                    }
-                };
-                
-                // 3. Log the Bonus as an Expense in Master Cashbook
-                tx.objectStore('cashflow').add({
-                    date: new Date().toISOString(), type: 'OUT', mode: 'System',
-                    category: 'Scheme Bonus Expense', amount: bonusValue,
-                    note: `Bonus given for Matured Scheme #${s.id} (Added to Wallet)`
-                });
-                
-                tx.oncomplete = () => {
-                    alert("Scheme Redeemed! ₹" + maturityVal.toLocaleString() + " added to Customer Wallet.");
-                    closeModal('viewModal');
-                    loadSchemes();
-                };
-            };
+                s.redeemRef = refVal;
+                await updateItem('schemes', s);
+
+                // 3. Bonus ka kharcha cashbook me
+                if (bonusValue > 0) {
+                    await addItem('cashflow', {
+                        date: new Date().toISOString(), type: 'OUT', mode: 'System',
+                        category: 'Scheme Bonus Expense', amount: bonusValue, customerId: s.customerId,
+                        note: `Bonus given for Matured Scheme #${s.id} (Added to Wallet)`
+                    });
+                }
+
+                alert("Scheme Redeemed! ₹" + maturityVal.toLocaleString() + " customer ke BC Wallet me jud gaye.");
+                closeModal('viewModal');
+                loadSchemes();
+            } catch (e) {
+                console.error(e);
+                alert("Redeem me dikkat aayi: " + (e && e.message ? e.message : e));
+            }
         }
 
         // --- TEST MODE: FAST FORWARD ---
