@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#111111">
+    <script src="ns.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Old Metal / UR - Bharti Jewellers</title>
+    <link href="assets/poppins.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/fa/css/all.min.css">
+    
+    <style>
+        :root {
+            --header-bg: #000000; --sidebar-bg: #111111; --accent-gold: #C5A059;
+            --active-red: #D32F2F; --bg-light: #f4f6f9; --white: #ffffff;
+            --border-color: #2a2a2a; --whatsapp: #25D366; --exchange-purple: #8e24aa;
+            --order-blue: #1976d2; --receive-green: #2e7d32;
+            --out-red: #d32f2f; --silver-color: #9e9e9e;
+        }
+
+        /* --- CORE RESET --- */
+        body { margin: 0; padding: 0; font-family: 'Poppins', sans-serif; background: var(--bg-light); color: #333; padding-top: 60px; }
+        * { box-sizing: border-box; outline: none; -webkit-tap-highlight-color: transparent; }
+        a { text-decoration: none; color: inherit; }
+
+        /* --- HEADER & SIDEBAR --- */
+        .app-header { position: fixed; top: 0; left: 0; width: 100%; height: 60px; background: var(--header-bg); display: flex; align-items: center; padding: 0 15px; z-index: 2000; box-shadow: 0 4px 10px rgba(0,0,0,0.4); border-bottom: 2px solid var(--accent-gold); justify-content: space-between;}
+        .header-title { color: var(--accent-gold); font-size: 1.3rem; font-weight: 700; margin-left: 15px; text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center;}
+        .menu-btn { background: transparent; border: 1px solid #333; width: 40px; height: 40px; border-radius: 4px; color: white; font-size: 1.5rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+
+        .sidebar-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2999; backdrop-filter: blur(2px); }
+        .sidebar-overlay.show { display: block; }
+        .sidebar-drawer { position: fixed; top: 60px; left: -280px; width: 280px; height: calc(100vh - 60px); background: var(--sidebar-bg); z-index: 3000; transition: left 0.3s ease-in-out; display: flex; flex-direction: column; border-right: 1px solid #333; }
+        .sidebar-drawer.open { left: 0; }
+        .sidebar-menu { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1; }
+        .sidebar-menu li a { display: flex; align-items: center; padding: 16px 20px; color: #ccc; border-bottom: 1px solid var(--border-color); font-size: 1rem; transition: 0.2s; }
+        .sidebar-menu li a i { width: 35px; font-size: 1.1rem; color: #fff; }
+        .sidebar-menu li a.active { background: linear-gradient(90deg, var(--active-red), transparent); color: white; border-left: 4px solid #fff; }
+        .sidebar-menu li a:hover { background: #222; color: #fff; padding-left: 25px; }
+
+        /* --- DASHBOARD --- */
+        .app-container { padding: 20px; max-width: 1400px; margin: 0 auto; }
+
+        /* Tabs for Gold vs Silver */
+        .metal-tabs { display: flex; background: white; padding: 10px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); gap: 10px;}
+        .metal-tab { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: 700; font-size: 1.1rem; cursor: pointer; transition: 0.2s; background: #f0f0f0; color: #555; display: flex; align-items: center; justify-content: center; gap: 8px;}
+        .metal-tab.active[data-metal="Gold"] { background: var(--accent-gold); color: #000; box-shadow: 0 4px 10px rgba(197, 160, 89, 0.4);}
+        .metal-tab.active[data-metal="Silver"] { background: var(--silver-color); color: #fff; box-shadow: 0 4px 10px rgba(158, 158, 158, 0.4);}
+
+        /* Stats Grid */
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border-bottom: 4px solid #ccc; display: flex; flex-direction: column; position: relative; overflow: hidden;}
+        .stat-val { font-size: 1.6rem; font-weight: 700; color: #333; margin-bottom: 5px;}
+        .stat-lbl { font-size: 0.85rem; color: #666; font-weight: 600; text-transform: uppercase; }
+
+        .sc-total { border-bottom-color: #333; }
+        .sc-direct { border-bottom-color: var(--exchange-purple); }
+        .sc-pos { border-bottom-color: #00897b; }
+        .sc-order { border-bottom-color: var(--order-blue); }
+
+        /* Filters */
+        .filter-bar { background: white; padding: 15px; border-radius: 10px; margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .date-input { border: 1px solid #ddd; padding: 10px 12px; border-radius: 6px; font-size: 0.9rem; flex: 1; min-width: 130px; outline: none; background: #fafafa; transition: border 0.2s;}
+        .date-input:focus { border-color: var(--exchange-purple); }
+        .btn-filter { background: #333; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; transition: 0.2s; display: flex; align-items: center; gap: 5px;}
+        .btn-filter:hover { background: #000; }
+
+        /* Transaction Table */
+        .card { background: white; border-radius: 12px; padding: 0; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); overflow: hidden; }
+        .card-header { padding: 15px 20px; border-bottom: 1px solid #eee; background: #fafafa; display: flex; justify-content: space-between; align-items: center; }
+        .card-title { font-weight: 700; font-size: 1.1rem; color: #333; margin: 0;}
+        
+        .table-responsive { overflow-x: auto; width: 100%; }
+        .r-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 800px; }
+        .r-table th { background: #f8f9fa; color: #555; padding: 12px 15px; text-align: left; font-weight: 600; border-bottom: 2px solid #eee; text-transform: uppercase; font-size: 0.8rem;}
+        .r-table td { padding: 15px; border-bottom: 1px solid #f0f0f0; color: #333; vertical-align: middle; }
+        .r-table tr:hover { background: #fdfdfd; }
+        
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+        .b-pos { background: #e0f2f1; color: #00897b; border: 1px solid #b2dfdb;}
+        .b-direct { background: #f3e5f5; color: var(--exchange-purple); border: 1px solid #e1bee7;}
+        .b-order { background: #e3f2fd; color: var(--order-blue); border: 1px solid #bbdefb;}
+        .b-melt { background: #efebe9; color: #455a64; border: 1px solid #cfd8dc;} 
+        
+        .party-name { font-weight: 700; color: #333; display: block; font-size: 1rem;}
+        .tx-desc { color: #666; font-size: 0.85rem; margin-top: 2px; display: block; }
+        .tx-purity { font-size: 0.75rem; background: #eee; padding: 2px 6px; border-radius: 4px; color: #555; font-weight: 600;}
+
+        /* Multi-FAB Menu */
+        .fab-container { position: fixed; bottom: 30px; right: 30px; z-index: 100; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 15px;}
+        .fab { width: 60px; height: 60px; background: var(--exchange-purple); color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(142, 36, 170, 0.4); font-size: 1.5rem; cursor: pointer; transition: transform 0.2s; border:none; outline:none;}
+        .fab:hover { transform: scale(1.05); }
+        .fab:active { transform: scale(0.95); }
+        .fab-action { width: 50px; height: 50px; background: #333; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); font-size: 1.2rem; cursor: pointer; transition: 0.2s; border:none; opacity: 0; transform: translateY(20px) scale(0.5); pointer-events: none;}
+        .fab-container:hover .fab-action { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+        .fab-container:hover .fab-action:nth-child(2) { transition-delay: 0.05s; }
+        .fab-action:hover { background: #000; transform: scale(1.1) !important;}
+        .fab-label { position: absolute; right: 60px; background: rgba(0,0,0,0.8); color: white; padding: 4px 10px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transition: 0.2s;}
+        .fab-container:hover .fab-label { opacity: 1; }
+
+        /* --- MODALS --- */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 2100; justify-content: center; align-items: center; backdrop-filter: blur(4px); }
+        .modal-content { background: white; width: 95%; max-width: 600px; border-radius: 16px; padding: 25px; position: relative; animation: slideUp 0.3s ease-out; max-height: 90vh; overflow-y: auto;}
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .close-btn { position: absolute; top: 15px; right: 20px; font-size: 1.8rem; cursor: pointer; background: none; border: none; color: #666;}
+
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .form-group { margin-bottom: 15px; position: relative;}
+        label { display: block; font-size: 0.85rem; color: #555; margin-bottom: 5px; font-weight: 600; }
+        input, select, textarea { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 0.95rem; background: #fafafa; font-family: inherit; transition: 0.2s;}
+        input:focus, select:focus { border-color: var(--exchange-purple); outline: none; background: white;}
+        input[readonly] { background: #eee; font-weight: 600; color: #333; }
+        
+        .btn-primary { width: 100%; padding: 14px; background: var(--exchange-purple); color: white; border: none; border-radius: 8px; font-weight: 700; font-size: 1rem; cursor: pointer; margin-top: 10px; display: flex; justify-content: center; align-items: center; gap: 8px; transition: background 0.2s;}
+        .btn-primary:hover { background: #7b1fa2; }
+
+        .search-results { position: absolute; background: white; width: 100%; border: 1px solid #ddd; border-radius: 8px; max-height: 200px; overflow-y: auto; z-index: 10; display: none; box-shadow: 0 5px 15px rgba(0,0,0,0.1); top: 100%; left: 0;}
+        .suggestion-item { padding: 12px; cursor: pointer; border-bottom: 1px solid #eee; font-size: 0.9rem;}
+        .suggestion-item:hover { background: #f3e5f5; color: var(--exchange-purple); font-weight: 500;}
+
+        /* Progress Steps */
+        .step-box { background: #fff8e1; border: 1px solid #ffe082; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #fbc02d;}
+        .step-title { font-weight: 700; color: #f57f17; font-size: 0.9rem; margin-bottom: 5px; display: flex; align-items: center; gap: 8px;}
+
+        /* Inner Tabs for Modal */
+        .modal-tabs { display: flex; gap: 10px; margin-bottom: 15px; border-bottom: 1px solid #ddd; padding-bottom: 10px; }
+        .m-tab { flex: 1; padding: 8px; border: none; background: #eee; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
+        .m-tab.active { background: #455a64; color: white; }
+
+        /* Job Items */
+        .job-item { background: #f8f9fa; border: 1px solid #e2e8f0; padding: 12px; border-radius: 8px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .job-status-btn { padding: 6px 12px; border: none; border-radius: 4px; font-weight: bold; font-size: 0.8rem; cursor: pointer; color: white; }
+
+        /* Toast Notifications */
+        #toast {
+            visibility: hidden; min-width: 250px; background-color: #333; color: #fff;
+            text-align: center; border-radius: 8px; padding: 16px; position: fixed;
+            z-index: 4000; left: 50%; bottom: 30px; transform: translateX(-50%);
+            font-size: 1rem; box-shadow: 0 4px 15px rgba(0,0,0,0.3); opacity: 0;
+            transition: opacity 0.3s, bottom 0.3s; font-weight: 500;
+        }
+        #toast.show { visibility: visible; opacity: 1; bottom: 50px; }
+        #toast.success { background-color: var(--receive-green); }
+        #toast.error { background-color: var(--active-red); }
+
+        @media (max-width: 768px) { .r-table { display: block; overflow-x: auto; white-space: nowrap; } }
+    </style>
+</head>
+<body>
+
+   <div id="sidebar-overlay" class="sidebar-overlay" onclick="toggleSidebar()"></div>
+    <header class="app-header">
+        <button class="menu-toggle" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+        <div class="header-title">Bharti Jewellers</div>
+    </header>
+    <aside id="app-sidebar" class="sidebar-drawer">
+       <ul class="sidebar-menu">
+            <li><a href="index.html"><i class="fas fa-home"></i> Dashboard</a></li>
+            <li><a href="quick.html"><i class="fas fa-bolt"></i> Quick Entry</a></li>
+            <li><a href="purchases.html"><i class="fas fa-cart-arrow-down"></i> Purchases (In)</a></li>
+            <li><a href="inventory.html"><i class="fas fa-boxes"></i> Inventory Stock</a></li>
+            <li><a href="stockledger.html"><i class="fas fa-book"></i> Stock Ledger</a></li>
+            <li><a href="sales.html"><i class="fas fa-file-invoice-dollar"></i> Sales & Billing</a></li>
+            <li><a href="orders.html"><i class="fas fa-concierge-bell"></i> Custom Orders</a></li>
+            <li><a href="repairs.html"><i class="fas fa-tools"></i> Repairs</a></li>
+            <li><a href="schemes.html"><i class="fas fa-hand-holding-heart"></i> BC Schemes (11+1)</a></li>
+            <li><a href="customers.html"><i class="fas fa-users"></i> Customers</a></li>
+            <li><a href="loans.html"><i class="fas fa-hand-holding-usd"></i> Gold Loans</a></li>
+            <li><a href="deposits.html"><i class="fas fa-piggy-bank"></i> Customer Deposits</a></li>
+            <li><a href="oldgold.html" class="active"><i class="fas fa-ring"></i> Old Metal (UR)</a></li>
+            <li><a href="daybook.html"><i class="fas fa-book-open"></i> Daybook (Rojmel)</a></li>
+            <li><a href="cashflow.html"><i class="fas fa-wallet"></i> Cashbook</a></li>
+            <li><a href="reports.html"><i class="fas fa-chart-line"></i> Reports</a></li>
+            <li><a href="merchants.html"><i class="fas fa-truck"></i> Merchants</a></li>
+            <li><a href="ratecut.html"><i class="fas fa-percentage"></i> Rate Cuts</a></li>
+            <li><a href="esalary.html"><i class="fas fa-user-tie"></i> Employees</a></li>
+            <li><a href="settings.html"><i class="fas fa-cog"></i> Settings</a></li>
+        </ul>
+    </aside>
+
+    <div class="app-container">
+        
+        <div class="metal-tabs">
+            <button id="tab-gold" class="metal-tab active" data-metal="Gold" onclick="switchMetal('Gold')">
+                <i class="fas fa-ring"></i> OLD GOLD (UR)
+            </button>
+            <button id="tab-silver" class="metal-tab" data-metal="Silver" onclick="switchMetal('Silver')">
+                <i class="fas fa-coins"></i> OLD SILVER (UR)
+            </button>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-card sc-total" style="background:#f4f6f8;">
+                <div class="stat-lbl" id="lblAccumulated">Accumulated Box (UR Gold)</div>
+                <div class="stat-val" id="statTotalWt">0.000 g</div>
+                <div style="font-size:0.8rem; color:#555;">Value: <b id="statTotalVal">₹0</b></div>
+                <i class="fas fa-box-open" style="position:absolute; right:15px; top:20px; font-size:2rem; color:#ccc;"></i>
+            </div>
+            <div class="stat-card sc-pos">
+                <div class="stat-lbl" style="color:#00897b;">POS Exchanges</div>
+                <div class="stat-val" id="statPosWt">0.000 g</div>
+            </div>
+            <div class="stat-card sc-order">
+                <div class="stat-lbl" style="color:var(--order-blue);">Order Exchanges</div>
+                <div class="stat-val" id="statOrderWt">0.000 g</div>
+            </div>
+            <div class="stat-card sc-direct">
+                <div class="stat-lbl" style="color:var(--exchange-purple);">Direct Cash Buys</div>
+                <div class="stat-val" id="statDirectWt">0.000 g</div>
+                <div style="font-size:0.8rem; color:#8e24aa;">Cash Paid: <b id="statDirectPaid">₹0</b></div>
+                <i class="fas fa-shopping-bag" style="position:absolute; right:15px; top:20px; font-size:2rem; color:#f3e5f5;"></i>
+            </div>
+        </div>
+
+        <div class="filter-bar">
+            <span style="font-weight:600; color:#555;"><i class="fas fa-filter"></i> Filter:</span>
+            <input type="date" id="filterFrom" class="date-input">
+            <span style="color:#888;">to</span>
+            <input type="date" id="filterTo" class="date-input">
+            <input type="text" id="filterSearch" class="date-input" placeholder="Search Customer, Phone, or Ref..." style="flex:1;">
+            <select id="filterSource" class="date-input" style="flex:0.5;">
+                <option value="ALL">All Categories</option>
+                <option value="DIRECT">Direct Cash Buys</option>
+                <option value="POS">POS Exchanges</option>
+                <option value="ORDER">Custom Orders</option>
+                <option value="MELT">Sent to Refinery</option>
+            </select>
+            <button class="btn-filter" onclick="loadOldGoldLedger()"><i class="fas fa-search"></i> Apply</button>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title" id="tableTitle"><i class="fas fa-list-alt"></i> Unified Old Gold Ledger</h3>
+            </div>
+            <div class="table-responsive">
+                <table class="r-table">
+                    <thead>
+                        <tr>
+                            <th>Date & Ref</th>
+                            <th>Category</th>
+                            <th>Customer & Details</th>
+                            <th style="text-align:right;">Net Weight</th>
+                            <th style="text-align:right;">Assigned Value (₹)</th>
+                            <th style="text-align:center;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ledgerBody">
+                        <tr><td colspan="6" style="text-align:center; padding:30px; color:#888;">Loading Ledger...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="fab-container">
+            <button class="fab" id="mainFab"><i class="fas fa-plus"></i></button>
+            <button class="fab-action" onclick="openBuyModal()" style="background:var(--exchange-purple);">
+                <i class="fas fa-shopping-bag"></i>
+                <span class="fab-label" id="lblFabBuy">Buy Old Gold</span>
+            </button>
+            <button class="fab-action" onclick="openMeltModal()" style="background:#455a64;">
+                <i class="fas fa-fire"></i>
+                <span class="fab-label" id="lblFabMelt">Refinery Pipeline (Melt)</span>
+            </button>
+        </div>
+    </div>
+
+    <div id="buyModal" class="modal">
+        <div class="modal-content">
+            <button class="close-btn" onclick="closeModal('buyModal')">&times;</button>
+            <h3 style="margin-top:0; color:var(--exchange-purple);" id="buyModalTitle"><i class="fas fa-shopping-bag"></i> Buy Old Metal</h3>
+
+            <div class="form-group">
+                <label>Select Customer</label>
+                <input type="text" id="custSearchInput" placeholder="Type Name or Mobile..." onkeyup="searchCustomer()" autocomplete="off">
+                <input type="hidden" id="selectedCustomerId">
+                <div id="custSearchResults" class="search-results"></div>
+                <div id="selectedCustDisplay" style="display:none; justify-content:space-between; align-items:center; background:#f3e5f5; padding:12px; border-radius:8px; margin-top:5px; font-weight:bold; color:var(--exchange-purple); border: 1px solid #e1bee7;">
+                    <span id="custNameText"></span>
+                    <button style="padding:4px 8px; border:none; background:white; color:var(--active-red); border-radius:4px; font-size:0.8rem; cursor:pointer;" onclick="resetCustSearch()">Change</button>
+                </div>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group"><label>Description</label><input type="text" id="bDesc" placeholder="e.g. Old Ring / Bangle"></div>
+                <div class="form-group">
+                    <label>Purity</label>
+                    <select id="bPurity" onchange="autoFillBuyRate()"></select>
+                </div>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group"><label>Gross Wt (g)</label><input type="number" id="bGrossWt" step="0.001" placeholder="0" oninput="calcBuyItem()"></div>
+                <div class="form-group"><label>Stone/Dust (g)</label><input type="number" id="bStoneWt" step="0.001" placeholder="0" oninput="calcBuyItem()"></div>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group"><label>Net Wt (g)</label><input type="number" id="bNetWt" readonly style="background:#f3e5f5; color:var(--exchange-purple); font-weight:bold;"></div>
+                <div class="form-group"><label>Rate (₹/g)</label><input type="number" id="bRate" oninput="calcBuyItem()"></div>
+            </div>
+
+            <div class="form-group" style="background:#fbe9e7; padding:10px; border-radius:8px; border:1px solid #ffccbc;">
+                <label style="color:#d84315;">Cash Payout Percentage (%)</label>
+                <input type="number" id="bExchangePct" value="100" oninput="calcBuyItem()" placeholder="e.g. 95" style="border-color:#ffab91;">
+                <small style="color:#e64a19; font-size:0.7rem; display:block; margin-top:4px;">Enter what % of the calculated metal value you are handing them in cash.</small>
+            </div>
+
+            <div class="form-group">
+                <label>Payment Mode (Given to Customer)</label>
+                <select id="bMode">
+                    <option value="Cash">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                </select>
+            </div>
+
+            <div style="background:#f9f9f9; padding:15px; border-radius:8px; border: 1px solid #ddd; margin-bottom:15px; text-align:center;">
+                <span style="font-size:0.9rem; color:#666; font-weight:600;">Final Amount Paid to Customer (₹)</span><br>
+                <input type="number" id="bFinalAmount" style="font-size:1.8rem; color:var(--out-red); font-weight:bold; text-align:center; padding:10px; border:2px dashed #ffccbc; border-radius:8px; background:#fff; width:100%; max-width:200px; margin:0 auto; display:block;" placeholder="0">
+            </div>
+
+            <button class="btn-primary" onclick="saveDirectPurchase()"><i class="fas fa-check-circle"></i> Save & Record Payment</button>
+        </div>
+    </div>
+
+    <div id="meltModal" class="modal">
+        <div class="modal-content" style="max-width: 550px;">
+            <button class="close-btn" onclick="closeModal('meltModal')">&times;</button>
+            <h3 style="margin-top:0; color:#455a64;" id="meltModalTitle"><i class="fas fa-fire"></i> Refinery & Melting Desk</h3>
+            
+            <div class="modal-tabs">
+                <button id="mTTabSend" class="m-tab active" onclick="switchMeltTab('SEND')">1. Issue / Send</button>
+                <button id="mTTabTrack" class="m-tab" onclick="switchMeltTab('TRACK')">2. Active Pipeline</button>
+            </div>
+
+            <div id="mViewSend">
+                <div class="step-box">
+                    <div class="step-title"><i class="fas fa-box-open"></i> UR Box Balance</div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:1rem;">
+                        <span id="meltAvailLabel">Available Old Metal (UR):</span>
+                        <strong id="meltAvailableWt" style="font-size:1.3rem; color:#333;">0.000 g</strong>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Weight Sent to Refinery (g)</label>
+                    <input type="number" id="meltSentWt" step="0.001" placeholder="Enter total weight to melt">
+                    <small style="color:#d32f2f; font-weight:bold; display:block; margin-top:4px;">This weight will leave the Box immediately.</small>
+                </div>
+                <button class="btn-primary" style="background:#455a64;" onclick="processMeltSend()"><i class="fas fa-paper-plane"></i> Send to Refinery</button>
+            </div>
+
+            <div id="mViewTrack" style="display:none;">
+                <label>Select Active Batch from Pipeline:</label>
+                <div id="meltPipelineList" style="max-height:150px; overflow-y:auto; margin-bottom:15px; border:1px solid #ddd; padding:8px; border-radius:8px; background:#fafafa;">
+                    </div>
+
+                <div id="meltActionForm" style="display:none; border-top:2px dashed #ccc; padding-top:15px;">
+                    </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast">Message Saved!</div>
+
+
+    <script src="db.js"></script>
+    <script>
+        function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
+        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+        
+        function showToast(msg, type = 'success') {
+            const toast = document.getElementById('toast');
+            if(!toast) return;
+            toast.innerText = msg;
+            toast.className = 'show ' + type;
+            setTimeout(() => { toast.className = toast.className.replace('show', ''); }, 3000);
+        }
+
+        let currentMetal = 'Gold'; 
+        let globalOldGoldAvailable = 0;
+        let globalOldSilverAvailable = 0;
+        let allCustomers = [];
+        let goldRates = { rate22k: 0, rate24k: 0, rate18k: 0, rateSilver: 0, customPurities: [], customSilverPurities: [] };
+        
+        function switchMetal(metal) {
+            currentMetal = metal;
+            document.querySelectorAll('.metal-tab').forEach(t => t.classList.remove('active'));
+            document.querySelector(`.metal-tab[data-metal="${metal}"]`).classList.add('active');
+            
+            document.getElementById('lblAccumulated').innerText = `Accumulated Box (UR ${metal})`;
+            document.getElementById('tableTitle').innerHTML = `<i class="fas fa-list-alt"></i> Unified Old ${metal} Ledger`;
+            document.getElementById('lblFabBuy').innerText = `Buy Old ${metal}`;
+            document.getElementById('lblFabMelt').innerText = `Refinery Pipeline (${metal})`;
+            
+            populatePurityDropdown();
+            loadOldGoldLedger();
+        }
+
+        function checkIsSilver(purity) {
+            if(!purity) return false;
+            const p = String(purity).toUpperCase();
+            if (p.includes('SIL') || p.includes('92.5') || p.includes('99.9')) return true;
+            let customS = goldRates.customSilverPurities?.find(cp => cp.name.toUpperCase() === p);
+            if (customS) return true;
+            return false;
+        }
+
+        window.onload = async function() {
+            const today = new Date();
+            document.getElementById('filterTo').valueAsDate = today;
+            const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+            document.getElementById('filterFrom').value = firstDay.toISOString().split('T')[0];
+
+            const r = await getSetting('gold_rates'); 
+            if(r) goldRates = r;
+
+            populatePurityDropdown();
+            allCustomers = await getAllItems('customers');
+            await loadOldGoldLedger();
+        };
+
+        function populatePurityDropdown() {
+            const puritySelect = document.getElementById('bPurity');
+            if(!puritySelect) return;
+            
+            let opts = "";
+            if(currentMetal === 'Gold') {
+                opts += `<option value="22K">22K</option><option value="18K">18K</option><option value="24K">24K</option>`;
+                if(goldRates.customPurities && goldRates.customPurities.length > 0) {
+                    goldRates.customPurities.forEach(cp => {
+                        opts += `<option value="${cp.name}" data-pct="${cp.pct}">${cp.name}</option>`;
+                    });
+                }
+            } else {
+                opts += `<option value="Silver">Silver</option><option value="Silver 92.5%">Silver 92.5%</option>`;
+                if(goldRates.customSilverPurities && goldRates.customSilverPurities.length > 0) {
+                    goldRates.customSilverPurities.forEach(cp => {
+                        opts += `<option value="${cp.name}" data-pct="${cp.pct}">${cp.name}</option>`;
+                    });
+                }
+            }
+            puritySelect.innerHTML = opts;
+            autoFillBuyRate();
+        }
+
+        function searchCustomer() {
+            const term = document.getElementById('custSearchInput').value.toLowerCase();
+            const box = document.getElementById('custSearchResults');
+            box.innerHTML = ''; box.style.display = 'none';
+            if(term.length < 1) return;
+            
+            const matches = allCustomers.filter(c => c.name.toLowerCase().includes(term) || String(c.mobile).includes(term)).slice(0,5);
+            if(matches.length > 0) {
+                box.style.display = 'block';
+                matches.forEach(c => {
+                    const d = document.createElement('div'); d.className = 'suggestion-item';
+                    d.innerHTML = `<b>${c.name}</b> <small>(${c.mobile})</small>`;
+                    d.onclick = () => {
+                        document.getElementById('selectedCustomerId').value = c.id;
+                        document.getElementById('custSearchInput').style.display = 'none';
+                        box.style.display = 'none';
+                        
+                        const disp = document.getElementById('selectedCustDisplay');
+                        disp.style.display = 'flex';
+                        document.getElementById('custNameText').innerHTML = `<i class="fas fa-check-circle"></i> ${c.name} (${c.mobile})`;
+                    };
+                    box.appendChild(d);
+                });
+            }
+        }
+
+        function resetCustSearch() {
+            document.getElementById('selectedCustomerId').value = '';
+            document.getElementById('custSearchInput').value = '';
+            document.getElementById('custSearchInput').style.display = 'block';
+            document.getElementById('selectedCustDisplay').style.display = 'none';
+            document.getElementById('custSearchInput').focus();
+        }
+
+        async function loadOldGoldLedger() {
+            const tbody = document.getElementById('ledgerBody');
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:30px; color:#888;"><i class="fas fa-spinner fa-spin"></i> Compiling Data...</td></tr>';
+
+            let combinedLedger = [];
+
+            // 1. POS Sales Data
+            const sales = await getAllItems('sales');
+            sales.forEach(s => {
+                if(s.status === 'cancelled') return; 
+                const c = allCustomers.find(x => x.id == s.customerId);
+                if(s.items && s.items.length > 0) {
+                    s.items.forEach(item => {
+                        if(item.isOldGold) {
+                            combinedLedger.push({
+                                rawId: s.id, source: 'POS', date: s.date,
+                                customerName: c ? c.name : 'Unknown', customerPhone: c ? c.mobile : '',
+                                description: item.category, purity: item.purity,
+                                netWt: parseFloat(item.weight), rate: item.rate,
+                                amount: Math.abs(parseFloat(item.total)),
+                                isSilverItem: checkIsSilver(item.purity)
+                            });
+                        }
+                    });
+                }
+            });
+
+            // 2. Custom Orders Data
+            const orders = await getAllItems('orders');
+            orders.forEach(o => {
+                if(o.status === 'cancelled' && o.oldGoldReturned) return; 
+                if(o.oldGoldValue > 0) {
+                    const c = allCustomers.find(x => x.id == o.customerId);
+                    combinedLedger.push({
+                        rawId: o.id, source: 'ORDER', date: o.orderDate,
+                        customerName: c ? c.name : 'Unknown', customerPhone: c ? c.mobile : '',
+                        description: `Order Adv - ${o.description}`, purity: o.oldGoldPurity,
+                        netWt: parseFloat(o.oldGoldNet), rate: o.oldGoldRate,
+                        amount: parseFloat(o.oldGoldValue),
+                        isSilverItem: checkIsSilver(o.oldGoldPurity)
+                    });
+                }
+            });
+
+            // 3. Direct Buys & Multi-stage Melts
+            let directRecords = [];
+            try { directRecords = await getAllItems('old_gold'); } catch(e){}
+            
+            directRecords.forEach(d => {
+                const isSilv = d.metal ? (d.metal === 'Silver') : checkIsSilver(d.purity);
+
+                if (d.type === 'MELT') {
+                    let textDesc = "Sent to Refinery";
+                    if(d.status === 'RECEIVED') textDesc = `Bar Recd (${((d.returnWt || 0) - (d.cutWt || 0)).toFixed(3)}g) • Lab Cut (${(d.cutWt || 0)}g) • Loss (${(d.lossWt || 0).toFixed(3)}g)`;
+                    if(d.status === 'COMPLETED') textDesc = `Completed Bar • Lab Cut (${(d.cutWt || 0)}g) • Loss (${(d.lossWt || 0).toFixed(3)}g)`;
+
+                    combinedLedger.push({
+                        rawId: d.id, source: 'MELT', date: d.date,
+                        customerName: 'REFINERY', customerPhone: '-',
+                        description: textDesc, purity: d.purity || 'Pending',
+                        netWt: -parseFloat(d.sentWt), 
+                        rate: 0, amount: parseFloat(d.charges || 0),
+                        isSilverItem: isSilv
+                    });
+                } else if (d.type === 'BUY') { 
+                    const c = allCustomers.find(x => x.id == d.customerId);
+                    const custName = c ? c.name : 'Unknown';
+                    const dDateStr = d.date.split('T')[0];
+                    
+                    const isPosDuplicate = combinedLedger.some(posItem => 
+                        posItem.source === 'POS' && 
+                        posItem.date.startsWith(dDateStr) && 
+                        posItem.netWt === parseFloat(d.netWt) && 
+                        posItem.amount === parseFloat(d.amount) &&
+                        posItem.customerName === custName
+                    );
+
+                    if (isPosDuplicate || d.saleId || d.isPos) return; 
+
+                    combinedLedger.push({
+                        rawId: d.id, source: 'DIRECT', date: d.date,
+                        customerName: custName, customerPhone: c ? c.mobile : '',
+                        description: d.description, purity: d.purity,
+                        netWt: parseFloat(d.netWt), rate: d.rate,
+                        amount: parseFloat(d.amount),
+                        mode: d.mode || 'Cash',
+                        isSilverItem: isSilv
+                    });
+                }
+            });
+
+            // Box Balance Calculation
+            globalOldGoldAvailable = 0;
+            globalOldSilverAvailable = 0;
+            
+            combinedLedger.forEach(t => {
+                if(t.isSilverItem) globalOldSilverAvailable += t.netWt;
+                else globalOldGoldAvailable += t.netWt;
+            });
+
+            const isLookingForSilver = (currentMetal === 'Silver');
+            let filteredLedger = combinedLedger.filter(t => t.isSilverItem === isLookingForSilver);
+
+            const dateFrom = document.getElementById('filterFrom').value;
+            const dateTo = document.getElementById('filterTo').value;
+            const sourceFilter = document.getElementById('filterSource').value;
+            const searchFilter = document.getElementById('filterSearch').value.toLowerCase();
+
+            let totalWt = 0, totalVal = 0, directPaid = 0;
+            let wtPos = 0, wtOrder = 0, wtDirect = 0;
+
+            let displayLedger = filteredLedger.filter(t => {
+                const d = t.date.split('T')[0];
+                let passDate = true;
+                if(dateFrom && d < dateFrom) passDate = false;
+                if(dateTo && d > dateTo) passDate = false;
+                
+                let passSource = true;
+                if(sourceFilter !== 'ALL' && t.source !== sourceFilter) passSource = false;
+
+                let passSearch = true;
+                if(searchFilter) {
+                    let searchRef = String(t.rawId);
+                    if (t.source === 'POS') searchRef = 'inv-' + String(t.rawId).padStart(4, '0');
+                    else if (t.source === 'ORDER') searchRef = 'ord-' + String(t.rawId).padStart(4, '0');
+                    else if (t.source === 'DIRECT') searchRef = 'dir-' + String(t.rawId).padStart(4, '0');
+                    else if (t.source === 'MELT') searchRef = 'mlt-' + String(t.rawId).padStart(4, '0');
+
+                    const inName = t.customerName.toLowerCase().includes(searchFilter);
+                    const inPhone = t.customerPhone.includes(searchFilter);
+                    const inRef = searchRef.includes(searchFilter) || String(t.rawId).includes(searchFilter);
+                    if(!inName && !inPhone && !inRef) passSearch = false;
+                }
+
+                if(passDate && passSource && passSearch) {
+                    totalWt += t.netWt;
+                    if(t.source !== 'MELT') totalVal += t.amount;
+                    if(t.source === 'DIRECT') { directPaid += t.amount; wtDirect += t.netWt; }
+                    if(t.source === 'POS') wtPos += t.netWt;
+                    if(t.source === 'ORDER') wtOrder += t.netWt;
+                }
+                return passDate && passSource && passSearch;
+            });
+
+            displayLedger.sort((a,b) => new Date(b.date) - new Date(a.date));
+
+            const activeAvailableWt = isLookingForSilver ? globalOldSilverAvailable : globalOldGoldAvailable;
+            document.getElementById('statTotalWt').innerText = activeAvailableWt.toFixed(3) + " g";
+            document.getElementById('statTotalVal').innerText = "₹" + totalVal.toLocaleString();
+            
+            document.getElementById('statPosWt').innerText = wtPos.toFixed(3) + " g";
+            document.getElementById('statOrderWt').innerText = wtOrder.toFixed(3) + " g";
+            document.getElementById('statDirectWt').innerText = wtDirect.toFixed(3) + " g";
+            document.getElementById('statDirectPaid').innerText = "₹" + directPaid.toLocaleString();
+
+            tbody.innerHTML = '';
+
+            if(displayLedger.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:30px; color:#888;">No records found for this filter.</td></tr>';
+                return;
+            }
+
+            displayLedger.forEach(t => {
+                const dateStr = new Date(t.date).toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'});
+                
+                let formattedRef = t.rawId;
+                if(t.source === 'POS') formattedRef = 'INV-' + String(t.rawId).padStart(4, '0');
+                if(t.source === 'ORDER') formattedRef = 'ORD-' + String(t.rawId).padStart(4, '0');
+                if(t.source === 'DIRECT') formattedRef = 'DIR-' + String(t.rawId).padStart(4, '0');
+                if(t.source === 'MELT') formattedRef = 'MLT-' + String(t.rawId).padStart(4, '0');
+                
+                let badgeClass = '', badgeText = '', linkUrl = '';
+                if(t.source === 'POS') { badgeClass = 'b-pos'; badgeText = 'POS Exch'; linkUrl = `sales.html?edit=${t.rawId}`; }
+                if(t.source === 'ORDER') { badgeClass = 'b-order'; badgeText = 'Order Adv'; linkUrl = `orders.html`; }
+                if(t.source === 'DIRECT') { badgeClass = 'b-direct'; badgeText = 'Cash Buy'; }
+                if(t.source === 'MELT') { badgeClass = 'b-melt'; badgeText = 'Melting'; }
+
+                let actionBtn = '';
+                if (t.source === 'DIRECT') {
+                    const safeName = t.customerName ? t.customerName.replace(/'/g, "\\'") : '';
+                    const safeDesc = t.description ? t.description.replace(/'/g, "\\'") : '';
+                    actionBtn = `
+                        <button style="padding:6px; background:#e8f5e9; color:#2e7d32; border:none; border-radius:4px; cursor:pointer;" onclick="waReceipt('${safeName}', '${t.customerPhone}', ${t.netWt}, '${t.purity}', ${t.amount})" title="Send Receipt"><i class="fab fa-whatsapp"></i></button>
+                        <button style="padding:6px; background:#e3f2fd; color:#1976d2; border:none; border-radius:4px; cursor:pointer; margin-left:5px;" onclick="printDeclaration('${safeName}', '${t.customerPhone}', '${safeDesc}', ${t.netWt}, '${t.purity}', ${t.amount}, '${dateStr}')" title="Print Declaration"><i class="fas fa-file-signature"></i></button>
+                        <i class="fas fa-trash" style="color:#d32f2f; cursor:pointer; margin-left:10px; font-size:1.1rem;" onclick="deleteRecord(${t.rawId})"></i>
+                    `;
+                } else if (t.source === 'MELT') {
+                    actionBtn = `<button style="padding:5px 10px; background:#455a64; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:0.75rem;" onclick="openMeltModal(); switchMeltTab('TRACK');">Manage Process</button>`;
+                } else {
+                    actionBtn = `<button style="padding:5px 10px; background:#f0f0f0; border:1px solid #ddd; border-radius:4px; cursor:pointer; font-weight:bold; font-size:0.8rem; color:#333;" onclick="window.location.href='${linkUrl}'">Source</button>`;
+                }
+
+                let amountText = t.source === 'MELT' ? `(Fee) ₹${t.amount.toLocaleString()}` : `₹${t.amount.toLocaleString()}`;
+                if(t.source === 'DIRECT') amountText += `<br><span style="font-size:0.75rem; color:#666;"><i class="fas fa-wallet"></i> ${t.mode}</span>`;
+
+                const wtColor = t.netWt < 0 ? 'color:var(--out-red);' : '';
+                const sign = t.netWt < 0 ? '' : '+';
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td style="white-space:nowrap; font-size:0.85rem; color:#555;">${dateStr}<br><small>Ref: ${formattedRef}</small></td>
+                        <td><span class="badge ${badgeClass}">${badgeText}</span></td>
+                        <td>
+                            <span class="party-name">${t.customerName}</span>
+                            <span class="tx-desc">${t.description} <span class="tx-purity">${t.purity}</span></span>
+                        </td>
+                        <td style="font-weight:600; ${wtColor}">${sign}${t.netWt.toFixed(3)}g</td>
+                        <td class="text-right" style="font-weight:700; color: #333;">${amountText}</td>
+                        <td style="text-align:center;">${actionBtn}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        function openBuyModal() {
+            resetCustSearch();
+            document.getElementById('buyModalTitle').innerHTML = `<i class="fas fa-shopping-bag"></i> Buy Old ${currentMetal}`;
+            document.getElementById('bDesc').value = '';
+            document.getElementById('bGrossWt').value = '';
+            document.getElementById('bStoneWt').value = '';
+            document.getElementById('bExchangePct').value = 100;
+            document.getElementById('bFinalAmount').value = '';
+            document.getElementById('buyModal').style.display = 'flex';
+            autoFillBuyRate();
+        }
+
+        function autoFillBuyRate() {
+            const selectEl = document.getElementById('bPurity');
+            if(!selectEl) return;
+            const purity = selectEl.value;
+            let r = 0;
+            if(currentMetal === 'Gold') {
+                if(purity === '22K') r = goldRates.rate22k;
+                else if(purity === '24K') r = goldRates.rate24k;
+                else if(purity === '18K') r = goldRates.rate18k || (goldRates.rate22k * 0.82);
+                else {
+                    const selectedOpt = selectEl.options[selectEl.selectedIndex];
+                    const pct = parseFloat(selectedOpt.dataset.pct);
+                    if(pct) r = (goldRates.rate24k * (pct / 100));
+                }
+                r = r / 10;
+            } else {
+                r = (goldRates.rateSilver || 0) / 1000;
+                if(purity.includes('92.5')) r = r * 0.925;
+                else {
+                    const selectedOpt = selectEl.options[selectEl.selectedIndex];
+                    if(selectedOpt && selectedOpt.dataset.pct) r = r * (parseFloat(selectedOpt.dataset.pct) / 100);
+                }
+            }
+            if(r > 0) r = r * 0.95; // 5% Buffer deduction
+            document.getElementById('bRate').value = parseFloat(r.toFixed(2));
+            calcBuyItem();
+        }
+
+        function calcBuyItem() {
+            const grossWt = parseFloat(document.getElementById('bGrossWt').value) || 0;
+            const stoneWt = parseFloat(document.getElementById('bStoneWt').value) || 0;
+            const netWt = Math.max(0, grossWt - stoneWt);
+            document.getElementById('bNetWt').value = netWt.toFixed(3);
+            const rate = parseFloat(document.getElementById('bRate').value) || 0;
+            const finalTotal = Math.round((netWt * rate) * (parseFloat(document.getElementById('bExchangePct').value || 100) / 100));
+            document.getElementById('bFinalAmount').value = finalTotal;
+        }
+
+        async function saveDirectPurchase() {
+            const custId = parseInt(document.getElementById('selectedCustomerId').value);
+            if(!custId) return showToast("Select a Customer first", "error");
+            const desc = document.getElementById('bDesc').value;
+            const netWt = parseFloat(document.getElementById('bNetWt').value) || 0;
+            const finalTotal = parseFloat(document.getElementById('bFinalAmount').value) || 0;
+            if(!desc || netWt <= 0 || finalTotal <= 0) return showToast("Missing Fields", "error");
+
+            const c = allCustomers.find(x => x.id == custId);
+            const now = new Date().toISOString();
+
+            const txId = await addItem('old_gold', {
+                type: 'BUY', metal: currentMetal, customerId: custId, date: now,
+                description: desc, purity: document.getElementById('bPurity').value,
+                grossWt: parseFloat(document.getElementById('bGrossWt').value) || 0,
+                stoneWt: parseFloat(document.getElementById('bStoneWt').value) || 0,
+                netWt: netWt, rate: parseFloat(document.getElementById('bRate').value) || 0,
+                amount: finalTotal, mode: document.getElementById('bMode').value
+            });
+
+            await addItem('cashflow', {
+                date: now, type: 'OUT', mode: document.getElementById('bMode').value,
+                category: `Old ${currentMetal} Direct Purchase`, amount: finalTotal,
+                note: `Bought ${netWt}g from ${c.name} (Ref #${txId})`
+            });
+
+            showToast("Purchase Saved!", "success");
+            closeModal('buyModal');
+            loadOldGoldLedger();
+        }
+
+        // --- NEW MULTI-STAGE REFINERY PROCESS ENGINE ---
+        function switchMeltTab(tab) {
+            document.querySelectorAll('.m-tab').forEach(t => t.classList.remove('active'));
+            if(tab === 'SEND') {
+                document.getElementById('mTTabSend').classList.add('active');
+                document.getElementById('mViewSend').style.display = 'block';
+                document.getElementById('mViewTrack').style.display = 'none';
+            } else {
+                document.getElementById('mTTabTrack').classList.add('active');
+                document.getElementById('mViewSend').style.display = 'none';
+                document.getElementById('mViewTrack').style.display = 'block';
+                renderMeltPipeline();
+            }
+        }
+
+        function openMeltModal() {
+            document.getElementById('meltModalTitle').innerHTML = `<i class="fas fa-fire"></i> Refinery pipeline (${currentMetal})`;
+            const activeAvail = currentMetal === 'Silver' ? globalOldSilverAvailable : globalOldGoldAvailable;
+            document.getElementById('meltAvailableWt').innerText = activeAvail.toFixed(3) + " g";
+            document.getElementById('meltSentWt').value = '';
+            document.getElementById('meltActionForm').style.display = 'none';
+            switchMeltTab('SEND');
+            document.getElementById('meltModal').style.display = 'flex';
+        }
+
+        // STAGE 1: ISSUE TO REFINERY
+        async function processMeltSend() {
+            const sentWt = parseFloat(document.getElementById('meltSentWt').value);
+            if(!sentWt || sentWt <= 0) return showToast("Enter valid weight to melt", "error");
+
+            const activeAvail = currentMetal === 'Silver' ? globalOldSilverAvailable : globalOldGoldAvailable;
+            if(sentWt > activeAvail) return showToast("Box has insufficient metal!", "error");
+
+            if(!confirm(`Send ${sentWt}g to Refinery? Maal box se nikal jayega.`)) return;
+
+            await addItem('old_gold', {
+                type: 'MELT',
+                status: 'SENT', // Pipeline stage 1
+                metal: currentMetal,
+                date: new Date().toISOString(),
+                sentWt: sentWt,
+                returnWt: 0, cutWt: 0, lossWt: 0, purity: '', charges: 0
+            });
+
+            showToast("Batch dispatched to Refinery pipeline!", "success");
+            openMeltModal();
+            loadOldGoldLedger();
+        }
+
+        // RENDER ACTIVE PIPELINE JOBS
+        async function renderMeltPipeline() {
+            const listDiv = document.getElementById('meltPipelineList');
+            const formDiv = document.getElementById('meltActionForm');
+            formDiv.style.display = 'none';
+            listDiv.innerHTML = "Loading Active Jobs...";
+
+            const records = await getAllItems('old_gold').catch(() => []);
+            const refineryJobs = records.filter(r => r.type === 'MELT' && r.metal === currentMetal && r.status !== 'COMPLETED');
+
+            if(refineryJobs.length === 0) {
+                listDiv.innerHTML = `<div style="text-align:center; padding:10px; color:#888;">No active jobs in refinery pipeline.</div>`;
+                return;
+            }
+
+            listDiv.innerHTML = "";
+            refineryJobs.forEach(job => {
+                const dateLabel = new Date(job.date).toLocaleDateString('en-IN', {day:'numeric', month:'short'});
+                let badgeColor = job.status === 'SENT' ? '#ef6c00' : '#0288d1';
+                let btnLabel = job.status === 'SENT' ? 'Receive Bar' : 'Enter Tounch';
+                
+                listDiv.innerHTML += `
+                    <div class="job-item">
+                        <div>
+                            <strong>Batch #${job.id} (${dateLabel})</strong><br>
+                            <small>Sent Wt: ${job.sentWt}g | Stage: <b style="color:${badgeColor}">${job.status}</b></small>
+                        </div>
+                        <button class="job-status-btn" style="background:${badgeColor};" onclick="loadMeltJobAction('${job.id}', '${job.status}', ${job.sentWt})">${btnLabel}</button>
+                    </div>
+                `;
+            });
+        }
+
+        // Global Helper for Live Stage 2 Loss Calculation
+        window.calcStage2Loss = function(sentWt) {
+            const grossRecv = parseFloat(document.getElementById('mGrossRecvWt').value) || 0;
+            const cutWt = parseFloat(document.getElementById('mCutWt').value) || 0;
+
+            let loss = 0;
+            let invWt = 0;
+
+            if (grossRecv > 0) {
+                loss = sentWt - grossRecv;
+                invWt = grossRecv - cutWt;
+            }
+
+            document.getElementById('mStage2Loss').innerText = loss.toFixed(3) + " g";
+            document.getElementById('mStage2InvWt').innerText = Math.max(0, invWt).toFixed(3) + " g";
+        }
+
+        // LOAD ACTION FORM FOR SELECTED JOB
+        async function loadMeltJobAction(jobIdStr, status, sentWt) {
+            const formDiv = document.getElementById('meltActionForm');
+            formDiv.style.display = 'block';
+            
+            const records = await getAllItems('old_gold').catch(() => []);
+            const job = records.find(r => r.id == jobIdStr);
+            if(!job) return;
+
+            if(status === 'SENT') {
+                // STAGE 2 FORM: RECEIVE BAR FROM REFINERY
+                formDiv.innerHTML = `
+                    <h4 style="margin:0 0 10px 0; color:#ef6c00;"><i class="fas fa-balance-scale"></i> Receive Bar: Batch #${jobIdStr}</h4>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Total Bar Wt Received (g)</label>
+                            <input type="number" id="mGrossRecvWt" step="0.001" placeholder="0.000" oninput="calcStage2Loss(${job.sentWt})">
+                            <small style="color:#666;">(Refinery se wapas aaya kul wazan)</small>
+                        </div>
+                        <div class="form-group">
+                            <label>Cut Piece for Lab (g)</label>
+                            <input type="number" id="mCutWt" step="0.001" value="0.000" oninput="calcStage2Loss(${job.sentWt})">
+                            <small style="color:#666;">(Tounch check ke liye kata tukda)</small>
+                        </div>
+                    </div>
+                    <div class="form-grid">
+                        <div class="form-group" style="background:#ffebee; padding:10px; border-radius:6px; border:1px solid #ffcdd2;">
+                            <label style="color:#c62828; margin:0;">Melting Loss (g)</label>
+                            <div id="mStage2Loss" style="font-size:1.1rem; font-weight:bold; color:#c62828;">0.000 g</div>
+                        </div>
+                        <div class="form-group" style="background:#e3f2fd; padding:10px; border-radius:6px; border:1px solid #bbdefb;">
+                            <label style="color:#1565c0; margin:0;">Bar for Inventory (g)</label>
+                            <div id="mStage2InvWt" style="font-size:1.1rem; font-weight:bold; color:#1565c0;">0.000 g</div>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Refinery Cost / Labor (₹)</label>
+                        <input type="number" id="mCharges" value="0">
+                    </div>
+                    <div style="background:#e8f5e9; padding:8px; border-radius:6px; margin-bottom:10px;">
+                        <input type="checkbox" id="mInstantTounch" onchange="toggleInstantTounchField()"> 
+                        <label style="display:inline; font-weight:bold; color:#2e7d32;">Report / Tounch aa gaya hai?</label>
+                    </div>
+                    <div id="mInstantPurityBox" class="form-group" style="display:none;">
+                        <label>Purity / Touch Report (%)</label>
+                        <input type="number" id="mInstantPurity" step="0.01" placeholder="e.g. 99.50">
+                    </div>
+                    <button type="button" class="btn-primary" style="background:#2e7d32;" onclick="saveMeltReceive('${jobIdStr}', ${job.sentWt})">Save Received Stock</button>
+                `;
+            } else if(status === 'RECEIVED') {
+                // STAGE 3 FORM: DELAYED LAB REPORT ENTRY
+                const remainingBarWt = job.returnWt - job.cutWt;
+                formDiv.innerHTML = `
+                    <h4 style="margin:0 0 10px 0; color:#0288d1;"><i class="fas fa-flask"></i> Enter Lab Tounch Report: Batch #${jobIdStr}</h4>
+                    <p style="font-size:0.8rem; color:#666; margin-top:-5px;">Bar Weight: ${remainingBarWt.toFixed(3)}g stock me add ho chuka hai. Lab report fill karein.</p>
+                    <div class="form-group">
+                        <label>Final Touch / Purity (%)</label>
+                        <input type="number" id="mFinalPurity" step="0.01" placeholder="e.g. 99.20">
+                    </div>
+                    <button type="button" class="btn-primary" style="background:#0288d1;" onclick="saveMeltTounchReport('${jobIdStr}')">Apply Purity Report</button>
+                `;
+            }
+        }
+
+        function toggleInstantTounchField() {
+            const chk = document.getElementById('mInstantTounch').checked;
+            document.getElementById('mInstantPurityBox').style.display = chk ? 'block' : 'none';
+        }
+
+  // SAVE STAGE 2: BAR RECEIVED (FIXED FOR INVENTORY VISIBILITY)
+        async function saveMeltReceive(jobIdStr, sentWt) {
+            const grossRecv = parseFloat(document.getElementById('mGrossRecvWt').value);
+            const cutWt = parseFloat(document.getElementById('mCutWt').value) || 0;
+            const charges = parseFloat(document.getElementById('mCharges').value) || 0;
+            const isInstant = document.getElementById('mInstantTounch').checked;
+            
+            if(!grossRecv || grossRecv <= 0) return showToast("Enter total received weight", "error");
+            if(cutWt >= grossRecv) return showToast("Cut weight cannot be equal or greater than received weight!", "error");
+            if(grossRecv > sentWt) return showToast("Received weight cannot be greater than sent weight!", "error");
+
+            const invWt = grossRecv - cutWt;
+            const lossWt = sentWt - grossRecv;
+            const now = new Date().toISOString();
+
+            // Purity parsing logic
+            let finalStatus = 'RECEIVED';
+            let purityStr = 'Pending';
+            let fineWt = 0;
+
+            if(isInstant) {
+                const pVal = parseFloat(document.getElementById('mInstantPurity').value);
+                if(!pVal || pVal <= 0 || pVal > 100) return showToast("Enter valid purity percentage", "error");
+                finalStatus = 'COMPLETED';
+                purityStr = pVal + "%";
+                fineWt = invWt * (pVal / 100);
+            }
+
+            try {
+                // Generate unique bar barcode sequence
+                const allInv = await getAllItems('inventory');
+                const prefix = currentMetal === 'Silver' ? 'BARSLV' : 'BARGLD';
+                let maxIdx = 0;
+                allInv.forEach(item => {
+                    if (item.barcode && item.barcode.startsWith(prefix)) {
+                        const num = parseInt(item.barcode.replace(prefix, ''));
+                        if (!isNaN(num) && num > maxIdx) maxIdx = num;
+                    }
+                });
+                const nextBarcode = prefix + (maxIdx + 1).toString().padStart(3, '0');
+
+                const numericJobId = isNaN(jobIdStr) ? jobIdStr : Number(jobIdStr);
+
+                // 1. Update Old Gold Table Job Row
+                const oldGoldRecords = await getAllItems('old_gold');
+                const jobData = oldGoldRecords.find(r => r.id == numericJobId);
+                
+                if(jobData) {
+                    jobData.status = finalStatus;
+                    jobData.returnWt = grossRecv;
+                    jobData.cutWt = cutWt;
+                    jobData.lossWt = lossWt;
+                    jobData.purity = purityStr;
+                    jobData.charges = charges;
+                    jobData.barcode = nextBarcode;
+                    await updateItem('old_gold', jobData.id, jobData);
+                }
+
+                // 2. Insert Bar into Stock Inventory (ADDED date and metal to fix visibility)
+                await addItem('inventory', {
+                    barcode: nextBarcode,
+                    category: `Mixed ${currentMetal}`,
+                    name: `Refined Bar Batch #${numericJobId} (${purityStr})`,
+                    purity: purityStr,
+                    grossWt: invWt, 
+                    netWt: invWt, 
+                    weight: invWt,
+                    fineWt: fineWt, 
+                    pieces: 1, 
+                    status: 'stock',
+                    source: `melt_${currentMetal.toLowerCase()}_${numericJobId}`,
+                    date: now,         // <-- YE LINE INVENTORY ME SHOW KARNE KE LIYE ZARURI HAI
+                    addedDate: now,
+                    metal: currentMetal // <-- METAL TYPE BHI ADD KIYA HAI
+                });
+
+                // 3. Log refinery fees to cashbook
+                if(charges > 0) {
+                    await addItem('cashflow', {
+                        date: now, type: 'OUT', mode: 'Cash',
+                        category: 'Refinery Charges (Tighal)', amount: charges,
+                        note: `Melting cost for batch #${numericJobId}`
+                    });
+                }
+
+                showToast(`Bar created with barcode ${nextBarcode}! Inventory Stock Updated.`, "success");
+                closeModal('meltModal');
+                loadOldGoldLedger();
+                
+            } catch(error) {
+                console.error("Error saving melt receive:", error);
+                showToast("System Error! Check console.", "error");
+            }
+        }
+
+        // SAVE STAGE 3: DELAYED LAB TOUNCH REPORT APPLIED (FIXED)
+        async function saveMeltTounchReport(jobIdStr) {
+            const pVal = parseFloat(document.getElementById('mFinalPurity').value);
+            if(!pVal || pVal <= 0 || pVal > 100) return showToast("Enter correct purity percent", "error");
+
+            try {
+                const records = await getAllItems('old_gold').catch(() => []);
+                const job = records.find(r => r.id == jobIdStr);
+                if(!job) return;
+
+                const remainingBarWt = job.returnWt - job.cutWt;
+                const calculatedFineWt = remainingBarWt * (pVal / 100);
+                const purityText = pVal + "%";
+
+                // 1. Mark Job as Completed
+                job.status = 'COMPLETED';
+                job.purity = purityText;
+                await updateItem('old_gold', job.id, job);
+
+                // 2. Fetch linked Inventory record & update purity + Fine Weight
+                const allInv = await getAllItems('inventory');
+                const targetItem = allInv.find(item => item.barcode === job.barcode || item.source === `melt_${currentMetal.toLowerCase()}_${job.id}`);
+
+                if(targetItem) {
+                    targetItem.purity = purityText;
+                    targetItem.name = `Refined Bar Batch #${job.id} (${purityText})`;
+                    targetItem.fineWt = calculatedFineWt;
+                    await updateItem('inventory', targetItem.id, targetItem);
+                }
+
+                showToast(`Purity report applied! Fine Weight calculated: ${calculatedFineWt.toFixed(3)}g`, "success");
+                closeModal('meltModal');
+                loadOldGoldLedger();
+                
+            } catch(error) {
+                console.error("Error saving tounch report:", error);
+                showToast("Error saving report!", "error");
+            }
+        }
+
+        async function deleteRecord(id) {
+            if(!confirm("Are you sure you want to delete this record permanently?")) return;
+            await deleteItem('old_gold', parseInt(id));
+            loadOldGoldLedger();
+        }
+
+        function waReceipt(name, mobile, weight, purity, total) {
+            if(!mobile || mobile.length < 10) return showToast("Mobile missing", "error");
+            let phone = mobile.toString().replace(/\D/g, ''); 
+            if(phone.length === 10) phone = '+91' + phone;
+
+            let msg = `Hello ${name},\n\nWe have successfully received your Old Metal at *Bharti Jewellers*.\n\n`;
+            msg += `*Item:* Old ${currentMetal} (${purity})\n`;
+            msg += `*Net Weight:* ${weight}g\n`;
+            msg += `*Total Amount Paid:* Rs. ${total.toLocaleString()}\n\nThank you!\nRegards,\nBharti Jewellers`;
+            
+            const link = document.createElement('a');
+            link.href = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+            link.target = '_blank';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function printDeclaration(name, phone, desc, wt, purity, amount, date) {
+            let printFrame = document.getElementById('hiddenPrintFrame');
+            if (!printFrame) {
+                printFrame = document.createElement('iframe');
+                printFrame.id = 'hiddenPrintFrame';
+                printFrame.style.position = 'fixed'; printFrame.style.width = '0'; printFrame.style.height = '0'; printFrame.style.border = 'none';
+                document.body.appendChild(printFrame);
+            }
+            const metalName = currentMetal || 'Metal';
+            const html = `
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <style>
+                    body { font-family: sans-serif; padding: 30px; line-height: 1.5; }
+                    .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; }
+                    table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+                    th, td { border: 1px solid #000; padding: 10px; text-align: center; }
+                    th { background: #f2f2f2; }
+                    .footer { display: flex; justify-content: space-between; margin-top: 80px; }
+                </style>
+            </head>
+            <body>
+                <div class="header">
+                    <h2>BHARTI JEWELLERS</h2>
+                    <h4>CUSTOMER SELF DECLARATION FORM - OLD ${metalName.toUpperCase()} PURCHASE</h4>
+                </div>
+                <p align="right">Date: <b>${date}</b></p>
+                <p>I <b>${name}</b> (Phone: ${phone || 'N/A'}), declare that I am the absolute legal owner of the metal described below and am selling it voluntarily to Bharti Jewellers:</p>
+                <table>
+                    <thead>
+                        <tr><th>Description</th><th>Purity</th><th>Net Weight</th><th>Amount Paid</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>${desc}</td><td>${purity}</td><td>${wt} g</td><td>Rs. ${amount.toLocaleString()}</td></tr>
+                    </tbody>
+                </table>
+                <p>I clarify that this metal is non-illegal, genuine, and purely owned by me. I accept full legal responsibility for its origin.</p>
+                <div class="footer">
+                    <div><br>_______________________<br>Authorized Signatory</div>
+                    <div><br>_______________________<br>Customer Signature</div>
+                </div>
+            </body>
+            </html>`;
+            const doc = printFrame.contentWindow.document;
+            doc.open(); doc.write(html); doc.close();
+            setTimeout(() => { printFrame.contentWindow.focus(); printFrame.contentWindow.print(); }, 250);
+        }
+    </script>
+</body>
+</html>

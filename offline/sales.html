@@ -1,0 +1,2476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#111111">
+    <script src="ns.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>POS - Bharti Jewellers</title>
+    <link href="assets/poppins.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/fa/css/all.min.css">
+    
+    <style>
+        :root {
+            --header-bg: #000000; --sidebar-bg: #111111; --accent-gold: #C5A059;
+            --active-red: #D32F2F; --bg-light: #f4f6f9; --white: #ffffff;
+            --border-color: #2a2a2a; --whatsapp: #25D366; --exchange-purple: #8e24aa;
+            --bc-wallet: #7b1fa2;
+        }
+
+        body { margin: 0; padding: 0; font-family: 'Poppins', sans-serif; background: var(--bg-light); color: #333; padding-top: 60px; }
+        * { box-sizing: border-box; outline: none; -webkit-tap-highlight-color: transparent; }
+        a { text-decoration: none; color: inherit; }
+
+        .app-header { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 60px; 
+            background: var(--header-bg); display: flex; align-items: center; 
+            padding: 0 15px; z-index: 1000; border-bottom: 2px solid var(--accent-gold); 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5); justify-content: space-between;
+        }
+        .header-title { color: var(--accent-gold); font-size: 1.3rem; font-weight: 700; margin-left: 15px; text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center;}
+        .menu-btn { background: transparent; border: 1px solid #333; width: 40px; height: 40px; border-radius: 4px; color: white; font-size: 1.5rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+
+        .sidebar-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2999; backdrop-filter: blur(2px); }
+        .sidebar-overlay.show { display: block; }
+        .sidebar-drawer { position: fixed; top: 60px; left: -280px; width: 280px; height: calc(100vh - 60px); background: var(--sidebar-bg); z-index: 3000; transition: left 0.3s ease-in-out; display: flex; flex-direction: column; border-right: 1px solid #333; }
+        .sidebar-drawer.open { left: 0; }
+        .sidebar-menu { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1; }
+        .sidebar-menu li a { display: flex; align-items: center; padding: 16px 20px; color: #ccc; border-bottom: 1px solid var(--border-color); font-size: 1rem; transition: 0.2s; }
+        .sidebar-menu li a i { width: 35px; font-size: 1.1rem; color: #fff; }
+        .sidebar-menu li a.active { background: linear-gradient(90deg, var(--active-red), transparent); color: white; border-left: 4px solid #fff; }
+        .sidebar-menu li a:hover { background: #222; color: #fff; padding-left: 25px; }
+
+        .app-container { max-width: 1400px; margin: 0 auto; padding: 15px; display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 20px; min-height: calc(100vh - 80px); }
+        @media (max-width: 968px) { .app-container { display: block; height: auto; padding-bottom: 80px; } .col-right { margin-top: 20px; } }
+
+        .col-left { overflow-y: auto; max-height: calc(100vh - 90px); padding-right: 5px; }
+        @media (max-width: 968px) { .col-left { max-height: none; overflow-y: visible; padding-right: 0; } }
+
+        .tabs { display: flex; background: #e0e0e0; padding: 5px; border-radius: 10px; margin-bottom: 15px; }
+        .tab { flex: 1; text-align: center; padding: 10px; font-weight: 600; color: #555; border-radius: 8px; cursor: pointer; transition: 0.2s; }
+        .tab.active { background: white; color: #000; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+
+        .card { background: white; border-radius: 12px; padding: 18px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); margin-bottom: 15px; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid #eee; padding-bottom: 8px; }
+        .card-title { font-weight: 700; font-size: 1.05rem; color: #333; display: flex; align-items: center; gap: 8px; }
+
+        input, select { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 0.95rem; background: #f9f9f9; transition: 0.2s;}
+        input:focus, select:focus { border-color: var(--accent-gold); background: #fff;}
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .form-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+        .form-group { margin-bottom: 10px; }
+        label { display: block; font-size: 0.78rem; font-weight: 600; color: #666; margin-bottom: 4px; }
+
+        .input-group { display: flex; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; }
+        .input-group input { border: none; flex: 1; border-radius: 0; }
+        .input-group select { width: 75px; background: #eee; border: none; border-left: 1px solid #ddd; font-weight: 600; color: #333; text-align: center; }
+
+        .suggestions { position: absolute; background: white; width: 100%; border: 1px solid #ddd; border-radius: 8px; max-height: 200px; overflow-y: auto; z-index: 10; display: none; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .suggestion-item { padding: 10px; border-bottom: 1px solid #eee; cursor: pointer; }
+        .suggestion-item:hover { background: #f0f0f0; color: var(--active-red); font-weight: 500;}
+
+        .cart-box { height: 320px; overflow-y: auto; background: #fff; border: 1px solid #eee; border-radius: 8px; }
+        .cart-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        .cart-table th { position: sticky; top: 0; background: #333; color: white; padding: 10px; text-align: left; }
+        .cart-table td { padding: 10px; border-bottom: 1px solid #f0f0f0; }
+
+        .summary-panel { background: #1a1a1a; color: white; padding: 20px; border-radius: 12px; box-shadow: 0 5px 15px rgba(0,0,0,0.3);}
+        .sum-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.95rem; color: #ccc; align-items: center;}
+        .sum-row.total { border-top: 1px dashed #555; padding-top: 10px; margin-top: 10px; font-size: 1.3rem; font-weight: 700; color: var(--accent-gold); }
+        
+        .dark-input { background: rgba(255,255,255,0.1); border: 1px solid #444; color: white; padding: 6px; width: 80px; text-align: right; border-radius: 4px; }
+        .dark-select { background: rgba(0,0,0,0.5); color: #fff; border: 1px solid #444; padding: 6px; border-radius: 4px; }
+
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 8px; font-weight: 700; font-size: 0.95rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: 0.2s;}
+        .btn-primary { background: #333; color: white; }
+        .btn-purple { background: var(--exchange-purple); color: white; }
+        .btn-purple:hover { background: #6a1b9a; }
+        .btn-success { background: var(--accent-gold); color: #000; }
+        .btn-success:hover { background: #b08d4a; }
+        .btn-danger { background: #d32f2f; color: white; }
+        .btn-outline { background: transparent; border: 1px solid #aaa; color: #555; padding: 5px 10px; width: auto; font-size: 0.8rem; border-radius: 6px; cursor: pointer;}
+        .btn-outline-gold { background: transparent; border: 1px solid #C5A059; color: #C5A059; padding: 6px 12px; width: auto; font-size: 0.85rem; font-weight: bold; border-radius: 6px; cursor: pointer;}
+        .btn-outline-gold:hover { background: #C5A059; color: #000; }
+
+        .pay-chips { display: flex; gap: 8px; margin: 15px 0; }
+        .pay-chip { background: rgba(255,255,255,0.1); padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; cursor: pointer; border: 1px solid transparent; color: white; }
+        .pay-chip.active { border-color: var(--accent-gold); color: var(--accent-gold); background: rgba(197, 160, 89, 0.1);}
+
+        /* ------------------ PRINT SPECIFIC CSS FOR NEW INVOICE ------------------ */
+        @media print { 
+           @page { size: A4; margin: 5mm; }
+            body { background: white; padding: 0; margin: 0; }
+            .app-header, .sidebar-drawer, .sidebar-overlay, .app-container, .modal, .tabs { display: none !important; } 
+            #invoice-area { display: block !important; width: 100%; }
+        }
+
+        #invoice-area { display: none; background: white; padding: 20px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #000; }
+        
+        .print-page { width: 210mm; height: auto; min-height: auto; padding: 10mm; margin: 0 auto; box-sizing: border-box; background: white; position: relative; page-break-inside: avoid; }
+        .print-border-maroon { border: 1px solid #6c1122; }
+        .text-maroon { color: #6c1122; }
+        .bg-maroon { background-color: #6c1122; color: white; }
+        
+        /* Front Page CSS */
+        .inv-header-grid { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 5px; }
+        .inv-address-box { font-size: 12px; font-weight: bold; padding-top: 10px; }
+        .inv-logo-box { text-align: right; }
+        .inv-logo-text { font-size: 32px; font-weight: 900; color: #6c1122; margin:0; line-height:1; }
+        .inv-logo-sub { font-size: 16px; font-weight: bold; color: #6c1122; margin:0; letter-spacing: 2px;}
+        .inv-gst-text { font-size: 10px; font-weight: bold; margin-top: 5px; }
+
+        .inv-middle-bar { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #6c1122; border-bottom: 1px solid #6c1122; padding: 5px; font-size: 11px; font-weight: bold; }
+        .inv-middle-title { font-size: 12px; font-weight: 800; text-align: center; flex: 1; }
+
+        .inv-cust-grid { display: grid; grid-template-columns: 80px 10px 1fr; row-gap: 4px; font-size: 11px; font-weight: 600; padding: 8px; border-bottom: 1px solid #6c1122; }
+        
+        .inv-main-table { width: 100%; border-collapse: collapse; text-align: center; font-size: 10px; font-weight: 600; }
+        .inv-main-table th { border: 1px solid #6c1122; padding: 6px 2px; }
+        .inv-main-table td { border-left: 1px solid #6c1122; border-right: 1px solid #6c1122; padding: 6px 3px; vertical-align: middle; }
+        .inv-items-container { height: auto; min-height: auto; border-bottom: 1px solid #6c1122; padding-bottom: 0px; }
+
+        .inv-footer-grid { display: grid; grid-template-columns: 1.6fr 1.2fr; font-size: 11px; font-weight: 600; }
+        .inv-footer-left { border-right: 1px solid #6c1122; display: flex; flex-direction: column; justify-content: space-between; }
+        .inv-footer-right { padding: 0; }
+        
+        .inv-summary-row { display: flex; justify-content: space-between; padding: 3px 8px; border-bottom: 1px solid #eee; }
+        .inv-summary-row.bold { font-weight: 800; border-bottom: none; border-top: 1px solid #6c1122; padding-top: 5px; margin-top: auto;}
+        
+        .inv-urd-table { width: 100%; border-collapse: collapse; font-size: 10px; text-align: center; margin-top: auto; }
+        .inv-urd-table th, .inv-urd-table td { border: 1px solid #6c1122; padding: 4px; }
+        
+        /* Back Page CSS */
+        .page-break { page-break-before: always; }
+        .tc-container { display: flex; height: 100%; border: 1px solid #6c1122; }
+        .tc-sidebar { background-color: #6c1122; width: 60px; color: white; display: flex; align-items: center; justify-content: center; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 24px; font-weight: bold; letter-spacing: 5px; }
+        .tc-content { padding: 30px; flex: 1; }
+        .tc-title { color: #6c1122; font-size: 18px; font-weight: bold; margin-bottom: 20px; text-decoration: underline; }
+        .tc-list { font-size: 12px; line-height: 1.6; color: #333; padding-left: 20px; font-weight: 600;}
+        .tc-list li { margin-bottom: 12px; text-align: justify; }
+
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 2000; justify-content: center; align-items: center; backdrop-filter: blur(3px);}
+        .modal-content { background: white; padding: 25px; border-radius: 12px; width: 90%; max-width: 450px; position: relative;}
+        .close-btn { position: absolute; top: 15px; right: 15px; font-size: 1.5rem; background: none; border: none; cursor: pointer; color:#888;}
+    </style>
+</head>
+<body>
+
+    <div id="sidebar-overlay" class="sidebar-overlay" onclick="toggleSidebar()"></div>
+    <header class="app-header">
+        <div class="header-title">
+            <button class="menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+            <span style="margin-left:10px;">BHARTI JEWELLERS</span>
+        </div>
+    </header>
+    <aside id="app-sidebar" class="sidebar-drawer">
+       <ul class="sidebar-menu">
+            <li><a href="index.html"><i class="fas fa-home"></i> Dashboard</a></li>
+            <li><a href="quick.html"><i class="fas fa-bolt"></i> Quick Entry</a></li>
+            <li><a href="purchases.html"><i class="fas fa-cart-arrow-down"></i> Purchases (In)</a></li>
+            <li><a href="inventory.html"><i class="fas fa-boxes"></i> Inventory Stock</a></li>
+            <li><a href="stockledger.html"><i class="fas fa-book"></i> Stock Ledger</a></li>
+            <li><a href="sales.html" class="active"><i class="fas fa-file-invoice-dollar"></i> Sales & Billing</a></li>
+            <li><a href="orders.html"><i class="fas fa-concierge-bell"></i> Custom Orders</a></li>
+            <li><a href="repairs.html"><i class="fas fa-tools"></i> Repairs</a></li>
+            <li><a href="schemes.html"><i class="fas fa-hand-holding-heart"></i> BC Schemes (11+1)</a></li>
+            <li><a href="customers.html"><i class="fas fa-users"></i> Customers</a></li>
+            <li><a href="loans.html"><i class="fas fa-hand-holding-usd"></i> Gold Loans</a></li>
+            <li><a href="deposits.html"><i class="fas fa-piggy-bank"></i> Customer Deposits</a></li>
+            <li><a href="oldgold.html"><i class="fas fa-ring"></i> Old Metal (UR)</a></li>
+            <li><a href="daybook.html"><i class="fas fa-book-open"></i> Daybook (Rojmel)</a></li>
+            <li><a href="cashflow.html"><i class="fas fa-wallet"></i> Cashbook</a></li>
+            <li><a href="reports.html"><i class="fas fa-chart-line"></i> Reports</a></li>
+            <li><a href="merchants.html"><i class="fas fa-truck"></i> Merchants</a></li>
+            <li><a href="ratecut.html"><i class="fas fa-percentage"></i> Rate Cuts</a></li>
+            <li><a href="esalary.html"><i class="fas fa-user-tie"></i> Employees</a></li>
+            <li><a href="settings.html"><i class="fas fa-cog"></i> Settings</a></li>
+        </ul>
+    </aside>
+
+    <div class="app-container">
+        
+        <div class="col-left">
+            <div class="tabs">
+                <div class="tab active" id="tab-pos" onclick="switchView('pos')"><i class="fas fa-desktop"></i> POS Billing</div>
+                <div class="tab" id="tab-hist" onclick="switchView('hist')"><i class="fas fa-history"></i> Sales History & Dues</div>
+            </div>
+
+            <div id="view-pos">
+                <!-- 1. CUSTOMER DETAILS -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i class="fas fa-user-circle"></i> Customer Details</div>
+                        <button class="btn-outline" onclick="openModal('custModal')"><i class="fas fa-plus"></i> New</button>
+                    </div>
+                    <div class="form-group" style="position:relative; margin-bottom:0;">
+                        <input type="text" id="custSearch" placeholder="Search Customer by Name or Phone..." onkeyup="searchCustomer()" autocomplete="off">
+                        <div id="custSuggestions" class="suggestions"></div>
+                        <input type="hidden" id="custId">
+                    </div>
+                   <div id="custDisplay" style="display:none; flex-direction:column; gap:8px; background:#e3f2fd; padding:12px; border-radius:8px; border: 1px solid #bbdefb; margin-top:10px;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; color:#0d47a1; font-weight:600;">
+                            <span id="custNameDisplay"></span>
+                            <button onclick="resetCust()" style="background:white; border:1px solid #0d47a1; border-radius:4px; color:#0d47a1; padding:4px 8px; font-weight:bold; cursor:pointer;">Change</button>
+                        </div>
+                        <div id="custTagsDisplay" style="display:none; flex-wrap:wrap; gap:5px;"></div>
+                        <div id="custCoinsDisplay" style="display:none; color:#f57f17; font-weight:bold; font-size:0.9rem; background:#fff8e1; padding:4px 8px; border-radius:6px; border:1px solid #ffecb3; width:fit-content;"><i class="fas fa-coins"></i> Loyalty Coins: <span id="lblCoins">0</span></div>
+                    </div>
+
+                    <div id="bcWalletPanel" style="display:none; background:linear-gradient(135deg, #f3e5f5, #e1bee7); border:1px solid #ce93d8; padding:15px; border-radius:8px; margin-top:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; box-shadow: 0 4px 10px rgba(123, 31, 162, 0.1);">
+                        <div style="color:var(--bc-wallet); font-weight:bold; font-size:1.1rem; display:flex; flex-direction:column;">
+                            <span><i class="fas fa-gift"></i> BC Scheme Balance: ₹<span id="bcBalanceDisplay">0</span></span>
+                            <span id="bcMaturedText" style="font-size:0.8rem; font-weight:normal; color:#4a148c;"></span>
+                        </div>
+                        <button id="btnApplyBc" onclick="toggleBcWallet()" style="background:var(--bc-wallet); color:white; border:none; padding:10px 15px; border-radius:6px; cursor:pointer; font-weight:bold; font-size:0.9rem; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition:0.2s; white-space:nowrap;"><i class="fas fa-check"></i> Apply Balance</button>
+                    </div>
+                </div>
+
+                <!-- 2. BARCODE / STOCK ITEM SEARCH -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i class="fas fa-barcode" style="color:var(--accent-gold);"></i> Add Stock Item (Barcode)</div>
+                    </div>
+                    
+                    <div class="form-group" style="position:relative; margin-bottom:0;" id="barcodeSearchBox">
+                        <input type="text" id="itemSearch" placeholder="Scan Barcode or Search Category..." onkeyup="searchItem()" style="font-weight:bold; border: 2px solid #C5A059;" autocomplete="off">
+                        <div id="itemSuggestions" class="suggestions"></div>
+                    </div>
+
+                    <div id="itemEntry" style="display:none; border-top:1px solid #eee; padding-top:15px; margin-top:12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <h4 style="margin:0; color:#333;" id="itemNameDisplay">Item Name</h4>
+                            <button class="btn-outline" onclick="document.getElementById('itemEntry').style.display='none'">Close</button>
+                        </div>
+                        
+                        <div id="stockRemainderBox" style="display:none; background:#e3f2fd; padding:10px; border-radius:8px; margin-bottom:15px; font-size:0.9rem; color:#1565c0; border: 1px solid #90caf9; align-items:center; justify-content:space-between;">
+                            <span><i class="fas fa-box-open"></i> Remaining in Stock:</span>
+                            <strong id="remStockText" style="font-size:1.05rem;">0 Pcs | 0.000 g</strong>
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label>Sell Qty (Pcs) <small id="lblMaxQty" style="color:#1976d2;"></small></label>
+                                <input type="number" id="itemSellQty" value="1" min="1" oninput="calcItemLive()">
+                            </div>
+                            <div class="form-group">
+                                <label>Gross Wt (g) <small id="lblMaxWt" style="color:#1976d2;"></small></label>
+                                <input type="number" id="itemWt" step="0.001" placeholder="Enter Weight" oninput="calcItemLive()">
+                            </div>
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label>Stone Wt (g)</label>
+                                <input type="number" id="itemStoneWt" step="0.001" value="0" oninput="calcItemLive()">
+                            </div>
+                            <div class="form-group">
+                                <label>HUID / Mark</label>
+                                <input type="text" id="itemHuid" placeholder="Optional">
+                            </div>
+                        </div>
+
+                        <div style="background:#e8f5e9; padding:8px 12px; border-radius:6px; margin-bottom:12px; font-size:0.95rem; color:#2e7d32; border:1px solid #c8e6c9;">
+                            <span>Net Weight: <b id="liveNetWt">0.000 g</b></span>
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="form-group"><label>Rate (₹/g)</label><input type="number" id="itemRate" oninput="calcItemLive()"></div>
+                            <div class="form-group">
+                                <label>GST (%)</label>
+                                <input type="number" id="itemGst" value="3" oninput="calcItemLive()">
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Making Charges</label>
+                            <div class="input-group">
+                                <input type="number" id="mkVal" placeholder="0" value="12" oninput="calcItemLive()">
+                                <select id="mkType" onchange="calcItemLive()">
+                                    <option value="pct">%</option>
+                                    <option value="gm">₹/g</option>
+                                    <option value="flat">₹</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div style="background:#fff8e1; padding:12px; border-radius:8px; font-size:0.9rem; margin-bottom:12px; color:#5d4037; border: 1px solid #ffe082;">
+                            <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                                <span>Metal Value: <b id="liveGold">₹0</b></span>
+                                <span>Making: <b id="liveMaking">₹0</b></span>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                                <span style="font-size:0.8rem;">Item GST:</span> <b id="liveGst">₹0</b>
+                            </div>
+                            <div style="border-top:1px dashed #ccc; margin-top:5px; padding-top:8px; font-weight:700; color:#333; display:flex; justify-content:space-between; font-size: 1.1rem;">
+                                <span>Final Total:</span> <span id="liveTotal" style="color:var(--active-red);">₹0</span>
+                            </div>
+                        </div>
+
+                        <input type="hidden" id="itemId"><input type="hidden" id="itemCode"><input type="hidden" id="itemCat"><input type="hidden" id="itemPurity">
+                        <button class="btn btn-primary" onclick="addToCart()"><i class="fas fa-cart-plus"></i> Add Stock Item to Cart</button>
+                    </div>
+                </div>
+
+                <!-- 3. DIRECT CUSTOM ITEM ENTRY (ALWAYS VISIBLE + CUSTOM PURITY %) -->
+                <div class="card" style="border-left: 4px solid #333;">
+                    <div class="card-header">
+                        <div class="card-title"><i class="fas fa-pen-nib"></i> Custom Item Sale (Non-Barcode)</div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Metal Type</label>
+                            <select id="mMetalType" onchange="handleManualMetalChange()">
+                                <option value="Gold">Gold</option>
+                                <option value="Silver">Silver</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Purity / Karat</label>
+                            <select id="mItemPurity" onchange="autoFillManualRate()"></select>
+                        </div>
+                    </div>
+
+                    <!-- Custom Purity Input -->
+                    <div class="form-group" id="mCustomPurityDiv" style="display:none; background:#fff8e1; padding:10px; border-radius:8px; border:1px solid #ffe082;">
+                        <label style="color:#d84315;">Enter Custom Purity (%) <small>(e.g. 85, 91.6, 70)</small></label>
+                        <input type="number" id="mCustomPurityPct" step="0.01" placeholder="Enter Purity %" oninput="autoFillManualRate()">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Item Name / Description</label>
+                        <input type="text" id="mItemName" placeholder="e.g. Nose Pin, Repair Gold, Custom Ring">
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="form-group"><label>Gross Wt (g)</label><input type="number" id="mGrossWt" step="0.001" placeholder="0.000" oninput="calcManualItem()"></div>
+                        <div class="form-group"><label>Stone Wt (g)</label><input type="number" id="mStoneWt" step="0.001" placeholder="0.000" oninput="calcManualItem()"></div>
+                        <div class="form-group"><label>Net Wt (g)</label><input type="number" id="mNetWt" readonly style="background:#e8f5e9; color:#2e7d32; font-weight:bold;"></div>
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label>Rate (₹/g)</label>
+                            <input type="number" id="mItemRate" oninput="calcManualItem()" step="0.01">
+                        </div>
+                        <div class="form-group">
+                            <label>Making Charges</label>
+                            <div class="input-group">
+                                <input type="number" id="mMkVal" placeholder="0" value="12" oninput="calcManualItem()">
+                                <select id="mMkType" onchange="calcManualItem()">
+                                    <option value="pct">%</option>
+                                    <option value="gm">₹/g</option>
+                                    <option value="flat">₹</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>GST (%)</label>
+                            <input type="number" id="mItemGst" value="3" oninput="calcManualItem()">
+                        </div>
+                    </div>
+
+                    <div style="background:#f9f9f9; padding:10px 12px; border-radius:8px; font-size:0.88rem; margin-bottom:12px; border: 1px solid #eee; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <span>Metal: <b id="mLiveGold">₹0</b></span>
+                        <span>Making: <b id="mLiveMaking">₹0</b></span>
+                        <span>GST: <b id="mLiveGst">₹0</b></span>
+                        <span style="font-size:1rem; font-weight:700; color:var(--active-red);">Total: <span id="mLiveTotal">₹0</span></span>
+                    </div>
+
+                    <button class="btn btn-primary" onclick="addManualToCart()"><i class="fas fa-plus-circle"></i> Add Custom Item to Cart</button>
+                </div>
+
+                <!-- 4. OLD GOLD / SILVER EXCHANGE (ALWAYS VISIBLE, PURITY %, EDITABLE 24K RATE, MULTI-ADD TO CART) -->
+                <div class="card" style="border-left: 4px solid var(--exchange-purple); background: #fdfaff;">
+                    <div class="card-header" style="border-bottom-color: #e1bee7;">
+                        <div class="card-title" style="color:var(--exchange-purple);"><i class="fas fa-sync-alt"></i> Old Metal Exchange (URD)</div>
+                        <span style="font-size:0.75rem; background:#f3e5f5; color:var(--exchange-purple); padding:3px 8px; border-radius:12px; font-weight:bold;">Multi-Item Cart Support</span>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Metal Type</label>
+                            <select id="exMetalType" onchange="autoFillExchangeRate()">
+                                <option value="Gold">Old Gold</option>
+                                <option value="Silver">Old Silver</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Item Details / Description</label>
+                            <input type="text" id="exItemName" placeholder="e.g. Old Chain, Ring, Bangle">
+                        </div>
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label>Gross Wt (g)</label>
+                            <input type="number" id="exGrossWt" step="0.001" placeholder="0.000" oninput="calcExchangeItem()">
+                        </div>
+                        <div class="form-group">
+                            <label>Stone / Dust (g)</label>
+                            <input type="number" id="exStoneWt" step="0.001" placeholder="0.000" oninput="calcExchangeItem()">
+                        </div>
+                        <div class="form-group">
+                            <label>Net Wt (g)</label>
+                            <input type="number" id="exNetWt" readonly style="background:#e8f5e9; color:#2e7d32; font-weight:bold;">
+                        </div>
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label style="color:var(--exchange-purple);">Purity (%) <small>(e.g. 91.6, 75)</small></label>
+                            <input type="number" id="exPurityPct" step="0.01" placeholder="e.g. 91.6" oninput="calcExchangeItem()">
+                        </div>
+                        <div class="form-group">
+                            <label>Fine Wt (g) <small style="color:#1976d2;">(Auto)</small></label>
+                            <input type="number" id="exFineWt" readonly style="background:#e3f2fd; color:#1976d2; font-weight:bold;">
+                        </div>
+                        <div class="form-group">
+                            <label id="exRateLabel">24K Rate (₹/g) <small style="color:#2e7d32;">(Editable)</small></label>
+                            <input type="number" id="exItemRate" step="0.01" oninput="calcExchangeItem()" style="font-weight:bold; border-color:#ce93d8;">
+                        </div>
+                    </div>
+
+                    <div style="background:#f3e5f5; padding:12px; border-radius:8px; font-size:0.95rem; margin-bottom:12px; border: 1px solid #ce93d8; display:flex; justify-content:space-between; align-items:center;">
+                        <span style="color:#4a148c; font-weight:600;">Exchange Deduction Value:</span>
+                        <span id="exLiveTotal" style="font-size:1.2rem; font-weight:800; color:var(--exchange-purple);">-₹0</span>
+                    </div>
+
+                    <button class="btn btn-purple" onclick="addExchangeToCart()"><i class="fas fa-cart-plus"></i> Add Exchange Item to Cart</button>
+                </div>
+
+            </div>
+
+            <div id="view-hist" style="display:none;">
+                <div class="card" style="margin-bottom: 10px; padding: 15px;">
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <input type="text" id="histSearch" placeholder="Search Customer Name or Bill #..." onkeyup="filterHistory()" style="flex:1; min-width:200px;">
+                        <select id="histStatusFilter" onchange="filterHistory()" style="width:150px; background:#eee;">
+                            <option value="all">All Bills</option>
+                            <option value="paid">Fully Paid</option>
+                            <option value="due">Pending Dues</option>
+                            <option value="cancelled">Cancelled</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="histList" style="max-height:650px; overflow-y:auto; padding-right:5px;"></div>
+            </div>
+        </div>
+
+        <div class="col-right" id="rightPanel">
+            <div class="card" style="display:flex; flex-direction:column; padding:0; overflow:hidden;">
+                <div style="padding:15px; background:#333; color:white; font-weight:600; display:flex; justify-content:space-between; align-items:center;">
+                    <span><i class="fas fa-shopping-cart"></i> Cart Items (<span id="cartCount">0</span>)</span>
+                    <span style="color:#ff8a65; cursor:pointer; font-size:0.85rem;" onclick="clearCart()"><i class="fas fa-trash"></i> Clear</span>
+                </div>
+                <div class="cart-box" style="border:none;">
+                    <table class="cart-table">
+                        <thead style="display:none;"><tr><th>Item</th><th>Wt</th><th>Total</th><th></th></tr></thead>
+                        <tbody id="cartBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="summary-panel">
+                <div class="sum-row"><span>Items Value (Inc. Making)</span> <span id="sumSub">₹0</span></div>
+                
+                <div class="sum-row">
+                    <span style="display:flex; align-items:center; gap:8px;">
+                        <input type="checkbox" id="applyGstToggle" checked style="width:16px; height:16px; accent-color:var(--accent-gold); cursor:pointer;" onchange="calcBillSummary()">
+                        <label for="applyGstToggle" style="margin:0; color:#ccc; font-size:0.95rem; cursor:pointer;">Apply GST</label>
+                    </span>
+                    <span id="sumGst">₹0</span>
+                </div>
+
+                <div class="sum-row" id="sumOldGoldRow" style="color: #ce93d8;"><span>Less: Exchanged Metal</span> <span id="sumOldGold">-₹0</span></div>
+                
+                <div class="sum-row" id="sumBcWalletRow" style="display:none; color: #e1bee7; font-weight:bold;">
+                    <span><i class="fas fa-wallet"></i> Less: BC Wallet Applied</span> 
+                    <span id="sumBcWallet">-₹0</span>
+                </div>
+                
+                <div class="sum-row" style="margin-top:10px;">
+                    <span>Bill Discount</span>
+                    <div style="display:flex; gap:5px;">
+                        <input type="number" id="sumDiscVal" class="dark-input" value="0" oninput="calcBillSummary()">
+                        <select id="sumDiscMode" class="dark-select" onchange="calcBillSummary()">
+                            <option value="flat">₹</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="sum-row" style="margin-top:10px; background:rgba(255,255,255,0.05); padding:10px; border-radius:8px; border:1px solid #444;">
+                    <span style="color:#C5A059; font-weight:bold; font-size: 0.9rem;">Final Round-Off (Auto Adjust Making)</span>
+                    <div style="display:flex; gap:5px;">
+                        <input type="number" id="targetGrand" class="dark-input" placeholder="e.g. 51000" style="width:100px;">
+                        <button class="btn-outline-gold" style="padding:4px 8px; font-size:0.8rem;" onclick="applyAutoRoundOff()">Apply</button>
+                    </div>
+                </div>
+
+                <div class="sum-row total"><span>Grand Total</span> <span id="sumGrand">₹0</span></div>
+
+                <div style="margin-top:20px; border-top:1px solid #444; padding-top:15px;">
+                    <div style="font-size:0.8rem; color:#888; margin-bottom:5px; font-weight:bold;" id="payBoxLabel">RECEIVED PAYMENT</div>
+                    <div class="pay-chips">
+                        <div class="pay-chip active" onclick="setPayMode(this, 'Cash')">Cash</div>
+                        <div class="pay-chip" onclick="setPayMode(this, 'UPI')">UPI</div>
+                        <div class="pay-chip" onclick="setPayMode(this, 'Bank Transfer')">Bank Transfer</div>
+                        <div class="pay-chip" onclick="setPayMode(this, 'Card')">Card</div>
+                    </div>
+                    <div style="display:flex; gap:10px;">
+                        <input type="number" id="payAmt" class="dark-input" style="width:100%; text-align:left;" placeholder="Enter Amount Received">
+                        <button style="background:var(--accent-gold); color:#000; border:none; width:50px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:1.2rem;" onclick="addPayment()">+</button>
+                    </div>
+                    <div id="payList" style="margin-top:10px; display:flex; flex-direction:column; gap:5px;"></div>
+                </div>
+
+                <div class="sum-row" style="margin-top:20px; background:rgba(0,0,0,0.3); padding:15px; border-radius:8px;">
+                    <span style="color:#ffcc80; font-size:1.1rem;" id="sumBalLabel">Remaining Due</span> 
+                    <span id="sumBal" style="font-weight:700; color:#ffcc80; font-size:1.2rem;">₹0</span>
+                </div>
+
+                <input type="hidden" id="editingSaleId">
+                <button id="btnSave" class="btn btn-success" style="margin-top:20px;" onclick="saveSale()"><i class="fas fa-check-circle"></i> Save & Print Bill</button>
+                <button id="btnCancelEdit" class="btn btn-outline" style="display:none; color:white; border-color:white; width:100%; margin-top:10px;" onclick="cancelEdit()">Cancel Edit</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="custModal" class="modal">
+        <div class="modal-content">
+            <button class="close-btn" onclick="document.getElementById('custModal').style.display='none'">&times;</button>
+            <h3 style="margin-top:0; color:var(--active-red);">New Customer</h3>
+            <div class="form-group"><label>Full Name</label><input id="ncName" placeholder="Customer Name"></div>
+            <div class="form-group"><label>Mobile Number</label><input type="tel" id="ncMobile" placeholder="10-digit number"></div>
+            <div class="form-group"><label>City / Area</label><input id="ncCity" placeholder="Address"></div>
+            <button class="btn btn-primary" onclick="saveNewCust()">Save Customer</button>
+        </div>
+    </div>
+
+    <!-- SIRF BAKI PAISA LENA (bill edit kiye bina) -->
+    <div id="dueModal" class="modal">
+        <div class="modal-content" style="max-width:420px;">
+            <button class="close-btn" onclick="closeModal('dueModal')">&times;</button>
+            <h3 style="margin-top:0; color:#15803d;"><i class="fas fa-hand-holding-usd"></i> Baki Paisa Lein</h3>
+            <input type="hidden" id="dueSaleId">
+            <div id="dueInfo" style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:10px; font-size:0.9rem; margin-bottom:12px;"></div>
+            <label style="font-weight:700; font-size:0.85rem;">Kitna aaya (₹)</label>
+            <input type="number" id="dueAmt" style="width:100%; padding:10px; font-size:1.3rem; font-weight:800; border:2px solid #16a34a; border-radius:8px; box-sizing:border-box; margin:4px 0 10px;">
+            <div style="display:flex; gap:8px;">
+                <div style="flex:1;"><label style="font-weight:700; font-size:0.85rem;">Mode</label>
+                    <select id="dueMode" style="width:100%; padding:8px; border-radius:6px;"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option></select></div>
+                <div style="flex:1;"><label style="font-weight:700; font-size:0.85rem;">Date</label>
+                    <input type="date" id="dueDate" style="width:100%; padding:7px; border-radius:6px; box-sizing:border-box;"></div>
+            </div>
+            <button id="btnSaveDue" onclick="saveDuePayment()" style="width:100%; margin-top:14px; padding:12px; background:#16a34a; color:#fff; border:none; border-radius:8px; font-weight:800; font-size:1rem; cursor:pointer;"><i class="fas fa-check-circle"></i> Paisa Jama Karein</button>
+            <p style="font-size:0.75rem; color:#64748b; text-align:center; margin:8px 0 0;">Bill ke items nahi badlenge. Sirf baki kam hoga aur Cashbook me "Purani Udhari Jama" judegi.</p>
+        </div>
+    </div>
+
+    <div id="cancelModal" class="modal">
+        <div class="modal-content">
+            <button class="close-btn" onclick="closeModal('cancelModal')">&times;</button>
+            <h3 style="margin-top:0; color:#c62828;"><i class="fas fa-undo"></i> Cancel Bill & Refund</h3>
+            <input type="hidden" id="cancelSaleId">
+            
+            <div style="background:#f9f9f9; padding:15px; border-radius:8px; margin-bottom:15px; border:1px solid #eee;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:5px;"><span>Bill Total:</span> <strong id="cBillTotal">₹0</strong></div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:5px; color:#2e7d32;"><span>Amount Paid by Customer:</span> <strong id="cBillPaid">₹0</strong></div>
+                <div id="cBillOldGoldDiv" style="display:flex; justify-content:space-between; color:var(--exchange-purple); border-top:1px dashed #ccc; padding-top:5px; margin-top:5px;">
+                    <span>Metal Exchanged:</span> <strong id="cBillOldGold">₹0</strong>
+                </div>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Refund Amount (₹)</label>
+                    <input type="number" id="cRefundAmt">
+                </div>
+                <div class="form-group">
+                    <label>Refund Mode</label>
+                    <select id="cRefundMode">
+                        <option value="Cash">Cash</option>
+                        <option value="UPI">UPI</option>
+                        <option value="Bank Transfer">Bank Transfer</option>
+                    </select>
+                </div>
+            </div>
+            <small style="color:#666; display:block; margin-bottom:15px;">This will strictly deduct money from the selected Cashbook bucket.</small>
+            
+            <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff3e0; padding:10px; border-radius:6px; border:1px solid #ffe0b2;">
+                <input type="checkbox" id="cRevertStock" checked disabled style="width:20px; height:20px; accent-color:#ef6c00;"> 
+                <label for="cRevertStock" style="margin:0; color:#ef6c00;">Items will be forcefully restored to Inventory Stock.</label>
+            </div>
+
+            <button class="btn btn-danger" onclick="confirmCancelSale()"><i class="fas fa-trash"></i> Confirm Cancellation & Restore</button>
+        </div>
+    </div>
+
+    <!-- DETAILS MODAL -->
+    <div id="detailsModal" class="modal">
+        <div class="modal-content" style="max-width: 600px; max-height: 90vh; overflow-y: auto;">
+            <button class="close-btn" onclick="closeModal('detailsModal')">&times;</button>
+            <h3 style="margin-top:0; color:var(--accent-gold);"><i class="fas fa-file-invoice"></i> Sale Complete Details</h3>
+            <div id="sdContent"></div>
+        </div>
+    </div>
+
+    <div id="invoice-area"></div>
+
+
+    <script src="db.js"></script>
+    <script>
+        // --- HELPERS ---
+        function formatInv(saleOrId) { 
+            if (typeof saleOrId === 'object' && saleOrId !== null) {
+                if (saleOrId.invoiceNo) return saleOrId.invoiceNo;
+                return `INV-${String(saleOrId.id).slice(-4).toUpperCase()}`;
+            }
+            return `INV-${String(saleOrId).slice(-4).toUpperCase()}`; 
+        }
+
+        const getSafeNum = (val) => { const n = parseFloat(val); return isNaN(n) ? 0 : n; };
+        
+        function triggerPrint() {
+            if (typeof AndroidInterface !== "undefined" && AndroidInterface.printPage) {
+                AndroidInterface.printPage();
+            } else {
+                window.print();
+            }
+        }
+
+        function numberToWords(num) {
+            num = Math.round(Math.abs(num));
+            if (num === 0) return 'Zero Only';
+            const a = ['','One ','Two ','Three ','Four ', 'Five ','Six ','Seven ','Eight ','Nine ','Ten ','Eleven ','Twelve ','Thirteen ','Fourteen ','Fifteen ','Sixteen ','Seventeen ','Eighteen ','Nineteen '];
+            const b = ['', '', 'Twenty','Thirty','Forty','Fifty', 'Sixty','Seventy','Eighty','Ninety'];
+            if ((num = num.toString()).length > 9) return 'overflow';
+            let n = ('000000000' + num).substr(-9).match(/^(\d{2})(\d{2})(\d{2})(\d{1})(\d{2})$/);
+            if (!n) return ''; var str = '';
+            str += (n[1] != 0) ? (a[Number(n[1])] || b[n[1][0]] + ' ' + a[n[1][1]]) + 'Crore ' : '';
+            str += (n[2] != 0) ? (a[Number(n[2])] || b[n[2][0]] + ' ' + a[n[2][1]]) + 'Lakh ' : '';
+            str += (n[3] != 0) ? (a[Number(n[3])] || b[n[3][0]] + ' ' + a[n[3][1]]) + 'Thousand ' : '';
+            str += (n[4] != 0) ? (a[Number(n[4])] || b[n[4][0]] + ' ' + a[n[4][1]]) + 'Hundred ' : '';
+            str += (n[5] != 0) ? ((str != '') ? 'and ' : '') + (a[Number(n[5])] || b[n[5][0]] + ' ' + a[n[5][1]]) : '';
+            return str.trim() + ' Only';
+        }
+
+        function toggleSidebar() { 
+            const sidebar = document.getElementById('app-sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            if (!sidebar.classList.contains('open')) {
+                sidebar.classList.add('open'); overlay.classList.add('show');
+                history.pushState({ view: 'sidebar' }, '', '#menu');
+            } else {
+                sidebar.classList.remove('open'); overlay.classList.remove('show');
+                if (window.location.hash === '#menu') history.back();
+            }
+        }
+
+        function openModal(id) { 
+            const targetId = id || 'custModal'; 
+            const modal = document.getElementById(targetId);
+            if (modal) {
+                modal.style.display = 'flex';
+                history.pushState({ view: 'modal', id: targetId }, '', '#' + targetId);
+            }
+        }
+
+        function closeModal(id) { 
+            const targetId = id || 'custModal';
+            const modal = document.getElementById(targetId);
+            if (modal) {
+                modal.style.display = 'none';
+                if (window.location.hash === '#' + targetId) history.back();
+            }
+        }
+
+        window.addEventListener('popstate', function(event) {
+            const sidebar = document.getElementById('app-sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            if (sidebar && sidebar.classList.contains('open')) {
+                sidebar.classList.remove('open'); overlay.classList.remove('show');
+            }
+            document.querySelectorAll('.modal').forEach(m => m.style.display = 'none');
+        });
+        
+        let cart = [], payments = [], deletedPayments = [];
+        let goldRates = { rate22k: 0, rate24k: 0, rate18k: 0, rateSilver: 0, customPurities: [], customSilverPurities: [] };
+        let allSalesData = []; 
+        let globalGstDefault = 3;
+        let selectedPayMode = 'Cash';
+
+        let categoryModes = {};
+
+        let availableBcBalance = 0;
+        let useBcWallet = false;
+        let appliedBcAmount = 0;
+        let lockedEditBcAmount = 0; 
+        let pendingMaturedSchemes = [];
+        let maturedSchemesTotal = 0;
+        let currentSelectedItem = null; 
+
+        function getCategoryMode(catName) {
+            if (!catName) return 'individual';
+            const upper = catName.toUpperCase();
+            if (upper === 'MIX' || upper.includes('LOOSE') || upper.includes('BULK')) return 'bulk';
+            if (categoryModes[catName]) return categoryModes[catName];
+            return 'individual';
+        }
+
+        function checkIsSilver(purity) {
+            if(!purity) return false;
+            const p = purity.toUpperCase();
+            if (p.includes('SIL') || p.includes('92.5') || p.includes('99.9')) return true;
+            let customS = goldRates.customSilverPurities?.find(cp => cp.name.toUpperCase() === p);
+            if (customS) return true;
+            return false;
+        }
+
+        const getPurityFactor = (key) => {
+            if (!key) return 1.000;
+            if (String(key).endsWith('%')) {
+                const num = parseFloat(key);
+                if (!isNaN(num)) return num / 100;
+            }
+            if (key === '24K' || key === 'Silver') return 1.000;
+            if (key === '22K') return 0.9166;
+            if (key === '18K') return 0.7500;
+            if (key === 'Silver 92.5%') return 0.925;
+            let customG = goldRates.customPurities?.find(cp => cp.name === key);
+            if (customG) return customG.pct / 100;
+            let customS = goldRates.customSilverPurities?.find(cp => cp.name === key);
+            if (customS) return customS.pct / 100;
+            return 1.0;
+        };
+
+        window.onload = async () => {
+            const defaults = await getSetting('billing_defaults');
+            if(defaults && defaults.gst) globalGstDefault = defaults.gst;
+            document.getElementById('itemGst').value = globalGstDefault;
+            document.getElementById('mItemGst').value = globalGstDefault;
+
+            const r = await getSetting('gold_rates'); 
+            if(r) goldRates = r;
+            
+            const savedModes = await getSetting('category_modes');
+            if (savedModes) categoryModes = savedModes;
+
+            handleManualMetalChange(); 
+            autoFillManualRate(); 
+            autoFillExchangeRate();
+            loadHistory();
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const viewId = urlParams.get('view');
+            const editId = urlParams.get('edit');
+            const cid = urlParams.get('cid');
+            
+            if (viewId) { setTimeout(() => printHistory(viewId), 500); } 
+            else if (editId) { setTimeout(() => editSale(editId), 500); }
+            else if (cid) {
+                const c = await getItem('customers', cid);
+                if (c) selectCust(c);
+            }
+        };
+
+        function switchView(v) {
+            document.getElementById('view-pos').style.display = v=='pos'?'block':'none';
+            document.getElementById('view-hist').style.display = v=='hist'?'block':'none';
+            document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+            document.getElementById(v=='pos'?'tab-pos':'tab-hist').classList.add('active');
+            if(window.innerWidth < 968) document.getElementById('rightPanel').style.display = v=='pos'?'block':'none';
+        }
+
+        async function searchCustomer() {
+            const term = document.getElementById('custSearch').value.toLowerCase();
+            const box = document.getElementById('custSuggestions');
+            box.innerHTML = ''; box.style.display = 'none';
+            if(term.length < 1) return;
+            const list = await getAllItems('customers');
+            const matches = list.filter(c => c.name.toLowerCase().includes(term) || String(c.mobile).includes(term)).slice(0,5);
+            if(matches.length > 0) {
+                box.style.display = 'block';
+                matches.forEach(c => {
+                    const d = document.createElement('div'); d.className = 'suggestion-item';
+                    d.innerHTML = `<b>${c.name}</b> (${c.mobile})`;
+                    d.onclick = () => selectCust(c); box.appendChild(d);
+                });
+            }
+        }
+        
+       async function selectCust(c) {
+            document.getElementById('custSearch').value = '';
+            document.getElementById('custSuggestions').style.display = 'none';
+            document.getElementById('custId').value = c.id;
+            document.getElementById('custDisplay').style.display = 'flex';
+            document.getElementById('custNameDisplay').innerHTML = `<i class="fas fa-user-check"></i> ${c.name} <span style="color:#666; font-size:0.8rem; margin-left:10px;">${c.mobile}</span>`;
+            
+            const tagsBox = document.getElementById('custTagsDisplay');
+            if(c.tags && c.tags.length > 0) {
+                let tagsHtml = c.tags.map(t => {
+                    let bg = '#f1f5f9', col = '#475569'; 
+                    let lowT = t.toLowerCase();
+                    if(lowT.includes('good') || lowT.includes('clear') || lowT.includes('allowed')) { bg='#dcfce7'; col='#15803d'; }
+                    if(lowT.includes('no credit') || lowT.includes('bargain')) { bg='#fee2e2'; col='#b91c1c'; }
+                    if(lowT.includes('high making')) { bg='#fff8e1'; col='#f57f17'; } 
+                    return `<span style="background:${bg}; color:${col}; padding:3px 8px; border-radius:12px; font-size:0.7rem; font-weight:bold; text-transform:uppercase; border:1px solid ${col}40;">${t}</span>`;
+                }).join('');
+                tagsBox.innerHTML = tagsHtml;
+                tagsBox.style.display = 'flex';
+            } else {
+                tagsBox.style.display = 'none';
+            }
+
+            const allSalesDataForCoins = await getAllItems('sales');
+            const mySales = allSalesDataForCoins.filter(s => s.customerId == c.id && s.status !== 'cancelled');
+            let totalMakingPaid = 0;
+            mySales.forEach(s => {
+                if(s.items && Array.isArray(s.items)) {
+                    s.items.forEach(item => {
+                        if(!item.isOldGold && item.makingAmount) {
+                            totalMakingPaid += parseFloat(item.makingAmount);
+                        }
+                    });
+                }
+            });
+            let earnedCoins = Math.floor(totalMakingPaid * 0.10);
+            let redeemedCoins = parseFloat(c.redeemedCoins) || 0;
+            let availableCoins = earnedCoins - redeemedCoins;
+
+            const coinsBox = document.getElementById('custCoinsDisplay');
+            if(availableCoins > 0) {
+                document.getElementById('lblCoins').innerText = availableCoins.toLocaleString();
+                coinsBox.style.display = 'block';
+            } else {
+                coinsBox.style.display = 'none';
+            }
+
+            const allSchemes = await getAllItems('schemes');
+            pendingMaturedSchemes = allSchemes.filter(s => String(s.customerId) === String(c.id) && s.status === 'completed');
+            maturedSchemesTotal = pendingMaturedSchemes.reduce((sum, s) => sum + (s.amount * 12), 0);
+
+            availableBcBalance = getSafeNum(c.bcBalance) + maturedSchemesTotal;
+            useBcWallet = false;
+            appliedBcAmount = 0;
+            
+            const bcPanel = document.getElementById('bcWalletPanel');
+            if (availableBcBalance > 0) {
+                bcPanel.style.display = 'flex';
+                let maturedText = maturedSchemesTotal > 0 ? `<br><small style="color:#ba68c8; font-weight:normal;">(Includes ₹${maturedSchemesTotal.toLocaleString()} from unredeemed matured scheme)</small>` : '';
+                document.getElementById('bcBalanceDisplay').innerHTML = availableBcBalance.toLocaleString() + maturedText;
+                
+                const btn = document.getElementById('btnApplyBc');
+                btn.innerHTML = '<i class="fas fa-check"></i> Apply Balance';
+                btn.style.background = "var(--bc-wallet)";
+            } else {
+                bcPanel.style.display = 'none';
+            }
+            calcBillSummary();
+        }
+        
+        function resetCust() { 
+            document.getElementById('custId').value=''; 
+            document.getElementById('custDisplay').style.display='none'; 
+            
+            availableBcBalance = 0;
+            useBcWallet = false;
+            appliedBcAmount = 0;
+            lockedEditBcAmount = 0; 
+            pendingMaturedSchemes = [];
+            maturedSchemesTotal = 0;
+            deletedPayments = [];
+            document.getElementById('bcWalletPanel').style.display = 'none';
+            calcBillSummary();
+        }
+        
+        async function saveNewCust() {
+            const name = document.getElementById('ncName').value;
+            const mobile = document.getElementById('ncMobile').value;
+            if(!name || !mobile) return alert("Name & Mobile required.");
+            const id = await addItem('customers', { name, mobile, city: document.getElementById('ncCity').value, bcBalance: 0 });
+            closeModal('custModal');
+            selectCust({id, name, mobile, bcBalance: 0});
+        }
+
+       async function searchItem() {
+            const term = document.getElementById('itemSearch').value.toUpperCase();
+            const box = document.getElementById('itemSuggestions');
+            box.innerHTML = ''; box.style.display = 'none';
+            if(term.length < 1) { document.getElementById('itemEntry').style.display = 'none'; return; }
+            const list = await getAllItems('inventory');
+            const matches = list.filter(i => i.status === 'stock' && (i.barcode.includes(term) || i.category.toUpperCase().includes(term) || (i.name && i.name.toUpperCase().includes(term)))).slice(0,5);
+            if(matches.length > 0) {
+                box.style.display = 'block';
+                matches.forEach(i => {
+                    const d = document.createElement('div'); d.className = 'suggestion-item';
+                    const pcsStr = i.pieces > 1 ? `[${i.pieces} Pcs] ` : '';
+                    const displayName = i.name ? i.name : i.category;
+                    d.innerHTML = `<b>${i.barcode}</b> - ${displayName} <small style="color:#C5A059;">${pcsStr}[${i.purity} | ${getSafeNum(i.grossWt || i.netWt || i.weight).toFixed(3)}g]</small>`;
+                    d.onclick = () => loadItem(i); box.appendChild(d);
+                });
+            }
+        }
+
+        function loadItem(i) {
+            document.getElementById('itemSearch').value = '';
+            document.getElementById('itemSuggestions').style.display = 'none';
+            document.getElementById('itemEntry').style.display = 'block';
+            
+            currentSelectedItem = i;
+            
+            document.getElementById('itemId').value = i.id;
+            document.getElementById('itemCode').value = i.barcode;
+            document.getElementById('itemCat').value = i.category;
+            document.getElementById('itemPurity').value = i.purity;
+            document.getElementById('itemNameDisplay').innerHTML = `<b>${i.barcode}</b> | ${i.category} <span style="font-size:0.8rem; background:#eee; padding:2px 6px; border-radius:4px;">${i.purity}</span>`;
+            
+            document.getElementById('itemStoneWt').value = getSafeNum(i.stoneWt);
+            document.getElementById('itemHuid').value = i.huid || i.mark || '';
+
+            const isSilv = checkIsSilver(i.purity);
+            const isBulk = getCategoryMode(i.category) === 'bulk' || (i.barcode && i.barcode.startsWith('LOOSE'));
+            const availPcs = parseInt(i.pieces) || 1;
+            const availWt = getSafeNum(i.grossWt || i.netWt || i.weight);
+            
+            document.getElementById('lblMaxQty').innerText = `(Max: ${availPcs})`;
+            document.getElementById('lblMaxWt').innerText = `(Max: ${availWt.toFixed(3)}g)`;
+            
+            const qtyInput = document.getElementById('itemSellQty');
+            const wtInput = document.getElementById('itemWt');
+
+            qtyInput.max = availPcs;
+
+            if (availPcs > 1 || isSilv || isBulk) {
+                document.getElementById('stockRemainderBox').style.display = 'flex';
+                qtyInput.value = 1;
+                qtyInput.removeAttribute('readonly');
+                wtInput.removeAttribute('readonly');
+                qtyInput.style.background = '#fff';
+                wtInput.style.background = '#fff';
+
+                if (availPcs === 1 && !isBulk && !isSilv) {
+                    wtInput.value = availWt;
+                } else {
+                    wtInput.value = ''; 
+                }
+            } else {
+                document.getElementById('stockRemainderBox').style.display = 'none';
+                qtyInput.value = availPcs;
+                qtyInput.setAttribute('readonly', 'true');
+                wtInput.value = availWt;
+                wtInput.setAttribute('readonly', 'true');
+                qtyInput.style.background = '#e8e8e8';
+                wtInput.style.background = '#e8e8e8';
+            }
+            
+            document.getElementById('itemGst').value = globalGstDefault;
+            document.getElementById('mkType').value = 'pct';
+            document.getElementById('mkVal').value = isSilv ? 25 : 12;
+            
+            let pureRatePerGram = isSilv ? (goldRates.rateSilver / 1000) : (goldRates.rate24k / 10);
+            let r = 0;
+            
+            if(i.purity === '22K') r = goldRates.rate22k / 10;
+            else if(i.purity === '18K') r = (goldRates.rate18k || (goldRates.rate22k * 0.82)) / 10;
+            else r = pureRatePerGram * getPurityFactor(i.purity);
+            
+            document.getElementById('itemRate').value = parseFloat(r.toFixed(2));
+            calcItemLive();
+        }
+
+        function calcItemLive() {
+            const grossWt = getSafeNum(document.getElementById('itemWt').value);
+            const stoneWt = getSafeNum(document.getElementById('itemStoneWt').value);
+            const netWt = Math.max(0, grossWt - stoneWt);
+
+            document.getElementById('liveNetWt').innerText = netWt.toFixed(3) + " g";
+
+            const rate = getSafeNum(document.getElementById('itemRate').value);
+            const mkVal = getSafeNum(document.getElementById('mkVal').value);
+            const mkType = document.getElementById('mkType').value;
+            const gstPct = getSafeNum(document.getElementById('itemGst').value);
+
+            const goldVal = netWt * rate;
+            let mkAmt = 0;
+            
+            if (mkType === 'pct') mkAmt = (goldVal * mkVal) / 100;
+            else if (mkType === 'gm') mkAmt = netWt * mkVal;
+            else mkAmt = mkVal; 
+
+            const baseTotal = goldVal + mkAmt;
+            const gstAmt = baseTotal * (gstPct / 100);
+
+            document.getElementById('liveGold').innerText = "₹" + Math.round(goldVal).toLocaleString();
+            document.getElementById('liveMaking').innerText = "₹" + Math.round(mkAmt).toLocaleString();
+            document.getElementById('liveGst').innerText = "₹" + Math.round(gstAmt).toLocaleString();
+            document.getElementById('liveTotal').innerText = "₹" + Math.round(baseTotal + gstAmt).toLocaleString();
+
+            if(currentSelectedItem) {
+                const availPcs = parseInt(currentSelectedItem.pieces) || 1;
+                const isBulk = getCategoryMode(currentSelectedItem.category) === 'bulk';
+                
+                if(availPcs > 1 || checkIsSilver(currentSelectedItem.purity) || isBulk || currentSelectedItem.barcode?.startsWith('LOOSE')) {
+                    const availWt = getSafeNum(currentSelectedItem.grossWt || currentSelectedItem.netWt || currentSelectedItem.weight);
+                    const sellQty = parseInt(document.getElementById('itemSellQty').value) || 0;
+
+                    let remPcs = availPcs - sellQty;
+                    let remWt = availWt - grossWt;
+
+                    const remStockEl = document.getElementById('remStockText');
+                    if (remPcs < 0 || remWt < 0) {
+                        remStockEl.style.color = '#d32f2f'; 
+                        remStockEl.innerText = `OVER-SELL WARNING! (${remPcs} Pcs | ${remWt.toFixed(3)} g)`;
+                    } else {
+                        remStockEl.style.color = '#1565c0'; 
+                        remStockEl.innerText = `${remPcs} Pcs | ${remWt.toFixed(3)} g remaining`;
+                    }
+                }
+            }
+        }
+
+        function addToCart() {
+            const id = document.getElementById('itemId').value;
+            const sellQty = parseInt(document.getElementById('itemSellQty').value) || 1;
+            const grossWt = getSafeNum(document.getElementById('itemWt').value);
+
+            if (currentSelectedItem) {
+                const availPcs = parseInt(currentSelectedItem.pieces) || 1;
+                const availWt = getSafeNum(currentSelectedItem.grossWt || currentSelectedItem.weight || currentSelectedItem.netWt);
+                
+                if (sellQty > availPcs) return alert(`Cannot sell more pieces than available in stock (${availPcs}).`);
+                if (grossWt > availWt) return alert(`Gross Weight exceeds available stock (${availWt}g).`);
+                if (grossWt <= 0) return alert(`Please enter the weight you want to sell.`);
+            }
+
+            const stoneWt = getSafeNum(document.getElementById('itemStoneWt').value);
+            const netWt = Math.max(0, grossWt - stoneWt);
+
+            const rate = getSafeNum(document.getElementById('itemRate').value);
+            const mkVal = getSafeNum(document.getElementById('mkVal').value);
+            const mkType = document.getElementById('mkType').value;
+            const gstPct = getSafeNum(document.getElementById('itemGst').value);
+
+            const goldVal = Math.round(netWt * rate);
+            let mkAmt = 0;
+            if (mkType === 'pct') mkAmt = (netWt * rate * mkVal) / 100;
+            else if (mkType === 'gm') mkAmt = netWt * mkVal;
+            else mkAmt = mkVal;
+
+            const roundedMkAmt = Math.round(mkAmt);
+            const baseAmt = goldVal + roundedMkAmt;
+            const gstAmt = Math.round(baseAmt * (gstPct / 100));
+            const finalTotal = baseAmt + gstAmt;
+            
+            const huidVal = document.getElementById('itemHuid').value || '';
+            
+            cart.push({
+                id: id, isOldGold: false,
+                barcode: document.getElementById('itemCode').value,
+                category: document.getElementById('itemCat').value,
+                purity: document.getElementById('itemPurity').value,
+                huid: huidVal,
+                weight: grossWt, 
+                grossWt: grossWt,
+                stoneWt: stoneWt,
+                netWt: netWt,
+                sellQty: sellQty,
+                rate: rate, 
+                goldValue: goldVal,
+                makingType: mkType, makingRate: mkVal,
+                makingAmount: roundedMkAmt, baseAmount: baseAmt,
+                gstPct: gstPct, gstAmount: gstAmt, total: finalTotal
+            });
+            
+            currentSelectedItem = null; 
+            renderCart();
+            document.getElementById('itemEntry').style.display = 'none';
+        }
+
+        // --- SECTION 3: CUSTOM ITEM ENTRY (DIRECT SALE + CUSTOM PURITY %) ---
+        function handleManualMetalChange() {
+            const metal = document.getElementById('mMetalType').value;
+            const puritySelect = document.getElementById('mItemPurity');
+            puritySelect.innerHTML = '';
+            
+            if (metal === 'Gold') {
+                puritySelect.innerHTML = `
+                    <option value="22K">22K</option>
+                    <option value="18K">18K</option>
+                    <option value="24K">24K</option>
+                `;
+                if(goldRates.customPurities) {
+                    goldRates.customPurities.forEach(cp => {
+                        puritySelect.innerHTML += `<option value="${cp.name}">${cp.name}</option>`;
+                    });
+                }
+                puritySelect.innerHTML += `<option value="CUSTOM">Custom Purity (%)</option>`;
+                document.getElementById('mMkType').value = 'pct';
+                document.getElementById('mMkVal').value = 12;
+            } else {
+                puritySelect.innerHTML = `
+                    <option value="Silver">Silver</option>
+                    <option value="Silver 92.5%">Silver 92.5%</option>
+                `;
+                if(goldRates.customSilverPurities) {
+                    goldRates.customSilverPurities.forEach(cp => {
+                        puritySelect.innerHTML += `<option value="${cp.name}">${cp.name}</option>`;
+                    });
+                }
+                puritySelect.innerHTML += `<option value="CUSTOM">Custom Purity (%)</option>`;
+                document.getElementById('mMkType').value = 'pct';
+                document.getElementById('mMkVal').value = 25;
+            }
+
+            document.getElementById('mCustomPurityDiv').style.display = 'none';
+            document.getElementById('mCustomPurityPct').value = '';
+            autoFillManualRate();
+        }
+
+        function autoFillManualRate() {
+            const metal = document.getElementById('mMetalType').value;
+            const purity = document.getElementById('mItemPurity').value;
+            const customDiv = document.getElementById('mCustomPurityDiv');
+            
+            let r = 0;
+            const pureGoldRate = goldRates.rate24k / 10;
+            const pureSilverRate = goldRates.rateSilver / 1000;
+
+            if (purity === 'CUSTOM') {
+                customDiv.style.display = 'block';
+                const customPct = getSafeNum(document.getElementById('mCustomPurityPct').value);
+                if (customPct > 0) {
+                    r = (metal === 'Silver') ? (pureSilverRate * (customPct / 100)) : (pureGoldRate * (customPct / 100));
+                }
+            } else {
+                customDiv.style.display = 'none';
+                if(purity === '22K') r = goldRates.rate22k / 10;
+                else if(purity === '24K') r = pureGoldRate;
+                else if(purity === '18K') r = (goldRates.rate18k || (goldRates.rate22k * 0.82)) / 10;
+                else if(purity === 'Silver') r = pureSilverRate;
+                else {
+                    const cpList = (metal === 'Silver') ? goldRates.customSilverPurities : goldRates.customPurities;
+                    const cp = cpList?.find(x => x.name === purity);
+                    if(cp) {
+                        r = (metal === 'Silver') ? (pureSilverRate * (cp.pct / 100)) : (pureGoldRate * (cp.pct / 100));
+                    } else {
+                        r = (metal === 'Silver') ? pureSilverRate * getPurityFactor(purity) : pureGoldRate * getPurityFactor(purity);
+                    }
+                }
+            }
+
+            document.getElementById('mItemRate').value = r > 0 ? parseFloat(r.toFixed(2)) : '';
+            calcManualItem();
+        }
+
+        function calcManualItem() {
+            const grossWt = getSafeNum(document.getElementById('mGrossWt').value);
+            const stoneWt = getSafeNum(document.getElementById('mStoneWt').value);
+            const netWt = Math.max(0, grossWt - stoneWt);
+            document.getElementById('mNetWt').value = netWt.toFixed(3);
+
+            const rate = getSafeNum(document.getElementById('mItemRate').value);
+            const metalVal = netWt * rate;
+
+            const mkVal = getSafeNum(document.getElementById('mMkVal').value);
+            const mkType = document.getElementById('mMkType').value;
+            const gstPct = getSafeNum(document.getElementById('mItemGst').value);
+            
+            let mkAmt = 0;
+            if (mkType === 'pct') mkAmt = (metalVal * mkVal) / 100;
+            else if (mkType === 'gm') mkAmt = netWt * mkVal;
+            else mkAmt = mkVal;
+
+            const baseTotal = metalVal + mkAmt;
+            const gstAmt = baseTotal * (gstPct / 100);
+            const finalTotal = Math.round(baseTotal + gstAmt);
+
+            document.getElementById('mLiveGold').innerText = "₹" + Math.round(metalVal).toLocaleString();
+            document.getElementById('mLiveMaking').innerText = "₹" + Math.round(mkAmt).toLocaleString();
+            document.getElementById('mLiveGst').innerText = "₹" + Math.round(gstAmt).toLocaleString();
+            document.getElementById('mLiveTotal').innerText = "₹" + finalTotal.toLocaleString();
+        }
+
+        function addManualToCart() {
+            const metal = document.getElementById('mMetalType').value;
+            const name = document.getElementById('mItemName').value.trim();
+            const grossWt = getSafeNum(document.getElementById('mGrossWt').value);
+            const stoneWt = getSafeNum(document.getElementById('mStoneWt').value);
+            const netWt = Math.max(0, grossWt - stoneWt);
+            
+            if(!name) return alert("Enter Custom Item Name / Description");
+            if(netWt <= 0) return alert("Net Weight must be greater than 0");
+
+            let purity = document.getElementById('mItemPurity').value;
+            if (purity === 'CUSTOM') {
+                const customPct = getSafeNum(document.getElementById('mCustomPurityPct').value);
+                if (customPct <= 0 || customPct > 100) return alert("Please enter valid Custom Purity % (1 to 100)");
+                purity = `${customPct}%`;
+            }
+
+            const rate = getSafeNum(document.getElementById('mItemRate').value);
+            if(rate <= 0) return alert("Please enter valid Rate");
+
+            const metalVal = netWt * rate;
+            const mkVal = getSafeNum(document.getElementById('mMkVal').value);
+            const mkType = document.getElementById('mMkType').value;
+            const gstPct = getSafeNum(document.getElementById('mItemGst').value);
+            
+            const goldVal = Math.round(metalVal);
+            let mkAmt = 0;
+            if (mkType === 'pct') mkAmt = (metalVal * mkVal) / 100;
+            else if (mkType === 'gm') mkAmt = netWt * mkVal;
+            else mkAmt = mkVal;
+
+            const roundedMkAmt = Math.round(mkAmt);
+            const baseAmt = goldVal + roundedMkAmt;
+            const gstAmt = Math.round(baseAmt * (gstPct / 100));
+            const finalTotal = baseAmt + gstAmt;
+
+            cart.push({
+                id: 'manual_' + Date.now() + '_' + Math.floor(Math.random()*1000), 
+                isOldGold: false, 
+                metal: metal,
+                barcode: 'CUSTOM',
+                category: name, purity: purity, weight: grossWt, grossWt: grossWt, stoneWt: stoneWt, netWt: netWt,
+                rate: rate, goldValue: goldVal,
+                makingType: mkType, makingRate: mkVal, makingAmount: roundedMkAmt, 
+                baseAmount: baseAmt, gstPct: gstPct, gstAmount: gstAmt, total: finalTotal, sellQty: 1
+            });
+
+            renderCart();
+            
+            document.getElementById('mItemName').value = '';
+            document.getElementById('mGrossWt').value = '';
+            document.getElementById('mStoneWt').value = '';
+            document.getElementById('mNetWt').value = '';
+            document.getElementById('mCustomPurityPct').value = '';
+            document.getElementById('mMkVal').value = (metal === 'Silver') ? 25 : 12;
+            calcManualItem();
+        }
+
+        // --- SECTION 4: OLD GOLD / SILVER EXCHANGE (DIRECT PURITY %, EDITABLE 24K RATE, MULTI-ITEM CART) ---
+        function autoFillExchangeRate() {
+            const metal = document.getElementById('exMetalType').value;
+            const pureRate = (metal === 'Silver') ? (goldRates.rateSilver / 1000) : (goldRates.rate24k / 10);
+            
+            document.getElementById('exRateLabel').innerHTML = (metal === 'Silver') 
+                ? 'Pure Silver Rate (₹/g) <small style="color:#2e7d32;">(Editable)</small>' 
+                : '24K Rate (₹/g) <small style="color:#2e7d32;">(Editable)</small>';
+            
+            document.getElementById('exItemRate').value = parseFloat(pureRate.toFixed(2)) || '';
+            calcExchangeItem();
+        }
+
+        function calcExchangeItem() {
+            const grossWt = getSafeNum(document.getElementById('exGrossWt').value);
+            const stoneWt = getSafeNum(document.getElementById('exStoneWt').value);
+            const netWt = Math.max(0, grossWt - stoneWt);
+            document.getElementById('exNetWt').value = netWt.toFixed(3);
+
+            const purityPct = getSafeNum(document.getElementById('exPurityPct').value);
+            const fineWt = netWt * (purityPct / 100);
+            document.getElementById('exFineWt').value = fineWt.toFixed(3);
+
+            const rate = getSafeNum(document.getElementById('exItemRate').value);
+            const totalExchVal = Math.round(fineWt * rate);
+
+            document.getElementById('exLiveTotal').innerText = "-₹" + totalExchVal.toLocaleString();
+        }
+
+        function addExchangeToCart() {
+            const metal = document.getElementById('exMetalType').value;
+            const nameInput = document.getElementById('exItemName').value.trim();
+            const grossWt = getSafeNum(document.getElementById('exGrossWt').value);
+            const stoneWt = getSafeNum(document.getElementById('exStoneWt').value);
+            const netWt = Math.max(0, grossWt - stoneWt);
+            const purityPct = getSafeNum(document.getElementById('exPurityPct').value);
+            const rate = getSafeNum(document.getElementById('exItemRate').value);
+
+            if(netWt <= 0) return alert("Exchange Net Weight must be greater than 0");
+            if(purityPct <= 0 || purityPct > 100) return alert("Please enter valid Purity % (e.g., 91.6, 75, 85)");
+            if(rate <= 0) return alert("Please enter valid 24K / Pure Rate");
+
+            const fineWt = parseFloat((netWt * (purityPct / 100)).toFixed(3));
+            const finalExchVal = Math.round(fineWt * rate);
+            const itemTitle = nameInput ? nameInput : `Old ${metal}`;
+
+            cart.push({
+                id: 'manual_old_' + Date.now() + '_' + Math.floor(Math.random()*1000), 
+                isOldGold: true, 
+                metal: metal,
+                barcode: metal === 'Silver' ? 'OLD SILVER' : 'OLD GOLD',
+                category: `${itemTitle} (${purityPct}%)`, 
+                purity: `${purityPct}%`, 
+                purityPct: purityPct,
+                weight: netWt, 
+                grossWt: grossWt, 
+                stoneWt: stoneWt, 
+                netWt: netWt, 
+                fineWt: fineWt,
+                exchangePct: 100,
+                rate: rate, 
+                baseAmount: 0, 
+                gstPct: 0, 
+                gstAmount: 0, 
+                total: -finalExchVal, 
+                sellQty: 1 
+            });
+
+            renderCart();
+
+            // Reset exchange fields for next item while keeping 24K rate intact
+            document.getElementById('exItemName').value = '';
+            document.getElementById('exGrossWt').value = '';
+            document.getElementById('exStoneWt').value = '';
+            document.getElementById('exNetWt').value = '';
+            document.getElementById('exPurityPct').value = '';
+            document.getElementById('exFineWt').value = '';
+            document.getElementById('exLiveTotal').innerText = '-₹0';
+            document.getElementById('exItemName').focus();
+        }
+
+        function applyAutoRoundOff() {
+            const target = getSafeNum(document.getElementById('targetGrand').value);
+            if (!target || target <= 0) return;
+            if (cart.length === 0) return alert("Cart is empty.");
+
+            let currentSub = 0;
+            let currentGst = 0;
+            let totalOldGold = 0;
+            const applyGst = document.getElementById('applyGstToggle').checked;
+
+            cart.forEach(i => {
+                if (i.isOldGold) totalOldGold += Math.abs(i.total);
+                else {
+                    currentSub += i.baseAmount;
+                    currentGst += applyGst ? i.gstAmount : 0;
+                }
+            });
+
+            const discAmt = getSafeNum(document.getElementById('sumDiscVal').value);
+            let tempTotal = (currentSub + currentGst) - totalOldGold - discAmt;
+            let appliedBc = 0;
+            
+            if (useBcWallet && availableBcBalance > 0 && lockedEditBcAmount === 0) {
+                appliedBc = Math.min(availableBcBalance, Math.max(0, tempTotal));
+            } else if (lockedEditBcAmount > 0) {
+                appliedBc = lockedEditBcAmount;
+            }
+
+            let currentGrand = tempTotal - appliedBc;
+            let diff = currentGrand - target; 
+
+            if (Math.abs(diff) < 1) { 
+                document.getElementById('targetGrand').value = ''; 
+                return; 
+            }
+
+            let totalVariable = 0;
+            let validItems = 0;
+            
+            cart.forEach(i => {
+                if (!i.isOldGold) {
+                    let factor = applyGst ? (1 + i.gstPct / 100) : 1;
+                    totalVariable += i.makingAmount * factor;
+                    validItems++;
+                }
+            });
+
+            if (validItems === 0) return alert("No standard jewelry items found to adjust making charge.");
+            
+            if (diff > totalVariable) {
+                return alert("Cannot reduce this much! Required discount exceeds the total Making Charge.");
+            }
+
+            cart.forEach(i => {
+                if (!i.isOldGold) {
+                    let factor = applyGst ? (1 + i.gstPct / 100) : 1;
+                    let newMkAmt = 0;
+                    
+                    if (totalVariable > 0) {
+                        let ratio = (totalVariable - diff) / totalVariable;
+                        newMkAmt = i.makingAmount * ratio;
+                    } else {
+                        let amountToAdd = (-diff / factor) / validItems;
+                        newMkAmt = i.makingAmount + amountToAdd;
+                    }
+
+                    if (newMkAmt < 0) newMkAmt = 0;
+
+                    i.makingType = 'flat';
+                    i.makingRate = Math.round(newMkAmt);
+                    i.makingAmount = Math.round(newMkAmt);
+                    
+                    let goldVal = Math.round((i.netWt || i.weight) * i.rate); 
+                    i.goldValue = goldVal;
+                    let baseAmt = goldVal + i.makingAmount;
+                    let gstAmt = baseAmt * (i.gstPct / 100);
+                    
+                    i.baseAmount = Math.round(baseAmt); 
+                    i.gstAmount = applyGst ? Math.round(gstAmt) : 0; 
+                    i.total = i.baseAmount + i.gstAmount;
+                }
+            });
+
+            document.getElementById('targetGrand').value = '';
+            renderCart();
+        }
+
+        function renderCart() {
+            const b = document.getElementById('cartBody'); b.innerHTML = '';
+            cart.forEach((i, idx) => {
+                let descTxt = i.barcode;
+                if(i.huid) descTxt += ` | HUID: ${i.huid}`; 
+                
+                if(!i.isOldGold) {
+                    const goldVal = i.goldValue ? i.goldValue : Math.round((i.netWt || i.weight) * i.rate);
+                    const mkAmt = Math.round(i.makingAmount || 0);
+                    const mkTxt = i.makingType === 'pct' ? `${i.makingRate}% (₹${mkAmt.toLocaleString()})` : (i.makingType === 'gm' ? `₹${i.makingRate}/g (₹${mkAmt.toLocaleString()})` : `₹${mkAmt.toLocaleString()}`);
+                    descTxt += ` | Purity: ${i.purity} | Gold: ₹${goldVal.toLocaleString()} | Mk: ${mkTxt} | GST: ${i.gstPct}%`;
+                } else {
+                    descTxt += ` | Purity: ${i.purity} | Fine: ${i.fineWt}g @ ₹${i.rate}/g`;
+                }
+                const color = i.isOldGold ? '#8e24aa' : '#333';
+                const totalDisplay = i.isOldGold ? `-₹${Math.abs(i.total).toLocaleString()}` : `+₹${i.total.toLocaleString()}`;
+                
+                const pcsText = i.sellQty && i.sellQty > 1 ? `${i.sellQty} Pcs @ ` : '';
+                const wtDisplay = (i.netWt || i.weight).toFixed(3);
+
+                b.innerHTML += `
+                <tr style="background: ${i.isOldGold ? '#faf2fc' : 'white'}; border-bottom: 5px solid #f5f5f5;">
+                    <td><b style="color:${color}">${i.category}</b><br><small style="color:#666;">${descTxt}</small></td>
+                    <td style="text-align:center; font-weight:600;">${pcsText}${wtDisplay}g</td>
+                    <td style="text-align:right; font-weight:bold; color:${color}">${totalDisplay}</td>
+                    <td style="text-align:center; width:30px;"><i class="fas fa-times-circle" style="color:#d32f2f; cursor:pointer; font-size:1.2rem;" onclick="cart.splice(${idx},1); renderCart();"></i></td>
+                </tr>`;
+            });
+            document.getElementById('cartCount').innerText = cart.length;
+            calcBillSummary();
+        }
+        function clearCart() { cart = []; renderCart(); }
+
+        function toggleBcWallet() {
+            useBcWallet = !useBcWallet;
+            if(!useBcWallet) {
+                lockedEditBcAmount = 0; 
+            }
+            calcBillSummary();
+        }
+
+        function setPayMode(el, mode) {
+            document.querySelectorAll('.pay-chip').forEach(c => c.classList.remove('active'));
+            el.classList.add('active'); selectedPayMode = mode;
+        }
+
+        function addPayment() {
+            let a = getSafeNum(document.getElementById('payAmt').value);
+            if(!a || a === 0) return;
+
+            const grandTotalText = document.getElementById('sumGrand').innerText.replace(/₹|,/g,'');
+            const currentGrand = parseFloat(grandTotalText) || 0;
+            
+            if (currentGrand < 0) {
+                a = -Math.abs(a); 
+            } else {
+                a = Math.abs(a);
+            }
+
+            payments.push({
+                mode: selectedPayMode, 
+                amount: a, 
+                date: new Date().toISOString(), 
+                isNew: true 
+            });
+            renderPayments();
+            document.getElementById('payAmt').value = '';
+        }
+
+        function removePayment(idx) {
+            const p = payments[idx];
+            if (!p.isNew) deletedPayments.push(p);
+            payments.splice(idx, 1);
+            renderPayments();
+        }
+
+        function renderPayments() {
+            const d = document.getElementById('payList'); d.innerHTML = '';
+            payments.forEach((p, idx) => {
+                const displayAmt = p.amount < 0 ? Math.abs(p.amount) + ' (Refund)' : p.amount;
+                const delBtn = `<i class="fas fa-trash" style="margin-left:10px; color:#ff8a65; cursor:pointer;" onclick="removePayment(${idx})" title="Delete Payment"></i>`;
+
+                d.innerHTML += `<div style="display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.1); padding:8px 12px; border-radius:6px; font-size:0.9rem; color:white; border: 1px solid #444;">
+                    <span><i class="fas fa-money-check-alt"></i> ${p.mode} <small style="color:#aaa; margin-left:5px;">${p.date ? new Date(p.date).toLocaleDateString('en-IN') : ''}</small></span>
+                    <span>₹${displayAmt.toLocaleString()} ${delBtn}</span>
+                </div>`;
+            });
+            calcBillSummary();
+        }
+
+        function calcBillSummary() {
+            let baseSubtotal = 0; 
+            let totalGst = 0; 
+            let totalOldGold = 0; 
+            
+            const applyGst = document.getElementById('applyGstToggle').checked;
+
+            cart.forEach(i => {
+                if (i.isOldGold) {
+                    totalOldGold += Math.abs(i.total);
+                } else {
+                    baseSubtotal += i.baseAmount;
+                    totalGst += applyGst ? i.gstAmount : 0;
+                }
+            });
+
+            const discVal = getSafeNum(document.getElementById('sumDiscVal').value);
+            const discAmt = discVal; 
+
+            let tempTotal = (baseSubtotal + totalGst) - totalOldGold - discAmt;
+            appliedBcAmount = 0;
+
+            if (useBcWallet && (availableBcBalance > 0 || lockedEditBcAmount > 0)) {
+                if (lockedEditBcAmount > 0) {
+                    appliedBcAmount = lockedEditBcAmount;
+                } else {
+                    appliedBcAmount = Math.min(availableBcBalance, Math.max(0, tempTotal));
+                }
+                
+                appliedBcAmount = Math.min(appliedBcAmount, Math.max(0, tempTotal));
+                tempTotal -= appliedBcAmount;
+                
+                document.getElementById('sumBcWalletRow').style.display = 'flex';
+                document.getElementById('sumBcWallet').innerText = "-₹" + appliedBcAmount.toLocaleString();
+                
+                const btn = document.getElementById('btnApplyBc');
+                btn.innerHTML = '<i class="fas fa-times"></i> Remove Wallet';
+                btn.style.background = "var(--active-red)";
+            } else {
+                document.getElementById('sumBcWalletRow').style.display = 'none';
+                
+                if(availableBcBalance > 0) {
+                    const btn = document.getElementById('btnApplyBc');
+                    btn.innerHTML = '<i class="fas fa-check"></i> Apply Balance';
+                    btn.style.background = "var(--bc-wallet)";
+                }
+            }
+
+            const grandTotal = tempTotal;
+            const paid = payments.reduce((a,b)=>a+b.amount,0);
+            const balance = grandTotal - paid;
+            
+            document.getElementById('sumSub').innerText = "₹" + baseSubtotal.toLocaleString();
+            
+            document.getElementById('sumGst').innerText = "₹" + totalGst.toLocaleString();
+            if(!applyGst) {
+                document.getElementById('sumGst').style.textDecoration = "line-through";
+                document.getElementById('sumGst').style.color = "#888";
+            } else {
+                document.getElementById('sumGst').style.textDecoration = "none";
+                document.getElementById('sumGst').style.color = "#ccc";
+            }
+
+            document.getElementById('sumOldGold').innerText = "-₹" + totalOldGold.toLocaleString();
+            document.getElementById('sumGrand').innerText = "₹" + grandTotal.toLocaleString();
+            
+            const balEl = document.getElementById('sumBal');
+            const balLabel = document.getElementById('sumBalLabel');
+            const payBoxLabel = document.getElementById('payBoxLabel');
+            const payAmtInput = document.getElementById('payAmt');
+
+            if (grandTotal < 0) {
+                payBoxLabel.innerText = "REFUND TO CUSTOMER (PAYOUT)";
+                payBoxLabel.style.color = "#ffcc80";
+                payAmtInput.placeholder = "Enter Refund Amount Given";
+            } else {
+                payBoxLabel.innerText = "RECEIVED PAYMENT";
+                payBoxLabel.style.color = "#888";
+                payAmtInput.placeholder = "Enter Amount Received";
+            }
+
+            if (balance < 0) {
+                balEl.innerText = "₹" + Math.abs(balance).toLocaleString() + " (Refund Due)";
+                balEl.style.color = "var(--exchange-purple)";
+                balLabel.innerText = "Refund Due";
+            } else if (balance === 0) {
+                balEl.innerText = "₹0";
+                balEl.style.color = "#66bb6a";
+                balLabel.innerText = "Settled";
+            } else {
+                balEl.innerText = "₹" + balance.toLocaleString();
+                balEl.style.color = "#ffcc80";
+                balLabel.innerText = "Remaining Due";
+            }
+        }
+
+        // --- 🔥 FIREBASE ENGINE INTEGRATION START 🔥 ---
+
+        async function saveSale() {
+            const cid = document.getElementById('custId').value;
+            if(!cid) return alert("Select Customer");
+            if(cart.length === 0) return alert("Cart Empty");
+
+            let pendingPayInput = getSafeNum(document.getElementById('payAmt').value);
+            if (pendingPayInput !== 0) {
+                addPayment(); 
+            }
+            
+            const applyGst = document.getElementById('applyGstToggle').checked;
+
+            let baseSubtotal = 0; let totalGst = 0; let totalOldGold = 0; let totalExchWt = 0;
+            cart.forEach(i => {
+                if(i.isOldGold) {
+                    totalOldGold += Math.abs(i.total);
+                    totalExchWt += (i.netWt || i.grossWt || i.weight || 0);
+                }
+                else { baseSubtotal += i.baseAmount; totalGst += applyGst ? i.gstAmount : 0; }
+            });
+
+            const discVal = getSafeNum(document.getElementById('sumDiscVal').value);
+            const grandTotalText = document.getElementById('sumGrand').innerText.replace(/₹|,/g,'');
+            const grand = parseFloat(grandTotalText);
+            const paid = payments.reduce((a,b)=>a+b.amount,0);
+            const pendingDue = grand - paid;
+
+            if (pendingDue > 0) {
+                if (!confirm(`Warning: The customer has a remaining due of ₹${pendingDue.toLocaleString()}.\n\nAre you sure you want to save this bill and add this to their due account?`)) {
+                    return; 
+                }
+            }
+
+            const editId = document.getElementById('editingSaleId').value;
+            
+            let originalDate = new Date().toISOString();
+            let invNo = '';
+            if (editId) {
+                const oldSale = allSalesData.find(os => String(os.id) === String(editId));
+                if (oldSale && oldSale.date) originalDate = oldSale.date;
+                if (oldSale && oldSale.invoiceNo) invNo = oldSale.invoiceNo;
+            }
+
+            if (!invNo) {
+                const dObj = new Date(originalDate);
+                const prefix = String(dObj.getMonth() + 1).padStart(2, '0') + String(dObj.getFullYear()).slice(-2);
+                const monthSales = (allSalesData || []).filter(s => s.invoiceNo && s.invoiceNo.startsWith(prefix));
+                invNo = `${prefix}${monthSales.length + 1}`;
+            }
+
+            const cleanPayments = payments.map(p => {
+                const { isNew, ...rest } = p;
+                return rest;
+            });
+
+            const saleData = {
+                invoiceNo: invNo,
+                date: originalDate, customerId: cid, items: cart,
+                subTotal: baseSubtotal, gst: totalGst, oldGoldDeduction: totalOldGold,
+                totalExchWt: totalExchWt, 
+                discountMode: 'flat', discount: discVal, 
+                bcWalletDeduction: appliedBcAmount, 
+                grandTotal: grand, paidAmount: paid, pendingAmount: pendingDue, payments: cleanPayments,
+                isGstBill: applyGst,
+                status: 'completed'
+            };
+            
+            try {
+                if (appliedBcAmount > 0 || maturedSchemesTotal > 0) {
+                    for(let s of pendingMaturedSchemes) {
+                        s.status = 'redeemed';
+                        s.redeemDate = new Date().toISOString();
+                        await updateItem('schemes', s);
+
+                        await addItem('cashflow', {
+                            date: new Date().toISOString(), type: 'OUT', mode: 'System',
+                            category: 'Scheme Bonus Expense', amount: s.amount,
+                            note: `1 Month Bonus for Matured Scheme #${s.id} (Auto-Redeemed at POS)`
+                        });
+                    }
+
+                    let cust = await getItem('customers', cid);
+                    if(cust) {
+                        let oldBcDeduction = 0;
+                        if (editId) {
+                            const oldSale = allSalesData.find(os => String(os.id) === String(editId));
+                            if (oldSale) oldBcDeduction = oldSale.bcWalletDeduction || 0;
+                        }
+                        
+                        cust.bcBalance = (getSafeNum(cust.bcBalance)) + maturedSchemesTotal + oldBcDeduction - appliedBcAmount;
+                        await updateItem('customers', cust);
+                    }
+                }
+
+                let sid;
+                if(editId) {
+                    sid = editId.toString();
+                    saleData.id = sid;
+                    
+                    const allOG = await getAllItems('old_gold');
+                    const linkedOG = allOG.filter(g => String(g.saleId) === String(sid));
+                    for(const og of linkedOG) {
+                        await deleteItem('old_gold', og.id);
+                    }
+
+                    await updateStockStatusInternal(cart, 'sold'); 
+                    await updateItem('sales', saleData);
+                } else {
+                    await updateStockStatusInternal(cart, 'sold');
+                    sid = await addItem('sales', saleData);
+                    saleData.id = sid; 
+                }
+
+                for(const i of cart) {
+                    if(i.isOldGold) {
+                        await addItem('old_gold', {
+                            saleId: sid,
+                            type: 'BUY',
+                            metal: i.metal || (checkIsSilver(i.purity) ? 'Silver' : 'Gold'),
+                            customerId: cid,
+                            date: originalDate,
+                            description: i.category,
+                            purity: i.purity,
+                            grossWt: i.grossWt || i.weight,
+                            stoneWt: i.stoneWt || 0,
+                            netWt: i.netWt || i.weight,
+                            fineWt: i.fineWt || ((i.netWt || i.weight) * getPurityFactor(i.purity)),
+                            rate: i.rate,
+                            exchPct: i.exchangePct || 100, 
+                            amount: Math.abs(i.total),
+                            mode: 'POS Exchange'
+                        });
+                    }
+                }
+                
+                for(const p of deletedPayments) {
+                    let flowType = p.amount < 0 ? 'IN' : 'OUT';
+                    let flowAmt = Math.abs(p.amount);
+                    
+                    await addItem('cashflow', {
+                        date: new Date().toISOString(),
+                        type: flowType, mode: p.mode,
+                        category: 'POS Payment Reversal', amount: flowAmt, note: `Reversed payment for Bill #${invNo} (Edit)`
+                    });
+                }
+
+                let noteSuffix = editId ? ` (Edited)` : '';
+                for(const p of payments) {
+                    if (editId && !p.isNew) continue; 
+                    
+                    let flowType = p.amount < 0 ? 'OUT' : 'IN';
+                    let flowAmt = Math.abs(p.amount);
+                    
+                    let cat = '';
+                    if (p.amount < 0) cat = 'POS Refund (Payout)';
+                    else if (editId) cat = 'POS Due Payment';
+                    else cat = 'POS Sale';
+
+                    await addItem('cashflow', {
+                        date: p.date || new Date().toISOString(),
+                        type: flowType, mode: p.mode,
+                        category: cat, amount: flowAmt, note: `Payment for Bill #${invNo}${noteSuffix}`
+                    });
+                }
+
+                printInvoice(saleData);
+                
+                cart = []; payments = []; deletedPayments = []; 
+                renderCart(); renderPayments();
+                resetCust();
+                document.getElementById('sumDiscVal').value = 0;
+                document.getElementById('editingSaleId').value = '';
+                document.getElementById('btnSave').innerHTML = '<i class="fas fa-check-circle"></i> Save & Print Bill';
+                document.getElementById('btnCancelEdit').style.display = 'none';
+                
+                loadHistory();
+            } catch(e) {
+                console.error("Save Bill Error:", e);
+                alert("Database Error! Bill save nahi ho paya. Console check karein.");
+            }
+        }
+
+       async function updateStockStatusInternal(items, action) {
+            if(!items || items.length === 0) return;
+
+            for(const i of items) {
+                if (typeof i.id === 'string' && i.id.startsWith('manual_')) continue;
+                
+                let itemId = String(i.id); 
+                let item = await getItem('inventory', itemId);
+
+                if(item) { 
+                    const sellQty = parseInt(i.sellQty) || 1;
+                    const sellGross = parseFloat(i.grossWt !== undefined ? i.grossWt : (i.weight || 0));
+                    const sellStone = parseFloat(i.stoneWt) || 0;
+                    const sellNet = parseFloat(i.netWt !== undefined ? i.netWt : sellGross);
+                    
+                    const isSilver = checkIsSilver(item.purity);
+                    const isBulkCat = getCategoryMode(item.category) === 'bulk' || item.category === 'MIX';
+                    const isLooseStock = isSilver || isBulkCat || (item.barcode && item.barcode.startsWith('LOOSE')) || parseInt(item.pieces) > 1;
+
+                    if (action === 'sold') {
+                        if (isLooseStock) {
+                            item.pieces = Math.max(0, (parseInt(item.pieces) || 1) - sellQty);
+                            item.grossWt = Math.max(0, (parseFloat(item.grossWt) || 0) - sellGross);
+                            item.stoneWt = Math.max(0, (parseFloat(item.stoneWt) || 0) - sellStone);
+                            item.netWt = Math.max(0, (parseFloat(item.netWt) || 0) - sellNet);
+                            item.weight = item.grossWt; 
+                            item.fineWt = item.netWt * getPurityFactor(item.purity);
+                            
+                            if (item.netWt <= 0.01) {
+                                item.status = 'sold';
+                                item.soldDate = new Date().toISOString();
+                                item.pieces = 0; 
+                            } else {
+                                item.status = 'stock';
+                                if (item.pieces <= 0) {
+                                    item.pieces = 1; 
+                                }
+                            }
+                        } else {
+                            item.status = 'sold';
+                            item.soldDate = new Date().toISOString(); 
+                        }
+                    } else if (action === 'stock') {
+                        item.status = 'stock';
+                        item.soldDate = null;
+                        
+                        item.pieces = (parseInt(item.pieces) || 0) + sellQty;
+                        item.grossWt = (parseFloat(item.grossWt) || 0) + sellGross;
+                        item.stoneWt = (parseFloat(item.stoneWt) || 0) + sellStone;
+                        item.netWt = (parseFloat(item.netWt) || 0) + sellNet;
+                        item.weight = item.grossWt;
+                        item.fineWt = item.netWt * getPurityFactor(item.purity);
+                    }
+                    
+                    try {
+                        await updateItem('inventory', item);
+                    } catch(err) {
+                        console.error("Firebase update failed:", err);
+                    }
+                } else {
+                    console.warn("Item Database mein nahi mila:", itemId);
+                }
+            }
+        }
+
+        // ─── SIRF BAKI PAISA LENA ───
+        function openDueModal(id) {
+            const sale = allSalesData.find(s => String(s.id) === String(id));
+            if (!sale) return;
+            const due = parseFloat(sale.pendingAmount) || 0;
+            const cName = ((window.__histCusts || []).find(c => String(c.id) === String(sale.customerId)) || {}).name || sale.customerName || '';
+            document.getElementById('dueSaleId').value = sale.id;
+            document.getElementById('dueInfo').innerHTML = `Bill <b>${sale.invoiceNo || sale.id}</b>${cName ? ' — ' + cName : ''}<br>Bill: ₹${(parseFloat(sale.grandTotal) || 0).toLocaleString('en-IN')} &nbsp;|&nbsp; Jama: ₹${(parseFloat(sale.paidAmount) || 0).toLocaleString('en-IN')} &nbsp;|&nbsp; <b style="color:#b91c1c;">Baki: ₹${due.toLocaleString('en-IN')}</b>`;
+            document.getElementById('dueAmt').value = due;
+            document.getElementById('dueMode').value = 'Cash';
+            const t = new Date();
+            document.getElementById('dueDate').value = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+            openModal('dueModal');
+            setTimeout(() => document.getElementById('dueAmt').select(), 100);
+        }
+        async function saveDuePayment() {
+            const id = document.getElementById('dueSaleId').value;
+            const sale = await getItem('sales', id);
+            if (!sale) return alert('Bill nahi mila.');
+            const due = parseFloat(sale.pendingAmount) || 0;
+            const amt = parseFloat(document.getElementById('dueAmt').value) || 0;
+            if (amt <= 0) return alert('Raqam daalein.');
+            if (amt > due + 0.5) return alert(`Baki sirf ₹${due.toLocaleString('en-IN')} hai. Isse zyada nahi le sakte.`);
+            const mode = document.getElementById('dueMode').value;
+            const dStr = document.getElementById('dueDate').value;
+            const t = new Date();
+            const todayStr = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+            const dateIso = (!dStr || dStr === todayStr) ? t.toISOString() : new Date(`${dStr}T${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:00`).toISOString();
+            const btn = document.getElementById('btnSaveDue');
+            btn.disabled = true;
+            try {
+                const cust = await getItem('customers', sale.customerId);
+                const cName = (cust && cust.name) || sale.customerName || 'Customer';
+                const inv = sale.invoiceNo || sale.id;
+                // Pehle cashbook (yahan din-lock ki chetavani aa sakti hai), phir bill
+                await addItem('cashflow', {
+                    date: dateIso, type: 'IN', mode: mode, category: 'Purani Udhari Jama', amount: amt,
+                    customerId: sale.customerId, customerName: cName, partyName: cName, saleId: sale.id,
+                    note: `Purani Udhari Jama from ${cName} (Bill #${inv})`, isManual: true
+                });
+                sale.pendingAmount = Math.max(0, Math.round((due - amt) * 100) / 100);
+                sale.paidAmount = (parseFloat(sale.paidAmount) || 0) + amt;
+                if (!Array.isArray(sale.payments)) sale.payments = [];
+                sale.payments.push({ mode: mode, amount: amt, date: dateIso, note: 'Due Payment' });
+                await updateItem('sales', sale);
+                closeModal('dueModal');
+                alert(`✅ ₹${amt.toLocaleString('en-IN')} jama ho gaye. Bill ${inv} ka baki ab ₹${sale.pendingAmount.toLocaleString('en-IN')} hai.`);
+                await loadHistory();
+            } catch (e) {
+                console.error('Due payment error:', e);
+                if (!String(e.message || '').includes('lock')) alert('Paisa jama nahi hua. Internet check karke dobara try karein.');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function editSale(id) {
+            if(!confirm("Edit this bill? This will load the items back into the cart. Add your new payment and click Update.")) return;
+            
+            const sale = await getItem('sales', id);
+            if(!sale) return;
+            
+            await updateStockStatusInternal(sale.items, 'stock');
+            
+            cart = sale.items; 
+            payments = sale.payments ? sale.payments.map(p => ({...p, isNew: false})) : [];
+
+            document.getElementById('sumDiscVal').value = sale.discount || 0;
+            document.getElementById('applyGstToggle').checked = sale.isGstBill !== false;
+            
+            const cust = await getItem('customers', sale.customerId);
+
+            if(cust) {
+                cust.bcBalance = (getSafeNum(cust.bcBalance)) + (sale.bcWalletDeduction || 0);
+                await selectCust(cust); 
+                if (sale.bcWalletDeduction > 0) {
+                    lockedEditBcAmount = sale.bcWalletDeduction; 
+                    useBcWallet = true;
+                    calcBillSummary();
+                }
+            }
+            
+            document.getElementById('editingSaleId').value = sale.id;
+            document.getElementById('btnSave').innerHTML = "<i class='fas fa-save'></i> UPDATE BILL";
+            document.getElementById('btnCancelEdit').style.display = 'block';
+            
+            renderCart(); renderPayments(); switchView('pos');
+        }
+
+        async function cancelEdit() {
+            location.reload();
+        }
+
+        async function openCancelModal(id) {
+            const sale = allSalesData.find(s => String(s.id) === String(id));
+            if(!sale) return;
+
+            document.getElementById('cancelSaleId').value = id;
+            document.getElementById('cBillTotal').innerText = "₹" + sale.grandTotal.toLocaleString();
+            document.getElementById('cBillPaid').innerText = "₹" + sale.paidAmount.toLocaleString();
+            
+            document.getElementById('cRefundAmt').value = sale.paidAmount > 0 ? sale.paidAmount : 0; 
+            
+            if(sale.oldGoldDeduction > 0) {
+                document.getElementById('cBillOldGoldDiv').style.display = 'flex';
+                document.getElementById('cBillOldGold').innerText = "₹" + sale.oldGoldDeduction.toLocaleString();
+            } else {
+                document.getElementById('cBillOldGoldDiv').style.display = 'none';
+            }
+            
+            openModal('cancelModal');
+        }
+
+        async function confirmCancelSale() {
+            const id = document.getElementById('cancelSaleId').value;
+            const refundAmt = getSafeNum(document.getElementById('cRefundAmt').value);
+            const revertStock = document.getElementById('cRevertStock').checked;
+            const refundMode = document.getElementById('cRefundMode').value || 'Cash';
+
+            try {
+                const sale = await getItem('sales', id);
+                if(!sale) return;
+
+                sale.status = 'cancelled';
+                sale.refundedAmount = refundAmt;
+                await updateItem('sales', sale);
+
+                if (sale.bcWalletDeduction > 0) {
+                    let c = await getItem('customers', sale.customerId);
+                    if(c) {
+                        c.bcBalance = (getSafeNum(c.bcBalance)) + sale.bcWalletDeduction;
+                        await updateItem('customers', c);
+                    }
+                }
+
+                if(revertStock) {
+                    await updateStockStatusInternal(sale.items, 'stock');
+                }
+
+                const allOG = await getAllItems('old_gold');
+                const linkedOG = allOG.filter(g => String(g.saleId) === String(id));
+                for(const og of linkedOG) {
+                    await deleteItem('old_gold', og.id);
+                }
+
+                if(refundAmt > 0) {
+                    await addItem('cashflow', {
+                        date: new Date().toISOString(), type: 'OUT', mode: refundMode,
+                        category: 'Bill Cancellation Refund', amount: refundAmt, note: `Refund for Cancelled Bill #${sale.invoiceNo || formatInv(id)}`
+                    });
+                }
+                
+                if(sale.oldGoldDeduction > 0) {
+                    await addItem('cashflow', {
+                        date: new Date().toISOString(), type: 'OUT', mode: 'Metal Exchange',
+                        category: 'Bill Cancellation Reversal', amount: sale.oldGoldDeduction, note: `Reversing Exchange for Cancelled Bill #${sale.invoiceNo || formatInv(id)}`
+                    });
+                }
+
+                alert("Bill Cancelled & Refund Processed!");
+                closeModal('cancelModal');
+                loadHistory();
+            } catch(e) {
+                console.error("Cancellation Error:", e);
+                alert("Error while cancelling the bill.");
+            }
+        }
+
+        async function loadHistory() {
+            const list = await getAllItems('sales');
+            allSalesData = list; 
+            renderHistory(list);
+        }
+
+        async function filterHistory() {
+            const term = document.getElementById('histSearch').value.toLowerCase();
+            const status = document.getElementById('histStatusFilter').value;
+            const custs = await getAllItems('customers'); window.__histCusts = custs;
+
+            let filtered = allSalesData.filter(s => {
+                const c = custs.find(x => String(x.id) === String(s.customerId));
+                const cName = c ? c.name.toLowerCase() : '';
+                const sId = (s.invoiceNo || formatInv(s.id)).toLowerCase();
+                const matchesSearch = cName.includes(term) || sId.includes(term);
+
+                let matchesStatus = true;
+                if(status === 'paid') matchesStatus = s.pendingAmount === 0 && s.status !== 'cancelled';
+                if(status === 'due') matchesStatus = s.pendingAmount !== 0 && s.status !== 'cancelled';
+                if(status === 'cancelled') matchesStatus = s.status === 'cancelled';
+                if(status === 'all' && s.status === 'cancelled') matchesStatus = false;
+
+                return matchesSearch && matchesStatus;
+            });
+            renderHistory(filtered);
+        }
+
+       async function renderHistory(list) {
+            const custs = await getAllItems('customers'); window.__histCusts = custs;
+            const div = document.getElementById('histList');
+            div.innerHTML = '';
+            
+            if(list.length === 0) {
+                div.innerHTML = '<div style="text-align:center; padding:20px; color:#888;">No invoices found.</div>';
+                return;
+            }
+
+            list.sort((a,b) => new Date(b.date) - new Date(a.date)).forEach(s => {
+                const c = custs.find(x => String(x.id) === String(s.customerId)) || {name:'Unknown', mobile:''};
+                
+                let statusHtml = '';
+                if(s.status === 'cancelled') {
+                    statusHtml = `<span style="background:#eeeeee; color:#757575; padding:3px 8px; border-radius:4px; font-size:0.75rem;">CANCELLED</span>`;
+                } else if (s.pendingAmount === 0) {
+                    statusHtml = `<span style="background:#e8f5e9; color:#2e7d32; padding:3px 8px; border-radius:4px; font-size:0.75rem;">PAID</span>`;
+                } else if (s.pendingAmount > 0) {
+                    statusHtml = `<span style="background:#ffebee; color:#c62828; padding:3px 8px; border-radius:4px; font-size:0.75rem;">DUE: ₹${s.pendingAmount}</span>`;
+                } else {
+                    statusHtml = `<span style="background:#f3e5f5; color:#8e24aa; padding:3px 8px; border-radius:4px; font-size:0.75rem;">REFUND: ₹${Math.abs(s.pendingAmount)}</span>`;
+                }
+                
+                const isCancelled = s.status === 'cancelled';
+                const cardStyle = isCancelled ? 'opacity: 0.7;' : 'box-shadow:0 2px 8px rgba(0,0,0,0.05);';
+
+                const paidHtml = `<div style="font-size:0.85rem; color:#2e7d32;">Paid: ₹${s.paidAmount.toLocaleString()}</div>`;
+                const dueHtml = s.pendingAmount > 0 ? `<div style="font-size:0.85rem; color:#c62828; font-weight:bold;">Due: ₹${s.pendingAmount.toLocaleString()}</div>` : '';
+                
+                const payDueBtn = s.pendingAmount > 0 && !isCancelled ? `<button style="flex:1; padding:8px; border-radius:6px; border:none; background:var(--accent-gold); color:#000; font-weight:bold; cursor:pointer;" onclick="openDueModal('${s.id}')"><i class="fas fa-hand-holding-usd"></i> Receive Due</button>` : '';
+
+                let itemsSoldHtml = '';
+                if (s.items && s.items.length > 0) {
+                    let itemNames = s.items.map(i => {
+                        let typeTag = i.isOldGold ? '<span style="color:#8e24aa;">[Exch]</span> ' : '';
+                        return `${typeTag}${i.category} <b>(${i.barcode})</b>`;
+                    }).join(' • ');
+                    
+                    itemsSoldHtml = `
+                    <div style="font-size:0.85rem; color:#444; margin-top:10px; background:#f0f4f8; padding:8px 12px; border-radius:6px; border: 1px solid #e1e8ed;">
+                        <i class="fas fa-boxes" style="color:var(--accent-gold);"></i> ${itemNames}
+                    </div>`;
+                }
+
+                div.innerHTML += `<div style="background:#fff; padding:20px; border-radius:12px; margin-bottom:15px; border-left:4px solid #333; ${cardStyle}">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:700; font-size:1.1rem; color:#222;">${c.name}</span>
+                        <span style="font-weight:bold; font-size:1.1rem; color:var(--active-red); ${isCancelled?'text-decoration:line-through;':''}">₹${s.grandTotal.toLocaleString()}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; margin-top:5px;">
+                        <div style="font-size:0.85rem; color:#666;">${s.invoiceNo || formatInv(s)} | ${new Date(s.date).toLocaleString('en-IN', {day:'numeric', month:'short', year:'numeric'})}</div>
+                        ${statusHtml}
+                    </div>
+                    
+                    ${itemsSoldHtml} <div style="display:flex; justify-content:space-between; margin-top:10px; background:#f9f9f9; padding:8px; border-radius:4px;">
+                        ${paidHtml}
+                        ${dueHtml}
+                    </div>
+                    ${!isCancelled ? `
+                    <div style="margin-top:15px; padding-top:10px; border-top:1px solid #f0f0f0; display:flex; gap:10px; font-size:0.85rem; font-weight:600; flex-wrap:wrap;">
+                        <button style="flex:1; padding:8px; border-radius:6px; border:none; background:#e3f2fd; color:#0d47a1; cursor:pointer;" onclick="viewSaleDetails('${s.id}')"><i class="fas fa-eye"></i> Details</button>
+                        <button style="flex:1; padding:8px; border-radius:6px; border:none; background:#eee; cursor:pointer;" onclick="printHistory('${s.id}')"><i class="fas fa-print"></i> Print</button>
+                        <button style="flex:1; padding:8px; border-radius:6px; border:none; background:#eee; cursor:pointer;" onclick="editSale('${s.id}')"><i class="fas fa-edit"></i> Edit</button>
+                        <button style="flex:1; padding:8px; border-radius:6px; border:none; background:var(--whatsapp); color:white; cursor:pointer;" onclick="waInvoice('${s.invoiceNo || s.id}', '${c.mobile}', '${c.name}', ${s.grandTotal}, ${s.pendingAmount})"><i class="fab fa-whatsapp"></i> Send</button>
+                        ${payDueBtn}
+                        <button style="flex:1; padding:8px; border-radius:6px; border:none; background:#ffebee; color:#c62828; cursor:pointer;" onclick="openCancelModal('${s.id}')"><i class="fas fa-undo"></i> Cancel</button>
+                    </div>` : ''}
+                </div>`;
+            });
+        }
+
+        async function viewSaleDetails(id) {
+            const sale = allSalesData.find(s => String(s.id) === String(id));
+            if (!sale) return;
+            
+            const cust = await getItem('customers', sale.customerId);
+            const cName = cust ? cust.name : 'Unknown';
+            const cMob = cust ? cust.mobile : '';
+
+            let itemsHtml = `<table style="width:100%; border-collapse: collapse; margin-top:10px; font-size:0.85rem;">
+                <tr style="background:#333; color:white;">
+                    <th style="padding:6px; text-align:left; border-radius:4px 0 0 4px;">Item</th>
+                    <th style="padding:6px; text-align:center;">Pcs</th>
+                    <th style="padding:6px; text-align:center;">Wt (g)</th>
+                    <th style="padding:6px; text-align:right; border-radius:0 4px 4px 0;">Total</th>
+                </tr>`;
+            
+            sale.items.forEach(i => {
+                const isExch = i.isOldGold ? '<span style="color:#8e24aa; font-weight:bold;">[Exch]</span> ' : '';
+                let mkText = '';
+                if (!i.isOldGold) {
+                    const goldVal = i.goldValue ? i.goldValue : Math.round((i.netWt || i.weight) * i.rate);
+                    const mkAmt = Math.round(i.makingAmount || 0);
+                    const mkDetail = i.makingType === 'pct' ? `${i.makingRate}% (₹${mkAmt.toLocaleString()})` : (i.makingType === 'gm' ? `₹${i.makingRate}/g (₹${mkAmt.toLocaleString()})` : `₹${mkAmt.toLocaleString()}`);
+                    mkText = ` | Gold: ₹${goldVal.toLocaleString()} | Mk: ${mkDetail}`;
+                } else {
+                    mkText = ` | Fine: ${i.fineWt || 0}g @ ₹${i.rate}/g`;
+                }
+                itemsHtml += `
+                <tr style="border-bottom:1px solid #eee;">
+                    <td style="padding:6px;">${isExch}<b>${i.category}</b><br><small style="color:#777;">${i.purity} | ${i.barcode}${mkText}</small></td>
+                    <td style="padding:6px; text-align:center;">${i.sellQty || 1}</td>
+                    <td style="padding:6px; text-align:center;">${(i.netWt || i.weight).toFixed(3)}</td>
+                    <td style="padding:6px; text-align:right; font-weight:600;">₹${Math.abs(i.total).toLocaleString()}</td>
+                </tr>`;
+            });
+            itemsHtml += `</table>`;
+
+            let paymentsHtml = '';
+            if (sale.payments && sale.payments.length > 0) {
+                paymentsHtml = `<div style="margin-top:10px;"><b>Payment History:</b><ul style="margin:5px 0; padding-left:20px;">` + 
+                    sale.payments.map(p => {
+                        const type = p.amount < 0 ? '<span style="color:#d32f2f;">(Refund)</span>' : '';
+                        return `<li>${p.mode}: <b>₹${Math.abs(p.amount).toLocaleString()}</b> ${type} <small style="color:#888;">(${new Date(p.date).toLocaleString('en-IN')})</small></li>`;
+                    }).join('') + 
+                `</ul></div>`;
+            }
+
+            const html = `
+                <div style="background:#f4f6f9; padding:12px; border-radius:8px; margin-bottom:15px; border:1px solid #ddd;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                        <span style="font-size:1.1rem;"><b>Bill No:</b> <span style="color:#D32F2F;">${sale.invoiceNo || formatInv(sale.id)}</span></span>
+                        <span style="font-size:0.9rem; color:#555;">${new Date(sale.date).toLocaleString('en-IN', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'})}</span>
+                    </div>
+                    <div style="margin-bottom:6px;"><b>Customer:</b> ${cName} <span style="color:#555;">(${cMob})</span></div>
+                    <div><b>Status:</b> <span style="background:#eee; padding:2px 6px; border-radius:4px; font-size:0.8rem; font-weight:bold;">${sale.status.toUpperCase()}</span></div>
+                </div>
+                
+                <h4 style="margin:15px 0 5px 0; color:#333;"><i class="fas fa-boxes"></i> Items Summary</h4>
+                ${itemsHtml}
+
+                <div style="background:#fff8e1; padding:15px; border-radius:8px; margin-top:15px; border:1px solid #ffe082;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>SubTotal (with Making):</span> <b>₹${sale.subTotal.toLocaleString()}</b></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Total GST:</span> <b>₹${(sale.gst||0).toLocaleString()}</b></div>
+                    ${sale.oldGoldDeduction > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:6px; color:#8e24aa;"><span>Exchanged Metal (Old Gold):</span> <b>-₹${sale.oldGoldDeduction.toLocaleString()}</b></div>` : ''}
+                    ${sale.bcWalletDeduction > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:6px; color:#ba68c8;"><span>BC Wallet Applied:</span> <b>-₹${sale.bcWalletDeduction.toLocaleString()}</b></div>` : ''}
+                    ${sale.discount > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:6px; color:#d32f2f;"><span>Bill Discount:</span> <b>-₹${sale.discount.toLocaleString()}</b></div>` : ''}
+                    
+                    <div style="display:flex; justify-content:space-between; border-top:1px dashed #c5a059; padding-top:8px; margin-top:8px; font-weight:bold; font-size:1.2rem;">
+                        <span>Grand Total:</span> <span style="color:var(--active-red);">₹${sale.grandTotal.toLocaleString()}</span>
+                    </div>
+                </div>
+
+                <div style="margin-top:15px; background:#e8f5e9; padding:12px; border-radius:8px; border:1px solid #c8e6c9;">
+                    <div style="display:flex; justify-content:space-between; font-size:1rem; margin-bottom:5px;">
+                        <span><b>Total Paid by Cust:</b></span> <span style="color:#2e7d32; font-weight:bold;">₹${sale.paidAmount.toLocaleString()}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; font-size:1.05rem;">
+                        <span><b>Balance Due:</b></span> <span style="color:${sale.pendingAmount > 0 ? '#c62828' : '#333'}; font-weight:bold;">₹${sale.pendingAmount.toLocaleString()}</span>
+                    </div>
+                </div>
+                
+                <div style="font-size:0.9rem; color:#444;">
+                    ${paymentsHtml}
+                </div>
+            `;
+
+            document.getElementById('sdContent').innerHTML = html;
+            openModal('detailsModal');
+        }
+
+        async function printHistory(id) {
+            const sale = await getItem('sales', id);
+            if(sale) printInvoice(sale);
+        }
+
+        async function printInvoice(sale) {
+            const cust = await getItem('customers', sale.customerId);
+            if(!cust) return;
+            
+            const isGst = sale.isGstBill !== false; 
+            const titleText = isGst ? 'TAX INVOICE' : 'ESTIMATE';
+            const cgstAmt = (sale.gst / 2).toFixed(2);
+            const sgstAmt = (sale.gst / 2).toFixed(2);
+
+            let subTotalDisplay = sale.subTotal;
+            if (isGst) {
+                subTotalDisplay = sale.subTotal + sale.gst;
+            }
+            if (sale.discount > 0) {
+                subTotalDisplay -= sale.discount;
+            }
+
+            let totalPcs = 0;
+            let totalGrossWt = 0;
+            let totalNetWt = 0;
+            let totalGoldValue = 0;
+            let totalMakingAmt = 0;
+            let totalBaseAmt = 0;
+
+            let html = `
+            <div class="print-page front-page print-border-maroon">
+                <div class="inv-header-grid">
+                    <div class="inv-address-box text-maroon">
+                        प्लॉट नं.डी ५६, गोखले स्कुल समोर,<br>
+                        सेक्टर १२, खारघर, नवी मुंबई ४१०२१०.
+                    </div>
+                    <div class="inv-logo-box">
+                        <div class="inv-logo-text">भारती</div>
+                        <div class="inv-logo-sub">ज्वेलर्स</div>
+                    </div>
+                </div>
+                
+                <div style="display:grid; grid-template-columns: 1fr 1.5fr 1fr; margin-bottom:10px;">
+                    <div style="border:1px solid #6c1122; border-left:none; padding:5px; font-size:12px; font-weight:bold;">
+                        <div style="border-bottom:1px solid #6c1122; padding-bottom:3px; margin-bottom:3px;">
+                            Invoice No. <span style="color:#D32F2F; margin-left:10px;">${sale.invoiceNo || formatInv(sale).replace('INV-', '')}</span>
+                        </div>
+                        <div>Date & Time &nbsp; ${new Date(sale.date).toLocaleString('en-IN', {day:'2-digit', month:'2-digit', year:'numeric'})}</div>
+                    </div>
+                    <div style="text-align:center; padding:10px 0; font-size:14px; font-weight:bold; color:#6c1122;">
+                        ${titleText}<br>GOLD SALES BILL
+                    </div>
+                    <div style="font-size:10px; font-weight:bold; text-align:right; padding-top:5px;">
+                        GSTN No. : 27BGYPJ5125N1ZM<br>
+                        GST Type : SGST + CGST
+                    </div>
+                </div>
+
+                <div style="border-top:1px solid #6c1122;">
+                    <div class="inv-cust-grid">
+                        <div>Name</div> <div>:</div> <div>${cust.name}</div>
+                        <div>Address</div> <div>:</div> <div>${cust.city || ''}</div>
+                        <div>Mobile No.</div> <div>:</div> <div>${cust.mobile}</div>
+                        <div style="margin-top:10px;">City & Pin No.</div> <div style="margin-top:10px;">:</div> <div style="margin-top:10px;">Kharghar - 410210</div>
+                        <div>Pan No.</div> <div>:</div> <div></div>
+                        <div>GSTN No.</div> <div>:</div> <div>NA</div>
+                        <div>State & Code</div> <div>:</div> <div>27 - Maharashtra</div>
+                    </div>
+                </div>
+
+                <div class="inv-items-container">
+                    <table class="inv-main-table">
+                        <thead class="bg-maroon">
+                            <tr>
+                                <th>HSN<br>Code</th>
+                                <th>Particular</th>
+                                <th>HUID</th>
+                                <th>Purity</th>
+                                <th>Pcs</th>
+                                <th>Gross<br>Wt (g)</th>
+                                <th>Net<br>Wt (g)</th>
+                                <th>Rate<br>Per Gm</th>
+                                <th>Gold / Metal<br>Value</th>
+                                <th>Making<br>(% / Amt)</th>
+                                <th style="border-right:none;">Total<br>Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody>`;
+            
+            sale.items.forEach(i => {
+                if(i.isOldGold) return; 
+
+                let pcs = parseInt(i.sellQty) || 1;
+                let gWt = parseFloat(i.grossWt !== undefined ? i.grossWt : i.weight) || 0;
+                let nWt = parseFloat(i.netWt !== undefined ? i.netWt : i.weight) || 0;
+                let rate = parseFloat(i.rate) || 0;
+                let goldVal = i.goldValue ? Math.round(i.goldValue) : Math.round(nWt * rate);
+                let mkAmt = Math.round(parseFloat(i.makingAmount) || 0);
+                let amtDisplay = Math.round(parseFloat(i.baseAmount) || (goldVal + mkAmt));
+
+                totalPcs += pcs;
+                totalGrossWt += gWt;
+                totalNetWt += nWt;
+                totalGoldValue += goldVal;
+                totalMakingAmt += mkAmt;
+                totalBaseAmt += amtDisplay;
+
+                let mkDisplay = '-';
+                if (mkAmt > 0) {
+                    if (i.makingType === 'pct' && i.makingRate) {
+                        mkDisplay = `${i.makingRate}%<br><span style="font-size:9px;">(₹${mkAmt.toLocaleString()})</span>`;
+                    } else if (i.makingType === 'gm' && i.makingRate) {
+                        mkDisplay = `₹${i.makingRate}/g<br><span style="font-size:9px;">(₹${mkAmt.toLocaleString()})</span>`;
+                    } else {
+                        mkDisplay = `₹${mkAmt.toLocaleString()}`;
+                    }
+                }
+                
+                let hsnCode = i.hsn || '7113'; 
+
+                html += `
+                            <tr style="border-bottom: 1px dashed #ddd;">
+                                <td>${hsnCode}</td>
+                                <td style="text-align:left;"><b>${i.category}</b>${i.barcode && i.barcode !== 'CUSTOM' ? `<br><span style="font-size:8.5px; color:#555;">[${i.barcode}]</span>` : ''}</td>
+                                <td>${i.huid || '-'}</td>
+                                <td>${i.purity}</td>
+                                <td>${pcs}</td>
+                                <td>${gWt.toFixed(3)}</td>
+                                <td>${nWt.toFixed(3)}</td>
+                                <td>₹${rate.toLocaleString()}</td>
+                                <td>₹${goldVal.toLocaleString()}</td>
+                                <td>${mkDisplay}</td>
+                                <td style="border-right:none; font-weight:800;">₹${amtDisplay.toLocaleString()}</td>
+                            </tr>`;
+            });
+
+            html += `
+                            <tr style="border-top: 1.5px solid #6c1122; background: #fdf2f4; font-weight: 800; color: #6c1122;">
+                                <td colspan="4" style="text-align:right; padding-right:8px;">TOTAL :</td>
+                                <td>${totalPcs}</td>
+                                <td>${totalGrossWt.toFixed(3)}</td>
+                                <td>${totalNetWt.toFixed(3)}</td>
+                                <td>-</td>
+                                <td>₹${totalGoldValue.toLocaleString()}</td>
+                                <td>₹${totalMakingAmt.toLocaleString()}</td>
+                                <td style="border-right:none;">₹${totalBaseAmt.toLocaleString()}</td>
+                            </tr>`;
+
+            let payModes = "Cash";
+            const payListForPrint = (sale.payments && sale.payments.length > 0) ? sale.payments : (sale.orderPayments || []);
+            if (payListForPrint.length > 0) {
+                const modes = [...new Set(payListForPrint.map(p => p.mode))];
+                payModes = modes.join(', ');
+            }
+
+            html += `
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="inv-footer-grid">
+                    <div class="inv-footer-left">
+                        <div style="padding:5px;">
+                            <div style="border-bottom:1px solid #6c1122; padding-bottom:5px;">
+                                <strong>Invoice Value (In Words) :</strong><br>
+                                <span style="font-weight:normal; margin-left:10px;">Rupees ${numberToWords(sale.grandTotal)}</span>
+                            </div>
+                            <div style="border-bottom:1px solid #6c1122; padding:5px 0;">
+                                <strong>Narration :</strong>
+                            </div>
+                            <div style="padding:30px 0 5px 0;">
+                                <strong>Reference Person :</strong>
+                            </div>
+                        </div>
+                        <div style="border-top:1px solid #6c1122; display:flex;">
+                            <div style="padding:5px; border-right:1px solid #6c1122; flex:1;">
+                                <strong>URD Details:</strong>
+                            </div>
+                            <table class="inv-urd-table" style="flex:3; border:none; margin:0;">
+                                <tr style="background:#eee;">
+                                    <th style="border-top:none; border-bottom:none;">Doc No.</th>
+                                    <th style="border-top:none; border-bottom:none;">Old Gold Wt.</th>
+                                    <th style="border-top:none; border-bottom:none; border-right:none;">URD Amount</th>
+                                </tr>
+                                <tr>
+                                    <td style="border-bottom:none;"></td>
+                                    <td style="border-bottom:none;">${sale.totalExchWt ? sale.totalExchWt.toFixed(3) + ' g' : '-'}</td>
+                                    <td style="border-bottom:none; border-right:none;">${sale.oldGoldDeduction > 0 ? '₹' + sale.oldGoldDeduction.toLocaleString() : '-'}</td>
+                                </tr>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="inv-footer-right">
+                        <div class="inv-summary-row"><span>Total Gold / Metal Value</span> <span>₹${totalGoldValue.toLocaleString()}</span></div>
+                        <div class="inv-summary-row"><span>Total Making Charges</span> <span>₹${totalMakingAmt.toLocaleString()}</span></div>
+                        <div class="inv-summary-row" style="font-weight:800; border-top:1px dashed #6c1122;"><span>Gross Amount (Taxable)</span> <span>₹${sale.subTotal.toLocaleString()}</span></div>
+                        <div class="inv-summary-row"><span>Less Discount</span> <span>${sale.discount > 0 ? '-₹' + sale.discount.toLocaleString() : '-'}</span></div>
+                        <div class="inv-summary-row"><span>Add CGST (1.5%)</span> <span>${isGst && sale.gst > 0 ? '₹' + cgstAmt : '-'}</span></div>
+                        <div class="inv-summary-row"><span>Add SGST (1.5%)</span> <span>${isGst && sale.gst > 0 ? '₹' + sgstAmt : '-'}</span></div>
+                        <div class="inv-summary-row bold"><span>Sub Total (Inc. GST)</span> <span>₹${Math.round(subTotalDisplay).toLocaleString()}</span></div>
+                        ${sale.oldGoldDeduction > 0 ? `<div class="inv-summary-row" style="color:#6c1122;"><span>Less Old Gold (URD)</span> <span>-₹${sale.oldGoldDeduction.toLocaleString()}</span></div>` : ''}
+                        ${sale.bcWalletDeduction > 0 ? `<div class="inv-summary-row" style="color:#6c1122;"><span>Less BC Scheme Wallet</span> <span>-₹${sale.bcWalletDeduction.toLocaleString()}</span></div>` : ''}
+                        <div class="inv-summary-row bold" style="border-bottom:none; font-size:12px; background:#fdf2f4; color:#6c1122;"><span>Net Payable (Grand Total)</span> <span>₹${sale.grandTotal.toLocaleString()}</span></div>
+                        <div class="inv-summary-row" style="border-top:1px solid #6c1122; padding-top:4px; margin-top:2px;"><span>Paid Amount</span> <span>₹${sale.paidAmount.toLocaleString()}</span></div>
+                        <div class="inv-summary-row"><span>Pay Mode</span> <span style="font-size: 9px; text-align: right; max-width: 60%;">${payModes}</span></div>
+                        <div class="inv-summary-row bold" style="color: ${sale.pendingAmount > 0 ? '#c62828' : '#333'}; border-bottom:none;"><span>Balance Due</span> <span>₹${sale.pendingAmount.toLocaleString()}</span></div>
+                    </div>
+                </div>
+
+                <div style="border-top:1px solid #6c1122; text-align:right; padding:20px 10px 5px 10px; font-weight:bold; font-size:12px; color:#6c1122;">
+                    For Bharti Jewellers
+                </div>
+            </div>
+
+            <div class="print-page page-break tc-container">
+                <div class="tc-sidebar">
+                    BHARTI JEWELLERS
+                </div>
+                <div class="tc-content">
+                    <div class="tc-title">TERMS AND CONDITIONS</div>
+                    <ul class="tc-list">
+                        <li>Jewellery once sold can be exchanged to full value only if returned by the customer in same condition in which it was sold, within seven (7) days from date of invoice/sale. No cash refund is admissible.</li>
+                        <li>Only the jewellery purchased from Bharti Jewellery is applicable for buyback/refund. 5% of current gold value will be deducted while granting the refund. (Stone and wax weight will be deducted).</li>
+                        <li>Hallmark jewellery will be eligible for weight to weight exchange, only making charges and GST will have to be paid. (Stone and wax weight will be deducted)</li>
+                        <li>Payment of amount greater than Rs 10,000 to customers will be done only through Cheque/RTGS/IMPS/NEFT</li>
+                        <li>We are not responsible for any loss due to mishandle of ornaments which may cause breakage, chipping of enamel and falling of stones.</li>
+                        <li>The original Sales bill has to be submitted at the time of above sales return / exchange.</li>
+                        <li>If the payment is made by Cheque/IMPS/RTGS/NEFT, delivery of items purchased will be made only after realization of the amount to company.</li>
+                        <li>The daily rates of sale, exchange and purchase (buyback) displayed in showroom will be applicable for all transactions.</li>
+                        <li>Only the diamond and platinum jewellery purchased from Bharti Jewellers is applicable for buyback/refund. 25% of the total invoice value and G.S.T. will be deducted while granting the refund.</li>
+                        <li>While exchanging diamond jewellery 10% of the total invoice value and G.S.T. will be deducted.</li>
+                        <li>While exchanging platinum jewellery 10% of the total invoice value and G.S.T. will be deducted.</li>
+                        <li>In case of any dispute, only the courts in Mumbai will have jurisdiction.</li>
+                        <li>We reserve the right to modify these terms and condition from to time.</li>
+                    </ul>
+                </div>
+            </div>
+            `;
+
+            document.getElementById('invoice-area').innerHTML = html;
+            
+            setTimeout(() => {
+                triggerPrint();
+            }, 300);
+        }
+
+        function waInvoice(idOrInv, mobile, name, total, due) {
+            let invText = idOrInv.startsWith('INV') || !isNaN(idOrInv) ? idOrInv : formatInv(idOrInv);
+            let msg = `Hello ${name},\n\nThank you for shopping at Bharti Jewellers! 🙏\n\nYour Invoice Details:\nInvoice No: ${invText}\nTotal Amount: ₹${total.toLocaleString()}\n`;
+            if(due > 0) msg += `Pending Due: ₹${due.toLocaleString()}\n`;
+            msg += `\nWe hope to see you again soon.\n\nRegards,\nBharti Jewellers`;
+
+            let phone = mobile.toString().replace(/\D/g, ''); 
+            if(phone.length === 10) phone = '+91' + phone;
+            else if(phone.length === 12 && phone.startsWith('91')) phone = '+' + phone;
+            else if(!phone.startsWith('+')) phone = '+' + phone;
+            
+            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+        }
+    </script>
+</body>
+</html>

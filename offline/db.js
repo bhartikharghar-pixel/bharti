@@ -1,0 +1,376 @@
+/**
+ * Bharti Jewellers - OFFLINE Database Engine
+ * Internet / Firebase ki zaroorat nahi. Saara data isi computer ke browser (IndexedDB) me rehta hai.
+ * Baaki pages wahi functions use karte hain (addItem, getAllItems, getItem, updateItem, deleteItem, getSetting).
+ */
+const OFFLINE_MODE = true;
+
+let _idbPromise = null;
+function _idb() {
+    if (_idbPromise) return _idbPromise;
+    _idbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open('BhartiJewellersOffline', 1);
+        req.onupgradeneeded = () => {
+            const d = req.result;
+            if (!d.objectStoreNames.contains('docs')) {
+                const st = d.createObjectStore('docs', { keyPath: 'k' });
+                st.createIndex('c', 'c', { unique: false });
+            }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+    return _idbPromise;
+}
+function _idbReq(mode, fn) {
+    return _idb().then(d => new Promise((resolve, reject) => {
+        const tx = d.transaction('docs', mode);
+        const st = tx.objectStore('docs');
+        let out;
+        const r = fn(st);
+        if (r) r.onsuccess = () => { out = r.result; };
+        tx.oncomplete = () => resolve(out);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+    }));
+}
+const _clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+function _isObj(v) { return v && typeof v === 'object' && !Array.isArray(v); }
+
+function _docRef(coll, id) {
+    const k = coll + '|' + String(id);
+    return {
+        id: String(id),
+        async get() {
+            const rec = await _idbReq('readonly', st => st.get(k));
+            return { exists: !!rec, id: String(id), data: () => (rec ? _clone(rec.data) : undefined) };
+        },
+        async set(data, opts) {
+            let val = _clone(data);
+            if (opts && opts.merge) {
+                const rec = await _idbReq('readonly', st => st.get(k));
+                if (rec && _isObj(rec.data)) val = Object.assign({}, rec.data, val);
+            }
+            await _idbReq('readwrite', st => st.put({ k, c: coll, id: String(id), data: val }));
+        },
+        async update(data) { return this.set(data, { merge: true }); },
+        async delete() { await _idbReq('readwrite', st => st.delete(k)); }
+    };
+}
+function _query(coll, filters) {
+    return {
+        where(field, op, val) { return _query(coll, filters.concat([[field, op, val]])); },
+        orderBy() { return this; },
+        limit() { return this; },
+        doc(id) { return _docRef(coll, id); },
+        async add(data) { const id = String(Date.now()); await _docRef(coll, id).set(data); return { id }; },
+        onSnapshot() { return () => {}; },
+        async get() {
+            const recs = (await _idbReq('readonly', st => st.index('c').getAll(coll))) || [];
+            let rows = recs.filter(r => filters.every(([f, op, v]) => {
+                const x = r.data ? r.data[f] : undefined;
+                if (op === '==') return String(x) === String(v);
+                if (op === '!=') return String(x) !== String(v);
+                if (op === 'in') return (v || []).map(String).includes(String(x));
+                if (op === 'array-contains') return Array.isArray(x) && x.includes(v);
+                if (op === '>') return x > v; if (op === '>=') return x >= v;
+                if (op === '<') return x < v; if (op === '<=') return x <= v;
+                return true;
+            }));
+            const docs = rows.map(r => ({ id: r.id, exists: true, data: () => _clone(r.data) }));
+            return { docs, empty: docs.length === 0, size: docs.length, forEach: f => docs.forEach(f) };
+        }
+    };
+}
+const db = {
+    collection: (name) => _query(name, []),
+    enablePersistence: async () => {},
+    batch() {
+        const ops = [];
+        return {
+            set(ref, data, opts) { ops.push(() => ref.set(data, opts)); },
+            update(ref, data) { ops.push(() => ref.update(data)); },
+            delete(ref) { ops.push(() => ref.delete()); },
+            async commit() { for (const op of ops) await op(); }
+        };
+    }
+};
+const dbPromise = Promise.resolve(db);
+
+// ─── LOGIN (Settings me username/password lagaya ho tabhi) ───
+function _bjLogin() { try { return JSON.parse(localStorage.getItem('bj_login') || 'null'); } catch (e) { return null; } }
+function _bjUnlocked() { try { return sessionStorage.getItem('bj_unlocked') === '1'; } catch (e) { return false; } }
+async function bjHash(text) {
+    try {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) { // purane browser ke liye
+        let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0; return 'x' + (h >>> 0).toString(16);
+    }
+}
+const _bjPage = (window.location.pathname.split('/').pop() || 'index.html');
+if (_bjPage !== 'login.html' && _bjLogin() && !_bjUnlocked()) window.location.replace('login.html');
+if (_bjPage === 'login.html' && (!_bjLogin() || _bjUnlocked())) window.location.replace('index.html');
+
+var firebase = {
+    apps: [1],
+    initializeApp() {},
+    firestore: () => db,
+    auth: () => ({
+        currentUser: { email: 'offline@local', uid: 'offline' },
+        onAuthStateChanged(cb) { setTimeout(() => cb((!_bjLogin() || _bjUnlocked()) ? { email: 'offline@local', uid: 'offline' } : null), 0); return () => {}; },
+        async signInWithEmailAndPassword(user, pass) {
+            const L = _bjLogin();
+            if (!L) { sessionStorage.setItem('bj_unlocked', '1'); return { user: { email: user } }; }
+            const h = await bjHash(String(user || '').trim().toLowerCase() + ':' + String(pass || ''));
+            if (h !== L.hash) throw new Error('Galat username ya password');
+            sessionStorage.setItem('bj_unlocked', '1');
+            return { user: { email: user } };
+        },
+        async signOut() { try { sessionStorage.removeItem('bj_unlocked'); } catch (e) {} }
+    })
+};
+
+// ─── DUKAAN KI JAANKARI (Settings se) - naam, logo, address, GST sab pages aur bill par ───
+function bjShop() { try { return JSON.parse(localStorage.getItem('bj_shop_profile') || 'null'); } catch (e) { return null; } }
+(function () {
+    const P = bjShop();
+    if (!P || !P.name) return;
+    const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const addrHtml = esc(P.address || '').replace(/\n/g, '<br>') + (P.phone ? `<br>Mob: ${esc(P.phone)}` : '');
+    const bl = Array.isArray(P.blessings) ? P.blessings : null;
+    const textMap = [
+        ['BHARTI JEWELLERS', String(P.name).toUpperCase()],
+        ['Bharti Jewellers', P.name], ['Bharti Jewellery', P.name],
+        ['27BGYPJ5125N1ZM', P.gst || 'NA'],
+        ['Kharghar - 410210', ''],
+        ['27 - Maharashtra', P.state || '27 - Maharashtra']
+    ];
+    if (bl) {
+        textMap.push(['॥ श्री आंकड़िया श्याम प्रसन्न: ॥', bl[0] ? `॥ ${bl[0]} ॥` : '']);
+        textMap.push(['॥ श्री महालक्ष्मी जी प्रसन्न: ॥', bl[0] ? `॥ ${bl[0]} ॥` : '']);
+        textMap.push(['॥ श्री गणेशाय प्रसन्न: ॥', bl[1] ? `॥ ${bl[1]} ॥` : '']);
+        textMap.push(['श्री आंकड़िया श्याम प्रसन्न:', bl[0] || '']);
+        textMap.push(['श्री राडाजी बावजी प्रसन्न:', bl[1] || '']);
+    }
+    function fixText(node) {
+        let t = node.nodeValue, c = t;
+        if (!t || t.length < 4) return;
+        textMap.forEach(([a, b]) => { if (c.includes(a)) c = c.split(a).join(b); });
+        if (c !== t) node.nodeValue = c;
+    }
+    function apply(root) {
+        if (!root) return;
+        if (root.nodeType === 3) { fixText(root); return; }
+        if (root.nodeType !== 1) return;
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let n; while ((n = w.nextNode())) fixText(n);
+        root.querySelectorAll && root.querySelectorAll('.inv-address-box').forEach(el => { if (el.dataset.bj !== '1') { el.innerHTML = addrHtml; el.dataset.bj = '1'; } });
+        root.querySelectorAll && root.querySelectorAll('.inv-logo-box').forEach(el => {
+            if (el.dataset.bj === '1') return;
+            el.dataset.bj = '1';
+            el.innerHTML = P.logo
+                ? `<img src="${P.logo}" alt="logo" style="max-height:70px; max-width:100%; object-fit:contain;">`
+                : `<div class="inv-logo-text">${esc(P.nameLocal || P.name)}</div>`;
+        });
+    }
+    if (document.title) textMap.forEach(([a, b]) => { document.title = document.title.split(a).join(b); });
+    const start = () => {
+        apply(document.body);
+        new MutationObserver(ms => ms.forEach(m => {
+            if (m.type === 'characterData') fixText(m.target);
+            m.addedNodes && m.addedNodes.forEach(apply);
+        })).observe(document.body, { childList: true, subtree: true, characterData: true });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+    window.addEventListener('beforeprint', () => apply(document.body));
+    // WhatsApp sandesh me bhi dukaan ka naam
+    const fixWa = url => {
+        try {
+            if (!/wa\.me|whatsapp/.test(String(url))) return url;
+            const u = new URL(url); const t = u.searchParams.get('text');
+            if (t) { let c = t; textMap.forEach(([x, y]) => { c = c.split(x).join(y); }); u.searchParams.set('text', c); return u.toString(); }
+        } catch (e) {}
+        return url;
+    };
+    const _open = window.open;
+    window.open = function (url, ...rest) { return _open.call(window, fixWa(url), ...rest); };
+    document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href*="wa.me"]'); if (a) a.href = fixWa(a.href); }, true);
+})();
+
+// --- API Helper Functions ---
+
+// ─── DAY-LOCK GUARD ────────────────────────────────────────────────────────
+// Quick page par Day-End Cash Milan se din lock hone ke baad, kisi bhi page se
+// us din ki nayi entry aaye to chetavani: OK = entry agle khule din ki date par, Cancel = entry nahi.
+const DAYLOCK_SKIP = ['settings', 'merchants', 'customers', 'inventory', 'employees', 'karigars', 'daybook_closures', 'leaves'];
+let _lockCache = { at: 0, days: [] };
+let _lockDecision = {}; // { 'YYYY-MM-DD': { ok: bool, at: ms } } - ek save me kai entry ho to baar-baar na poochhe
+
+function _localDay(v) {
+    if (!v) return '';
+    const s = String(v);
+    if (s.includes('T')) {
+        const d = new Date(s);
+        if (!isNaN(d.getTime())) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    return s.split('T')[0].split(' ')[0];
+}
+function _addDay(day, n) {
+    const [y, m, d] = day.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + n);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+async function _getLockedDays() {
+    if (Date.now() - _lockCache.at < 20000) return _lockCache.days;
+    try {
+        const doc = await db.collection('settings').doc('cash_milan_history').get();
+        const h = doc.exists ? (doc.data().value || {}) : {};
+        _lockCache = { at: Date.now(), days: Object.keys(h).filter(k => h[k] && h[k].isLocked === true).sort() };
+    } catch (e) {
+        console.warn('[DB] lock list read failed', e);
+    }
+    return _lockCache.days;
+}
+async function _applyDayLockGuard(storeName, data) {
+    if (DAYLOCK_SKIP.includes(storeName)) return;
+    if (data.isCashMilanAdj) return; // Cash Milan ki apni adjust entry - usi din ki rehni chahiye
+    const field = data.date ? 'date' : (data.orderDate ? 'orderDate' : null);
+    if (!field) return;
+    const day = _localDay(data[field]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    const locked = await _getLockedDays();
+    if (locked.length === 0) return;
+    const lastLocked = locked[locked.length - 1];
+    // cashflow: aakhri locked din tak ki koi bhi date. Baaki records: sirf locked din (purani girvi jaise purane record nahi chhede)
+    const hit = storeName === 'cashflow' ? day <= lastLocked : locked.includes(day);
+    if (!hit) return;
+
+    let target = _addDay(lastLocked > day ? lastLocked : day, 1);
+    while (locked.includes(target)) target = _addDay(target, 1);
+
+    const prev = _lockDecision[day];
+    let ok;
+    if (prev && Date.now() - prev.at < 120000) {
+        ok = prev.ok;
+    } else {
+        const [y, m, d] = day.split('-'); const [ty, tm, td] = target.split('-');
+        const [ly, lm, ld] = lastLocked.split('-');
+        const why = locked.includes(day)
+            ? `🔒 ${d}/${m}/${y} ka din LOCK ho chuka hai (Day-End Cash Milan ho gaya).`
+            : `🔒 ${d}/${m}/${y} ke baad ${ld}/${lm}/${ly} tak ka hisab LOCK ho chuka hai. Purani date par paise ki entry se locked hisab bigad jayega.`;
+        ok = window.confirm(`${why}\n\nYe entry ${td}/${tm}/${ty} (agle din) ki date par darj hogi.\n\nOK = haan, agle din ki date par entry karo\nCancel = entry mat karo`);
+        _lockDecision[day] = { ok, at: Date.now() };
+    }
+    if (!ok) {
+        throw new Error(`Entry cancel ki gayi: ${day} lock hai.`);
+    }
+    const newVal = String(data[field]).includes('T') ? new Date(target + 'T00:05:00').toISOString() : target;
+    data[field] = newVal;
+    if (Array.isArray(data.payments)) {
+        data.payments.forEach(p => { if (p && p.date && _localDay(p.date) === day) p.date = newVal; });
+    }
+}
+
+// Naya customer: mobile pehle se kisi customer ka ho to rokna (purane customers ko nahi chhedte)
+function _normMobile(v) { return String(v || '').replace(/\D/g, '').slice(-10); }
+async function _checkDuplicateCustomerMobile(data) {
+    const mob = _normMobile(data.mobile);
+    if (!mob || /^0+$/.test(mob)) return; // khaali / 0000000000 (walk-in) par check nahi
+    const snap = await db.collection('customers').get();
+    const same = snap.docs.map(d => d.data()).filter(c => _normMobile(c.mobile) === mob);
+    if (same.length === 0) return;
+    const names = same.slice(0, 5).map(c => c.name || 'Customer').join(', ') + (same.length > 5 ? ` aur ${same.length - 5} aur` : '');
+    alert(`⚠️ Mobile ${data.mobile} pehle se in customer ka hai: ${names}\n\nIs number se naya customer nahi banega.\n• Agar ye wahi customer hai, to naya mat banaiye - search karke purana customer chuniye.\n• Alag insaan hai, to uska doosra mobile number daaliye.`);
+    throw new Error('Duplicate mobile: ' + data.mobile);
+}
+
+async function addItem(storeName, data) {
+    if (!data) throw new Error("No data provided to addItem");
+    if (storeName === 'customers' && (data.id === undefined || data.id === null || data.id === '')) {
+        await _checkDuplicateCustomerMobile(data);
+    }
+    await _applyDayLockGuard(storeName, data);
+    
+    // Safely check if data.id exists before calling toString()
+    const id = (data.id !== undefined && data.id !== null && data.id !== "") 
+        ? data.id.toString() 
+        : Date.now().toString();
+        
+    data.id = id;
+    await db.collection(storeName).doc(id).set(data);
+    return id;
+}
+
+async function getAllItems(storeName) {
+    const snapshot = await db.collection(storeName).get();
+    return snapshot.docs.map(doc => doc.data());
+}
+
+async function getItem(storeName, id) {
+    if (id === undefined || id === null) return null;
+    
+    const doc = await db.collection(storeName).doc(id.toString()).get();
+    return doc.exists ? doc.data() : null;
+}
+
+// 🚀 FIXED: Now supports both 2 arguments (storeName, data) AND 3 arguments (storeName, id, data)
+async function updateItem(storeName, param1, param2) {
+    let id;
+    let data;
+
+    if (param2 !== undefined) {
+        // Called from employees.html: updateItem('employees', id, data)
+        id = param1;
+        data = param2;
+    } else {
+        // Called from other legacy pages: updateItem('storeName', data)
+        data = param1;
+        id = data.id || data.key;
+    }
+
+    if (id === undefined || id === null) {
+        throw new Error("Cannot update: Document ID is missing.");
+    }
+
+    await db.collection(storeName).doc(id.toString()).set(data, { merge: true });
+    return true;
+}
+
+async function deleteItem(storeName, id) {
+    if (id === undefined || id === null) throw new Error("Cannot delete: Document ID is missing.");
+    
+    await db.collection(storeName).doc(id.toString()).delete();
+    return true;
+}
+
+async function getSetting(key) {
+    if (key === undefined || key === null) return null;
+    
+    const doc = await db.collection('settings').doc(key.toString()).get();
+    return doc.exists ? doc.data().value : null;
+}
+
+async function generateBarcode(prefix) {
+    const items = await getAllItems('inventory');
+    const catItems = items.filter(i => i.barcode && i.barcode.startsWith(prefix));
+    let maxNum = 0;
+    
+    catItems.forEach(item => {
+        const suffix = item.barcode.substring(prefix.length);
+        const match = suffix.match(/^\d+/);
+        if (match) {
+            const numPart = parseInt(match[0], 10);
+            if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
+        }
+    });
+    
+    return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+// Backup se aayi dukaan ki jaankari (settings) is browser me bhi lagao - agli baar page khulne par dikhegi
+setTimeout(() => {
+    getSetting('shop_profile').then(v => {
+        if (v && v.name && JSON.stringify(v) !== localStorage.getItem('bj_shop_profile')) localStorage.setItem('bj_shop_profile', JSON.stringify(v));
+    }).catch(() => {});
+}, 800);
