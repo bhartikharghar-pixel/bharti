@@ -3362,38 +3362,92 @@
             const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
 
-            let html = `<div class="receipt-card" style="border: 2px dashed #000; padding: 20px; max-width: 400px; margin: 0 auto; font-family:monospace;">
-                <div style="text-align:center; border-bottom:2px solid #000; margin-bottom:15px; padding-bottom:10px;">
-                    <h2 style="margin:0;">BHARTI JEWELLERS</h2>
-                    <h3 style="margin:5px 0 0 0;">${isFinal ? 'TAX INVOICE' : 'ESTIMATE'} (ORDER)</h3>
-                    <div style="font-size:15px; margin-top:6px; font-weight:bold;">Invoice No: ${invoiceNo}</div>
-                </div>
-                <b>Customer:</b> ${o.custName}<br><b>Date:</b> ${new Date().toLocaleDateString()}<br>`;
+            const M = '#6c1122';
+            const esc = escHtmlV;
+            const f3 = v => (parseFloat(v) || 0).toFixed(3);
+            const rs = v => '₹' + Math.round(parseFloat(v) || 0).toLocaleString('en-IN');
+            const cust = allCustomers.find(c => String(c.id) === String(o.customerId)) || {};
+            const dt = d => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-';
+            const th = `style="border:1px solid ${M}; padding:5px 3px; background:${M}; color:#fff; font-size:10.5px;"`;
+            const td = `style="border:1px solid ${M}; padding:5px 4px; font-size:11px; text-align:center;"`;
+            const tdl = `style="border:1px solid ${M}; padding:5px 4px; font-size:11px; text-align:left;"`;
+            const row = (l, v, extra = '') => `<div style="display:flex; justify-content:space-between; padding:3px 8px; font-size:12px; ${extra}"><span>${l}</span><span>${v}</span></div>`;
 
-            html += `<table style="width:100%; margin-top:15px; text-align:left;">
-                <tr style="border-bottom:1px dashed #000;"><th>Item</th><th>Wt</th><th>Amt</th></tr>`;
+            let html = `<div style="max-width:720px; margin:0 auto; border:2px solid ${M}; padding:14px; font-family:Arial, sans-serif; color:#000;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid ${M}; padding-bottom:8px;">
+                    <div style="font-size:12px; font-weight:bold; color:${M}; padding-top:6px;">प्लॉट नं.डी ५६, गोखले स्कुल समोर,<br>सेक्टर १२, खारघर, नवी मुंबई ४१०२१०.</div>
+                    <div style="text-align:right; color:${M};"><div style="font-size:32px; font-weight:900; line-height:1;">भारती</div><div style="font-size:16px; font-weight:bold; letter-spacing:2px;">ज्वेलर्स</div></div>
+                </div>
+                <div style="text-align:center; margin:8px 0; color:${M}; font-weight:800; font-size:15px; letter-spacing:1px;">${isFinal ? 'ORDER RECEIPT (READY)' : 'ORDER BOOKING RECEIPT'}</div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; font-size:12px; border:1px solid ${M}; padding:8px; margin-bottom:10px;">
+                    <div><b>Order No:</b> <span style="color:#d32f2f; font-weight:bold;">${invoiceNo}</span></div>
+                    <div style="text-align:right;"><b>Order Date:</b> ${dt(o.orderDate)}</div>
+                    <div><b>Name:</b> ${esc(o.custName || cust.name || '')}</div>
+                    <div style="text-align:right;"><b>Delivery Date:</b> <span style="font-weight:bold;">${dt(o.dueDate)}</span></div>
+                    <div><b>Mobile:</b> ${esc(cust.mobile || '')}</div>
+                    <div style="text-align:right;"><b>Print:</b> ${dt(new Date())}</div>
+                </div>
+                <table style="width:100%; border-collapse:collapse;">
+                    <tr><th ${th}>#</th><th ${th}>Item</th><th ${th}>Purity</th><th ${th}>Size</th><th ${th}>Gross (g)</th><th ${th}>Stone (g)</th><th ${th}>Net (g)</th><th ${th}>Rate/g</th><th ${th}>Making</th><th ${th}>Amount</th></tr>`;
 
             let items = o.orderItems || [];
-            items.forEach(i => {
+            let tNet = 0, notes = [];
+            items.forEach((i, k) => {
                 let w = isFinal ? (i.finalNet || i.netWt) : i.netWt;
+                let g = isFinal ? (i.finalGross || i.grossWt) : i.grossWt;
+                let st = isFinal ? (i.finalStone != null ? i.finalStone : i.stoneWt) : i.stoneWt;
                 let mk = isFinal ? (i.finalMaking !== undefined ? i.finalMaking : (i.makingTotal || 0)) : i.makingTotal;
                 let b = isFinal ? (w * i.rate + mk) : i.baseTotal;
-                let bcStr = i.barcode ? ` [${i.barcode}]` : '';
-                html += `<tr><td>${i.category}${bcStr}<br><small>(${i.purity})</small></td><td>${w}g</td><td>₹${Math.round(b)}</td></tr>`;
+                tNet += parseFloat(w) || 0;
+                let bcStr = i.barcode ? `<br><small>${esc(i.barcode)}</small>` : '';
+                if (i.stoneOwner === 'customer' && i.stoneWt > 0) notes.push(`${esc(i.category)}: Customer ka stone liya — ${f3(i.stoneWt)} g${i.custStonePcs ? ', ' + i.custStonePcs + ' pcs' : ''}${i.custStoneDesc ? ' (' + esc(i.custStoneDesc) + ')' : ''}`);
+                if (i.stoneAmt) notes.push(`${esc(i.category)}: Stone ka daam ${rs(i.stoneAmt)} (Other Charges me)`);
+                html += `<tr><td ${td}>${k + 1}</td><td ${tdl}><b>${esc(i.category)}</b><br><small>${esc(i.description || '')}</small>${bcStr}</td><td ${td}>${esc(i.purity || '')}</td><td ${td}>${esc(i.size || '-')}</td><td ${td}>${f3(g)}</td><td ${td}>${f3(st)}</td><td ${td}><b>${f3(w)}</b></td><td ${td}>${rs(i.rate)}</td><td ${td}>${rs(mk)}</td><td ${td}><b>${rs(b)}</b></td></tr>`;
             });
-            html += `</table><hr>`;
+            html += `</table>`;
+            if (notes.length) html += `<div style="font-size:11px; margin-top:6px; padding:6px 8px; border:1px dashed ${M};">${notes.join('<br>')}</div>`;
 
-            if(o.otherCharge > 0) html += `<div style="display:flex; justify-content:space-between;"><span>Other Charges:</span><span>+₹${o.otherCharge}</span></div>`;
-            if(o.discount > 0) html += `<div style="display:flex; justify-content:space-between;"><span>Discount:</span><span>-₹${o.discount}</span></div>`;
-            if(o.gstAmount > 0) html += `<div style="display:flex; justify-content:space-between;"><span>GST (3%):</span><span>+₹${o.gstAmount}</span></div>`;
-            if(o.roundOff) {
-                const sign = o.roundOff > 0 ? '+' : '';
-                html += `<div style="display:flex; justify-content:space-between;"><span>Round Off:</span><span>${sign}₹${o.roundOff}</span></div>`;
+            const og = o.oldGoldItems || [];
+            if (og.length && o.oldGoldValue > 0) {
+                html += `<div style="margin-top:10px; font-weight:bold; color:${M}; font-size:12px;">OLD GOLD (PURANA SONA) LIYA</div>
+                <table style="width:100%; border-collapse:collapse;">
+                    <tr><th ${th}>Description</th><th ${th}>Wazan (g)</th><th ${th}>Kam (g)</th><th ${th}>Net (g)</th><th ${th}>Purity</th><th ${th}>Pure (g)</th><th ${th}>Bhav/g</th><th ${th}>Amount</th></tr>`;
+                og.forEach(x => {
+                    const g = parseFloat(x.grossWt) || parseFloat(x.netWt) || 0, st = parseFloat(x.stoneWt) || 0, n = parseFloat(x.netWt) || Math.max(0, g - st);
+                    const pp = parseFloat((getPurityFactor(x.purity) * 100).toFixed(2));
+                    html += `<tr><td ${tdl}>${esc(x.description || 'Old Gold')}</td><td ${td}>${f3(g)}</td><td ${td}>${f3(st)}</td><td ${td}>${f3(n)}</td><td ${td}>${pp}%</td><td ${td}><b>${f3(x.fineWt || n * pp / 100)}</b></td><td ${td}>${rs(x.rate)}</td><td ${td}><b>${rs(x.value)}</b></td></tr>`;
+                });
+                html += `</table>`;
             }
 
-            html += `<div style="display:flex; justify-content:space-between; font-size:16px; margin-top:8px; border-top:2px solid #000; padding-top:5px;"><b>Gross Total:</b><b>₹${o.grandTotal || o.estAmount}</b></div>`;
-            if(o.oldGoldValue > 0) html += `<div style="display:flex; justify-content:space-between; margin-top:4px;"><span>Less Old Gold:</span><span>-₹${o.oldGoldValue}</span></div>`;
-            html += `<div style="margin-top:6px;">Advance Paid: ₹${o.advancePaid||0}</div></div>`;
+            const pays = o.payments || [];
+            let payHtml = pays.length
+                ? pays.map((p, k) => `<div style="display:flex; justify-content:space-between; font-size:11px; padding:2px 0;"><span>${k + 1}. ${fmtPayDate(p, o, true)} (${esc(p.mode || '')})</span><b>${rs(p.amount)}</b></div>`).join('')
+                : '<div style="font-size:11px; color:#666;">Abhi koi advance nahi</div>';
+            const gross = o.grandTotal || o.estAmount || 0;
+            const adv = o.advancePaid || 0;
+            const due = gross - (o.oldGoldValue || 0) - adv;
+
+            html += `<div style="display:grid; grid-template-columns:1fr 1fr; border:1px solid ${M}; margin-top:10px;">
+                <div style="border-right:1px solid ${M}; padding:8px;">
+                    <div style="font-weight:bold; color:${M}; font-size:12px; margin-bottom:4px;">ADVANCE JAMA</div>${payHtml}
+                    ${o.designPhoto ? `<div style="margin-top:8px; text-align:center;"><img src="${o.designPhoto}" style="max-width:140px; max-height:110px; border:1px solid #999;"><div style="font-size:10px;">Design</div></div>` : ''}
+                </div>
+                <div style="padding:4px 0;">
+                    ${row('Items Total', rs(gross - (o.gstAmount || 0) - (o.roundOff || 0) + (o.discount || 0) - (o.otherCharge || 0)))}
+                    ${o.otherCharge > 0 ? row('Other Charges', '+' + rs(o.otherCharge)) : ''}
+                    ${o.discount > 0 ? row('Discount', '-' + rs(o.discount)) : ''}
+                    ${o.gstAmount > 0 ? row('GST (3%)', '+' + rs(o.gstAmount)) : ''}
+                    ${o.roundOff ? row('Round Off', (o.roundOff > 0 ? '+' : '') + rs(o.roundOff)) : ''}
+                    ${row('<b>Order Total</b>', '<b>' + rs(gross) + '</b>', `border-top:1px solid ${M};`)}
+                    ${o.oldGoldValue > 0 ? row('Less Old Gold', '-' + rs(o.oldGoldValue)) : ''}
+                    ${row('Less Advance', '-' + rs(adv))}
+                    ${row(due < 0 ? '<b>Customer ko wapas</b>' : '<b>BAAKI (Balance)</b>', '<b>' + rs(Math.abs(due)) + '</b>', `border-top:2px solid ${M}; font-size:15px; color:${due < 0 ? '#2e7d32' : '#d32f2f'}; padding-top:6px;`)}
+                </div>
+            </div>
+            <div style="font-size:10.5px; margin-top:8px; color:#333;">* Final bill taiyar maal ke asli wazan ke hisab se banega.<br>* Maal lene aate waqt ye receipt saath laayein.</div>
+            <div style="display:flex; justify-content:space-between; margin-top:28px; font-size:11px; font-weight:bold;"><span>Customer Signature</span><span style="color:${M};">For Bharti Jewellers</span></div>
+            </div>`;
 
             document.getElementById('challan-area').innerHTML = ''; 
             document.getElementById('invoice-area').innerHTML = html;
