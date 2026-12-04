@@ -704,7 +704,7 @@
                 </div>
                 <div id="aShopGoldSection" style="display: none; border-left: 4px solid var(--merchant-orange); padding: 10px 15px; background: #fffaf0; margin-bottom: 15px; border-radius: 0 6px 6px 0;">
                     <div style="font-size:0.8rem; margin-bottom:10px; color:#d84315;">*Total Expected Fine required (Custom items): <strong id="aTotalFineReq">0g</strong></div>
-                    <div class="form-group" style="margin-bottom: 15px;"><label id="aSourceLabel" style="color:#d32f2f;"><i class="fas fa-boxes"></i> Select Inventory Source (Optional)</label><select id="aRepSourceSelect" style="border: 2px solid #ffcc80; padding: 10px; border-radius: 6px; width: 100%;" onchange="autoFillAssignSource()"></select></div>
+                    <div class="form-group" style="margin-bottom: 15px;"><label id="aSourceLabel" style="color:#d32f2f;"><i class="fas fa-boxes"></i> Select Inventory Source (Optional)</label><select id="aRepSourceSelect" style="border: 2px solid #ffcc80; padding: 10px; border-radius: 6px; width: 100%;" onchange="autoFillAssignSource()"></select><small id="aSourceAvail" style="color:#2e7d32; font-weight:bold;"></small></div>
                     <div class="form-grid"><div class="form-group" style="margin-bottom:0;"><label>Issued Purity</label><select id="aIssuedPurity" onchange="calcAssignFine()" style="font-weight:bold; color:#333; text-align:center; padding: 10px; border-radius: 6px; border: 1px solid #ccc; width: 100%;"></select><input type="number" id="aIssuedPurityPct" step="0.01" placeholder="Purity % (e.g. 91.6)" oninput="calcAssignFine()" style="display:none; margin-top:6px; font-weight:bold; border:2px solid #ffcc80;"></div><div class="form-group" style="margin-bottom:0;"><label>Weight to Issue (g)</label><input type="number" id="aIssuedWt" step="0.001" placeholder="e.g. 15.000" oninput="calcAssignFine()"></div></div>
                     <div class="form-group" style="margin-top:10px; margin-bottom:0;"><label>Calculated Fine Gold Liability (g)</label><input type="number" id="aIssuedFineWt" readonly style="background:#fff3e0; color:#e65100; font-weight:bold; border-color:#ffcc80;"></div>
                 </div>
@@ -2290,6 +2290,7 @@
                 document.getElementById('aShopGoldWrapper').style.display = 'block';
                 document.getElementById('aProvideShopGold').checked = false;
                 toggleShopGoldSection();
+                populateAssignSource();
             }
             let st = o.issuedStones || {};
             if (!o.issuedStones) {
@@ -2345,6 +2346,47 @@
             }
         }
 
+        let assignSourceItems = [];
+        function isFineOrMeltSource(i) {
+            if (!i || i.status !== 'stock' || !(parseFloat(i.netWt) > 0)) return false;
+            const txt = `${i.category || ''} ${i.name || ''} ${i.metal || ''} ${i.purity || ''}`.toUpperCase();
+            if (txt.includes('SILVER') || String(i.barcode || '').toUpperCase().startsWith('BARSLV')) return false;
+            const bc = String(i.barcode || '').toUpperCase();
+            const pf = getPurityFactor(String(i.purity || '').match(/^[0-9.]+$/) ? i.purity + '%' : i.purity);
+            return bc.startsWith('BARGLD') || txt.includes('MIXED GOLD') || txt.includes('REFINED') || txt.includes('FINE') || i.purity === '24K' || pf >= 0.99;
+        }
+
+        async function populateAssignSource() {
+            const sel = document.getElementById('aRepSourceSelect');
+            sel.innerHTML = '<option value="">-- Stock se nahi (bahar se diya) --</option>';
+            document.getElementById('aSourceAvail').innerText = '';
+            try {
+                const inv = (await getAllItems('inventory')) || [];
+                assignSourceItems = inv.filter(isFineOrMeltSource);
+                assignSourceItems.forEach(i => {
+                    const kind = String(i.barcode || '').toUpperCase().startsWith('BARGLD') ? 'Melt Bar' : 'Fine';
+                    sel.innerHTML += `<option value="${i.id}">${kind} | ${i.barcode || ''} | ${i.purity || ''} | ${(parseFloat(i.netWt) || 0).toFixed(3)}g</option>`;
+                });
+                if (!assignSourceItems.length) sel.innerHTML += '<option value="" disabled>Stock me koi Fine / Melt bar nahi mila</option>';
+            } catch (e) { console.warn(e); }
+        }
+
+        function autoFillAssignSource() {
+            const id = document.getElementById('aRepSourceSelect').value;
+            const it = assignSourceItems.find(x => String(x.id) === String(id));
+            if (!it) { document.getElementById('aSourceAvail').innerText = ''; calcAssignFine(); return; }
+            const purSel = document.getElementById('aIssuedPurity');
+            const p = String(it.purity || '').trim();
+            if (['24K', '22K', '18K'].includes(p) || [...purSel.options].some(o => o.value === p && o.value !== '__custom')) {
+                purSel.value = p;
+            } else {
+                purSel.value = '__custom';
+                document.getElementById('aIssuedPurityPct').value = parseFloat(p) || '';
+            }
+            document.getElementById('aSourceAvail').innerText = `Stock me hai: ${(parseFloat(it.netWt) || 0).toFixed(3)} g`;
+            calcAssignFine();
+        }
+
         function getAssignPurity() {
             const sel = document.getElementById('aIssuedPurity').value;
             if (sel !== '__custom') return sel;
@@ -2387,15 +2429,35 @@
 
             if (provideShopGold && issuedGrossWt <= 0) return showToast("Weight to Issue must be greater than zero!", "error");
             if (provideShopGold && !issuedPurity) return showToast("Purity % bharein", "error");
+            const srcId = provideShopGold ? document.getElementById('aRepSourceSelect').value : '';
+            let srcItem = null;
+            if (srcId) {
+                srcItem = await getItem('inventory', srcId);
+                if (!srcItem || srcItem.status !== 'stock') return showToast("Ye stock item ab available nahi hai", "error");
+                if (issuedGrossWt > (parseFloat(srcItem.netWt) || 0) + 0.0005) return showToast(`Stock me sirf ${(parseFloat(srcItem.netWt)||0).toFixed(3)} g hai`, "error");
+            }
 
             o.status = 'in_progress';
             o.merchantId = mId; 
-            o.sourceStockId = null; 
+            o.sourceStockId = srcItem ? srcItem.id : null; 
+            o.sourceStockBarcode = srcItem ? (srcItem.barcode || '') : '';
             o.issuedGrossWt = provideShopGold ? issuedGrossWt : 0; 
             o.issuedPurity = provideShopGold ? issuedPurity : 'N/A'; 
             o.issuedFineWt = provideShopGold ? issuedFineWt : 0; 
             o.issuedStones = stones;
             o.karigarNote = document.getElementById('aKarigarNote').value.trim();
+
+            if (srcItem) {
+                const left = parseFloat(((parseFloat(srcItem.netWt) || 0) - issuedGrossWt).toFixed(3));
+                const pf = parseFloat(srcItem.fineWt) > 0 && parseFloat(srcItem.netWt) > 0 ? parseFloat(srcItem.fineWt) / parseFloat(srcItem.netWt) : null;
+                srcItem.netWt = Math.max(0, left);
+                srcItem.grossWt = Math.max(0, parseFloat(((parseFloat(srcItem.grossWt) || 0) - issuedGrossWt).toFixed(3)));
+                srcItem.weight = srcItem.netWt;
+                if (pf !== null) srcItem.fineWt = parseFloat((srcItem.netWt * pf).toFixed(3));
+                srcItem.issueLog = (srcItem.issueLog || []).concat([{ date: new Date().toISOString(), wt: issuedGrossWt, orderId: o.id, merchantId: mId, note: 'Karigar ko order ke liye diya' }]);
+                if (srcItem.netWt <= 0.005) { srcItem.status = 'issued_to_karigar'; srcItem.netWt = 0; }
+                await updateItem('inventory', srcItem);
+            }
 
             await updateItem('orders', o);
             showToast("Assigned to Karigar!", "success"); closeModal('assignModal'); await loadOrders(); 
