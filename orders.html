@@ -678,6 +678,21 @@
                     <div class="form-group" style="margin-top:10px; margin-bottom:0;"><label>Calculated Fine Gold Liability (g)</label><input type="number" id="aIssuedFineWt" readonly style="background:#fff3e0; color:#e65100; font-weight:bold; border-color:#ffcc80;"></div>
                 </div>
             </div>
+            <div class="form-group" style="margin-bottom: 10px; background: #f3e5f5; padding: 10px; border-radius: 6px; border: 1px solid #ce93d8;">
+                <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: #6a1b9a; font-weight: bold; cursor: pointer;">
+                    <input type="checkbox" id="aGiveStone" style="width: 18px; height: 18px; accent-color: #8e24aa;" onchange="toggleStoneSection()">
+                    <i class="fas fa-gem"></i> Stone bhi diye (apne stone)
+                </label>
+            </div>
+            <div id="aStoneSection" style="display:none; border-left: 4px solid #8e24aa; padding: 10px 15px; background: #faf5fc; margin-bottom: 10px; border-radius: 0 6px 6px 0;">
+                <div class="form-group"><label>Kaunse stone</label><input type="text" id="aStoneDesc" placeholder="e.g. American Diamond, Ruby"></div>
+                <div class="form-grid">
+                    <div class="form-group" style="margin-bottom:0;"><label>Pieces</label><input type="number" id="aStonePcs" step="1" placeholder="e.g. 12"></div>
+                    <div class="form-group" style="margin-bottom:0;"><label>Wazan</label>
+                        <div class="input-group"><input type="number" id="aStoneWt" step="0.001" placeholder="e.g. 1.200"><select id="aStoneUnit"><option value="g">g</option><option value="ct">ct</option></select></div>
+                    </div>
+                </div>
+            </div>
             <button type="button" class="btn-primary" style="background:var(--merchant-orange); margin-top:20px;" onclick="confirmAssignOrder()"><i class="fas fa-paper-plane"></i> Confirm</button>
         </div>
     </div>
@@ -692,6 +707,19 @@
             <div style="background:#e8f5e9; padding:15px; border-radius:8px; border-left:4px solid var(--receive-green); margin-bottom:15px; font-size:0.85rem; display:flex; justify-content:space-between; align-items:center;">
                 <div><div style="color:#2e7d32; font-weight:bold;">Issued to Karigar:</div><div id="rIssuedGrossDisplay">0.000 g</div></div>
                 <div style="text-align:right;"><div style="color:#2e7d32; font-weight:bold;">Total Issued Fine:</div><strong id="rIssuedWtDisplay" style="font-size:1.1rem; color:#1b5e20;">0.000 g</strong></div>
+            </div>
+
+            <div id="rStoneBox" style="display:none; background:#f3e5f5; padding:12px; border-radius:8px; border-left:4px solid #8e24aa; margin-bottom:15px; font-size:0.85rem;">
+                <div style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-gem"></i> Stone diye the: <span id="rStoneGivenTxt"></span></div>
+                <div class="form-grid" style="margin-top:8px;">
+                    <div class="form-group" style="margin-bottom:0;"><label>Kitne pcs lage</label><input type="number" id="rStonePcsUsed" step="1" oninput="calcReceiveTotals()"></div>
+                    <div class="form-group" style="margin-bottom:0; display:flex; align-items:flex-end;"><div id="rStonePcsMsg" style="font-weight:bold;"></div></div>
+                </div>
+                <div id="rStoneWtMsg" style="margin-top:6px; font-weight:bold;"></div>
+            </div>
+            <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff8e1; padding:10px; border-radius:6px; border:1px solid #ffcc80; margin-bottom:15px;">
+                <input type="checkbox" id="rLessStone" checked style="width:20px; height:20px; accent-color:#8e24aa;" onchange="calcReceiveTotals()">
+                <label for="rLessStone" style="margin:0; font-weight:bold; color:#6a1b9a; cursor:pointer;">Stone ka wazan item ke total se kam karo (Net = Gross − Stone)</label>
             </div>
 
             <div class="form-section">
@@ -2080,6 +2108,7 @@
                 document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-exchange-alt"></i> Change Assigned Karigar';
                 document.getElementById('aMerchantSelect').value = o.merchantId || '';
                 document.getElementById('aShopGoldWrapper').style.display = 'none'; 
+                document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-exchange-alt"></i> Change Karigar / Stone';
             } else {
                 document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-truck-loading"></i> Issue to Karigar';
                 document.getElementById('aMerchantSelect').value = '';
@@ -2087,7 +2116,39 @@
                 document.getElementById('aProvideShopGold').checked = false;
                 toggleShopGoldSection();
             }
+            const st = o.issuedStones || {};
+            document.getElementById('aGiveStone').checked = !!st.given;
+            document.getElementById('aStoneDesc').value = st.desc || '';
+            document.getElementById('aStonePcs').value = st.pcs || '';
+            document.getElementById('aStoneWt').value = st.wt || '';
+            document.getElementById('aStoneUnit').value = st.unit || 'g';
+            toggleStoneSection();
             closeModal('viewJobModal'); openModal('assignModal');
+        }
+
+        function toggleStoneSection() {
+            document.getElementById('aStoneSection').style.display = document.getElementById('aGiveStone').checked ? 'block' : 'none';
+        }
+
+        function stoneToGram(wt, unit) { wt = parseFloat(wt) || 0; return unit === 'ct' ? wt * 0.2 : wt; }
+
+        function readAssignStones() {
+            if (!document.getElementById('aGiveStone').checked) return { given: false };
+            const desc = document.getElementById('aStoneDesc').value.trim();
+            const pcs = parseInt(document.getElementById('aStonePcs').value) || 0;
+            const wt = parseFloat(document.getElementById('aStoneWt').value) || 0;
+            const unit = document.getElementById('aStoneUnit').value;
+            if (pcs <= 0 && wt <= 0) return null;
+            return { given: true, desc, pcs, wt, unit, wtG: parseFloat(stoneToGram(wt, unit).toFixed(3)), date: new Date().toISOString() };
+        }
+
+        function stoneGivenText(st) {
+            if (!st || !st.given) return '';
+            let t = [];
+            if (st.desc) t.push(st.desc);
+            if (st.pcs) t.push(st.pcs + ' pcs');
+            if (st.wt) t.push(st.wt + (st.unit === 'ct' ? ' ct (' + (st.wtG || 0).toFixed(3) + ' g)' : ' g'));
+            return t.join(' | ');
         }
 
         function toggleShopGoldSection() {
@@ -2113,10 +2174,14 @@
 
             const o = activeJobData;
 
+            const stones = readAssignStones();
+            if (stones === null) return showToast("Stone ke pieces ya wazan bharein (ya tick hata dein)", "error");
+
             if (o.status === 'in_progress' || o.status === 'with_karigar') {
                 o.merchantId = mId;
+                o.issuedStones = stones;
                 await updateItem('orders', o);
-                showToast("Assigned Karigar updated successfully!", "success");
+                showToast("Karigar / Stone updated!", "success");
                 closeModal('assignModal'); await loadOrders(); return;
             }
 
@@ -2133,6 +2198,7 @@
             o.issuedGrossWt = provideShopGold ? issuedGrossWt : 0; 
             o.issuedPurity = provideShopGold ? issuedPurity : 'N/A'; 
             o.issuedFineWt = provideShopGold ? issuedFineWt : 0; 
+            o.issuedStones = stones;
 
             await updateItem('orders', o);
             showToast("Assigned to Karigar!", "success"); closeModal('assignModal'); await loadOrders(); 
@@ -2160,6 +2226,18 @@
             listDiv.innerHTML = '';
 
             let items = o.orderItems || [];
+            const st = o.issuedStones || {};
+            const customIdx = items.map((it, i) => (!it.fromStock && !it.stockId) ? i : -1).filter(i => i >= 0);
+            document.getElementById('rStoneBox').style.display = st.given ? 'block' : 'none';
+            document.getElementById('rStoneGivenTxt').innerText = stoneGivenText(st);
+            document.getElementById('rStonePcsUsed').value = (o.stonePcsUsed != null) ? o.stonePcsUsed : (st.pcs || '');
+            document.getElementById('rLessStone').checked = (o.stoneLess !== false);
+            // Diye hue stone ka wazan: sirf ek custom item ho to apne-aap bharo
+            let prefillStone = {};
+            if (st.given && st.wtG > 0 && customIdx.length === 1) {
+                const it = items[customIdx[0]];
+                if (!(parseFloat(it.finalStone) > 0) && !(parseFloat(it.stoneWt) > 0)) prefillStone[customIdx[0]] = st.wtG;
+            }
             items.forEach((item, idx) => {
                 const isStockBooked = item.fromStock || item.stockId;
                 const stockInfo = isStockBooked ? `<span class="stock-tag" style="margin-left:8px;"><i class="fas fa-box"></i> Already in Order Box (${item.barcode})</span>` : '';
@@ -2168,7 +2246,7 @@
                         <strong style="display:block; margin-bottom:8px; color:#1976d2;"><i class="fas fa-ring"></i> ${item.category} - ${item.description} (Est: ${item.grossWt}g, ${item.purity}) ${stockInfo}</strong>
                         <div class="form-grid">
                             <div class="form-group"><label>Final Gross Wt (g)</label><input type="number" id="rGross_${idx}" value="${item.finalGross || item.grossWt}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="calcReceiveTotals()"></div>
-                            <div class="form-group"><label>Final Stone Wt (g)</label><input type="number" id="rStone_${idx}" value="${item.finalStone || item.stoneWt}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="calcReceiveTotals()"></div>
+                            <div class="form-group"><label>Final Stone Wt (g)</label><input type="number" id="rStone_${idx}" value="${prefillStone[idx] != null ? prefillStone[idx] : (item.finalStone || item.stoneWt || 0)}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="calcReceiveTotals()"></div>
                         </div>
                         <div class="form-grid">
                             <div class="form-group"><label>Actual Making Logic</label>
@@ -2204,6 +2282,8 @@
             let totalBase = 0;
             let totalCustomNet = 0;
             let totalFineForDiff = 0;
+            const lessStone = document.getElementById('rLessStone').checked;
+            let usedStoneG = 0;
 
             items.forEach((item, idx) => {
                 let fGross = parseFloat(document.getElementById(`rGross_${idx}`).value) || 0;
@@ -2211,7 +2291,8 @@
                 let mkInp = parseFloat(document.getElementById(`rMkInp_${idx}`).value) || 0;
                 let mkTyp = document.getElementById(`rMkTyp_${idx}`).value;
 
-                let fNet = Math.max(0, fGross - fStone);
+                if (!item.fromStock && !item.stockId) usedStoneG += fStone;
+                let fNet = (lessStone || item.fromStock || item.stockId) ? Math.max(0, fGross - fStone) : fGross;
                 let purityFact = getPurityFactor(item.purity);
 
                 if (!item.fromStock && !item.stockId) {
@@ -2231,6 +2312,22 @@
             let wastageWt = (wastageMode === 'pct') ? totalCustomNet * (wastageVal / 100) : wastageVal;
 
             totalFineForDiff += wastageWt; 
+
+            const st = o.issuedStones || {};
+            if (st.given) {
+                const used = parseInt(document.getElementById('rStonePcsUsed').value);
+                const pm = document.getElementById('rStonePcsMsg');
+                if (st.pcs && !isNaN(used)) {
+                    const left = st.pcs - used;
+                    if (left > 0) { pm.innerText = `${left} stone bache, karigar se wapas lein`; pm.style.color = 'var(--active-red)'; }
+                    else if (left < 0) { pm.innerText = `${-left} stone karigar ne apne lagaye`; pm.style.color = '#e65100'; }
+                    else { pm.innerText = 'Sab stone lag gaye ✔'; pm.style.color = 'var(--receive-green)'; }
+                } else pm.innerText = '';
+                const wm = document.getElementById('rStoneWtMsg');
+                const givenG = st.wtG || 0;
+                wm.innerText = `Items me stone wazan: ${usedStoneG.toFixed(3)} g` + (givenG ? ` / Diye the: ${givenG.toFixed(3)} g` : '') + (lessStone ? ' (kam ho raha hai)' : ' (kam NAHI ho raha)');
+                wm.style.color = lessStone ? '#6a1b9a' : 'var(--active-red)';
+            }
 
             const issuedFine = o.issuedFineWt || 0;
             const diff = totalFineForDiff - issuedFine;
@@ -2257,6 +2354,7 @@
 
             let totalGross = 0; let totalNet = 0; let totalFine = 0; let totalBase = 0;
             let karigarCustomNet = 0; let karigarCustomFine = 0;
+            const lessStone = document.getElementById('rLessStone').checked;
 
             const hasNewCustomItems = items.some(i => !i.fromStock && !i.stockId);
             const generatedBarcode = hasNewCustomItems ? await generateBarcode('ORD-MTM') : '';
@@ -2271,6 +2369,9 @@
 
                 if(fGross <= 0) return showToast(`Enter valid Gross Weight for ${item.category}`, "error");
 
+                const isCustom = !item.fromStock && !item.stockId;
+                item.stoneNotLessWt = 0;
+                if (isCustom && !lessStone && fStone > 0) { item.stoneNotLessWt = fStone; fStone = 0; }
                 let fNet = Math.max(0, fGross - fStone);
                 let itemGoldVal = fNet * item.rate;
                 let actualMk = mkTyp === 'pct' ? itemGoldVal * (mkInp/100) : fNet * mkInp;
@@ -2320,6 +2421,11 @@
             o.gstAmount = fGstAmt; o.otherCharge = fOther; o.baseAmount = totalBase; o.grandTotal = fGrand;
 
             o.orderItems = items;
+            o.stoneLess = lessStone;
+            if (o.issuedStones && o.issuedStones.given) {
+                const u = parseInt(document.getElementById('rStonePcsUsed').value);
+                o.stonePcsUsed = isNaN(u) ? null : u;
+            }
 
             await updateItem('orders', o);
 
@@ -3153,6 +3259,7 @@
                     <tr><th style="padding:8px; text-align:center;">Gross Wt Issued</th><th style="padding:8px; text-align:center;">Purity Issued</th><th style="padding:8px; text-align:center;">Fine Wt (Liability)</th></tr>
                     <tr><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? o.issuedGrossWt.toFixed(3) + 'g' : '0.000g'}</td><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? (o.issuedPurity || 'N/A') : '-'}</td><td style="padding:8px; text-align:center; font-weight:bold;">${o.issuedGrossWt > 0 ? (o.issuedFineWt || 0).toFixed(3) + 'g' : '0.000 (Pure Labor)'}</td></tr>
                 </table>
+                ${(o.issuedStones && o.issuedStones.given) ? `<h4 style="margin: 20px 0 5px 0; border-bottom: 1px dashed #000; padding-bottom: 5px;">Stones Issued</h4><div style="padding:8px; border:1px solid #000; font-weight:bold;">${stoneGivenText(o.issuedStones)}</div>` : ''}
             </div>`;
 
             document.getElementById('invoice-area').innerHTML = ''; 
@@ -3192,6 +3299,7 @@
             let metalInfo = (o.issuedGrossWt && o.issuedGrossWt > 0)
                 ? `Issued Gold: *${o.issuedGrossWt.toFixed(3)}g* (${o.issuedPurity}) | Fine: *${(o.issuedFineWt || 0).toFixed(3)}g*`
                 : `Metal: *Pure Labor / No Gold Issued*`;
+            if (o.issuedStones && o.issuedStones.given) metalInfo += `\nStones Issued: *${stoneGivenText(o.issuedStones)}*`;
 
             let msg = `*BHARTI JEWELLERS - KARIGAR ORDER*\n` +
                       `Order Ref: *${invoiceNo}*\n` +
