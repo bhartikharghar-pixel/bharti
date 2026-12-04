@@ -556,26 +556,40 @@
         }
     }
 
+    // Sabhi Firestore collections jo app me use hoti hain
     const STORE_NAMES = [
         'settings', 'merchants', 'customers', 'inventory', 'sales',
         'loans', 'purchases', 'rate_cuts', 'merchant_payments',
-        'orders', 'karigars', 'schemes', 'deposits', 'cashflow', 'old_gold'
+        'orders', 'karigars', 'schemes', 'deposits', 'cashflow', 'old_gold',
+        'employees', 'salary_payments', 'leaves', 'daybook_closures'
     ];
+    // Is computer/phone me rakhi cheezein (to-do, karigar repair list, kharche ki category wagera)
+    const LOCAL_KEYS = ['bj_todos', 'bj_karigar_repairs', 'bj_default_karigar', 'bj_default_repair_karigar_id', 'my_expense_cats',
+        'bharti_cash_milan_history', 'bharti_rokad_uchina_list', 'bj_print_stock', 'bj_hide_bal'];
 
     async function exportData() {
-        const exportObj = {};
+        const exportObj = { __meta: { app: 'BhartiJewellers', version: 2, createdAt: new Date().toISOString(), counts: {} } };
         let totalRecords = 0;
-        
+        const failed = [];
+
         appAlert("Backup starting. Please wait...");
         for (const storeName of STORE_NAMES) {
             try {
-                const data = await getAllItems(storeName);
-                exportObj[storeName] = data || [];
-                totalRecords += (data ? data.length : 0);
-            } catch(e) { 
-                console.error(`Skipping store: ${storeName}`, e); 
+                const snap = await db.collection(storeName).get();
+                // Document ki ID bhi saath rakho, taaki restore sahi jagah ho (employees jaise records me id field nahi hoti)
+                const data = snap.docs.map(doc => ({ ...doc.data(), __docId: doc.id }));
+                exportObj[storeName] = data;
+                exportObj.__meta.counts[storeName] = data.length;
+                totalRecords += data.length;
+            } catch(e) {
+                console.error(`Skipping store: ${storeName}`, e);
+                failed.push(storeName);
             }
         }
+
+        const local = {};
+        LOCAL_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v !== null) local[k] = v; } catch (e) {} });
+        exportObj.__localStorage = local;
 
         if (totalRecords === 0) {
             appAlert("Backup Failed! No data found in Cloud.");
@@ -595,7 +609,8 @@
             linkElement.click();
             document.body.removeChild(linkElement);
             window.URL.revokeObjectURL(url);
-            showToast("Cloud Backup Downloaded Successfully!");
+            if (failed.length) appAlert("Backup download ho gaya, lekin ye hissa nahi aa paya: " + failed.join(', ') + ". Internet check karke dobara backup lein.");
+            else showToast(`Cloud Backup Downloaded! (${totalRecords} records)`);
         } catch (err) {
             appAlert("Backup save failed. Error: " + err.message);
         }
@@ -618,19 +633,29 @@
                 }
 
                 showToast("Uploading to Cloud Database...", "success");
-                
-                // Using Firebase db directly
+                let done = 0, skipped = 0;
+
                 for (const storeName of STORE_NAMES) {
                     if (data[storeName] && Array.isArray(data[storeName])) {
                         for (const item of data[storeName]) {
-                            // Automatically assigns ID and pushes to cloud
-                            await updateItem(storeName, item);
+                            const { __docId, ...rest } = item;
+                            const id = __docId || rest.id || rest.key;
+                            if (id === undefined || id === null || id === '') { skipped++; continue; }
+                            await db.collection(storeName).doc(String(id)).set(rest, { merge: true });
+                            done++;
                         }
                     }
                 }
 
-                appAlert("Data successfully pushed to Cloud! Reloading...");
-                setTimeout(() => { window.location.reload(); }, 2000);
+                // Is device ki cheezein sirf tab wapas daalo jab yahan khaali ho (naya data na mite)
+                if (data.__localStorage) {
+                    Object.keys(data.__localStorage).forEach(k => {
+                        try { if (LOCAL_KEYS.includes(k) && localStorage.getItem(k) === null) localStorage.setItem(k, data.__localStorage[k]); } catch (e) {}
+                    });
+                }
+
+                appAlert(`Data successfully pushed to Cloud! (${done} records${skipped ? ', ' + skipped + ' bina ID ke chhode' : ''}) Reloading...`);
+                setTimeout(() => { window.location.reload(); }, 2500);
             } catch (err) {
                 appAlert("Restore Error: " + err);
                 console.error(err);
