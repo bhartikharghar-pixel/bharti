@@ -705,7 +705,7 @@
                 <div class="form-group" style="margin-bottom: 15px; background: #e3f2fd; padding: 10px; border-radius: 6px; border: 1px solid #90caf9;">
                     <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: #1565c0; font-weight: bold; cursor: pointer;">
                         <input type="checkbox" id="aProvideShopGold" style="width: 18px; height: 18px; accent-color: #1976d2;" onchange="toggleShopGoldSection()">
-                        Issue Metal to Karigar
+                        <span id="aProvideShopGoldLbl">Issue Metal to Karigar</span>
                     </label>
                 </div>
                 <div id="aShopGoldSection" style="display: none; border-left: 4px solid var(--merchant-orange); padding: 10px 15px; background: #fffaf0; margin-bottom: 15px; border-radius: 0 6px 6px 0;">
@@ -2178,6 +2178,7 @@
                         h += rowK('Sona diya', `${f3(o.issuedGrossWt)} g @ ${pur}`);
                         h += rowK('Fine (karigar ke khate)', o.issuedPurityPending ? (o.issuedEstPurity ? `≈ ${f3(o.issuedGrossWt * o.issuedEstPurity / 100)} g (andaaz)` : '-') : `${f3(o.issuedFineWt)} g`);
                         h += rowK('Kahan se diya', src);
+                        if ((o.metalIssues || []).length > 1) h += rowK('Alag-alag diya', o.metalIssues.map(x => `${new Date(x.date).toLocaleDateString('en-IN')}: ${f3(x.gross)} g @ ${escHtmlV(x.purity)} (${escHtmlV(x.source)})`).join('<br>'));
                     } else {
                         h += rowK('Sona diya', 'Nahi (sirf majdoori / karigar ka sona)');
                     }
@@ -2335,9 +2336,16 @@
             if (o.status === 'in_progress' || o.status === 'with_karigar') {
                 document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-exchange-alt"></i> Change Assigned Karigar';
                 document.getElementById('aMerchantSelect').value = o.merchantId || '';
-                document.getElementById('aShopGoldWrapper').style.display = 'none'; 
-                document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-exchange-alt"></i> Change Karigar / Stone';
+                document.getElementById('aShopGoldWrapper').style.display = 'block';
+                document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-exchange-alt"></i> Change Karigar / Stone / Sona';
+                document.getElementById('aProvideShopGoldLbl').innerText = (parseFloat(o.issuedGrossWt) || 0) > 0 ? `Aur sona do (pehle diya: ${(parseFloat(o.issuedGrossWt)||0).toFixed(3)} g)` : 'Ab sona do (karigar ko)';
+                document.getElementById('aProvideShopGold').checked = false;
+                toggleShopGoldSection();
+                document.getElementById('aEstPurity').value = '';
+                document.getElementById('aOldGoldBox').style.display = 'none';
+                populateAssignSource();
             } else {
+                document.getElementById('aProvideShopGoldLbl').innerText = 'Issue Metal to Karigar';
                 document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-truck-loading"></i> Issue to Karigar';
                 document.getElementById('aMerchantSelect').value = '';
                 document.getElementById('aShopGoldWrapper').style.display = 'block';
@@ -2529,24 +2537,19 @@
             const stones = readAssignStones();
             if (stones === null) return showToast("Stone ke pieces ya wazan bharein (ya tick hata dein)", "error");
 
-            if (o.status === 'in_progress' || o.status === 'with_karigar') {
-                o.merchantId = mId;
-                o.issuedStones = stones;
-                o.karigarNote = document.getElementById('aKarigarNote').value.trim();
-                await updateItem('orders', o);
-                showToast("Karigar / Stone updated!", "success");
-                closeModal('assignModal'); await loadOrders(); return;
-            }
-
+            const isChange = (o.status === 'in_progress' || o.status === 'with_karigar');
             const provideShopGold = document.getElementById('aProvideShopGold').checked;
             const issuedGrossWt = parseFloat(document.getElementById('aIssuedWt').value) || 0;
             const issuedPurity = getAssignPurity();
             const issuedFineWt = parseFloat(document.getElementById('aIssuedFineWt').value) || 0;
+            const prevGross = isChange ? (parseFloat(o.issuedGrossWt) || 0) : 0;
 
             if (provideShopGold && issuedGrossWt <= 0) return showToast("Weight to Issue must be greater than zero!", "error");
             const srcId = provideShopGold ? document.getElementById('aRepSourceSelect').value : '';
             const fromOldGold = srcId === '__oldgold';
             if (provideShopGold && !issuedPurity && !fromOldGold) return showToast("Purity % bharein", "error");
+            if (provideShopGold && prevGross > 0 && o.issuedPurityPending) return showToast("Pehle diye sone ki purity abhi baaki hai. Pehle wo bharo (order kholke), phir aur sona do.", "error");
+            if (provideShopGold && prevGross > 0 && !issuedPurity) return showToast("Aur sona dete waqt purity bharni zaroori hai", "error");
             if (fromOldGold && issuedGrossWt > oldGoldBoxAvail + 0.0005 && !confirm(`Old Gold Box me lagbhag ${oldGoldBoxAvail.toFixed(3)} g hi dikh raha hai. Phir bhi ${issuedGrossWt} g dena hai?`)) return;
             let srcItem = null;
             if (srcId && !fromOldGold) {
@@ -2555,37 +2558,60 @@
                 if (issuedGrossWt > (parseFloat(srcItem.netWt) || 0) + 0.0005) return showToast(`Stock me sirf ${(parseFloat(srcItem.netWt)||0).toFixed(3)} g hai`, "error");
             }
 
-            o.status = 'in_progress';
-            o.merchantId = mId; 
-            o.assignedDate = new Date().toISOString();
-            o.sourceStockId = srcItem ? srcItem.id : null; 
-            o.sourceStockBarcode = srcItem ? (srcItem.barcode || '') : '';
-            o.issuedGrossWt = provideShopGold ? issuedGrossWt : 0; 
-            o.issuedPurity = provideShopGold ? issuedPurity : 'N/A'; 
-            o.issuedFineWt = provideShopGold ? issuedFineWt : 0; 
-            o.issuedFromOldGold = provideShopGold && fromOldGold;
-            o.issuedPurityPending = provideShopGold && fromOldGold && !issuedPurity;
-            if (o.issuedPurityPending) o.issuedPurity = 'Pending';
-            o.issuedEstPurity = o.issuedFromOldGold ? (parseFloat(document.getElementById('aEstPurity').value) || null) : null;
+            const nowIso = new Date().toISOString();
+            if (!isChange) {
+                o.status = 'in_progress';
+                o.assignedDate = nowIso;
+                o.issuedGrossWt = 0; o.issuedFineWt = 0; o.issuedPurity = 'N/A';
+                o.sourceStockId = null; o.sourceStockBarcode = '';
+                o.issuedFromOldGold = false; o.issuedPurityPending = false; o.issuedEstPurity = null;
+            }
+            o.merchantId = mId;
             o.issuedStones = stones;
             o.karigarNote = document.getElementById('aKarigarNote').value.trim();
 
-            if (srcItem) {
-                const left = parseFloat(((parseFloat(srcItem.netWt) || 0) - issuedGrossWt).toFixed(3));
-                const pf = parseFloat(srcItem.fineWt) > 0 && parseFloat(srcItem.netWt) > 0 ? parseFloat(srcItem.fineWt) / parseFloat(srcItem.netWt) : null;
-                srcItem.netWt = Math.max(0, left);
-                srcItem.grossWt = Math.max(0, parseFloat(((parseFloat(srcItem.grossWt) || 0) - issuedGrossWt).toFixed(3)));
-                srcItem.weight = srcItem.netWt;
-                if (pf !== null) srcItem.fineWt = parseFloat((srcItem.netWt * pf).toFixed(3));
-                srcItem.issueLog = (srcItem.issueLog || []).concat([{ date: new Date().toISOString(), wt: issuedGrossWt, orderId: o.id, merchantId: mId, note: 'Karigar ko order ke liye diya' }]);
-                if (srcItem.netWt <= 0.005) { srcItem.status = 'issued_to_karigar'; srcItem.netWt = 0; }
-                await updateItem('inventory', srcItem);
+            if (provideShopGold) {
+                const pending = fromOldGold && !issuedPurity;
+                const est = fromOldGold ? (parseFloat(document.getElementById('aEstPurity').value) || null) : null;
+                const newGross = parseFloat((prevGross + issuedGrossWt).toFixed(3));
+                if (prevGross > 0) {
+                    const newFine = parseFloat(((parseFloat(o.issuedFineWt) || 0) + issuedFineWt).toFixed(3));
+                    o.issuedFineWt = newFine;
+                    o.issuedPurity = parseFloat((newFine / newGross * 100).toFixed(2)) + '%';
+                } else {
+                    o.issuedFineWt = issuedFineWt;
+                    o.issuedPurity = pending ? 'Pending' : issuedPurity;
+                    o.issuedPurityPending = pending;
+                    o.issuedEstPurity = est;
+                    o.issuedFromOldGold = fromOldGold;
+                    o.sourceStockId = srcItem ? srcItem.id : null;
+                    o.sourceStockBarcode = srcItem ? (srcItem.barcode || '') : '';
+                }
+                o.issuedGrossWt = newGross;
+                o.metalIssues = (o.metalIssues || []).concat([{ date: nowIso, gross: issuedGrossWt, purity: pending ? 'Pending' : issuedPurity, fine: issuedFineWt, est,
+                    source: fromOldGold ? 'Purana sona (Old Gold Box)' : (srcItem ? 'Stock ' + (srcItem.barcode || '') : 'Bahar se') }]);
+
+                if (srcItem) {
+                    const left = parseFloat(((parseFloat(srcItem.netWt) || 0) - issuedGrossWt).toFixed(3));
+                    const pf = parseFloat(srcItem.fineWt) > 0 && parseFloat(srcItem.netWt) > 0 ? parseFloat(srcItem.fineWt) / parseFloat(srcItem.netWt) : null;
+                    srcItem.netWt = Math.max(0, left);
+                    srcItem.grossWt = Math.max(0, parseFloat(((parseFloat(srcItem.grossWt) || 0) - issuedGrossWt).toFixed(3)));
+                    srcItem.weight = srcItem.netWt;
+                    if (pf !== null) srcItem.fineWt = parseFloat((srcItem.netWt * pf).toFixed(3));
+                    srcItem.issueLog = (srcItem.issueLog || []).concat([{ date: nowIso, wt: issuedGrossWt, orderId: o.id, merchantId: mId, note: 'Karigar ko order ke liye diya' }]);
+                    if (srcItem.netWt <= 0.005) { srcItem.status = 'issued_to_karigar'; srcItem.netWt = 0; }
+                    await updateItem('inventory', srcItem);
+                }
+                if (fromOldGold) {
+                    await addItem('old_gold', { type: 'KARIGAR_ISSUE', metal: 'Gold', status: pending ? 'PENDING' : 'DONE', date: nowIso,
+                        sentWt: issuedGrossWt, purity: pending ? '' : issuedPurity, estPurity: est, orderId: o.id, merchantId: mId, charges: 0 });
+                }
             }
 
             await updateItem('orders', o);
-            if (o.issuedFromOldGold) {
-                await addItem('old_gold', { type: 'KARIGAR_ISSUE', metal: 'Gold', status: o.issuedPurityPending ? 'PENDING' : 'DONE', date: new Date().toISOString(),
-                    sentWt: issuedGrossWt, purity: o.issuedPurityPending ? '' : issuedPurity, estPurity: o.issuedEstPurity, orderId: o.id, merchantId: mId, charges: 0 });
+            if (isChange) {
+                showToast(provideShopGold ? `Sona diya: ${issuedGrossWt.toFixed(3)} g` : "Karigar / Stone updated!", "success");
+                closeModal('assignModal'); await loadOrders(); return;
             }
             showToast("Assigned to Karigar!", "success"); closeModal('assignModal'); await loadOrders(); 
 
