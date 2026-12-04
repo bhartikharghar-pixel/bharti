@@ -365,12 +365,16 @@
                     <div class="form-grid">
                         <div class="form-group">
                             <label>Est. Gross Wt (g)</label>
-                            <input type="number" id="oiGross" step="0.001" oninput="calcOIItem()">
+                            <input type="number" id="oiGross" step="0.001" oninput="oiWtEdited('gross')">
                         </div>
                         <div class="form-group">
                             <label>Est. Stone Wt (g)</label>
-                            <input type="number" id="oiStone" step="0.001" value="0" oninput="calcOIItem()">
+                            <input type="number" id="oiStone" step="0.001" value="0" oninput="oiWtEdited('stone')">
                         </div>
+                    </div>
+                    <div class="form-group">
+                        <label style="color:#2e7d32;">Net Wt / Sona (g) <small style="font-weight:normal; color:#777;">— yaha likho to Gross apne-aap banega</small></label>
+                        <input type="number" id="oiNet" step="0.001" oninput="oiWtEdited('net')" style="border-color:#a5d6a7; font-weight:bold;">
                     </div>
                     <div id="oiStoneOwnerBox" style="display:none; background:#f3e5f5; border:1px solid #ce93d8; border-radius:6px; padding:10px; margin-bottom:12px;">
                         <div class="form-group" style="margin-bottom:8px;"><label style="color:#6a1b9a;"><i class="fas fa-gem"></i> Stone kiska hai?</label>
@@ -1446,6 +1450,8 @@
 
             document.getElementById('oiGross').value = gross;
             document.getElementById('oiStone').value = stone;
+            document.getElementById('oiNet').value = parseFloat(Math.max(0, (parseFloat(gross) || 0) - (parseFloat(stone) || 0)).toFixed(3));
+            oiWtMode = 'gross';
 
             const isSilv = String(inv.barcode || '').toUpperCase().startsWith('SIL') || String(inv.metal || '').toLowerCase() === 'silver';
             if (inv.makingVal || inv.makingPct) {
@@ -1517,6 +1523,22 @@
             else if(purity === '18K') rate = goldRates.rate18k || (goldRates.rate22k * 0.82); 
             else { rate = goldRates.rate24k * getPurityFactor(purity); }
             document.getElementById('oiRate').value = Math.round(rate / 10);
+            calcOIItem();
+        }
+
+        let oiWtMode = 'gross';
+        function oiWtEdited(f) {
+            const g = document.getElementById('oiGross'), st = document.getElementById('oiStone'), n = document.getElementById('oiNet');
+            if (f === 'gross') oiWtMode = 'gross';
+            if (f === 'net') oiWtMode = 'net';
+            const stone = parseFloat(st.value) || 0;
+            if (oiWtMode === 'net') {
+                if (n.value === '') g.value = '';
+                else g.value = parseFloat(((parseFloat(n.value) || 0) + stone).toFixed(3));
+            } else {
+                if (g.value === '') n.value = '';
+                else n.value = parseFloat(Math.max(0, (parseFloat(g.value) || 0) - stone).toFixed(3));
+            }
             calcOIItem();
         }
 
@@ -1597,6 +1619,8 @@
 
             document.getElementById('oiDesc').value = '';
             document.getElementById('oiGross').value = '';
+            document.getElementById('oiNet').value = '';
+            oiWtMode = 'gross';
             document.getElementById('oiStone').value = '0';
             document.getElementById('oiStonePcs').value = '';
             document.getElementById('oiStoneDesc').value = '';
