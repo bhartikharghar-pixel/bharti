@@ -624,6 +624,23 @@
     <!-- 🔥 UNIVERSAL MONEY IN / MONEY OUT SMART MODAL (WITH QUICK SALE + URD + SPLIT) -->
     <!-- ========================================================================= -->
     <!-- 10 DIN SE BAKI UDHARI (roz pehli baar kholne par) -->
+    <div id="rateAskModal" class="modal" style="z-index:3200;">
+        <div class="modal-content" style="max-width:440px; background:#fff; border-radius:12px; padding:18px; position:relative;">
+            <h3 style="margin:0 0 4px; color:#b45309;"><i class="fas fa-coins"></i> Aaj ka Sona / Chaandi bhav</h3>
+            <p id="rateAskSub" style="margin:0 0 12px; font-size:0.8rem; color:#64748b;"></p>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <label style="font-size:0.8rem; font-weight:700; color:#92400e;">24K (10 g)<input type="number" id="raR24" oninput="rateAskAuto()" style="width:100%; padding:10px; font-size:1.1rem; font-weight:800; border:2px solid #f59e0b; border-radius:8px; margin-top:4px;"></label>
+                <label style="font-size:0.8rem; font-weight:700; color:#475569;">Chaandi (1 kg)<input type="number" id="raSil" oninput="rateAskAuto()" style="width:100%; padding:10px; font-size:1.1rem; font-weight:800; border:2px solid #94a3b8; border-radius:8px; margin-top:4px;"></label>
+                <label style="font-size:0.75rem; color:#64748b;">22K (10 g) <small>(apne-aap, badal sakte ho)</small><input type="number" id="raR22" oninput="this.dataset.touched=1" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:8px; margin-top:4px;"></label>
+                <label style="font-size:0.75rem; color:#64748b;">18K (10 g)<input type="number" id="raR18" oninput="this.dataset.touched=1" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:8px; margin-top:4px;"></label>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:14px;">
+                <button onclick="saveRateAsk()" style="flex:2; background:#16a34a; color:#fff; border:none; padding:12px; border-radius:8px; font-weight:800; cursor:pointer;"><i class="fas fa-check"></i> Aaj ka bhav Save</button>
+                <button onclick="skipRateAsk()" style="flex:1; background:#e2e8f0; color:#334155; border:none; padding:12px; border-radius:8px; font-weight:700; cursor:pointer;">Kal wala hi</button>
+            </div>
+        </div>
+    </div>
+
     <div id="dueAlertModal" class="modal">
         <div class="modal-content" style="max-width:640px; max-height:88vh; overflow-y:auto; background:#fff; border-radius:12px; padding:18px; position:relative;">
             <button onclick="document.getElementById('dueAlertModal').style.display='none'" style="position:absolute; top:10px; right:14px; border:none; background:none; font-size:1.6rem; cursor:pointer; color:#64748b;">&times;</button>
@@ -2881,11 +2898,72 @@
             } catch (e) { console.error('Expense box error:', e); }
         }
 
+        // --- ROJ SUBAH BHAV ---
+        function localDayStr(d) { const x = d ? new Date(d) : new Date(); if (isNaN(x)) return ''; return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }
+        function maybeAskTodayRate() {
+            const today = localDayStr();
+            const r = goldRatesCache || {};
+            if (r.updatedAt && localDayStr(r.updatedAt) === today) return;
+            let skipped = null; try { skipped = localStorage.getItem('bj_rate_skip_day'); } catch (e) {}
+            if (skipped === today) return;
+            document.getElementById('rateAskSub').innerText = r.updatedAt
+                ? `Aakhri baar ${new Date(r.updatedAt).toLocaleDateString('en-IN')} ko bhara tha: 24K ₹${getSafeNum(r.rate24k).toLocaleString('en-IN')}, Chaandi ₹${getSafeNum(r.rateSilver).toLocaleString('en-IN')}. Aaj ka bhav bharo.`
+                : 'Aaj ka bhav bharo. Ye bill, order aur purane sone me apne-aap lagega.';
+            document.getElementById('raR24').value = getSafeNum(r.rate24k) || '';
+            document.getElementById('raSil').value = getSafeNum(r.rateSilver) || '';
+            ['raR22', 'raR18'].forEach(id => delete document.getElementById(id).dataset.touched);
+            document.getElementById('raR22').value = getSafeNum(r.rate22k) || '';
+            document.getElementById('raR18').value = getSafeNum(r.rate18k) || '';
+            document.getElementById('rateAskModal').style.display = 'flex';
+            setTimeout(() => { const el = document.getElementById('raR24'); el.focus(); el.select(); }, 100);
+        }
+        // 22K/18K/925 ka anupaat pichle bhav jaisa hi rakho (kisi ne apna anupaat rakha ho to wahi chale)
+        function rateRatio(part, whole, def) { const p = getSafeNum(part), w = getSafeNum(whole); const r = (p > 0 && w > 0) ? p / w : 0; return (r > 0.5 && r < 1) ? r : def; }
+        function rateAskAuto() {
+            const r24 = parseFloat(document.getElementById('raR24').value) || 0;
+            const o = goldRatesCache || {};
+            if (r24 > 0) {
+                const e22 = document.getElementById('raR22'), e18 = document.getElementById('raR18');
+                if (!e22.dataset.touched) e22.value = Math.round(r24 * rateRatio(o.rate22k, o.rate24k, 0.9166));
+                if (!e18.dataset.touched) e18.value = Math.round(r24 * rateRatio(o.rate18k, o.rate24k, 0.75));
+            }
+        }
+        async function saveRateAsk() {
+            const r24 = parseFloat(document.getElementById('raR24').value) || 0;
+            const sil = parseFloat(document.getElementById('raSil').value) || 0;
+            if (r24 <= 0 || sil <= 0) return alert('24K aur Chaandi dono ka bhav bharein.');
+            const old = goldRatesCache || {};
+            const o24 = getSafeNum(old.rate24k), oS = getSafeNum(old.rateSilver);
+            if ((o24 && Math.abs(r24 - o24) / o24 > 0.1) || (oS && Math.abs(sil - oS) / oS > 0.15)) {
+                if (!confirm(`Bhav kal se bahut alag hai:\n24K: ₹${o24.toLocaleString('en-IN')} → ₹${r24.toLocaleString('en-IN')}\nChaandi: ₹${oS.toLocaleString('en-IN')} → ₹${sil.toLocaleString('en-IN')}\n\nSahi hai?`)) return;
+            }
+            const value = Object.assign({}, old, {
+                rate24k: String(r24),
+                rate22k: String(parseFloat(document.getElementById('raR22').value) || Math.round(r24 * 0.9166)),
+                rate18k: String(parseFloat(document.getElementById('raR18').value) || Math.round(r24 * 0.75)),
+                rateSilver: String(sil),
+                rateSilver925: String(Math.round(sil * rateRatio(old.rateSilver925, old.rateSilver, 0.925))),
+                updatedAt: new Date().toISOString()
+            });
+            try {
+                await updateItem('settings', { key: 'gold_rates', value });
+                goldRatesCache = value;
+                renderLiveRates();
+                document.getElementById('rateAskModal').style.display = 'none';
+                showToast('Aaj ka bhav save ho gaya!');
+            } catch (e) { alert('Bhav save nahi hua: ' + e.message); }
+        }
+        function skipRateAsk() {
+            try { localStorage.setItem('bj_rate_skip_day', localDayStr()); } catch (e) {}
+            document.getElementById('rateAskModal').style.display = 'none';
+        }
+
         async function loadPassbookData() {
             try {
                 const r = await getSetting('gold_rates'); 
                 if(r) goldRatesCache = r;
                 renderLiveRates();
+                maybeAskTodayRate();
 
                 [customersCache, merchantsCache, employeesCache, salesCache] = await Promise.all([
                     safeFetch('customers'),
