@@ -693,6 +693,10 @@
                     </div>
                 </div>
             </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-sticky-note"></i> Narration / Note (wapas lete waqt dikhega)</label>
+                <textarea id="aKarigarNote" rows="3" style="width:100%; padding:8px; border-radius:6px; border:1px solid #ce93d8; resize:vertical;" placeholder="e.g. Ring with stone 3.170 g diya hai, stone ka wazan alag nahi kiya"></textarea>
+            </div>
             <button type="button" class="btn-primary" style="background:var(--merchant-orange); margin-top:20px;" onclick="confirmAssignOrder()"><i class="fas fa-paper-plane"></i> Confirm</button>
         </div>
     </div>
@@ -709,6 +713,10 @@
                 <div style="text-align:right;"><div style="color:#2e7d32; font-weight:bold;">Total Issued Fine:</div><strong id="rIssuedWtDisplay" style="font-size:1.1rem; color:#1b5e20;">0.000 g</strong></div>
             </div>
 
+            <div id="rNoteBox" style="display:none; background:#fffde7; padding:12px; border-radius:8px; border:2px dashed #fbc02d; margin-bottom:15px; font-size:0.9rem;">
+                <div style="color:#f57f17; font-weight:bold; margin-bottom:4px;"><i class="fas fa-sticky-note"></i> Dete waqt likha tha:</div>
+                <div id="rNoteTxt" style="white-space:pre-wrap; color:#333; font-weight:600;"></div>
+            </div>
             <div id="rStoneBox" style="display:none; background:#f3e5f5; padding:12px; border-radius:8px; border-left:4px solid #8e24aa; margin-bottom:15px; font-size:0.85rem;">
                 <div style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-gem"></i> Stone diye the: <span id="rStoneGivenTxt"></span></div>
                 <div class="form-grid" style="margin-top:8px;">
@@ -2122,6 +2130,7 @@
             document.getElementById('aStonePcs').value = st.pcs || '';
             document.getElementById('aStoneWt').value = st.wt || '';
             document.getElementById('aStoneUnit').value = st.unit || 'g';
+            document.getElementById('aKarigarNote').value = o.karigarNote || '';
             toggleStoneSection();
             closeModal('viewJobModal'); openModal('assignModal');
         }
@@ -2180,6 +2189,7 @@
             if (o.status === 'in_progress' || o.status === 'with_karigar') {
                 o.merchantId = mId;
                 o.issuedStones = stones;
+                o.karigarNote = document.getElementById('aKarigarNote').value.trim();
                 await updateItem('orders', o);
                 showToast("Karigar / Stone updated!", "success");
                 closeModal('assignModal'); await loadOrders(); return;
@@ -2199,6 +2209,7 @@
             o.issuedPurity = provideShopGold ? issuedPurity : 'N/A'; 
             o.issuedFineWt = provideShopGold ? issuedFineWt : 0; 
             o.issuedStones = stones;
+            o.karigarNote = document.getElementById('aKarigarNote').value.trim();
 
             await updateItem('orders', o);
             showToast("Assigned to Karigar!", "success"); closeModal('assignModal'); await loadOrders(); 
@@ -2229,6 +2240,8 @@
             const st = o.issuedStones || {};
             const customIdx = items.map((it, i) => (!it.fromStock && !it.stockId) ? i : -1).filter(i => i >= 0);
             document.getElementById('rStoneBox').style.display = st.given ? 'block' : 'none';
+            document.getElementById('rNoteBox').style.display = o.karigarNote ? 'block' : 'none';
+            document.getElementById('rNoteTxt').innerText = o.karigarNote || '';
             document.getElementById('rStoneGivenTxt').innerText = stoneGivenText(st);
             document.getElementById('rStonePcsUsed').value = (o.stonePcsUsed != null) ? o.stonePcsUsed : (st.pcs || '');
             document.getElementById('rLessStone').checked = (o.stoneLess !== false);
@@ -3260,6 +3273,7 @@
                     <tr><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? o.issuedGrossWt.toFixed(3) + 'g' : '0.000g'}</td><td style="padding:8px; text-align:center;">${o.issuedGrossWt > 0 ? (o.issuedPurity || 'N/A') : '-'}</td><td style="padding:8px; text-align:center; font-weight:bold;">${o.issuedGrossWt > 0 ? (o.issuedFineWt || 0).toFixed(3) + 'g' : '0.000 (Pure Labor)'}</td></tr>
                 </table>
                 ${(o.issuedStones && o.issuedStones.given) ? `<h4 style="margin: 20px 0 5px 0; border-bottom: 1px dashed #000; padding-bottom: 5px;">Stones Issued</h4><div style="padding:8px; border:1px solid #000; font-weight:bold;">${stoneGivenText(o.issuedStones)}</div>` : ''}
+                ${o.karigarNote ? `<h4 style="margin: 20px 0 5px 0; border-bottom: 1px dashed #000; padding-bottom: 5px;">Note</h4><div style="padding:8px; border:1px solid #000; white-space:pre-wrap;">${String(o.karigarNote).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>` : ''}
             </div>`;
 
             document.getElementById('invoice-area').innerHTML = ''; 
@@ -3300,6 +3314,7 @@
                 ? `Issued Gold: *${o.issuedGrossWt.toFixed(3)}g* (${o.issuedPurity}) | Fine: *${(o.issuedFineWt || 0).toFixed(3)}g*`
                 : `Metal: *Pure Labor / No Gold Issued*`;
             if (o.issuedStones && o.issuedStones.given) metalInfo += `\nStones Issued: *${stoneGivenText(o.issuedStones)}*`;
+            if (o.karigarNote) metalInfo += `\nNote: ${o.karigarNote}`;
 
             let msg = `*BHARTI JEWELLERS - KARIGAR ORDER*\n` +
                       `Order Ref: *${invoiceNo}*\n` +
