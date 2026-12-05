@@ -241,6 +241,26 @@
         </div>
     </div>
 
+    <!-- BAKI PAISA LEIN (bill edit kiye bina) -->
+    <div id="custDueModal" class="modal" style="z-index:2600;">
+        <div class="modal-content" style="max-width:420px;">
+            <button class="close-btn" onclick="closeModal('custDueModal')">&times;</button>
+            <h3 style="margin-top:0; color:#15803d;"><i class="fas fa-hand-holding-usd"></i> Baki Paisa Lein</h3>
+            <input type="hidden" id="cdSaleId">
+            <div id="cdInfo" style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:10px; font-size:0.9rem; margin-bottom:12px;"></div>
+            <label style="font-weight:700; font-size:0.85rem;">Kitna aaya (₹)</label>
+            <input type="number" id="cdAmt" inputmode="decimal" style="width:100%; padding:10px; font-size:1.3rem; font-weight:800; border:2px solid #16a34a; border-radius:8px; box-sizing:border-box; margin:4px 0 10px;">
+            <div style="display:flex; gap:8px;">
+                <div style="flex:1;"><label style="font-weight:700; font-size:0.85rem;">Mode</label>
+                    <select id="cdMode" style="width:100%; padding:8px; border-radius:6px;"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option></select></div>
+                <div style="flex:1;"><label style="font-weight:700; font-size:0.85rem;">Date</label>
+                    <input type="date" id="cdDate" style="width:100%; padding:7px; border-radius:6px; box-sizing:border-box;"></div>
+            </div>
+            <button id="cdSaveBtn" onclick="saveCustDue()" style="width:100%; margin-top:14px; padding:12px; background:#16a34a; color:#fff; border:none; border-radius:8px; font-weight:800; font-size:1rem; cursor:pointer;"><i class="fas fa-check-circle"></i> Paisa Jama Karein</button>
+            <p style="font-size:0.75rem; color:#64748b; text-align:center; margin:8px 0 0;">Bill nahi khulega, items nahi badlenge. Sirf baki kam hoga aur Cashbook me "Purani Udhari Jama" judegi.</p>
+        </div>
+    </div>
+
     <!-- HINDI NAAM BHARO (Quick ke Hindi print ke liye) -->
     <div id="hiNamesModal" class="modal">
         <div class="modal-content" style="max-width:640px; max-height:90vh; overflow-y:auto;">
@@ -521,6 +541,63 @@
             (dbCustomers || []).forEach(c => { const m = dupNorm(c.mobile); if (m && !/^0+$/.test(m)) (g[m] = g[m] || []).push(c); });
             return Object.entries(g).filter(([, list]) => list.length > 1).sort((a, b) => b[1].length - a[1].length);
         }
+        // ===== BAKI PAISA LEIN (Sales page jaisa hi, bina bill edit) =====
+        const todayLocal = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+        function openCustDue(id) {
+            const sale = dbSales.find(s => String(s.id) === String(id));
+            if (!sale) return;
+            const due = parseFloat(sale.pendingAmount) || 0;
+            const cust = dbCustomers.find(c => String(c.id) === String(sale.customerId)) || {};
+            document.getElementById('cdSaleId').value = sale.id;
+            document.getElementById('cdInfo').innerHTML = `Bill <b>${sale.invoiceNo || sale.id}</b>${cust.name ? ' — ' + cust.name : ''}<br>Bill: ₹${(parseFloat(sale.grandTotal) || 0).toLocaleString('en-IN')} &nbsp;|&nbsp; Jama: ₹${(parseFloat(sale.paidAmount) || 0).toLocaleString('en-IN')} &nbsp;|&nbsp; <b style="color:#b91c1c;">Baki: ₹${due.toLocaleString('en-IN')}</b>`;
+            document.getElementById('cdAmt').value = due;
+            document.getElementById('cdMode').value = 'Cash';
+            document.getElementById('cdDate').value = todayLocal();
+            document.getElementById('custDueModal').style.display = 'flex';
+            setTimeout(() => document.getElementById('cdAmt').select(), 100);
+        }
+        async function saveCustDue() {
+            const id = document.getElementById('cdSaleId').value;
+            const sale = await getItem('sales', id);
+            if (!sale) return alert('Bill nahi mila.');
+            const due = parseFloat(sale.pendingAmount) || 0;
+            const amt = parseFloat(document.getElementById('cdAmt').value) || 0;
+            if (amt <= 0) return alert('Raqam daalein.');
+            if (amt > due + 0.5) return alert(`Baki sirf ₹${due.toLocaleString('en-IN')} hai. Isse zyada nahi le sakte.`);
+            const mode = document.getElementById('cdMode').value;
+            const dStr = document.getElementById('cdDate').value;
+            const t = new Date();
+            const dateIso = (!dStr || dStr === todayLocal()) ? t.toISOString() : new Date(`${dStr}T${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:00`).toISOString();
+            const btn = document.getElementById('cdSaveBtn');
+            btn.disabled = true;
+            try {
+                const cust = await getItem('customers', sale.customerId);
+                const cName = (cust && cust.name) || sale.customerName || 'Customer';
+                const inv = sale.invoiceNo || sale.id;
+                // Pehle cashbook (din-lock ho to yahin ruk jayega), phir bill
+                await addItem('cashflow', {
+                    date: dateIso, type: 'IN', mode: mode, category: 'Purani Udhari Jama', amount: amt,
+                    customerId: sale.customerId, customerName: cName, partyName: cName, saleId: sale.id,
+                    note: `Purani Udhari Jama from ${cName} (Bill #${inv})`, isManual: true
+                });
+                sale.pendingAmount = Math.max(0, Math.round((due - amt) * 100) / 100);
+                sale.paidAmount = (parseFloat(sale.paidAmount) || 0) + amt;
+                if (!Array.isArray(sale.payments)) sale.payments = [];
+                sale.payments.push({ mode: mode, amount: amt, date: dateIso, note: 'Due Payment' });
+                await updateItem('sales', sale);
+                closeModal('custDueModal');
+                alert(`✅ ₹${amt.toLocaleString('en-IN')} jama ho gaye. Bill ${inv} ka baki ab ₹${sale.pendingAmount.toLocaleString('en-IN')} hai.`);
+                const openId = active360CustomerId;
+                await loadAllData();
+                if (openId && document.getElementById('c360Modal').style.display !== 'none') open360Modal(openId);
+            } catch (e) {
+                console.error('Due payment error:', e);
+                if (!String(e.message || '').includes('lock')) alert('Paisa jama nahi hua. Internet check karke dobara try karein.');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
         // ===== HINDI NAAM BHARO =====
         let hiShowCount = 25;
         function hiPending() {
@@ -1196,7 +1273,7 @@
                     const isPaid = due <= 0;
                     const badge = isPaid ? `<span class="badge bg-green">Cleared</span>` : `<span class="badge bg-red">Due</span>`;
                     let actionHtml = due > 0 
-                        ? `<button class="btn-small pay" onclick="window.location.href='sales.html?edit=${s.id}'"><i class="fas fa-hand-holding-usd"></i> Receive Due</button>`
+                        ? `<button class="btn-small pay" onclick="openCustDue('${s.id}')"><i class="fas fa-hand-holding-usd"></i> Receive Due</button>`
                         : `<button class="btn-small" onclick="window.location.href='sales.html?edit=${s.id}'"><i class="fas fa-eye"></i> View Bill</button>`;
                     bKhata.innerHTML += `
                         <tr>
