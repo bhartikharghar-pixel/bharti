@@ -3703,7 +3703,34 @@
         async function deleteOrderDirectly() {
             const o = activeJobData;
             if(!o) return;
-            if(!confirm("Are you sure you want to DELETE this order?\n\n- Any linked stock item will return to Main Stock.\n- Order will move to 'Deleted' tab.")) return;
+            const withK = (o.status === 'in_progress' || o.status === 'with_karigar') && o.merchantId && (parseFloat(o.issuedGrossWt) || 0) > 0 && !o.karigarCancelSettle;
+            let kMsg = '';
+            let kPct = 0, kName = 'Karigar';
+            if (withK) {
+                const km = allMerchants.find(x => String(x.id) === String(o.merchantId));
+                kName = km ? km.name : 'Karigar';
+                const g = (parseFloat(o.issuedGrossWt) || 0).toFixed(3);
+                kMsg = `\n\n⚠️ CHETAWANI: Is order me ${kName} (karigar) ko ${g} g sona diya hua hai.\n- Ye sona stock / Old Gold Box me WAPAS NAHI aayega.\n- Karigar ke khaate me NAAM (karigar se lena) likha rahega.\n- Sona wapas lena ho to Delete ki jagah "Cancel" use karo.`;
+            }
+            if(!confirm("Are you sure you want to DELETE this order?\n\n- Any linked stock item will return to Main Stock.\n- Order will move to 'Deleted' tab." + kMsg)) return;
+            if (withK) {
+                if (o.issuedPurityPending) {
+                    const ans = prompt(`${kName} ko diye purane sone (${(parseFloat(o.issuedGrossWt)||0).toFixed(3)} g) ki purity % likho, taaki khaate me sahi fine jaaye.\n(Andaaz ho to wahi likh do. Khaali chhodoge to khaate me entry nahi jaayegi.)`, o.issuedEstPurity || '');
+                    kPct = parseFloat(ans) || 0;
+                    if (kPct > 0 && kPct <= 100) { o.issuedPurity = kPct + '%'; o.issuedPurityPending = false; o.issuedFineWt = parseFloat(((parseFloat(o.issuedGrossWt) || 0) * kPct / 100).toFixed(3)); }
+                }
+                const fine = parseFloat(o.issuedFineWt) || 0;
+                if (fine > 0.0005) {
+                    await addItem('purchases', { merchantId: o.merchantId, date: new Date().toISOString(), type: 'Unfixed',
+                        category: `Jobwork Liability (Ord #${o.id}) - Order Delete, sona karigar ke paas`,
+                        totalFineWeight: -fine, totalNetWeight: parseFloat(o.issuedGrossWt) || 0, purity: o.issuedPurity || '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'delete' });
+                    const m = await getItem('merchants', o.merchantId);
+                    if (m) { m.goldBalance = parseFloat(((parseFloat(m.goldBalance) || 0) - fine).toFixed(3)); await updateItem('merchants', m); }
+                    o.karigarCancelSettle = { mode: 'delete-keep', returnedWt: 0, keptWt: parseFloat(o.issuedGrossWt) || 0, keptFine: fine, date: new Date().toISOString() };
+                } else {
+                    alert(`Purity nahi likhi, isliye ${kName} ke khaate me is sone ki entry NAHI gayi. Khaate me haath se entry kar dena.`);
+                }
+            }
             o.status = 'deleted'; o.isDeleted = true; o.deletedAt = new Date().toISOString();
             await updateItem('orders', o);
 

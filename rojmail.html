@@ -361,6 +361,18 @@
     <script src="db.js?v=82"></script>
 
     <script>
+
+    // Order ka purana sona: order ke din jitna aaya + bill pe joda/badla to farak bill ke din (Quick jaisa)
+    function orderOgParts(o) {
+        const n = v => Math.abs(parseFloat(v) || 0);
+        const cur = { value: n(o.oldGoldValue || o.oldGoldAmount || o.oldGoldAmt), net: n(o.oldGoldNet || o.oldGoldWt || o.oldGoldWeight) };
+        const snap = o.oldGoldAtOrder;
+        if (!snap) return [{ ...cur, date: o.orderDate || o.date, part: 'order' }];
+        const parts = [{ value: n(snap.value), net: n(snap.net), date: o.orderDate || o.date, part: 'order' }];
+        const dv = cur.value - n(snap.value), dn = cur.net - n(snap.net);
+        if ((Math.abs(dv) >= 1 || Math.abs(dn) >= 0.0005) && o.billedDate) parts.push({ value: dv, net: dn, date: o.billedDate, part: 'bill' });
+        return parts;
+    }
         function toggleSidebar() { 
             document.getElementById('app-sidebar').classList.toggle('open'); 
             document.getElementById('sidebar-overlay').classList.toggle('show'); 
@@ -633,8 +645,10 @@
                         if (shopIssued > 0) logMetal(o.repairMeta?.issuedDate || o.orderDate, shopIssued, false, 'NET');
                         if (returnedRaw > 0) logMetal(o.repairMeta?.auditDate || o.orderDate, returnedRaw, true, 'NET');
                     } else {
-                        let inWt = parseNum(o.oldGoldNet);
-                        if (inWt > 0) logMetal(o.orderDate, inWt, true, 'OLD');
+                        orderOgParts(o).forEach(x => {
+                            if (x.net > 0) logMetal(x.date, x.net, true, 'OLD');
+                            else if (x.net < 0) logMetal(x.date, -x.net, false, 'OLD');
+                        });
                         let karigarIssuedWt = parseNum(o.issuedGrossWt || o.assignedWt || o.karigarWt || o.mixMetalWt);
                         if (karigarIssuedWt > 0) logMetal(o.orderDate, karigarIssuedWt, false, 'NET');
                         let receivedFromKarigarWt = parseNum(o.finalNet);
@@ -714,10 +728,17 @@
                     let oDate = (o.orderDate || o.date || '').split('T')[0];
                     let cName = getCustName(o.customerId);
                     
+                    // Bill banate waqt joda/badla purana sona: bill ke din dono taraf
+                    orderOgParts(o).filter(x => x.part === 'bill' && String(x.date || '').split('T')[0] === today).forEach(x => {
+                        pushEntry(true, 'Order Advance', 'badge-in', cName, `Bill me Purana sona`, x.value, '');
+                        pushEntry(false, 'Order Old Gold', 'badge-auto', cName, 'Order Bill OG', x.value, '', x.net ? [{val: x.net, label: 'Old'}] : []);
+                    });
+
                     if (oDate === today) {
                         let itemN = o.itemName || o.item || o.jobType || 'Order';
-                        let ogAmt = Math.abs(parseNum(o.oldGoldValue || o.oldGoldAmount || o.oldGoldAmt || 0));
-                        let ogWt = Math.abs(parseNum(o.oldGoldNet || o.oldGoldWt || o.oldGoldWeight || 0));
+                        const ogPart = orderOgParts(o)[0];
+                        let ogAmt = ogPart.value;
+                        let ogWt = ogPart.net;
                         let advCash = Math.abs(parseNum(o.advancePaid || o.advanceAmount || o.paidAmount || 0)); 
                         let totalIn = advCash + ogAmt;
                         

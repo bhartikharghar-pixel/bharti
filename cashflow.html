@@ -723,6 +723,18 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=82"></script>
     <script>
+
+    // Order ka purana sona: order ke din jitna aaya + bill pe joda/badla to farak bill ke din (Quick jaisa)
+    function orderOgParts(o) {
+        const n = v => Math.abs(parseFloat(v) || 0);
+        const cur = { value: n(o.oldGoldValue || o.oldGoldAmount || o.oldGoldAmt), net: n(o.oldGoldNet || o.oldGoldWt || o.oldGoldWeight) };
+        const snap = o.oldGoldAtOrder;
+        if (!snap) return [{ ...cur, date: o.orderDate || o.date, part: 'order' }];
+        const parts = [{ value: n(snap.value), net: n(snap.net), date: o.orderDate || o.date, part: 'order' }];
+        const dv = cur.value - n(snap.value), dn = cur.net - n(snap.net);
+        if ((Math.abs(dv) >= 1 || Math.abs(dn) >= 0.0005) && o.billedDate) parts.push({ value: dv, net: dn, date: o.billedDate, part: 'bill' });
+        return parts;
+    }
         function formatInv(id) { return `INV-${String(id).padStart(4, '0')}`; }
         function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
         function openModal(id) { document.getElementById(id).style.display = 'flex'; }
@@ -1093,7 +1105,15 @@
                 let sIn = isSilv ? inWt : 0;
                 
                 if (o.status !== 'cancelled' || cancelDate > String(o.orderDate)) {
-                    logMetal(o.orderDate, gIn, 0, sIn, 0, 'Order/Repair Payments', `Intake: ${o.jobType} Collateral/Exch`, party, invoiceNo);
+                    if (o.jobType === 'Repair' || !o.oldGoldAtOrder) {
+                        logMetal(o.orderDate, gIn, 0, sIn, 0, 'Order/Repair Payments', `Intake: ${o.jobType} Collateral/Exch`, party, invoiceNo);
+                    } else {
+                        orderOgParts(o).forEach(x => {
+                            const w = x.net, gi = isSilv ? 0 : w, si = isSilv ? w : 0;
+                            if (w > 0) logMetal(x.date, gi, 0, si, 0, 'Order/Repair Payments', x.part === 'bill' ? 'Bill me purana sona (Order)' : `Intake: ${o.jobType} Collateral/Exch`, party, invoiceNo);
+                            else if (w < 0) logMetal(x.date, 0, -gi, 0, -si, 'Order/Repair Payments', 'Bill me purana sona kam (Order)', party, invoiceNo);
+                        });
+                    }
                 }
                 if (cancelDate) {
                     logMetal(cancelDate, 0, gIn, 0, sIn, 'Order/Repair Refunds', `${o.jobType} Cancelled (Collateral Returned)`, party, invoiceNo);
