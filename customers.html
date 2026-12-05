@@ -348,6 +348,7 @@
                     <label>Reason for Not Buying Yet</label>
                     <select id="lReason">
                         <option value="Item Not in Stock">Item Not in Stock (Need to Arrange)</option>
+                        <option value="Kaam (Yaad)">Kaam (Yaad) — customer ne kaam diya</option>
                         <option value="Waiting for Rate Drop">Waiting for Rate Drop</option>
                         <option value="Out of Budget">Out of Budget</option>
                         <option value="Didn't Like Design">Didn't Like Design</option>
@@ -497,7 +498,8 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=83"></script>
-    <script src="hindi.js?v=1"></script>
+    <script src="hindi.js?v=3"></script>
+    <script src="voice-customer.js?v=1"></script>
     <script>
         // --- UI CONTROLS ---
         function toggleSidebar() { 
@@ -870,8 +872,29 @@
 
 
         // --- CRM PIPELINE RENDER ---
+        function kaamDueBadge(d) {
+            const pad = n => String(n).padStart(2, '0'); const t = new Date(); const today = `${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`;
+            const days = Math.round((new Date(d + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+            const lbl = new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+            if (days < 0) return `<span class="kaam-due kaam-late">⏰ ${-days} din late (${lbl})</span>`;
+            if (days === 0) return `<span class="kaam-due kaam-today">📌 Aaj dena hai</span>`;
+            if (days === 1) return `<span class="kaam-due kaam-later">Kal tak (${lbl})</span>`;
+            return `<span class="kaam-due kaam-later">${lbl} tak</span>`;
+        }
+        async function markInqDone(custId, idx) {
+            if (!confirm('Ye kaam ho gaya? Pipeline se hat jayega (customer ke 360 me record rahega).')) return;
+            const c = await getItem('customers', custId);
+            if (!c || !c.inquiries || !c.inquiries[idx]) return;
+            const ts = new Date().toLocaleString('en-IN', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+            c.inquiries[idx].status = 'Done'; c.inquiries[idx].doneAt = new Date().toISOString();
+            c.inquiries[idx].history = c.inquiries[idx].history || []; c.inquiries[idx].history.unshift(`[${ts}] ✓ Kaam ho gaya`);
+            await updateItem('customers', c);
+            await loadAllData();
+        }
+
         function getCrmBadge(reason) {
             if(!reason) return 'tag-design';
+            if(reason === 'Kaam (Yaad)') return 'tag-budget';
             if(reason.includes('Rate')) return 'tag-rate';
             if(reason.includes('Budget')) return 'tag-budget';
             if(reason.includes('Stock')) return 'tag-rate';
@@ -885,6 +908,7 @@
             list.forEach(c => {
                 if(c.inquiries && c.inquiries.length > 0) {
                     c.inquiries.forEach((inq, idx) => {
+                        if (inq.status === 'Done') return;
                         hasLeads = true;
                         const historyHTML = inq.history.map(note => {
                             const parts = note.split('] ');
@@ -904,9 +928,13 @@
                         }
 
                         let taskHtml = '';
-                        if(inq.task) {
+                        const isKaam = inq.reason === 'Kaam (Yaad)';
+                        if(inq.task && !(isKaam && inq.task === inq.item)) {
                             taskHtml = `<div class="task-box"><strong><i class="fas fa-tasks"></i> Pending Task:</strong>${inq.task}</div>`;
                         }
+                        const dueK = inq.dueDate || (isKaam ? inq.date : '');
+                        if (dueK) taskHtml += kaamDueBadge(dueK);
+                        if (isKaam) actionLogic = `<button class="btn-small pay" style="width:100%; margin-bottom:8px; justify-content:center;" onclick="markInqDone('${c.id}', ${idx})"><i class="fas fa-check"></i> Ho gaya</button>`;
 
                         tbody.innerHTML += `
                             <tr>
@@ -1197,7 +1225,9 @@
                         if(parts.length > 1) return `<div><span class="history-date">${parts[0].replace('[', '')}</span>${parts[1]}</div>`;
                         return `<div>${note}</div>`;
                     }).join('');
-                    let taskHtml = inq.task ? `<div class="task-box" style="margin-top:6px;"><strong>Pending Task:</strong>${inq.task}</div>` : '';
+                    let taskHtml = inq.task && inq.task !== inq.item ? `<div class="task-box" style="margin-top:6px;"><strong>Pending Task:</strong>${inq.task}</div>` : '';
+                    if (inq.status === 'Done') taskHtml += `<span class="kaam-due" style="background:#dcfce7; color:#166534;">✓ Ho gaya</span>`;
+                    else if (inq.dueDate) taskHtml += kaamDueBadge(inq.dueDate);
                     bInquiries.innerHTML += `
                         <tr>
                             <td style="vertical-align:top;"><strong style="font-size:1rem;">${inq.item}</strong>${taskHtml}</td>

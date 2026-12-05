@@ -514,7 +514,7 @@
             <!-- ORDERS: DHYAN DEIN (delivery date + karigar late) -->
             <div class="side-card" id="ordAlertCard" style="display:none;">
                 <div class="side-header" style="display:flex; justify-content:space-between; align-items:center;">
-                    <span><i class="fas fa-bell" style="color:#ea580c;"></i> Orders / Jangad — Dhyan Dein</span>
+                    <span><i class="fas fa-bell" style="color:#ea580c;"></i> Orders / Jangad / Kaam — Dhyan Dein</span>
                     <a href="orders.html" style="font-size:0.75rem; color:#2563eb; font-weight:700;">Sab orders →</a>
                 </div>
                 <div id="ordAlertList" style="padding:6px 4px; max-height:340px; overflow-y:auto;"></div>
@@ -2861,6 +2861,16 @@
                     .filter(x => x.days >= 7).sort((a, b) => b.days - a.days);
                 html += sec('💍 JANGAD 7+ DIN SE BAAKI', '#f3e5f5', '#6a1b9a', oldJ, x => `<a href="jangad.html" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
                     <span><b>${esc(x.j.party)}</b> <small style="color:#64748b;">${esc(x.j.no)} ${x.j.dir === 'liya' ? '(liya)' : '(diya)'}</small></span><span style="color:#6a1b9a; font-weight:700; white-space:nowrap;">${x.wt.toFixed(3)} g${x.sil ? ' (chaandi bhi)' : ''} • ${x.days} din</span></a>`);
+                // Customers ka diya kaam (pipeline) — late / aaj / kal
+                const kaam = [];
+                (custs || []).forEach(c => (c.inquiries || []).forEach(q => {
+                    const d = q.dueDate || (q.reason === 'Kaam (Yaad)' ? q.date : '');
+                    if (!d || q.status === 'Done' || d > tomorrow) return;
+                    kaam.push({ c, q, d, days: Math.round((new Date(today) - new Date(d)) / 86400000) });
+                }));
+                kaam.sort((a, b) => b.days - a.days);
+                html += sec('📝 CUSTOMER KA KAAM', '#e0f2fe', '#075985', kaam, x => `<a href="customers.html" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
+                    <span><b>${esc(x.c.name)}</b> <small style="color:#64748b;">${esc(x.q.item || x.q.task || '')}</small></span><span style="color:${x.days > 0 ? '#b91c1c' : x.days === 0 ? '#c2410c' : '#075985'}; font-weight:700; white-space:nowrap;">${x.days > 0 ? x.days + ' din late' : x.days === 0 ? 'Aaj' : 'Kal'}</span></a>`);
                 if (groups.karigar.some(x => x.approx)) html += `<div style="font-size:0.7rem; color:#94a3b8; padding:3px 6px;">* order ki date se gina (karigar ko dene ki date save nahi thi)</div>`;
                 const card = document.getElementById('ordAlertCard');
                 if (!html) { card.style.display = 'none'; return; }

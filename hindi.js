@@ -95,6 +95,62 @@
         });
     };
 
+    // ---------- 3. Hindi (Devanagari) -> English likhawat ("रमेश शर्मा" -> "Ramesh Sharma") ----------
+    const DC = { 'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n', 'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n',
+        'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'ळ': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h' };
+    const DV = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऋ': 'ri', 'ऑ': 'o' };
+    const DM = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ृ': 'ri', 'ॉ': 'o', 'ॅ': 'e' };
+    const NUKTA = { 'क': 'q', 'ख': 'kh', 'ग': 'g', 'ज': 'z', 'ड': 'd', 'ढ': 'dh', 'फ': 'f' };
+    const PRE = { 'क़': 'q', 'ख़': 'kh', 'ग़': 'g', 'ज़': 'z', 'ड़': 'd', 'ढ़': 'dh', 'फ़': 'f' };
+    function devWordToRoman(w) {
+        const ch = [...w.normalize('NFD')];
+        // har akshar: vyanjan + (matra | halant | kuch nahi)
+        const syl = [];
+        for (let i = 0; i < ch.length; i++) {
+            const c = ch[i];
+            if (DC[c] !== undefined) {
+                let cons = DC[c];
+                if (ch[i + 1] === '़') { cons = NUKTA[c] || cons; i++; }
+                const nx = ch[i + 1];
+                if (nx === '्') { syl.push({ c: cons, v: '' , half: true }); i++; continue; }
+                if (DM[nx] !== undefined) { syl.push({ c: cons, v: DM[nx] }); i++; continue; }
+                syl.push({ c: cons, v: 'a', inh: true });
+                continue;
+            }
+            if (DV[c] !== undefined) { syl.push({ c: '', v: DV[c] }); continue; }
+            if (c === 'ं' || c === 'ँ') { syl.push({ c: 'n', v: '', nas: true }); continue; }
+            if (c === 'ः') { syl.push({ c: 'h', v: '' }); continue; }
+            if (c === '़' || c === '्') continue;
+            if (/[०-९]/.test(c)) { syl.push({ c: String('०१२३४५६७८९'.indexOf(c)), v: '' }); continue; }
+            syl.push({ c: c, v: '' });
+        }
+        // Hindi schwa: aakhri vyanjan ka 'a' nahi bolte ("रमेश" -> ramesh)
+        let lastIdx = syl.length - 1;
+        while (lastIdx >= 0 && syl[lastIdx].nas) lastIdx--;
+        if (lastIdx > 0 && syl[lastIdx].inh) syl[lastIdx].v = '';
+        // beech ka: V C(a) C V -> 'a' hatao ("सरिता" nahi, "कमला" nahi — sirf jab aage matra wala akshar ho aur peeche bhi swar ho)
+        for (let k = 1; k < syl.length - 1; k++) {
+            const p = syl[k - 1], s = syl[k], n = syl[k + 1];
+            if (s.inh && p.v && n.c && n.v && !n.half) s.v = '';
+        }
+        return syl.map(x => x.c + x.v).join('');
+    }
+    window.hiToRoman = function (text) {
+        return String(text || '').split(/(\s+)/).map(p => /[ऀ-ॿ]/.test(p) ? devWordToRoman(p) : p)
+            .join('').replace(/(^|\s)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    };
+    // Naam milane ke liye dhaancha: "Sunil Nishad" aur "सुनील निषाद" dono ek jaise
+    window.nameSkeleton = function (text) {
+        let t = String(text || '');
+        if (/[ऀ-ॿ]/.test(t)) t = window.hiToRoman(t);
+        t = t.toLowerCase().replace(/[^a-z\s]/g, ' ');
+        return t.split(/\s+/).filter(Boolean).map(w => w
+            .replace(/chh/g, 'c').replace(/ch/g, 'c').replace(/sh/g, 's').replace(/ph/g, 'f').replace(/w/g, 'v').replace(/z/g, 'j').replace(/q/g, 'k').replace(/x/g, 'ks').replace(/ee/g, 'i').replace(/oo/g, 'u')
+            .replace(/([kgtdbjc])h/g, '$1').replace(/(?!^)h/g, '')
+            .replace(/(?!^)[aeiouy]/g, '').replace(/^[aeiou]/, 'a').replace(/(.)\1+/g, '$1')
+        ).filter(Boolean);
+    };
+
     // ---------- 2. Print ko Hindi me badalna ----------
     const PHRASES = [
         // lambe pehle
