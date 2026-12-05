@@ -1854,25 +1854,28 @@
         const f3 = v => (parseFloat(v) || 0).toFixed(3);
         const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
         const days = j => Math.max(0, Math.round((new Date(d + 'T00:00:00') - new Date(j.date + 'T00:00:00')) / 86400000));
-        const wt = j => j.items.reduce((a, i) => a + (parseFloat(i.wt) || 0), 0);
+        const isS = i => i.metal ? String(i.metal).toLowerCase() === 'silver' : /SIL|CHANDI|92\.5|99\.9/i.test(String(i.purity || '')) || String(i.barcode || '').toUpperCase().startsWith('SIL');
+        const sumW = arr => arr.reduce((a, i) => a + (parseFloat(i.wt) || 0), 0);
+        const wtS = items => { const g = sumW(items.filter(i => !isS(i))), s = sumW(items.filter(isS)); return [g || !s ? f3(g) + 'g' : '', s ? f3(s) + 'g चांदी' : ''].filter(Boolean).join(' + '); };
+        const wt = j => wtS(j.items);
         const txt = j => j.items.map(i => i.name + (i.barcode ? ' ' + i.barcode : '')).join(', ');
         const diya = list.filter(j => j.dir !== 'liya'), liya = list.filter(j => j.dir === 'liya');
-        const tot = arr => arr.reduce((a, j) => a + wt(j), 0);
+        const tot = arr => wtS(arr.flatMap(j => j.items));
         if (!list.length) {
             el.innerHTML = '<span style="font-size:0.78rem; color:#666;">कोई जांगड़ बाकी नहीं</span>';
         } else {
             el.innerHTML = list.map(j => `<span class="uchina-chip" style="border-color:${j.dir === 'liya' ? '#64b5f6' : '#ce93d8'};">
-                <span><b style="color:${j.dir === 'liya' ? '#1565c0' : '#6a1b9a'};">${j.dir === 'liya' ? '← LIYA' : 'DIYA →'}</b> ${esc(j.party)} (${esc(j.no)}): ${esc(txt(j))} ${f3(wt(j))}g <small style="color:#888;">(${days(j)} din)</small></span></span>`).join('') +
-                `<span class="uchina-chip uchina-chip-galla" style="background:#f3e5f5; border-color:#ab47bc; color:#4a148c;">Humara maal bahar: ${f3(tot(diya))}g | Unka maal humare paas: ${f3(tot(liya))}g</span>`;
+                <span><b style="color:${j.dir === 'liya' ? '#1565c0' : '#6a1b9a'};">${j.dir === 'liya' ? '← LIYA' : 'DIYA →'}</b> ${esc(j.party)} (${esc(j.no)}): ${esc(txt(j))} ${wt(j)} <small style="color:#888;">(${days(j)} din)</small></span></span>`).join('') +
+                `<span class="uchina-chip uchina-chip-galla" style="background:#f3e5f5; border-color:#ab47bc; color:#4a148c;">Humara maal bahar: ${tot(diya)} | Unka maal humare paas: ${tot(liya)}</span>`;
         }
         const pj = document.getElementById('printJangad');
         if (!list.length) { pj.style.display = 'none'; pj.innerHTML = ''; return; }
         const c = 'style="border:1px solid #000; padding:0.8mm 1.5mm;"';
-        const row = j => `<tr><td ${c}>${j.dir === 'liya' ? 'लिया' : 'दिया'}</td><td ${c}>${esc(j.party)} (${esc(j.no)})</td><td ${c}>${esc(txt(j))}</td><td ${c} align="right">${f3(wt(j))}</td><td ${c} align="right">${days(j)} दिन</td></tr>`;
+        const row = j => `<tr><td ${c}>${j.dir === 'liya' ? 'लिया' : 'दिया'}</td><td ${c}>${esc(j.party)} (${esc(j.no)})</td><td ${c}>${esc(txt(j))}</td><td ${c} align="right">${wt(j)}</td><td ${c} align="right">${days(j)} दिन</td></tr>`;
         pj.innerHTML = `<div style="font-weight:800; text-align:center; margin-bottom:1mm;">जांगड़ बाकी (Jangad)</div>
             <table style="width:100%; border-collapse:collapse;"><tr style="background:#eee;"><th ${c}>दिया/लिया</th><th ${c}>पार्टी</th><th ${c}>माल</th><th ${c}>वज़न (g)</th><th ${c}>कब से</th></tr>
             ${diya.map(row).join('')}${liya.map(row).join('')}</table>
-            <div style="font-weight:700; margin-top:1mm;">हमारा माल बाहर: ${f3(tot(diya))} g &nbsp;|&nbsp; उनका माल हमारे पास: ${f3(tot(liya))} g</div>`;
+            <div style="font-weight:700; margin-top:1mm;">हमारा माल बाहर: ${tot(diya)} &nbsp;|&nbsp; उनका माल हमारे पास: ${tot(liya)}</div>`;
         pj.style.display = 'block';
     }
 
@@ -5059,26 +5062,26 @@
 
             // Jangad: aaya (left / jama), gaya (right / nama) — sirf maal, paisa nahi
             try {
+                const jSil = i => i.metal ? String(i.metal).toLowerCase() === 'silver' : /SIL|CHANDI|92\.5|99\.9/i.test(String(i.purity || '')) || String(i.barcode || '').toUpperCase().startsWith('SIL');
                 const jw = arr => arr.reduce((a, i) => a + (parseFloat(i.wt) || 0), 0);
+                const jtags = (arr, sign) => { const g = jw(arr.filter(i => !jSil(i))), s = jw(arr.filter(jSil)); const t = []; if (g) t.push({ val: sign * g, label: 'Jangad Sona' }); if (s) t.push({ val: sign * s, label: 'Jangad Chaandi' }); return t; };
+                const jamt = arr => { const g = jw(arr.filter(i => !jSil(i))), s = jw(arr.filter(jSil)); return [g ? g.toFixed(3) + 'g' : '', s ? s.toFixed(3) + 'g Ch' : ''].filter(Boolean).join(' + '); };
                 const jtxt = arr => arr.map(i => `${i.name}${i.barcode ? ' ' + i.barcode : ''}${i.purity ? ' ' + i.purity : ''}`).join(', ');
                 (jangadsAll || []).forEach(j => {
                     const isL = j.dir === 'liya';
                     const items = j.items || [];
                     logTimeRec = j.date === today ? { date: j.createdAt } : null;
                     if (j.date === today && items.length) {
-                        const w = jw(items);
-                        pushLog(isL ? 'JangadIn' : 'JangadOut', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad liya' : 'Jangad diya'}: ${jtxt(items)}`, '', isL, [{ val: isL ? w : -w, label: 'Jangad' }], `${w.toFixed(3)}g`);
+                        pushLog(isL ? 'JangadIn' : 'JangadOut', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad liya' : 'Jangad diya'}: ${jtxt(items)}`, '', isL, jtags(items, isL ? 1 : -1), jamt(items));
                     }
                     logTimeRec = null;
                     const back = items.filter(i => i.status === 'returned' && i.closedDate === today);
                     if (back.length) {
-                        const w = jw(back);
-                        pushLog(isL ? 'JangadOut' : 'JangadIn', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad wapas diya' : 'Jangad wapas aaya'}: ${jtxt(back)}`, '', !isL, [{ val: isL ? -w : w, label: 'Jangad' }], `${w.toFixed(3)}g`);
+                        pushLog(isL ? 'JangadOut' : 'JangadIn', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad wapas diya' : 'Jangad wapas aaya'}: ${jtxt(back)}`, '', !isL, jtags(back, isL ? -1 : 1), jamt(back));
                     }
                     const kept = items.filter(i => i.status === 'kept' && i.closedDate === today);
                     if (kept.length) {
-                        const w = jw(kept);
-                        pushLog(isL ? 'JangadIn' : 'JangadOut', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad ka maal humne rakh liya (Purchase)' : 'Jangad ka maal unhone rakh liya (Sale)'}: ${jtxt(kept)}`, '', isL, [], `${w.toFixed(3)}g`);
+                        pushLog(isL ? 'JangadIn' : 'JangadOut', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad ka maal humne rakh liya (Purchase)' : 'Jangad ka maal unhone rakh liya (Sale)'}: ${jtxt(kept)}`, '', isL, [], jamt(kept));
                     }
                 });
             } catch (e) { console.warn('jangad log', e); }

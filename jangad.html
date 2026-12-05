@@ -166,11 +166,12 @@
             </div>
             <div id="liyaPick">
                 <div id="manualLbl" style="font-size:0.78rem; font-weight:700; color:#6a1b9a; margin:8px 0 4px;">Stock me nahi hai? Haath se likho:</div>
-                <div class="grid2" style="grid-template-columns:2fr 1fr 1fr 1fr auto; align-items:end;">
+                <div class="grid2" style="grid-template-columns:2fr 0.7fr 1fr 1fr 1fr auto; align-items:end;">
                     <div class="fg"><label>Maal</label><input type="text" id="lItem" placeholder="e.g. Haar"></div>
                     <div class="fg"><label>Pcs</label><input type="number" id="lPcs" value="1"></div>
                     <div class="fg"><label>Wazan (g)</label><input type="number" id="lWt" step="0.001"></div>
-                    <div class="fg"><label>Purity</label><input type="text" id="lPur" placeholder="22K"></div>
+                    <div class="fg"><label>Purity</label><input type="text" id="lPur" placeholder="22K / 92.5"></div>
+                    <div class="fg"><label>Dhatu</label><select id="lMetal"><option value="Gold">Sona</option><option value="Silver">Chaandi</option></select></div>
                     <div class="fg"><button class="btn btn-sm btn-main" onclick="addLiyaRow()">+ Jodo</button></div>
                 </div>
             </div>
@@ -199,6 +200,10 @@
         const fmtD = s => s ? s.split('-').reverse().join('/') : '';
         const daysSince = s => Math.max(0, Math.round((new Date(today() + 'T00:00:00') - new Date(s + 'T00:00:00')) / 86400000));
         let J = [], INV = [], MER = [], tab = 'open', newRows = [];
+        // Sona / Chaandi alag
+        function isSilv(i) { if (i.metal) return String(i.metal).toLowerCase() === 'silver'; return /SIL|CHANDI|92\.5|99\.9/i.test(String(i.purity || '')) || String(i.barcode || '').toUpperCase().startsWith('SIL'); }
+        function wtSplit(items) { let g = 0, s = 0; (items || []).forEach(i => { const w = parseFloat(i.wt) || 0; if (isSilv(i)) s += w; else g += w; }); return { g, s }; }
+        function wtTxt(items) { const x = wtSplit(items); const p = []; if (x.g > 0 || !x.s) p.push(`Sona ${f3(x.g)} g`); if (x.s > 0) p.push(`Chaandi ${f3(x.s)} g`); return p.join(' + '); }
 
         window.onload = async () => { await load(); };
         async function load() {
@@ -216,11 +221,11 @@
         function render() {
             const q = (document.getElementById('q').value || '').toLowerCase();
             const openJ = J.filter(j => j.status !== 'closed');
-            const outW = openJ.filter(j => j.dir === 'diya').reduce((a, j) => a + openItems(j).reduce((b, i) => b + (parseFloat(i.wt) || 0), 0), 0);
-            const inW = openJ.filter(j => j.dir === 'liya').reduce((a, j) => a + openItems(j).reduce((b, i) => b + (parseFloat(i.wt) || 0), 0), 0);
+            const outItems = openJ.filter(j => j.dir === 'diya').flatMap(openItems);
+            const inItems = openJ.filter(j => j.dir === 'liya').flatMap(openItems);
             const old = openJ.filter(j => daysSince(j.date) >= 7).length;
-            document.getElementById('sum').innerHTML = `<div><small>Humara maal bahar (Diya)</small><b style="color:#6a1b9a;">${f3(outW)} g</b></div>
-                <div><small>Unka maal humare paas (Liya)</small><b style="color:#1565c0;">${f3(inW)} g</b></div>
+            document.getElementById('sum').innerHTML = `<div><small>Humara maal bahar (Diya)</small><b style="color:#6a1b9a; font-size:1.05rem;">${wtTxt(outItems)}</b></div>
+                <div><small>Unka maal humare paas (Liya)</small><b style="color:#1565c0; font-size:1.05rem;">${wtTxt(inItems)}</b></div>
                 <div><small>Khule jangad</small><b>${openJ.length}</b></div>
                 <div><small>7+ din purane</small><b style="color:#c62828;">${old}</b></div>`;
             let arr = J.filter(j => tab === 'open' ? j.status !== 'closed' : j.status === 'closed');
@@ -229,18 +234,17 @@
             if (!arr.length) { document.getElementById('list').innerHTML = `<div style="color:#999; padding:20px; text-align:center;">${tab === 'open' ? 'Koi khula jangad nahi' : 'Koi band jangad nahi'}</div>`; return; }
             document.getElementById('list').innerHTML = arr.map(j => {
                 const isL = j.dir === 'liya';
-                const tw = (j.items || []).reduce((a, i) => a + (parseFloat(i.wt) || 0), 0);
                 const rows = (j.items || []).map((i, k) => {
                     const st = i.status === 'out' ? `<span class="st st-out">${isL ? 'Humare paas' : 'Bahar'}</span>`
                         : i.status === 'returned' ? `<span class="st st-returned">Wapas ${fmtD(i.closedDate)}</span>`
                         : `<span class="st st-kept">${isL ? 'Humne rakh liya' : 'Unhone rakh liya'} ${fmtD(i.closedDate)}</span>`;
                     const btns = i.status === 'out' ? `<button class="btn btn-sm" style="background:#e8f5e9; color:#2e7d32;" onclick="closeItem('${j.id}',${k},'returned')">${isL ? 'Wapas diya' : 'Wapas aaya'}</button>
                         <button class="btn btn-sm" style="background:#e3f2fd; color:#1565c0;" onclick="closeItem('${j.id}',${k},'kept')">${isL ? 'Humne rakh liya' : 'Unhone rakh liya'}</button>` : '';
-                    return `<tr><td><b>${esc(i.name)}</b>${i.barcode ? ` <small style="color:#777;">${esc(i.barcode)}</small>` : ''}${i.pcs > 1 ? ` <small>(${i.pcs} pcs)</small>` : ''}${i.huid ? `<br><small>HUID ${esc(i.huid)}</small>` : ''}</td><td>${esc(i.purity || '')}</td><td>${f3(i.wt)} g</td><td>${st} ${btns}</td></tr>`;
+                    return `<tr><td><b>${esc(i.name)}</b>${i.barcode ? ` <small style="color:#777;">${esc(i.barcode)}</small>` : ''}${i.pcs > 1 ? ` <small>(${i.pcs} pcs)</small>` : ''}${i.huid ? `<br><small>HUID ${esc(i.huid)}</small>` : ''}</td><td>${esc(i.purity || '')}${isSilv(i) ? ' <span class="st" style="background:#eceff1; color:#455a64;">Chaandi</span>' : ''}</td><td>${f3(i.wt)} g</td><td>${st} ${btns}</td></tr>`;
                 }).join('');
                 return `<div class="jg-card ${isL ? 'liya' : ''} ${j.status === 'closed' ? 'closed' : ''}">
                     <div class="jg-head"><div><b style="color:${isL ? '#1565c0' : '#6a1b9a'};">${isL ? '← LIYA' : 'DIYA →'} ${esc(j.no)}</b> &nbsp; <b class="p">${esc(j.party)}</b>${j.mobile ? ` <small>${esc(j.mobile)}</small>` : ''}
-                        <div style="font-size:0.78rem; color:#666;">${fmtD(j.date)} • ${j.status === 'closed' ? 'Band ' + fmtD(j.closedDate) : daysSince(j.date) + ' din se'} • Kul ${f3(tw)} g${j.note ? ' • ' + esc(j.note) : ''}</div></div>
+                        <div style="font-size:0.78rem; color:#666;">${fmtD(j.date)} • ${j.status === 'closed' ? 'Band ' + fmtD(j.closedDate) : daysSince(j.date) + ' din se'} • Kul ${wtTxt(j.items)}${j.note ? ' • ' + esc(j.note) : ''}</div></div>
                         <div style="display:flex; gap:6px; align-items:center;"><button class="btn btn-sm" onclick="printJ('${j.id}')"><i class="fas fa-print"></i> Parchi</button>
                         ${j.mobile ? `<button class="btn btn-sm" style="background:#25D366; color:#fff;" onclick="waJ('${j.id}')"><i class="fab fa-whatsapp"></i></button>` : ''}</div></div>
                     <table class="jg-tbl"><thead><tr><th>Maal</th><th>Purity</th><th>Wazan</th><th>Haalat</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -273,22 +277,22 @@
         }
         function pickInv(id) {
             const i = INV.find(x => String(x.id) === String(id)); if (!i) return;
-            newRows.push({ invId: i.id, barcode: i.barcode || '', name: i.category || i.name || 'Item', purity: i.purity || '', wt: parseFloat(i.netWt || i.grossWt) || 0, grossWt: parseFloat(i.grossWt) || 0, huid: i.huid || '', pcs: 1, metal: i.metal || '' });
+            newRows.push({ invId: i.id, barcode: i.barcode || '', name: i.category || i.name || 'Item', purity: i.purity || '', wt: parseFloat(i.netWt || i.grossWt) || 0, grossWt: parseFloat(i.grossWt) || 0, huid: i.huid || '', pcs: 1, metal: isSilv(i) ? 'Silver' : 'Gold' });
             document.getElementById('nSearch').value = ''; document.getElementById('nRes').innerHTML = ''; drawRows();
             document.getElementById('nSearch').focus();
         }
         function addLiyaRow() {
             const name = document.getElementById('lItem').value.trim(), wt = parseFloat(document.getElementById('lWt').value) || 0;
             if (!name || wt <= 0) return toast('Maal ka naam aur wazan bharein');
-            newRows.push({ name, wt, pcs: parseInt(document.getElementById('lPcs').value) || 1, purity: document.getElementById('lPur').value.trim() });
+            newRows.push({ name, wt, pcs: parseInt(document.getElementById('lPcs').value) || 1, purity: document.getElementById('lPur').value.trim(), metal: document.getElementById('lMetal').value });
             ['lItem', 'lWt', 'lPur'].forEach(id => document.getElementById(id).value = ''); document.getElementById('lPcs').value = 1; drawRows();
             document.getElementById('lItem').focus();
         }
         function drawRows() {
             const tb = document.getElementById('nRows');
-            tb.innerHTML = newRows.length ? newRows.map((r, k) => `<tr><td><b>${esc(r.name)}</b> ${r.barcode ? `<small>${esc(r.barcode)}</small>` : ''}${r.pcs > 1 ? ` (${r.pcs} pcs)` : ''}</td><td>${esc(r.purity)}</td><td>${f3(r.wt)} g</td><td><button class="btn btn-sm" style="background:#ffebee; color:#c62828;" onclick="newRows.splice(${k},1); drawRows();">✕</button></td></tr>`).join('')
+            tb.innerHTML = newRows.length ? newRows.map((r, k) => `<tr><td><b>${esc(r.name)}</b> ${r.barcode ? `<small>${esc(r.barcode)}</small>` : ''}${r.pcs > 1 ? ` (${r.pcs} pcs)` : ''}</td><td>${esc(r.purity)}${isSilv(r) ? ' (Chaandi)' : ''}</td><td>${f3(r.wt)} g</td><td><button class="btn btn-sm" style="background:#ffebee; color:#c62828;" onclick="newRows.splice(${k},1); drawRows();">✕</button></td></tr>`).join('')
                 : '<tr><td colspan="4" style="color:#999;">Abhi koi maal nahi chuna</td></tr>';
-            document.getElementById('nTot').innerText = 'Kul: ' + f3(newRows.reduce((a, r) => a + r.wt, 0)) + ' g';
+            document.getElementById('nTot').innerText = 'Kul: ' + wtTxt(newRows);
         }
         async function saveNew() {
             const dir = document.getElementById('nDir').value;
@@ -341,7 +345,6 @@
         function printJ(id) {
             const j = J.find(x => String(x.id) === String(id)); if (!j) return;
             const isL = j.dir === 'liya';
-            const tw = j.items.reduce((a, i) => a + (parseFloat(i.wt) || 0), 0);
             const td = 'style="border:1px solid #000; padding:5px;"';
             document.getElementById('printArea').innerHTML = `<div style="max-width:700px; margin:0 auto; border:2px solid #6c1122; padding:14px; font-family:Arial; color:#000;">
                 <div style="text-align:center; color:#6c1122;"><div style="font-size:26px; font-weight:900;">भारती ज्वेलर्स</div><div style="font-size:11px;">प्लॉट नं.डी ५६, गोखले स्कुल समोर, सेक्टर १२, खारघर, नवी मुंबई</div></div>
@@ -349,8 +352,8 @@
                 <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:8px;"><span><b>No:</b> ${esc(j.no)}</span><span><b>Date:</b> ${fmtD(j.date)}</span></div>
                 <div style="font-size:13px; margin-bottom:8px;"><b>${isL ? 'Maal dene wale' : 'Maal lene wale'}:</b> ${esc(j.party)} ${j.mobile ? '(' + esc(j.mobile) + ')' : ''}</div>
                 <table style="width:100%; border-collapse:collapse; font-size:12px;"><tr style="background:#eee;"><th ${td}>#</th><th ${td}>Maal</th><th ${td}>Barcode / HUID</th><th ${td}>Purity</th><th ${td}>Pcs</th><th ${td}>Wazan (g)</th></tr>
-                ${j.items.map((i, k) => `<tr><td ${td}>${k + 1}</td><td ${td}>${esc(i.name)}</td><td ${td}>${esc(i.barcode || '')}${i.huid ? '<br>' + esc(i.huid) : ''}</td><td ${td}>${esc(i.purity || '')}</td><td ${td}>${i.pcs || 1}</td><td ${td} align="right">${f3(i.wt)}</td></tr>`).join('')}
-                <tr><td ${td} colspan="5" align="right"><b>KUL</b></td><td ${td} align="right"><b>${f3(tw)}</b></td></tr></table>
+                ${j.items.map((i, k) => `<tr><td ${td}>${k + 1}</td><td ${td}>${esc(i.name)}</td><td ${td}>${esc(i.barcode || '')}${i.huid ? '<br>' + esc(i.huid) : ''}</td><td ${td}>${esc(i.purity || '')}${isSilv(i) ? ' चांदी' : ''}</td><td ${td}>${i.pcs || 1}</td><td ${td} align="right">${f3(i.wt)}</td></tr>`).join('')}
+                <tr><td ${td} colspan="5" align="right"><b>KUL</b></td><td ${td} align="right"><b>${wtTxt(j.items)}</b></td></tr></table>
                 ${j.note ? `<div style="font-size:12px; margin-top:6px;">Note: ${esc(j.note)}</div>` : ''}
                 <div style="font-size:11px; margin-top:8px;">Upar likha maal sahi haalat me ${isL ? 'liya' : 'diya'}. Ye maal bikri nahi hai, sirf dikhane (approval) ke liye hai.</div>
                 <div style="display:flex; justify-content:space-between; margin-top:35px; font-size:12px; font-weight:bold;"><span>${isL ? 'Dene wale' : 'Lene wale'} ki sahi</span><span>For Bharti Jewellers</span></div></div>`;
@@ -359,8 +362,8 @@
         function waJ(id) {
             const j = J.find(x => String(x.id) === String(id)); if (!j) return;
             let ph = String(j.mobile || '').replace(/\D/g, ''); if (ph.length === 10) ph = '91' + ph;
-            const lines = j.items.map((i, k) => `${k + 1}. ${i.name}${i.barcode ? ' (' + i.barcode + ')' : ''} ${i.purity || ''} - ${f3(i.wt)}g${i.status !== 'out' ? ' [' + (i.status === 'returned' ? 'wapas' : 'rakh liya') + ']' : ''}`).join('\n');
-            const msg = `*Bharti Jewellers - Jangad ${j.no}*\nDate: ${fmtD(j.date)}\n${j.dir === 'liya' ? 'Aapka maal humare paas' : 'Humara maal aapke paas'}:\n${lines}\nKul: ${f3(j.items.reduce((a, i) => a + (parseFloat(i.wt) || 0), 0))} g`;
+            const lines = j.items.map((i, k) => `${k + 1}. ${i.name}${i.barcode ? ' (' + i.barcode + ')' : ''} ${i.purity || ''}${isSilv(i) ? ' Chaandi' : ''} - ${f3(i.wt)}g${i.status !== 'out' ? ' [' + (i.status === 'returned' ? 'wapas' : 'rakh liya') + ']' : ''}`).join('\n');
+            const msg = `*Bharti Jewellers - Jangad ${j.no}*\nDate: ${fmtD(j.date)}\n${j.dir === 'liya' ? 'Aapka maal humare paas' : 'Humara maal aapke paas'}:\n${lines}\nKul: ${wtTxt(j.items)}`;
             window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank');
         }
     </script>
