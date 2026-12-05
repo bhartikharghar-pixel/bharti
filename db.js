@@ -146,7 +146,119 @@ async function addItem(storeName, data) {
         
     data.id = id;
     await db.collection(storeName).doc(id).set(data);
+    // Kanoon wali chetawani (sirf dikhati hai, kuch rokti nahi)
+    try { await _complianceWarnings(storeName, data); } catch (e) { console.warn('compliance check', e); }
     return id;
+}
+
+// ===================== KANOON CHETAWANI (₹2 lakh cash, PAN, HUID) =====================
+const _CASH_LIMIT = 200000;
+function _showComplianceBanner(html) {
+    try {
+        let box = document.getElementById('bjComplianceBox');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'bjComplianceBox';
+            box.style.cssText = 'position:fixed; top:70px; left:50%; transform:translateX(-50%); z-index:99999; width:min(94vw,520px); display:flex; flex-direction:column; gap:8px; font-family:Poppins,Arial,sans-serif;';
+            document.body.appendChild(box);
+        }
+        const card = document.createElement('div');
+        card.style.cssText = 'background:#fff7ed; border:2px solid #ea580c; border-left:8px solid #c2410c; color:#7c2d12; border-radius:10px; padding:12px 38px 12px 14px; box-shadow:0 8px 25px rgba(0,0,0,0.25); font-size:0.88rem; position:relative; line-height:1.45;';
+        card.innerHTML = '<div style="font-weight:800; margin-bottom:3px;">⚠️ Chetawani</div>' + html +
+            '<button style="position:absolute; top:6px; right:8px; border:none; background:none; font-size:1.3rem; cursor:pointer; color:#9a3412;" aria-label="Band karo">×</button>';
+        card.querySelector('button').onclick = () => card.remove();
+        box.appendChild(card);
+    } catch (e) { console.warn(e); }
+}
+function _bjRs(v) { return '₹' + Math.round(v).toLocaleString('en-IN'); }
+function _bjEsc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+function _bjDayRange(dateLike) {
+    const d = dateLike ? new Date(dateLike) : new Date();
+    const base = isNaN(d) ? new Date() : d;
+    const start = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+    const end = new Date(start); end.setDate(end.getDate() + 1);
+    return [start.toISOString(), end.toISOString()];
+}
+async function _bjCustOfCashflow(cf, cache) {
+    if (cf.customerId) return String(cf.customerId);
+    if (cf.orderId) {
+        const k = 'o:' + cf.orderId;
+        if (!(k in cache)) { const o = await getItem('orders', cf.orderId); cache[k] = o && o.customerId ? String(o.customerId) : null; }
+        if (cache[k]) return cache[k];
+    }
+    if (cf.refId || cf.saleId) {
+        const sid = cf.refId || cf.saleId, k = 's:' + sid;
+        if (!(k in cache)) { const sl = await getItem('sales', sid); cache[k] = sl && sl.customerId ? String(sl.customerId) : null; }
+        if (cache[k]) return cache[k];
+    }
+    const m = String(cf.note || '').match(/Bill #(\S+)/);
+    if (m) {
+        const k = 'i:' + m[1];
+        if (!(k in cache)) {
+            const snap = await db.collection('sales').where('invoiceNo', '==', m[1]).limit(1).get();
+            cache[k] = (!snap.empty && snap.docs[0].data().customerId) ? String(snap.docs[0].data().customerId) : null;
+        }
+        if (cache[k]) return cache[k];
+    }
+    return null;
+}
+async function _bjCustName(cid) {
+    if (!cid) return '';
+    try { const c = await getItem('customers', cid); return c ? (c.name || '') : ''; } catch (e) { return ''; }
+}
+async function _complianceWarnings(storeName, data) {
+    if (typeof document === 'undefined') return;
+
+    // 1. Ek customer se ek din me ₹2 lakh ya zyada CASH (Section 269ST)
+    if (storeName === 'cashflow' && String(data.type || '').toUpperCase() === 'IN' && String(data.mode || '').toLowerCase() === 'cash'
+        && !String(data.category || '').toLowerCase().includes('contra') && !data.isCashMilanAdj) {
+        const cache = {};
+        const cid = await _bjCustOfCashflow(data, cache);
+        if (!cid) return;
+        const [from, to] = _bjDayRange(data.date);
+        const snap = await db.collection('cashflow').where('date', '>=', from).where('date', '<', to).get();
+        let total = 0;
+        for (const doc of snap.docs) {
+            const cf = doc.data();
+            if (String(cf.type || '').toUpperCase() !== 'IN' || String(cf.mode || '').toLowerCase() !== 'cash') continue;
+            if (String(cf.category || '').toLowerCase().includes('contra')) continue;
+            if ((await _bjCustOfCashflow(cf, cache)) === cid) total += Math.abs(parseFloat(cf.amount) || 0);
+        }
+        if (total >= _CASH_LIMIT) {
+            const nm = await _bjCustName(cid);
+            _showComplianceBanner(`<b>${_bjEsc(nm || 'Is customer')}</b> se aaj kul <b>${_bjRs(total)} CASH</b> ho gaya.<br>
+                ₹2 lakh ya usse zyada cash ek vyakti se ek din me lena mana hai (Section 269ST), jurmana utni hi raqam ka lag sakta hai. Baaki paisa UPI / Bank se lein.`);
+        }
+        return;
+    }
+
+    // 2. ₹2 lakh+ bill / order par PAN (Rule 114B) + 3. HUID
+    if (storeName === 'sales' || storeName === 'orders') {
+        if (storeName === 'orders' && data.jobType && data.jobType !== 'Order') return;
+        const total = parseFloat(data.grandTotal || data.estAmount || data.total) || 0;
+        if (total >= _CASH_LIMIT) {
+            let cust = null;
+            if (data.customerId) { try { cust = await getItem('customers', data.customerId); } catch (e) {} }
+            const pan = cust ? String(cust.pan || '').trim() : '';
+            if (!pan) {
+                _showComplianceBanner(`${storeName === 'orders' ? 'Order' : 'Bill'} <b>${_bjRs(total)}</b> ka hai${cust && cust.name ? ' (' + _bjEsc(cust.name) + ')' : ''}, par customer ka <b>PAN nahi</b> hai.<br>
+                    ₹2 lakh ya usse upar ki kharid par PAN lena zaroori hai (Rule 114B). PAN na ho to <b>Form 97</b> bharwa lein. PAN Customers page me jod dein.`);
+            }
+        }
+        if (storeName === 'sales') {
+            const miss = (data.items || []).filter(i => {
+                if (i.isOldGold) return false;
+                const silver = String(i.metal || '').toLowerCase() === 'silver' || /SIL|92\.5|99\.9/i.test(String(i.purity || '')) || String(i.barcode || '').toUpperCase().startsWith('SIL');
+                if (silver) return false;
+                const nw = parseFloat(i.netWt || i.weight) || 0;
+                return nw >= 2 && !String(i.huid || '').trim();
+            });
+            if (miss.length) {
+                _showComplianceBanner(`Bill me <b>${miss.length} sone ke item bina HUID</b> ke hain: ${miss.slice(0, 4).map(i => _bjEsc((i.itemName || i.category || 'Item') + (i.barcode ? ' (' + i.barcode + ')' : ''))).join(', ')}${miss.length > 4 ? '...' : ''}.<br>
+                    Hallmark wale gehne ke bill me item, net wazan, purity (jaise 22K916) aur HUID hona chahiye (BIS). Inventory me item ka HUID bhar dein.`);
+            }
+        }
+    }
 }
 
 async function getAllItems(storeName) {
