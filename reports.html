@@ -177,6 +177,7 @@
             <div class="nav-item" onclick="switchTab('stock', this)"><i class="fas fa-boxes"></i> Master Metal Ledger (Stock Flow)</div>
             <div class="nav-item" onclick="switchTab('health', this)"><i class="fas fa-balance-scale"></i> Financial Health</div>
             <div class="nav-item" onclick="switchTab('merchant', this)"><i class="fas fa-truck-loading"></i> Merchant Ledger</div>
+            <div class="nav-item" onclick="switchTab('monthly', this)"><i class="fas fa-calendar-alt"></i> Mahine ka Saar</div>
         </div>
 
         <div id="tab-overview" class="report-section active">
@@ -450,6 +451,19 @@
             </div>
         </div>
 
+        <div id="tab-monthly" class="report-section">
+            <div class="card" style="padding:14px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <h3 style="margin:0;"><i class="fas fa-calendar-alt"></i> Mahine ka Saar</h3>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <input type="month" id="msMonth" onchange="loadMonthly()" style="padding:8px; border:1px solid #ccc; border-radius:6px;">
+                        <button class="btn-print" onclick="window.print()" style="padding:8px 14px; border:none; border-radius:6px; background:#333; color:#fff; cursor:pointer;"><i class="fas fa-print"></i> Print</button>
+                    </div>
+                </div>
+                <div id="msBody" style="margin-top:12px;">Loading...</div>
+            </div>
+        </div>
+
     </div>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
@@ -525,6 +539,162 @@
             if(tab === 'stock') loadStockReport();
             if(tab === 'health') loadFinancials();
             if(tab === 'merchant') loadMerchantReport();
+            if(tab === 'monthly') loadMonthly();
+        }
+
+        // ==================== MAHINE KA SAAR ====================
+        async function loadMonthly() {
+            const box = document.getElementById('msBody');
+            const mEl = document.getElementById('msMonth');
+            const pad = n => String(n).padStart(2, '0');
+            const now = new Date();
+            if (!mEl.value) mEl.value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+            box.innerHTML = 'Hisab ban raha hai...';
+            try {
+                const [sales, orders, purchases, cashflow, loans, oldGoldRaw] = await Promise.all(['sales', 'orders', 'purchases', 'cashflow', 'loans', 'old_gold'].map(c => getAllItems(c).catch(() => [])));
+                const ym = d => { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return String(d).slice(0, 7); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; };
+                const n = v => parseFloat(v) || 0;
+                const silv = (metal, purity, barcode) => metal ? String(metal).toLowerCase() === 'silver' : (/SIL|92\.5|99\.9|CHANDI/i.test(String(purity || '')) || String(barcode || '').toUpperCase().startsWith('SIL'));
+                let expCats = []; try { expCats = JSON.parse(localStorage.getItem('my_expense_cats')) || []; } catch (e) {}
+                const EXP_NOT = ['vyapari', 'merchant', 'contra', 'transfer', 'loan', 'girvi', 'deposit', 'purchase', 'khareed', 'refund', 'reversal', 'cancel', 'settlement', 'cash milan', 'old gold', 'bank me', 'scheme', 'bc ', 'udhari', 'order', 'repair', 'others', 'other income', 'owner', 'withdrawal'];
+                const isExp = c => {
+                    if (String(c.type || 'OUT').toUpperCase() !== 'OUT') return false;
+                    const cat = String(c.category || '').toLowerCase();
+                    if (expCats.some(x => String(x).toLowerCase() === cat)) return true;
+                    if (cat.includes('expense') || cat.includes('kharcha') || cat === 'salary') return true;
+                    if (!c.isManual) return false;
+                    return !EXP_NOT.some(w => cat.includes(w));
+                };
+
+                const calc = (M) => {
+                    const r = { sale: 0, bills: 0, goldWt: 0, silWt: 0, making: 0, gst: 0, udhariBaaki: 0, ogWt: 0, ogVal: 0, purGold: 0, purGoldFine: 0, purSil: 0, purAmt: 0,
+                        ordNew: 0, ordAdv: 0, ordDone: 0, udhariAayi: 0, loanGiven: 0, loanBack: 0, byaaj: 0, exp: 0, expCat: {} };
+                    sales.forEach(sl => {
+                        if (sl.status === 'cancelled' || sl.isOldKhataEntry || ym(sl.date) !== M) return;
+                        r.sale += n(sl.grandTotal); r.bills++; r.gst += n(sl.gst || sl.gstAmount); r.udhariBaaki += n(sl.pendingAmount);
+                        (sl.items || []).forEach(i => {
+                            const w = n(i.netWt || i.weight) * (n(i.sellQty) || 1);
+                            if (i.isOldGold) { if (!silv(i.metal, i.purity, i.barcode)) { r.ogWt += n(i.netWt || i.weight); r.ogVal += Math.abs(n(i.total || i.baseAmount)); } return; }
+                            if (silv(i.metal, i.purity, i.barcode)) r.silWt += w; else r.goldWt += w;
+                            r.making += n(i.makingAmount != null ? i.makingAmount : i.finalMaking);
+                        });
+                    });
+                    orders.forEach(o => {
+                        if (o.isDeleted || o.status === 'deleted' || (o.jobType && o.jobType !== 'Order')) return;
+                        if (ym(o.orderDate || o.date) === M) {
+                            r.ordNew++;
+                            if (!(o.status === 'cancelled' && o.oldGoldReturned) && n(o.oldGoldValue) > 0) { const snap = o.oldGoldAtOrder; r.ogWt += n(snap ? snap.net : o.oldGoldNet); r.ogVal += n(snap ? snap.value : o.oldGoldValue); }
+                        }
+                        if (o.billedDate && ym(o.billedDate) === M) {
+                            r.ordDone++;
+                            if (o.oldGoldAtOrder) { r.ogWt += n(o.oldGoldNet) - n(o.oldGoldAtOrder.net); r.ogVal += n(o.oldGoldValue) - n(o.oldGoldAtOrder.value); }
+                        }
+                    });
+                    (oldGoldRaw || []).forEach(d => {
+                        if (d.type !== 'BUY' || d.saleId || d.isPos || ym(d.date) !== M) return;
+                        if (silv(d.metal, d.purity)) return;
+                        r.ogWt += n(d.netWt); r.ogVal += Math.abs(n(d.amount));
+                    });
+                    purchases.forEach(p => {
+                        if (String(p.category || '').startsWith('Jobwork') || ym(p.date) !== M) return;
+                        const w = n(p.totalNetWeight || p.totalWeight);
+                        if (silv(p.metal, p.purity)) r.purSil += w; else { r.purGold += w; r.purGoldFine += n(p.totalFineWeight); }
+                        r.purAmt += n(p.totalAmount);
+                    });
+                    cashflow.forEach(c => {
+                        if (ym(c.date) !== M) return;
+                        const cat = String(c.category || '');
+                        const t = String(c.type || 'OUT').toUpperCase();
+                        if (t === 'IN' && (cat === 'Order Advance' || cat === 'Order Payment')) r.ordAdv += Math.abs(n(c.amount));
+                        if (t === 'IN' && ['Purani Udhari Jama', 'Customer Due Recovery', 'POS Due Payment'].includes(cat)) r.udhariAayi += Math.abs(n(c.amount));
+                        if (isExp(c)) { const a = Math.abs(n(c.amount)); r.exp += a; const k = cat || 'Other'; r.expCat[k] = (r.expCat[k] || 0) + a; }
+                    });
+                    loans.forEach(l => {
+                        if (ym(l.date) === M) r.loanGiven += n(l.amount);
+                        (l.topUps || []).forEach(t => { if (ym(t.date) === M) r.loanGiven += n(t.amount); });
+                        (l.payments || []).forEach(p => { if (ym(p.date) !== M) return; r.byaaj += Math.abs(n(p.interestPaid)); r.loanBack += Math.abs(n(p.principalPaid)); });
+                    });
+                    r.profit = r.making + r.byaaj - r.exp;
+                    return r;
+                };
+
+                const [Y, Mo] = mEl.value.split('-').map(Number);
+                const mKey = (y, m) => { const d = new Date(y, m - 1, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+                const cur = calc(mEl.value), prev = calc(mKey(Y, Mo - 1));
+                const mName = k => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }); };
+                const rs = v => '₹' + Math.round(v).toLocaleString('en-IN');
+                const g = v => (Math.round(v * 1000) / 1000).toFixed(3) + ' g';
+                const diff = (a, b, goodUp = true) => {
+                    if (!b && !a) return '<span style="color:#999;">–</span>';
+                    if (!b) return '<span style="color:#999;">naya</span>';
+                    const p = (a - b) / Math.abs(b) * 100; const up = p >= 0;
+                    const good = goodUp ? up : !up;
+                    return `<span style="color:${Math.abs(p) < 0.5 ? '#999' : (good ? '#2e7d32' : '#c62828')}; font-weight:700;">${up ? '↑' : '↓'} ${Math.abs(p).toFixed(0)}%</span>`;
+                };
+                const row = (lbl, a, b, f, goodUp = true, bold = false) => `<tr${bold ? ' style="background:#fffde7; font-weight:800;"' : ''}><td>${lbl}</td><td class="text-right">${f(a)}</td><td class="text-right" style="color:#666;">${f(b)}</td><td class="text-right">${diff(a, b, goodUp)}</td></tr>`;
+                const head = t => `<tr><td colspan="4" style="background:#263238; color:#fff; font-weight:700; padding:6px 10px;">${t}</td></tr>`;
+                const cnt = v => String(Math.round(v));
+
+                let html = `<div class="stats-grid" style="margin-bottom:14px;">
+                    <div class="stat-card" style="border-top:4px solid #2e7d32;"><span class="stat-val" style="color:#2e7d32;">${rs(cur.sale)}</span><span class="stat-lbl">Kul Bikri ${diff(cur.sale, prev.sale)}</span></div>
+                    <div class="stat-card" style="border-top:4px solid #f9a825;"><span class="stat-val" style="color:#f57f17;">${rs(cur.making)}</span><span class="stat-lbl">Making ki kamai ${diff(cur.making, prev.making)}</span></div>
+                    <div class="stat-card" style="border-top:4px solid #c62828;"><span class="stat-val" style="color:#c62828;">${rs(cur.exp)}</span><span class="stat-lbl">Kharcha ${diff(cur.exp, prev.exp, false)}</span></div>
+                    <div class="stat-card" style="border-top:4px solid #1565c0;"><span class="stat-val" style="color:${cur.profit >= 0 ? '#1565c0' : '#c62828'};">${rs(cur.profit)}</span><span class="stat-lbl">Munafa (andaaz) ${diff(cur.profit, prev.profit)}</span></div>
+                </div>
+                <div class="table-responsive"><table class="r-table" style="width:100%;">
+                <thead><tr><th>Hisab</th><th class="text-right">${mName(mEl.value)}</th><th class="text-right">${mName(mKey(Y, Mo - 1))}</th><th class="text-right">Farak</th></tr></thead><tbody>
+                ${head('Bikri')}
+                ${row('Kul bikri (bills)', cur.sale, prev.sale, rs)}
+                ${row('Kitne bill', cur.bills, prev.bills, cnt)}
+                ${row('Sona bika', cur.goldWt, prev.goldWt, g)}
+                ${row('Chaandi biki', cur.silWt, prev.silWt, g)}
+                ${row('GST liya', cur.gst, prev.gst, rs)}
+                ${head('Kamai / Kharcha')}
+                ${row('Making ki kamai', cur.making, prev.making, rs)}
+                ${row('Girvi ka byaaj aaya', cur.byaaj, prev.byaaj, rs)}
+                ${row('Dukan ka kharcha', cur.exp, prev.exp, rs, false)}
+                ${row('MUNAFA (andaaz) = Making + Byaaj − Kharcha', cur.profit, prev.profit, rs, true, true)}
+                ${head('Sona aaya')}
+                ${row('Purana sona aaya (wazan)', cur.ogWt, prev.ogWt, g)}
+                ${row('Purana sona (₹)', cur.ogVal, prev.ogVal, rs)}
+                ${row('Vyapari se sona aaya', cur.purGold, prev.purGold, g)}
+                ${row('Vyapari se sona (fine)', cur.purGoldFine, prev.purGoldFine, g)}
+                ${row('Vyapari se chaandi aayi', cur.purSil, prev.purSil, g)}
+                ${row('Khareedi (₹, fix bhav wali)', cur.purAmt, prev.purAmt, rs)}
+                ${head('Orders')}
+                ${row('Naye orders', cur.ordNew, prev.ordNew, cnt)}
+                ${row('Order advance / payment aaya', cur.ordAdv, prev.ordAdv, rs)}
+                ${row('Orders bill hue (deliver)', cur.ordDone, prev.ordDone, cnt)}
+                ${head('Udhari / Girvi')}
+                ${row('Is mahine ke bills ki udhari (abhi baaki)', cur.udhariBaaki, prev.udhariBaaki, rs, false)}
+                ${row('Purani udhari aayi', cur.udhariAayi, prev.udhariAayi, rs)}
+                ${row('Naye girvi loan diye', cur.loanGiven, prev.loanGiven, rs)}
+                ${row('Girvi ka mool wapas aaya', cur.loanBack, prev.loanBack, rs)}
+                </tbody></table></div>`;
+
+                const cats = Object.entries(cur.expCat).sort((a, b) => b[1] - a[1]);
+                if (cats.length) html += `<div style="margin-top:14px;"><b>Kharcha kis cheez me (${mName(mEl.value)}):</b><div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">${cats.map(([k, v]) => `<span style="background:#ffebee; color:#b71c1c; padding:3px 9px; border-radius:12px; font-size:0.82rem; font-weight:600;">${k}: ${rs(v)}</span>`).join('')}</div></div>`;
+
+                // 6 mahine ka chart
+                const months = []; for (let k = 5; k >= 0; k--) months.push(mKey(Y, Mo - k));
+                const data = months.map(m => ({ m, ...calc(m) }));
+                const mx = Math.max(1, ...data.map(d => Math.max(d.making, d.exp, d.sale / 10)));
+                const W = 640, H = 200, pl = 40, bw = (W - pl) / months.length;
+                const y = v => H - 25 - (v / mx) * (H - 45);
+                const line = (key, col, div = 1) => `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${data.map((d, k) => `${pl + bw * k + bw / 2},${y(d[key] / div)}`).join(' ')}"/>` + data.map((d, k) => `<circle cx="${pl + bw * k + bw / 2}" cy="${y(d[key] / div)}" r="3.5" fill="${col}"><title>${mName(d.m)}: ${rs(d[key])}</title></circle>`).join('');
+                html += `<div style="margin-top:16px;"><b>Pichhle 6 mahine</b>
+                    <div style="display:flex; gap:14px; font-size:0.8rem; margin:4px 0;"><span style="color:#2e7d32;">● Bikri ÷ 10</span><span style="color:#f57f17;">● Making</span><span style="color:#c62828;">● Kharcha</span></div>
+                    <svg viewBox="0 0 ${W} ${H}" style="width:100%; max-width:700px; background:#fafafa; border-radius:8px;">
+                        <line x1="${pl}" y1="${H - 25}" x2="${W}" y2="${H - 25}" stroke="#ccc"/>
+                        ${months.map((m, k) => `<text x="${pl + bw * k + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#555">${mName(m)}</text>`).join('')}
+                        ${line('sale', '#2e7d32', 10)}${line('making', '#f57f17')}${line('exp', '#c62828')}
+                    </svg></div>`;
+                html += `<div style="font-size:0.78rem; color:#777; margin-top:10px; line-height:1.5;">* <b>Munafa sirf andaaz hai:</b> making + byaaj − kharcha. Sone ke bhav ka nafa-nuksaan (sasta khareeda, mehnga becha) isme nahi juda.<br>* Kharcha me dukan ke kharche gine gaye (salary, chai, petrol wagera). Owner ka nikala paisa, vyapari payment, loan wagera kharcha nahi gine.<br>* Purana sona: bill me liya + order me liya + seedha khareeda.</div>`;
+                box.innerHTML = html;
+            } catch (e) {
+                console.error(e);
+                box.innerHTML = '<div style="color:#c62828;">Hisab nahi ban paya: ' + e.message + '</div>';
+            }
         }
 
         function switchStockTab(tabName, btn) {
