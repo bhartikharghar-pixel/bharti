@@ -537,7 +537,15 @@
                     <div id="oFinalWarn" style="display:none; color:#ff8a80; font-size:0.8rem; font-weight:bold; text-align:right;"></div>
                 </div>
 
-                <div class="summary-row" style="margin-top:15px; align-items:center; background:rgba(0,0,0,0.05); padding:10px; border-radius:6px;">
+                <div class="summary-row" style="margin-top:15px; align-items:center; background:#fff8e1; padding:10px; border-radius:6px; border:1px solid #ffe082;">
+                    <span style="color:#8d6e63; font-size:0.85rem; font-weight:bold;"><i class="fas fa-lock"></i> Bhav</span>
+                    <select id="oRateLock" style="padding:8px; font-weight:bold; border-radius:6px;">
+                        <option value="locked">Bhav fix (lock) — aaj ka bhav</option>
+                        <option value="delivery">Delivery ke din ka bhav</option>
+                    </select>
+                </div>
+
+                <div class="summary-row" style="margin-top:10px; align-items:center; background:rgba(0,0,0,0.05); padding:10px; border-radius:6px;">
                     <span style="color:#555; font-size:0.85rem; font-weight:bold;">Advance Paid (₹)</span>
                     <div style="display:flex; gap:10px;">
                         <input type="number" id="oAdv" placeholder="0" style="width:100px; padding:8px;" oninput="calcOrderGrandTotal()">
@@ -1550,9 +1558,19 @@
             document.getElementById('oRoundOff').value = '';
             document.getElementById('oiMakingVal').value = '12';
 
+            document.getElementById('oRateLock').value = 'locked';
             autoFillOIRate();
             autoFillOGRate();
             calcOrderGrandTotal();
+        }
+
+        function todayRatePerGram(purity) {
+            let rate = 0;
+            if (purity === '22K') rate = goldRates.rate22k;
+            else if (purity === '24K') rate = goldRates.rate24k;
+            else if (purity === '18K') rate = goldRates.rate18k || (goldRates.rate22k * 0.82);
+            else rate = goldRates.rate24k * getPurityFactor(purity);
+            return Math.round((parseFloat(rate) || 0) / 10);
         }
 
         function autoFillOIRate() {
@@ -1973,6 +1991,7 @@
                     oldGoldFine: ogFine, oldGoldValue: ogVal,
                     oldGoldPurity: newOldGoldItems.length > 0 ? newOldGoldItems[0].purity : '22K',
                     // Order ke din kitna purana sona aaya (bill pe joda/badla to farak bill ke din dikhe)
+                    rateLock: document.getElementById('oRateLock').value,
                     oldGoldAtOrder: { value: ogVal, net: ogNet, gross: ogGross, stone: ogStone, purity: newOldGoldItems.length > 0 ? newOldGoldItems[0].purity : '' },
 
                     gstAmount: gst,
@@ -2165,6 +2184,12 @@
                     </div>
                 `;
             });
+            {
+                const unlocked = o.rateLock === 'delivery' && !['billed', 'delivered'].includes(o.status);
+                const rateTxt = (o.orderItems || []).filter(i => !i.fromStock && !i.stockId).map(i => `${i.purity} ₹${i.rate}/g`).filter((v, k, a) => a.indexOf(v) === k).join(', ');
+                orderItemsHtml = `<div style="background:${unlocked ? '#fff3e0' : '#e8f5e9'}; border:1px solid ${unlocked ? '#ffb74d' : '#81c784'}; color:${unlocked ? '#e65100' : '#2e7d32'}; border-radius:6px; padding:6px 10px; font-size:0.82rem; font-weight:700; margin-bottom:8px;">
+                    <i class="fas fa-${unlocked ? 'lock-open' : 'lock'}"></i> ${unlocked ? 'Bhav delivery ke din ka lagega' + (rateTxt ? ' (order ke din: ' + rateTxt + ')' : '') : 'Bhav fix' + (rateTxt ? ': ' + rateTxt : '')}</div>` + orderItemsHtml;
+            }
             document.getElementById('vOrderItemsList').innerHTML = orderItemsHtml;
             {
                 const kb = document.getElementById('vKarigarBox');
@@ -2914,8 +2939,12 @@
             // Deep copy order items for editing during billing
             billEditOrderItems = (o.orderItems || []).map((item, idx) => {
                 const netWt = parseFloat(item.finalNet !== undefined ? item.finalNet : item.netWt) || 0;
-                const rate = parseFloat(item.rate) || 0;
+                const orderRate = parseFloat(item.rate) || 0;
+                const todayR = (o.rateLock === 'delivery' && !item.fromStock && !item.stockId) ? todayRatePerGram(item.purity) : 0;
+                const rate = todayR > 0 ? todayR : orderRate;
                 const goldVal = netWt * rate;
+                // Bhav badla to % making bhi naye bhav pe (purani fixed making waisi hi)
+                const rateChanged = todayR > 0 && todayR !== orderRate;
                 let mkType = item.makingType || 'pct';
                 let mkVal = parseFloat(item.makingVal);
                 const existingMk = parseFloat(item.finalMaking !== undefined ? item.finalMaking : item.makingTotal);
@@ -2927,12 +2956,13 @@
                     mkVal = 0;
                 }
 
-                const mkAmt = !isNaN(existingMk)
+                const mkAmt = (!isNaN(existingMk) && !(rateChanged && mkType === 'pct'))
                     ? existingMk
                     : (mkType === 'pct' ? goldVal * (mkVal / 100) : netWt * mkVal);
 
                 return {
                     ...item,
+                    _orderRate: orderRate,
                     _idx: idx,
                     editNetWt: netWt,
                     editRate: rate,
@@ -3030,8 +3060,9 @@
                                 <input type="number" step="0.001" value="${item.editNetWt}" oninput="updateBillOrderItem(${idx}, 'wt', this.value)">
                             </div>
                             <div>
-                                <label>Rate (₹/g)</label>
+                                <label>Rate (₹/g)${activeJobData && activeJobData.rateLock === 'delivery' ? ' <small style="color:#e65100;">aaj ka</small>' : ' <small style="color:#2e7d32;">fix</small>'}</label>
                                 <input type="number" step="1" value="${item.editRate}" oninput="updateBillOrderItem(${idx}, 'rate', this.value)">
+                                ${(item._orderRate && item._orderRate !== item.editRate) ? `<small style="color:#888;">Order ke din: ₹${item._orderRate}/g</small>` : ''}
                             </div>
                             <div>
                                 <label>Making (${item.editMkType === 'pct' ? '%' : '₹/g'})</label>
@@ -3391,7 +3422,7 @@
 
             // Remove temp UI helper properties before saving
             updatedItems.forEach(u => {
-                delete u._idx; delete u.editNetWt; delete u.editRate;
+                delete u._idx; delete u.editNetWt; delete u.editRate; delete u._orderRate;
                 delete u.editMkType; delete u.editMkVal; delete u.editMkAmt;
             });
 
@@ -3735,6 +3766,7 @@
                     <div style="text-align:right;"><b>Delivery Date:</b> <span style="font-weight:bold;">${dt(o.dueDate)}</span></div>
                     <div><b>Mobile:</b> ${esc(cust.mobile || '')}</div>
                     <div style="text-align:right;"><b>Print:</b> ${dt(new Date())}</div>
+                    <div style="grid-column:span 2;"><b>Bhav:</b> ${o.rateLock === 'delivery' && !isFinal ? 'Delivery ke din ka bhav lagega (niche likha bhav andaaz hai)' : 'Fix (lock) — niche likhe bhav pe hi bill banega'}</div>
                 </div>
                 <table style="width:100%; border-collapse:collapse;">
                     <tr><th ${th}>#</th><th ${th}>Item</th><th ${th}>Purity</th><th ${th}>Size</th><th ${th}>Gross (g)</th><th ${th}>Stone (g)</th><th ${th}>Net (g)</th><th ${th}>Rate/g</th><th ${th}>Making</th><th ${th}>Amount</th></tr>`;
@@ -3984,7 +4016,7 @@
             let msg = `Namaste ${name} ji,\n\n`;
             if (ready) msg += `Aapka order *${desc}* (${invoiceNo}) *taiyar hai* ✅\nKripya dukan aakar le jaayein.\n\n`;
             else if (done) msg += `Aapka order *${desc}* (${invoiceNo}) aapko de diya gaya hai. Dhanyavaad!\n\n`;
-            else msg += `Aapka order *${desc}* (${invoiceNo}) ban raha hai.${due ? `\nDelivery date: *${due}*` : ''}\n\n`;
+            else msg += `Aapka order *${desc}* (${invoiceNo}) ban raha hai.${due ? `\nDelivery date: *${due}*` : ''}\n${o.rateLock === 'delivery' ? 'Bhav: delivery ke din ka lagega' : 'Bhav: fix (lock)'}\n\n`;
             if (!done) {
                 msg += `Order Total: ${rs(grandTotal)}\n`;
                 if (oldVal > 0) msg += `Purana sona: -${rs(oldVal)}\n`;
