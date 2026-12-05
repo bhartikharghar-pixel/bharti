@@ -1135,6 +1135,7 @@
             <div class="action-wrapper"><button type="button" onclick="openUniversalModal('IN', 'other_in')" class="action-btn btn-in"><i class="fas fa-wallet"></i> Other Money IN</button><div id="log-Other In" class="mini-log"></div></div>
             <div class="action-wrapper" id="wrap-PurchaseDue" style="display:none;"><div class="action-btn btn-auto-in"><i class="fas fa-truck-loading"></i> Vyapari Udhari (M. Credit)</div><div id="log-PurchaseDue" class="mini-log"></div></div>
             <div class="action-wrapper" id="wrap-MeltIn" style="display:none;"><div class="action-btn btn-auto-in" style="background: #e1f5fe; color: #0277bd; border-bottom: 2px dashed #81d4fa; cursor: default;"><i class="fas fa-fire"></i> Refinery Recv (Pure/Mix)</div><div id="log-MeltIn" class="mini-log"></div></div>
+            <div class="action-wrapper" id="wrap-JangadIn" style="display:none;"><div class="action-btn btn-auto-in" style="background: #e3f2fd; color: #1565c0; border-bottom: 2px dashed #90caf9; cursor: default;"><i class="fas fa-people-arrows"></i> Jangad Aaya (maal)</div><div id="log-JangadIn" class="mini-log"></div></div>
         </div>
 
         <div class="column col-right">
@@ -1151,6 +1152,7 @@
             
             <div class="action-wrapper" id="wrap-OldGold" style="display:none;"><div class="action-btn btn-auto-out"><i class="fas fa-ring"></i> Old Gold (Bill Exch / Buy)</div><div id="log-OldGold" class="mini-log"></div></div>
             <div class="action-wrapper" id="wrap-KarigarOut" style="display:none;"><div class="action-btn btn-auto-out" style="background: #fff3e0; color: #e65100; border-bottom: 2px dashed #ffb74d; cursor: default;"><i class="fas fa-user-cog"></i> Karigar ko Sona (Order)</div><div id="log-KarigarOut" class="mini-log"></div></div>
+            <div class="action-wrapper" id="wrap-JangadOut" style="display:none;"><div class="action-btn btn-auto-out" style="background: #f3e5f5; color: #6a1b9a; border-bottom: 2px dashed #ce93d8; cursor: default;"><i class="fas fa-people-arrows"></i> Jangad Gaya (maal)</div><div id="log-JangadOut" class="mini-log"></div></div>
             <div class="action-wrapper" id="wrap-MeltOut" style="display:none;"><div class="action-btn btn-auto-out" style="background: #ffebee; color: #c62828; border-bottom: 2px dashed #ef9a9a; cursor: default;"><i class="fas fa-fire"></i> Refinery Sent & Loss</div><div id="log-MeltOut" class="mini-log"></div></div>
             <div style="flex:1;"></div>
             
@@ -1178,18 +1180,10 @@
             <!-- 💍 JANGAD (MAAL DIKHANE DIYA / LIYA) -->
             <div class="uchina-panel" style="background:#f3e5f5; border-color:#ab47bc;">
                 <div class="uchina-header" style="color:#6a1b9a;">
-                    <span><i class="fas fa-people-arrows"></i> जांगड़ (Jangad) — maal diya / liya</span>
+                    <span><i class="fas fa-people-arrows"></i> जांगड़ बाकी (Jangad) — din ke ant me</span>
                     <span id="jangadLockTag" style="display:none; font-size:0.72rem; background:#1e293b; color:#fbbf24; padding:2px 7px; border-radius:4px;"><i class="fas fa-lock"></i> Locked</span>
                 </div>
-                <div id="jangadFormWrap" class="uchina-form">
-                    <select id="jangadDir" class="uchina-input" style="flex:0 0 86px; min-width:86px;"><option value="diya">Diya →</option><option value="liya">← Liya</option></select>
-                    <input type="text" id="jangadName" class="uchina-input" placeholder="Party (e.g. Shah Jewellers)" list="jangadPartyList" />
-                    <datalist id="jangadPartyList"></datalist>
-                    <input type="text" id="jangadItem" class="uchina-input" placeholder="Maal (e.g. 2 Chain, 1 Haar)" />
-                    <input type="number" id="jangadWt" class="uchina-input" step="0.001" placeholder="Wazan (g)" style="flex:0 0 90px; min-width:90px;" />
-                    <input type="text" id="jangadPurity" class="uchina-input" placeholder="Purity" style="flex:0 0 70px; min-width:70px;" />
-                    <button type="button" class="uchina-add-btn" style="background:#8e24aa;" onclick="addJangadEntry()"><i class="fas fa-plus"></i> Add</button>
-                </div>
+                <div style="font-size:0.75rem; margin-bottom:6px;"><a href="jangad.html" style="color:#6a1b9a; font-weight:800;"><i class="fas fa-external-link-alt"></i> Jangad page kholo (naya / wapsi)</a></div>
                 <div id="jangadActiveList" class="uchina-tags-wrap"></div>
             </div>
         </div>
@@ -1844,76 +1838,39 @@
         }
     }
 
-    // --- 💍 JANGAD (maal dikhane diya / liya) — Uchina jaisa, din ke hisab se ---
-    let jangadRecords = [];
-    async function loadJangadRecords() {
-        try {
-            const saved = await getSetting('jangad_list');
-            if (Array.isArray(saved)) { jangadRecords = saved; try { localStorage.setItem('bharti_jangad_list', JSON.stringify(saved)); } catch (e) {} return; }
-        } catch (e) {}
-        try { const l = JSON.parse(localStorage.getItem('bharti_jangad_list') || '[]'); jangadRecords = Array.isArray(l) ? l : []; } catch (e) { jangadRecords = []; }
+    // --- 💍 JANGAD BAAKI (din ke ant me kiske paas kya) — data Jangad page se ---
+    function jangadOpenOnDate(list, d) {
+        const out = [];
+        (list || []).forEach(j => {
+            if (!j.date || j.date > d) return;
+            const items = (j.items || []).filter(i => i.status === 'out' || (i.closedDate && i.closedDate > d));
+            if (items.length) out.push({ ...j, items });
+        });
+        return out;
     }
-    async function saveJangadRecords() {
-        try { localStorage.setItem('bharti_jangad_list', JSON.stringify(jangadRecords)); } catch (e) {}
-        await updateItem('settings', { id: 'jangad_list', key: 'jangad_list', value: jangadRecords });
-    }
-    function getJangadActiveOnDate(d) {
-        return jangadRecords.filter(j => (j.givenDate || '2000-01-01') <= d && (!j.returnedDate || j.returnedDate > d));
-    }
-    function jangadDays(j, d) {
-        const a = new Date(j.givenDate + 'T00:00:00'), b = new Date(d + 'T00:00:00');
-        return Math.max(0, Math.round((b - a) / 86400000));
-    }
-    async function addJangadEntry() {
-        const d = document.getElementById('selectedDate').value || getTodayLocalStr();
-        if (isDayLocked(d)) { showToast("यह दिन लॉक है! जांगड़ जोड़ने के लिए पहले Unlock करें।", "error"); return; }
-        const name = (document.getElementById('jangadName').value || '').trim();
-        const item = (document.getElementById('jangadItem').value || '').trim();
-        const wt = Math.abs(parseFloat(document.getElementById('jangadWt').value) || 0);
-        const purity = (document.getElementById('jangadPurity').value || '').trim();
-        const dir = document.getElementById('jangadDir').value;
-        if (!name || !item) { alert('Party ka naam aur Maal dono bharein!'); return; }
-        jangadRecords.push({ id: 'jng_' + Date.now(), dir, name, item, wt, purity, givenDate: d, returnedDate: null });
-        ['jangadName', 'jangadItem', 'jangadWt', 'jangadPurity'].forEach(id => document.getElementById(id).value = '');
-        await saveJangadRecords();
-        await updateDashboardAndLogs();
-    }
-    async function returnJangadEntry(id) {
-        const d = document.getElementById('selectedDate').value || getTodayLocalStr();
-        if (isDayLocked(d)) { showToast("यह दिन लॉक है! पहले Unlock करें।", "error"); return; }
-        const j = jangadRecords.find(x => x.id === id);
-        if (!j) return;
-        if (!confirm(`${j.dir === 'liya' ? 'Wapas diya' : 'Wapas aaya'}: ${j.name} — ${j.item}${j.wt ? ' (' + j.wt.toFixed(3) + ' g)' : ''}\n\n${d} ki tareekh se jangad band karein?`)) return;
-        if (j.givenDate === d) jangadRecords = jangadRecords.filter(x => x.id !== id); // usi din wapas = galti se dala, hata do
-        else j.returnedDate = d;
-        await saveJangadRecords();
-        await updateDashboardAndLogs();
-    }
-    function renderJangad(d, dayIsLocked) {
-        const list = getJangadActiveOnDate(d);
+    function renderJangad(d, dayIsLocked, all) {
+        const list = jangadOpenOnDate(all, d);
         const el = document.getElementById('jangadActiveList');
         const f3 = v => (parseFloat(v) || 0).toFixed(3);
         const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-        try {
-            const names = [...new Set([...(typeof allMerchants !== 'undefined' ? allMerchants : []).map(m => m.name), ...jangadRecords.map(j => j.name)].filter(Boolean))];
-            document.getElementById('jangadPartyList').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
-        } catch (e) {}
+        const days = j => Math.max(0, Math.round((new Date(d + 'T00:00:00') - new Date(j.date + 'T00:00:00')) / 86400000));
+        const wt = j => j.items.reduce((a, i) => a + (parseFloat(i.wt) || 0), 0);
+        const txt = j => j.items.map(i => i.name + (i.barcode ? ' ' + i.barcode : '')).join(', ');
         const diya = list.filter(j => j.dir !== 'liya'), liya = list.filter(j => j.dir === 'liya');
-        const tot = arr => arr.reduce((a, j) => a + (parseFloat(j.wt) || 0), 0);
+        const tot = arr => arr.reduce((a, j) => a + wt(j), 0);
         if (!list.length) {
             el.innerHTML = '<span style="font-size:0.78rem; color:#666;">कोई जांगड़ बाकी नहीं</span>';
         } else {
             el.innerHTML = list.map(j => `<span class="uchina-chip" style="border-color:${j.dir === 'liya' ? '#64b5f6' : '#ce93d8'};">
-                <span><b style="color:${j.dir === 'liya' ? '#1565c0' : '#6a1b9a'};">${j.dir === 'liya' ? '← LIYA' : 'DIYA →'}</b> ${esc(j.name)}: ${esc(j.item)}${j.wt ? ' ' + f3(j.wt) + 'g' : ''}${j.purity ? ' ' + esc(j.purity) : ''} <small style="color:#888;">(${jangadDays(j, d)} din)</small></span>
-                ${dayIsLocked ? '' : `<button type="button" class="uchina-del-btn" onclick="returnJangadEntry('${j.id}')" title="Wapas"><i class="fas fa-undo"></i> Wapas</button>`}
-            </span>`).join('') + `<span class="uchina-chip uchina-chip-galla" style="background:#f3e5f5; border-color:#ab47bc; color:#4a148c;">Humara maal bahar: ${f3(tot(diya))}g | Unka maal humare paas: ${f3(tot(liya))}g</span>`;
+                <span><b style="color:${j.dir === 'liya' ? '#1565c0' : '#6a1b9a'};">${j.dir === 'liya' ? '← LIYA' : 'DIYA →'}</b> ${esc(j.party)} (${esc(j.no)}): ${esc(txt(j))} ${f3(wt(j))}g <small style="color:#888;">(${days(j)} din)</small></span></span>`).join('') +
+                `<span class="uchina-chip uchina-chip-galla" style="background:#f3e5f5; border-color:#ab47bc; color:#4a148c;">Humara maal bahar: ${f3(tot(diya))}g | Unka maal humare paas: ${f3(tot(liya))}g</span>`;
         }
-        // Print
         const pj = document.getElementById('printJangad');
         if (!list.length) { pj.style.display = 'none'; pj.innerHTML = ''; return; }
-        const row = j => `<tr><td style="border:1px solid #000; padding:0.8mm 1.5mm;">${j.dir === 'liya' ? 'लिया' : 'दिया'}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm;">${esc(j.name)}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm;">${esc(j.item)}${j.purity ? ' (' + esc(j.purity) + ')' : ''}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm; text-align:right;">${j.wt ? f3(j.wt) : '-'}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm; text-align:right;">${jangadDays(j, d)} दिन</td></tr>`;
+        const c = 'style="border:1px solid #000; padding:0.8mm 1.5mm;"';
+        const row = j => `<tr><td ${c}>${j.dir === 'liya' ? 'लिया' : 'दिया'}</td><td ${c}>${esc(j.party)} (${esc(j.no)})</td><td ${c}>${esc(txt(j))}</td><td ${c} align="right">${f3(wt(j))}</td><td ${c} align="right">${days(j)} दिन</td></tr>`;
         pj.innerHTML = `<div style="font-weight:800; text-align:center; margin-bottom:1mm;">जांगड़ बाकी (Jangad)</div>
-            <table style="width:100%; border-collapse:collapse;"><tr style="background:#eee;"><th style="border:1px solid #000;">दिया/लिया</th><th style="border:1px solid #000;">पार्टी</th><th style="border:1px solid #000;">माल</th><th style="border:1px solid #000;">वज़न (g)</th><th style="border:1px solid #000;">कब से</th></tr>
+            <table style="width:100%; border-collapse:collapse;"><tr style="background:#eee;"><th ${c}>दिया/लिया</th><th ${c}>पार्टी</th><th ${c}>माल</th><th ${c}>वज़न (g)</th><th ${c}>कब से</th></tr>
             ${diya.map(row).join('')}${liya.map(row).join('')}</table>
             <div style="font-weight:700; margin-top:1mm;">हमारा माल बाहर: ${f3(tot(diya))} g &nbsp;|&nbsp; उनका माल हमारे पास: ${f3(tot(liya))} g</div>`;
         pj.style.display = 'block';
@@ -4049,15 +4006,10 @@
             let today = dateEl.value || getTodayLocalStr();
 
             await loadUchinaRecords();
-            await loadJangadRecords();
             await loadCashMilanHistory();
 
             const dayIsLocked = isDayLocked(today);
-            try {
-                document.getElementById('jangadFormWrap').style.display = dayIsLocked ? 'none' : 'flex';
-                document.getElementById('jangadLockTag').style.display = dayIsLocked ? 'inline-block' : 'none';
-                renderJangad(today, dayIsLocked);
-            } catch (e) { console.warn('jangad', e); }
+
             const lockedSnap = getLockedSnapshot(today);
             const prevLockInfo = getLatestLockedSnapshotBefore(today);
 
@@ -4090,7 +4042,6 @@
 
             allCustomers = await safeGetAll('customers');
             allMerchants = await safeGetAll('merchants');
-            try { renderJangad(today, dayIsLocked); } catch (e) {}
             allEmployees = await safeGetAll('employees');
             try {
                 let settingsData = await safeGetAll('settings');
@@ -4160,6 +4111,8 @@
             let purchases = await safeGetAll('purchases');
             let loans = await safeGetAll('loans');
             let oldGold = await safeGetAll('old_gold');
+            let jangadsAll = await safeGetAll('jangads');
+            try { renderJangad(today, isDayLocked(today), jangadsAll); } catch (e) { console.warn('jangad', e); }
             window.__ogForKarigar = oldGold;
             let mPayments = await safeGetAll('merchant_payments');
             let orders = await safeGetAll('orders');
@@ -4598,12 +4551,13 @@
                 'Sale': [], 'Byaaj Jama': [], 'Girvi Chhudaya': [], 'Order In': [], 'Repair In': [], 'BC In': [], 'Vyapari Aaya': [], 'Other In': [], 
                 'SaleDueRecv': [], 'PurchaseDue': [], 'MeltIn': [],
                 'Purchase': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'Expense': [],
-                'SaleDueGiven': [], 'OldGold': [], 'MeltOut': [], 'KarigarOut': []
+                'SaleDueGiven': [], 'OldGold': [], 'MeltOut': [], 'KarigarOut': [], 'JangadIn': [], 'JangadOut': []
             };
 
             let printRaw = {
                 'Sale': [], 'Byaaj Jama': [], 'Girvi Chhudaya': [], 'Order In': [], 'SaleDueRecv': [], 'Repair In': [], 'BC In': [], 'Vyapari Aaya': [], 'Other In': [], 'PurchaseDue': [],
-                'Purchase': [], 'SaleDueGiven': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'OldGold': []
+                'Purchase': [], 'SaleDueGiven': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'OldGold': [],
+                'JangadIn': [], 'JangadOut': []
             };
 
             let sumJama = openingTotal;
@@ -5103,6 +5057,31 @@
                 }
             });
 
+            // Jangad: aaya (left / jama), gaya (right / nama) — sirf maal, paisa nahi
+            try {
+                const jw = arr => arr.reduce((a, i) => a + (parseFloat(i.wt) || 0), 0);
+                const jtxt = arr => arr.map(i => `${i.name}${i.barcode ? ' ' + i.barcode : ''}${i.purity ? ' ' + i.purity : ''}`).join(', ');
+                (jangadsAll || []).forEach(j => {
+                    const isL = j.dir === 'liya';
+                    const items = j.items || [];
+                    logTimeRec = j.date === today ? { date: j.createdAt } : null;
+                    if (j.date === today && items.length) {
+                        const w = jw(items);
+                        pushLog(isL ? 'JangadIn' : 'JangadOut', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad liya' : 'Jangad diya'}: ${jtxt(items)}`, '', isL, [{ val: isL ? w : -w, label: 'Jangad' }], `${w.toFixed(3)}g`);
+                    }
+                    logTimeRec = null;
+                    const back = items.filter(i => i.status === 'returned' && i.closedDate === today);
+                    if (back.length) {
+                        const w = jw(back);
+                        pushLog(isL ? 'JangadOut' : 'JangadIn', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad wapas diya' : 'Jangad wapas aaya'}: ${jtxt(back)}`, '', !isL, [{ val: isL ? -w : w, label: 'Jangad' }], `${w.toFixed(3)}g`);
+                    }
+                    const kept = items.filter(i => i.status === 'kept' && i.closedDate === today);
+                    if (kept.length) {
+                        const w = jw(kept);
+                        pushLog(isL ? 'JangadIn' : 'JangadOut', 0, `${j.party} (${j.no})`, `${isL ? 'Jangad ka maal humne rakh liya (Purchase)' : 'Jangad ka maal unhone rakh liya (Sale)'}: ${jtxt(kept)}`, '', isL, [], `${w.toFixed(3)}g`);
+                    }
+                });
+            } catch (e) { console.warn('jangad log', e); }
             try {
                 karigarIssuesForDay(orders, today).forEach(x => pushLog('KarigarOut', 0, `${x.karigar} • ${x.inv} ${x.cust}`, `${x.purity || ''} • ${x.source}`, '', false, [{val: -x.gross, label: x.fromOld ? 'Old' : ''}], '<span style="color:#e65100;">KARIGAR</span>'));
             } catch (e) { console.warn('karigar log', e); }
@@ -5440,7 +5419,7 @@
                         if(wrapElement) wrapElement.style.display = 'block'; 
                     } else {
                         logElement.innerHTML = '<div class="empty-log">Aaj koi entry nahi</div>';
-                        if(wrapElement && ['PurchaseDue', 'OldGold', 'MeltOut', 'MeltIn', 'KarigarOut'].includes(key)) {
+                        if(wrapElement && ['PurchaseDue', 'OldGold', 'MeltOut', 'MeltIn', 'KarigarOut', 'JangadIn', 'JangadOut'].includes(key)) {
                             wrapElement.style.display = 'none';
                         } else if(wrapElement) {
                             wrapElement.style.display = 'block';
@@ -5697,6 +5676,7 @@
                 { key: 'PurchaseDue', title: 'व्यापारी उधारी (Merchant Credit)' },
                 { key: 'Other In', title: 'अन्य जमा (Other Money In)' }
             ];
+            jamaSectionList.push({ key: 'JangadIn', title: 'जांगड़ आया (माल)' });
             jamaSectionList.forEach(sec => {
                 jamaSectionsHtml += renderCategorySection(sec.title, printRaw[sec.key]);
             });
@@ -5714,6 +5694,7 @@
                 { key: 'BC Out', title: 'BC स्कीम नामे (BC Matured)' },
                 { key: 'Other Out', title: 'दुकान खर्च / अन्य नामे (Expense / Out)' }
             ];
+            namaSectionList.push({ key: 'JangadOut', title: 'जांगड़ गया (माल)' });
             namaSectionList.forEach(sec => {
                 namaSectionsHtml += renderCategorySection(sec.title, printRaw[sec.key]);
             });
