@@ -140,7 +140,9 @@
         st.textContent = `
         .vk-btn { width:100%; margin:-8px 0 18px; border:none; border-radius:12px; padding:12px; font:800 1rem 'Poppins',sans-serif; color:#fff; background:linear-gradient(135deg,#7c3aed,#5b21b6); box-shadow:0 6px 15px rgba(91,33,182,.25); display:flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; }
         .vk-btn small { font-weight:500; opacity:.85; font-size:.75rem; }
-        #vkModal .modal-content { max-width:560px; }
+        #vkModal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:2600; align-items:center; justify-content:center; }
+        #vkModal .modal-content { max-width:560px; width:94%; max-height:92vh; overflow-y:auto; background:#fff; border-radius:14px; padding:18px; position:relative; box-sizing:border-box; }
+        #vkModal .close-btn { position:absolute; right:12px; top:8px; border:none; background:none; font-size:1.8rem; color:#64748b; cursor:pointer; }
         .vk-mic { width:96px; height:96px; border-radius:50%; border:none; margin:6px auto 8px; display:flex; align-items:center; justify-content:center; font-size:2.4rem; color:#fff; background:linear-gradient(135deg,#7c3aed,#5b21b6); cursor:pointer; box-shadow:0 8px 20px rgba(91,33,182,.35); }
         .vk-mic.on { background:linear-gradient(135deg,#ef4444,#b91c1c); animation:vkp 1.1s infinite; }
         @keyframes vkp { 0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)} 70%{box-shadow:0 0 0 22px rgba(239,68,68,0)} 100%{box-shadow:0 0 0 0 rgba(239,68,68,0)} }
@@ -161,13 +163,7 @@
         .vk-save:disabled { opacity:.6; }`;
         document.head.appendChild(st);
 
-        const bar = document.getElementById('masterActionBar');
-        if (bar) {
-            const b = document.createElement('button');
-            b.type = 'button'; b.className = 'vk-btn'; b.onclick = openVoiceKharcha;
-            b.innerHTML = '<span style="font-size:1.3rem;">🎤</span><div>BOL KE KHARCHA<br><small>"500 rashan", "200 chai upi se"</small></div>';
-            bar.insertAdjacentElement('afterend', b);
-        }
+        // Button ab voice-hub.js (ek hi 🎤, kone me) se khulta hai
         const m = document.createElement('div');
         m.id = 'vkModal'; m.className = 'modal';
         m.innerHTML = `<div class="modal-content">

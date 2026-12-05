@@ -96,6 +96,7 @@
         const st = document.createElement('style');
         st.textContent = `
         .vc-fab { position:fixed; bottom:108px; right:34px; width:58px; height:58px; border-radius:50%; border:none; background:linear-gradient(135deg,#7c3aed,#5b21b6); color:#fff; font-size:1.6rem; box-shadow:0 6px 18px rgba(91,33,182,.4); z-index:101; cursor:pointer; }
+        #vcModal { z-index:2600; }
         #vcModal .modal-content { max-width:560px; width:94%; max-height:92vh; overflow-y:auto; background:#fff; border-radius:14px; padding:18px; position:relative; }
         .vc-x { position:absolute; right:12px; top:8px; border:none; background:none; font-size:1.8rem; color:#64748b; cursor:pointer; }
         .vc-modes { display:grid; grid-template-columns:1fr; gap:10px; margin-top:8px; }
@@ -125,9 +126,6 @@
         .kaam-due { display:inline-block; margin-top:6px; padding:3px 9px; border-radius:999px; font-size:.78rem; font-weight:800; }
         .kaam-late { background:#fee2e2; color:#b91c1c; } .kaam-today { background:#fef3c7; color:#92400e; } .kaam-later { background:#e0f2fe; color:#075985; }`;
         document.head.appendChild(st);
-        const fab = document.createElement('button');
-        fab.className = 'vc-fab'; fab.title = 'Bol ke: dhoondo / naya customer / kaam'; fab.innerHTML = '🎤'; fab.onclick = () => openVC();
-        document.body.appendChild(fab);
         const m = document.createElement('div');
         m.id = 'vcModal'; m.className = 'modal';
         m.innerHTML = `<div class="modal-content"><button class="vc-x" onclick="closeVC()">&times;</button><div id="vcBody"></div></div>`;
@@ -355,5 +353,16 @@
     // test ke liye
     window._vc = { parseDue, findCustomers, toks };
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectUI); else injectUI();
+    function start() {
+        injectUI();
+        // Dusre page ke 🎤 se aaye: customers.html?vc=search|new|kaam
+        const vc = new URLSearchParams(location.search).get('vc');
+        if (vc && MODE_INFO[vc]) {
+            let tries = 0;
+            const go = () => { if ((typeof aggregatedCustomers !== 'undefined' && aggregatedCustomers.length) || tries++ > 30) openVC(vc); else setTimeout(go, 200); };
+            go();
+            try { history.replaceState(null, '', location.pathname); } catch (e) {}
+        }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
