@@ -1972,6 +1972,8 @@
                     oldGoldGross: ogGross, oldGoldStone: ogStone, oldGoldNet: ogNet,
                     oldGoldFine: ogFine, oldGoldValue: ogVal,
                     oldGoldPurity: newOldGoldItems.length > 0 ? newOldGoldItems[0].purity : '22K',
+                    // Order ke din kitna purana sona aaya (bill pe joda/badla to farak bill ke din dikhe)
+                    oldGoldAtOrder: { value: ogVal, net: ogNet, gross: ogGross, stone: ogStone, purity: newOldGoldItems.length > 0 ? newOldGoldItems[0].purity : '' },
 
                     gstAmount: gst,
                     estAmount: grand, grandTotal: grand,
@@ -2437,8 +2439,10 @@
         function ogIsSilver(purity) {
             if (!purity) return false;
             const p = String(purity).toUpperCase();
+            const custom = !!(goldRates.customSilverPurities || []).find(cp => String(cp.name).toUpperCase() === p);
+            if (/^[0-9.]+%$/.test(p)) return custom; // order ke purane sone ki purity "92.5%" jaisi = sona
             if (p.includes('SIL') || p.includes('92.5') || p.includes('99.9')) return true;
-            return !!(goldRates.customSilverPurities || []).find(cp => String(cp.name).toUpperCase() === p);
+            return custom;
         }
         // Old Gold page jaisa hi box balance (sona): aaya − melt − karigar ko diya
         async function calcOldGoldBoxAvail() {
@@ -3403,6 +3407,10 @@
                 ogVal += parseFloat(og.value) || 0;
             });
 
+            if (!o.oldGoldAtOrder) {
+                o.oldGoldAtOrder = { value: parseFloat(o.oldGoldValue) || 0, net: parseFloat(o.oldGoldNet) || 0, gross: parseFloat(o.oldGoldGross) || 0,
+                    stone: parseFloat(o.oldGoldStone) || 0, purity: o.oldGoldPurity || '' };
+            }
             o.oldGoldItems = billEditOldGoldItems;
             o.oldGoldGross = ogGross;
             o.oldGoldStone = ogStone;

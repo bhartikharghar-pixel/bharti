@@ -3851,6 +3851,29 @@
         });
         return Object.values(g).filter(r => r.oQ || r.aQ || r.gQ || r.cQ).sort((a, b) => String(a.cat).localeCompare(String(b.cat)));
     }
+    // Order ka purana sona: order ke din jitna aaya + bill pe joda/badla to farak bill ke din
+    function orderOgParts(o) {
+        const n = v => Math.abs(parseFloat(v) || 0);
+        const cur = { value: n(o.oldGoldValue || o.oldGoldAmount || o.oldGoldAmt), net: n(o.oldGoldNet), gross: n(o.oldGoldGross), stone: n(o.oldGoldStone), purity: o.oldGoldPurity || '' };
+        const snap = o.oldGoldAtOrder;
+        if (!snap) return [{ ...cur, date: o.orderDate || o.date, part: 'order' }];
+        const parts = [{ value: n(snap.value), net: n(snap.net), gross: n(snap.gross), stone: n(snap.stone), purity: snap.purity || cur.purity, date: o.orderDate || o.date, part: 'order' }];
+        const dv = cur.value - n(snap.value), dn = cur.net - n(snap.net);
+        if ((Math.abs(dv) >= 1 || Math.abs(dn) >= 0.0005) && o.billedDate) parts.push({ value: dv, net: dn, gross: cur.gross - n(snap.gross), stone: cur.stone - n(snap.stone), purity: cur.purity, date: o.billedDate, part: 'bill' });
+        return parts;
+    }
+    function orderOgIsSilver(purity) {
+        const p = String(purity || '').toUpperCase();
+        if (/^[0-9.]+%$/.test(p)) return !!(goldRates.customSilverPurities || []).find(cp => String(cp.name).toUpperCase() === p);
+        return checkIsSilver(purity);
+    }
+    function orderOgDetail(x) {
+        const w = v => (parseFloat(v) || 0).toFixed(3);
+        let t = (x.gross > 0 && x.stone > 0) ? `${w(x.gross)} − ${w(x.stone)} = ${w(x.net)} g` : `${w(x.net)} g`;
+        if (x.purity) t += ` @ ${x.purity}`;
+        return t;
+    }
+
     // Aaj karigar ko order ke liye diya sona (har source: purana sona, stock bar, bahar se)
     function karigarIssuesForDay(orders, day) {
         const out = [];
@@ -4135,17 +4158,14 @@
 
             orders.forEach(o => {
                 if (!(o.status === 'cancelled' && o.oldGoldReturned)) {
-                    if (parseFloat(o.oldGoldValue) > 0) {
-                        let isSilv = checkIsSilver(o.oldGoldPurity);
-                        let wt = parseFloat(o.oldGoldNet) || 0;
-                        if (!isSilv && wt > 0) {
-                            logMetal(o.orderDate, wt, true, 'OLD');
-                            if (isSameDay(o.orderDate, today)) {
-                                let cName = getCustName(o.customerId);
-                                pushMetalLog(wt, 'Old', cName, 'Order Adv OG', true);
-                            }
+                    orderOgParts(o).forEach(x => {
+                        if (orderOgIsSilver(x.purity) || !x.net) return;
+                        const inv = o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0'));
+                        if (x.net > 0) logMetal(x.date, x.net, true, 'OLD'); else logMetal(x.date, -x.net, false, 'OLD');
+                        if (isSameDay(x.date, today)) {
+                            pushMetalLog(Math.abs(x.net), 'Old', getCustName(o.customerId), `${x.part === 'bill' ? 'Order Bill me OG' : 'Order Adv OG'} (${inv})`, x.net > 0);
                         }
-                    }
+                    });
                 }
 
                 if (o.status === 'cancelled') return;
@@ -4545,8 +4565,9 @@
                 
                 if (oDate === today && o.status !== 'cancelled') {
                     let itemN = o.itemName || o.item || o.description || o.jobType || 'Order';
-                    let ogAmt = Math.abs(parseNum(o.oldGoldValue || o.oldGoldAmount || o.oldGoldAmt || 0));
-                    let ogWt = checkIsSilver(o.oldGoldPurity) ? 0 : Math.abs(parseNum(o.oldGoldNet || 0));
+                    const ogPart = orderOgParts(o)[0];
+                    let ogAmt = ogPart.value;
+                    let ogWt = orderOgIsSilver(ogPart.purity) ? 0 : ogPart.net;
                     // advancePaid me baad ke saare payment bhi jud jaate hain - order ke din sirf usi din ke payment gino
                     // Sabse pakka: cashbook me is order ki usi din ki IN entries
                     let advCash;
@@ -4582,13 +4603,29 @@
                     if (totalIn > 0) {
                         let dayPays = Array.isArray(o.payments) ? o.payments.filter(p => p.date && isSameDay(p.date, oDate)) : o.payments;
                         let spl = getSplitStr(dayPays, matchedMode, advCash, totalIn);
-                        pushLog('Order In', totalIn, `${cName} - ${itemN}`, 'Adv + OG', spl, true);
+                        const rs = v => '₹' + Math.round(v).toLocaleString('en-IN');
+                        let lbl = ogAmt > 0 ? (advCash > 0 ? `Adv ${rs(advCash)} + Purana sona ${rs(ogAmt)}` : `Purana sona ${rs(ogAmt)} (paisa nahi)`) : 'Advance';
+                        pushLog('Order In', totalIn, `${cName} - ${itemN}`, lbl, spl, true);
                     }
                     if (ogAmt > 0) {
-                        let ogTopLbl = `${o.oldGoldCategory || 'Old Gold'} ${ogWt > 0 ? ogWt.toFixed(3) : ''}`;
-                        pushLog('OldGold', ogAmt, cName, 'Order OG Exch', '', false, ogWt > 0 ? [{val: ogWt, label: 'Old'}] : [], null, ogTopLbl);
+                        const inv = o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0'));
+                        let ogTopLbl = orderOgDetail(ogPart);
+                        pushLog('OldGold', ogAmt, `${cName} (${inv})`, `Order OG: ${ogTopLbl}`, '', false, ogWt > 0 ? [{val: ogWt, label: 'Old'}] : [], null, ogTopLbl);
                     }
                 }
+                // Bill banate waqt joda/badla purana sona: bill ke din dono taraf
+                orderOgParts(o).filter(x => x.part === 'bill' && isSameDay(x.date, today)).forEach(x => {
+                    const inv = o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0'));
+                    const wt = orderOgIsSilver(x.purity) ? 0 : x.net;
+                    if (x.value > 0) {
+                        pushLog('Order In', x.value, `${cName} - ${inv}`, `Bill me Purana sona ₹${Math.round(x.value).toLocaleString('en-IN')}`, '', true);
+                        pushLog('OldGold', x.value, `${cName} (${inv})`, `Bill me OG: ${orderOgDetail(x)}`, '', false, wt > 0 ? [{val: wt, label: 'Old'}] : (wt < 0 ? [{val: wt, label: 'Old'}] : []), null, orderOgDetail(x));
+                    } else if (x.value < 0) {
+                        // bill pe purana sona kam kiya: dono taraf minus (galla same)
+                        pushLog('Order In', x.value, `${cName} - ${inv}`, 'Bill me Purana sona kam', '', true);
+                        pushLog('OldGold', x.value, `${cName} (${inv})`, 'Bill me OG kam', '', false, wt ? [{val: wt, label: 'Old'}] : [], null, orderOgDetail(x));
+                    }
+                });
                 
                 if (o.status === 'cancelled') return;
                 let kNameRaw = o.karigarName || o.karigar || (o.karigarId ? getMerchName(o.karigarId) : null) || (o.merchantId ? getMerchName(o.merchantId) : 'Karigar');
