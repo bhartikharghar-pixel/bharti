@@ -770,19 +770,17 @@
             </div>
 
             <div class="form-section">
-                <div class="form-section-title">Finalize Weights & Making per Item</div>
+                <div class="form-section-title">Wazan & Karigar Ghat (har item)</div>
                 <div id="receiveItemsList"></div>
             </div>
 
             <div class="form-section">
-                <div class="form-section-title">Wastage & Other Charges</div>
+                <div class="form-section-title">Ghat & Other Charges</div>
+                <input type="hidden" id="rWastageVal" value="0"><input type="hidden" id="rWastageMode" value="gm">
                 <div class="form-grid">
                     <div class="form-group">
-                        <label>Wastage (Total)</label>
-                        <div class="input-group">
-                            <input type="number" id="rWastageVal" step="0.01" value="0" oninput="calcReceiveTotals()">
-                            <select id="rWastageMode" onchange="calcReceiveTotals()"><option value="pct">%</option><option value="gm">+ g</option></select>
-                        </div>
+                        <label>Karigar ki kul ghat</label>
+                        <div id="rGhatSum" style="font-weight:800; color:#e65100; padding:10px 0;">0.000 g</div>
                     </div>
                     <div class="form-group">
                         <label>Other Charges (Total ₹)</label>
@@ -2690,35 +2688,70 @@
                 listDiv.innerHTML += `
                     <div class="receive-row" style="background:${isStockBooked ? '#f1f8e9' : '#fff'}; padding:12px; border:1px solid #ccc; margin-bottom:12px; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,0.05);">
                         <strong style="display:block; margin-bottom:8px; color:#1976d2;"><i class="fas fa-ring"></i> ${item.category} - ${item.description} (Est: ${item.grossWt}g, ${item.purity}) ${stockInfo}</strong>
-                        <div class="form-grid">
-                            <div class="form-group"><label>Final Gross Wt (g)</label><input type="number" id="rGross_${idx}" value="${item.finalGross || item.grossWt}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="calcReceiveTotals()"></div>
-                            <div class="form-group"><label>Final Stone Wt (g)</label><input type="number" id="rStone_${idx}" value="${prefillStone[idx] != null ? prefillStone[idx] : (item.finalStone || item.stoneWt || 0)}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="calcReceiveTotals()"></div>
+                        <div class="form-grid" style="grid-template-columns:repeat(3, 1fr);">
+                            <div class="form-group"><label>Gross (g)</label><input type="number" id="rGross_${idx}" value="${item.finalGross || item.grossWt}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="rcvWtChanged(${idx}, 'g')"></div>
+                            <div class="form-group"><label>Stone (g)</label><input type="number" id="rStone_${idx}" value="${prefillStone[idx] != null ? prefillStone[idx] : (item.finalStone || item.stoneWt || 0)}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="rcvWtChanged(${idx}, 's')"></div>
+                            <div class="form-group"><label style="color:#1b5e20;">Net (g)</label><input type="number" id="rNet_${idx}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="rcvWtChanged(${idx}, 'n')" style="font-weight:bold; color:#1b5e20;"></div>
                         </div>
-                        <div class="form-grid mk-row">
-                            <div class="form-group"><label>Actual Making Logic</label>
+                        ${isStockBooked ? '' : `<div class="form-grid mk-row">
+                            <div class="form-group"><label>Karigar Ghat <span style="font-weight:400; color:#888;">(Net pe)</span></label>
                                 <div class="input-group">
-                                    <input type="number" id="rMkInp_${idx}" value="${item.makingVal || 0}" oninput="calcReceiveTotals()">
-                                    <select id="rMkTyp_${idx}" onchange="calcReceiveTotals()">
-                                        <option value="pct" ${item.makingType==='pct'?'selected':''}>%</option>
-                                        <option value="per_gram" ${item.makingType==='per_gram'?'selected':''}>₹/g</option>
+                                    <input type="number" id="rGhatInp_${idx}" value="${item.ghatVal != null ? item.ghatVal : ''}" step="0.01" placeholder="0" oninput="calcReceiveTotals()">
+                                    <select id="rGhatTyp_${idx}" onchange="calcReceiveTotals()">
+                                        <option value="pct" ${item.ghatMode !== 'gm' ? 'selected' : ''}>%</option>
+                                        <option value="gm" ${item.ghatMode === 'gm' ? 'selected' : ''}>+ g</option>
                                     </select>
                                 </div>
                             </div>
                             <div class="form-group" style="display:flex; flex-direction:column; justify-content:flex-end;">
-                                <div style="text-align:right; font-size:0.85rem; font-weight:bold; color:var(--active-red);" id="rMkTotal_${idx}">Making: ₹${Math.round(item.makingTotal)}</div>
+                                <div style="text-align:right; font-size:0.85rem; font-weight:bold; color:#e65100;" id="rGhatTotal_${idx}">Ghat: 0.000 g</div>
                             </div>
-                        </div>
+                        </div>`}
+                        <div style="font-size:0.78rem; color:#64748b; margin-top:4px;" id="rCustMk_${idx}"></div>
                     </div>
                 `;
             });
 
-            document.getElementById('rWastageVal').value = o.wastageVal || 0;
-            document.getElementById('rWastageMode').value = o.wastageMode || 'pct';
+            // Purane order me sirf kul ghat (%) thi: wahi har item pe bhar do
+            if (o.wastageVal && !items.some(it => it.ghatVal != null)) items.forEach((it, idx) => {
+                if (it.fromStock || it.stockId) return;
+                const gi = document.getElementById(`rGhatInp_${idx}`), gt = document.getElementById(`rGhatTyp_${idx}`);
+                if (gi && o.wastageMode !== 'gm') { gi.value = o.wastageVal; gt.value = 'pct'; }
+            });
+            if (o.wastageVal && o.wastageMode === 'gm' && !items.some(it => it.ghatVal != null)) {
+                const firstCustom = items.findIndex(it => !it.fromStock && !it.stockId);
+                const gi = document.getElementById(`rGhatInp_${firstCustom}`); if (gi) { gi.value = o.wastageVal; document.getElementById(`rGhatTyp_${firstCustom}`).value = 'gm'; }
+            }
+            items.forEach((it, idx) => rcvWtChanged(idx, 'g', true));
             document.getElementById('rActualOther').value = o.otherCharge || 0;
             document.getElementById('rApplyGST').checked = (o.gstAmount > 0);
 
             calcReceiveTotals(); 
             closeModal('viewJobModal'); openModal('receiveModal');
+        }
+
+        // Customer ki making: order me jo thi wahi (bill banate waqt badal sakte ho)
+        function orderItemMaking(item, fNet, goldVal) {
+            const v = parseFloat(item.makingVal);
+            if (!isNaN(v) && v > 0) return item.makingType === 'per_gram' ? fNet * v : goldVal * v / 100;
+            const tot = parseFloat(item.makingTotal);
+            const estNet = parseFloat(item.netWt) || Math.max(0, (parseFloat(item.grossWt) || 0) - (parseFloat(item.stoneWt) || 0));
+            if (tot > 0 && estNet > 0) return tot / estNet * fNet;
+            return tot > 0 ? tot : 0;
+        }
+        function orderItemMakingText(item) {
+            const v = parseFloat(item.makingVal);
+            if (!isNaN(v) && v > 0) return item.makingType === 'per_gram' ? `₹${v}/g` : `${v}%`;
+            return parseFloat(item.makingTotal) > 0 ? `₹${Math.round(item.makingTotal)}` : 'nahi';
+        }
+        // Gross / Stone / Net: koi ek badlo, baaki apne aap
+        function rcvWtChanged(idx, which, silent) {
+            const g = document.getElementById(`rGross_${idx}`), st = document.getElementById(`rStone_${idx}`), nt = document.getElementById(`rNet_${idx}`);
+            if (!g || !st || !nt) return;
+            const G = parseFloat(g.value) || 0, S = parseFloat(st.value) || 0, N = parseFloat(nt.value) || 0;
+            if (which === 'n') { if (N > G) g.value = +(N + S).toFixed(3); else st.value = +(G - N).toFixed(3); }
+            else nt.value = Math.max(0, +(G - S).toFixed(3));
+            if (!silent) calcReceiveTotals();
         }
 
         function calcReceiveTotals() {
@@ -2730,13 +2763,11 @@
             let totalFineForDiff = 0;
             const lessStone = document.getElementById('rLessStone').checked;
             let usedStoneG = 0;
+            let ghatSum = 0;
 
             items.forEach((item, idx) => {
                 let fGross = parseFloat(document.getElementById(`rGross_${idx}`).value) || 0;
                 let fStone = parseFloat(document.getElementById(`rStone_${idx}`).value) || 0;
-                let mkInp = parseFloat(document.getElementById(`rMkInp_${idx}`).value) || 0;
-                let mkTyp = document.getElementById(`rMkTyp_${idx}`).value;
-
                 if (!item.fromStock && !item.stockId) usedStoneG += fStone;
                 let fNet = (lessStone || item.fromStock || item.stockId) ? Math.max(0, fGross - fStone) : fGross;
                 let purityFact = getPurityFactor(item.purity);
@@ -2747,15 +2778,23 @@
                 }
 
                 let itemGoldVal = fNet * item.rate;
-                let actualMk = mkTyp === 'pct' ? itemGoldVal * (mkInp/100) : fNet * mkInp;
-
-                document.getElementById(`rMkTotal_${idx}`).innerText = `Making: ₹${Math.round(actualMk)}`;
+                let actualMk = orderItemMaking(item, fNet, itemGoldVal);
+                const cm = document.getElementById(`rCustMk_${idx}`);
+                if (cm) cm.innerText = `Customer making: ${orderItemMakingText(item)} (order se) = ₹${Math.round(actualMk).toLocaleString('en-IN')} · bill banate waqt badal sakte ho`;
+                if (!item.fromStock && !item.stockId) {
+                    const gv = parseFloat((document.getElementById(`rGhatInp_${idx}`) || {}).value) || 0;
+                    const gm = (document.getElementById(`rGhatTyp_${idx}`) || {}).value || 'pct';
+                    const ghatG = gm === 'gm' ? gv : fNet * gv / 100;
+                    ghatSum += ghatG;
+                    const gtEl = document.getElementById(`rGhatTotal_${idx}`);
+                    if (gtEl) gtEl.innerText = `Ghat: ${ghatG.toFixed(3)} g`;
+                }
                 totalBase += (itemGoldVal + actualMk);
             });
 
-            const wastageVal = parseFloat(document.getElementById('rWastageVal').value) || 0;
-            const wastageMode = document.getElementById('rWastageMode').value;
-            let wastageWt = (wastageMode === 'pct') ? totalCustomNet * (wastageVal / 100) : wastageVal;
+            let wastageWt = ghatSum;
+            document.getElementById('rWastageVal').value = ghatSum.toFixed(3);
+            document.getElementById('rGhatSum').innerText = `${ghatSum.toFixed(3)} g`;
 
             totalFineForDiff += wastageWt; 
 
@@ -2819,9 +2858,6 @@
                 let item = items[idx];
                 let fGross = parseFloat(document.getElementById(`rGross_${idx}`).value) || 0;
                 let fStone = parseFloat(document.getElementById(`rStone_${idx}`).value) || 0;
-                let mkInp = parseFloat(document.getElementById(`rMkInp_${idx}`).value) || 0;
-                let mkTyp = document.getElementById(`rMkTyp_${idx}`).value;
-
                 if(fGross <= 0) return showToast(`Enter valid Gross Weight for ${item.category}`, "error");
 
                 const isCustom = !item.fromStock && !item.stockId;
@@ -2829,14 +2865,18 @@
                 if (isCustom && !lessStone && fStone > 0) { item.stoneNotLessWt = fStone; fStone = 0; }
                 let fNet = Math.max(0, fGross - fStone);
                 let itemGoldVal = fNet * item.rate;
-                let actualMk = mkTyp === 'pct' ? itemGoldVal * (mkInp/100) : fNet * mkInp;
+                let actualMk = orderItemMaking(item, fNet, itemGoldVal);
 
                 item.finalGross = fGross;
                 item.finalStone = fStone;
                 item.finalNet = fNet;
-                item.makingVal = mkInp;
-                item.makingType = mkTyp;
                 item.finalMaking = actualMk;
+                if (isCustom) {
+                    const gv = parseFloat((document.getElementById(`rGhatInp_${idx}`) || {}).value) || 0;
+                    const gm = (document.getElementById(`rGhatTyp_${idx}`) || {}).value || 'pct';
+                    item.ghatVal = gv; item.ghatMode = gm;
+                    item.ghatWt = +(gm === 'gm' ? gv : fNet * gv / 100).toFixed(3);
+                }
 
                 totalGross += fGross;
                 totalNet += fNet;
@@ -2858,9 +2898,10 @@
                 }
             }
 
-            const wastageVal = parseFloat(document.getElementById('rWastageVal').value) || 0;
-            const wastageMode = document.getElementById('rWastageMode').value;
-            let wastageWt = (wastageMode === 'pct') ? karigarCustomNet * (wastageVal / 100) : wastageVal;
+            // Karigar ghat = har custom item ki ghat (Net pe) ka jod
+            const wastageWt = items.reduce((a, it) => a + ((!it.fromStock && !it.stockId) ? (parseFloat(it.ghatWt) || 0) : 0), 0);
+            const wastageVal = +wastageWt.toFixed(3);
+            const wastageMode = 'gm';
 
             const metalDiffToKarigar = (karigarCustomFine + wastageWt) - (o.issuedFineWt || 0); 
             const fOther = parseFloat(document.getElementById('rActualOther').value) || 0;
