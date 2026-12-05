@@ -402,6 +402,7 @@
             <li><a href="stockledger.html"><i class="fas fa-book"></i> Stock Ledger</a></li>
             <li><a href="sales.html"><i class="fas fa-file-invoice-dollar"></i> Sales & Billing</a></li>
             <li><a href="orders.html"><i class="fas fa-concierge-bell"></i> Custom Orders</a></li>
+            <li><a href="jangad.html"><i class="fas fa-people-arrows"></i> Jangad (Approval)</a></li>
             <li><a href="repairs.html"><i class="fas fa-tools"></i> Repairs</a></li>
             <li><a href="schemes.html"><i class="fas fa-hand-holding-heart"></i> BC Schemes (11+1)</a></li>
             <li><a href="customers.html"><i class="fas fa-users"></i> Customers</a></li>
@@ -513,7 +514,7 @@
             <!-- ORDERS: DHYAN DEIN (delivery date + karigar late) -->
             <div class="side-card" id="ordAlertCard" style="display:none;">
                 <div class="side-header" style="display:flex; justify-content:space-between; align-items:center;">
-                    <span><i class="fas fa-bell" style="color:#ea580c;"></i> Orders — Dhyan Dein</span>
+                    <span><i class="fas fa-bell" style="color:#ea580c;"></i> Orders / Jangad — Dhyan Dein</span>
                     <a href="orders.html" style="font-size:0.75rem; color:#2563eb; font-weight:700;">Sab orders →</a>
                 </div>
                 <div id="ordAlertList" style="padding:6px 4px; max-height:340px; overflow-y:auto;"></div>
@@ -945,7 +946,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-    <script src="db.js?v=82"></script>
+    <script src="db.js?v=83"></script>
     <script src="loan-engine.js?v=1"></script>
 
     <script>
@@ -2813,7 +2814,7 @@
         const KARIGAR_LATE_DAYS = 10;
         async function loadOrderAlerts() {
             try {
-                const [orders, custs, merchs] = await Promise.all([safeFetch('orders'), safeFetch('customers'), safeFetch('merchants')]);
+                const [orders, custs, merchs, jangads] = await Promise.all([safeFetch('orders'), safeFetch('customers'), safeFetch('merchants'), safeFetch('jangads')]);
                 const pad = n => String(n).padStart(2, '0');
                 const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
                 const now = new Date();
@@ -2854,6 +2855,11 @@
                 html += sec('🟡 KAL DENA HAI', '#fef9c3', '#a16207', groups.tomorrow, x => row(x, 'Kal', '#a16207'));
                 html += sec('🟢 TAIYAR HAI — customer ko bulao', '#dcfce7', '#15803d', groups.ready, x => row(x, x.due ? 'Date ' + fmt(x.due) : 'Ready', '#15803d'));
                 html += sec(`🛠️ KARIGAR KE PAAS ${KARIGAR_LATE_DAYS}+ DIN`, '#ede9fe', '#6d28d9', groups.karigar, x => row(x, `${esc(x.karigar)} • ${x.days} din${x.approx ? '*' : ''}`, '#6d28d9'));
+                const oldJ = (jangads || []).filter(j => j.status !== 'closed' && j.date && (j.items || []).some(i => i.status === 'out'))
+                    .map(j => ({ j, days: Math.round((new Date(today) - new Date(j.date)) / 86400000), wt: (j.items || []).filter(i => i.status === 'out').reduce((a, i) => a + (parseFloat(i.wt) || 0), 0) }))
+                    .filter(x => x.days >= 7).sort((a, b) => b.days - a.days);
+                html += sec('💍 JANGAD 7+ DIN SE BAAKI', '#f3e5f5', '#6a1b9a', oldJ, x => `<a href="jangad.html" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
+                    <span><b>${esc(x.j.party)}</b> <small style="color:#64748b;">${esc(x.j.no)} ${x.j.dir === 'liya' ? '(liya)' : '(diya)'}</small></span><span style="color:#6a1b9a; font-weight:700; white-space:nowrap;">${x.wt.toFixed(3)} g • ${x.days} din</span></a>`);
                 if (groups.karigar.some(x => x.approx)) html += `<div style="font-size:0.7rem; color:#94a3b8; padding:3px 6px;">* order ki date se gina (karigar ko dene ki date save nahi thi)</div>`;
                 const card = document.getElementById('ordAlertCard');
                 if (!html) { card.style.display = 'none'; return; }

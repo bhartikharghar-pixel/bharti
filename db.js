@@ -246,6 +246,14 @@ async function _complianceWarnings(storeName, data) {
             }
         }
         if (storeName === 'sales') {
+            const onJ = [];
+            for (const i of (data.items || [])) {
+                if (i.isOldGold || !i.id || /^(manual_|qs_item_)/.test(String(i.id)) || ['CUSTOM', 'QS-GOLD', 'QS-SILVER'].includes(String(i.barcode))) continue;
+                try { const inv = await getItem('inventory', i.id); if (inv && inv.onJangad) onJ.push(`${i.category || inv.category || 'Item'} ${inv.barcode || ''} — ${inv.onJangad.party} (${inv.onJangad.no})`); } catch (e) {}
+            }
+            if (onJ.length) {
+                _showComplianceBanner(`Ye maal abhi <b>Jangad pe bahar</b> hai, phir bhi bill bana:<br>${onJ.map(_bjEsc).join('<br>')}<br>Agar party ne rakh liya hai to Jangad page par <b>"Unhone rakh liya"</b> daba dein.`);
+            }
             const miss = (data.items || []).filter(i => {
                 if (i.isOldGold) return false;
                 const silver = String(i.metal || '').toLowerCase() === 'silver' || /SIL|92\.5|99\.9/i.test(String(i.purity || '')) || String(i.barcode || '').toUpperCase().startsWith('SIL');
