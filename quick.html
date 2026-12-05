@@ -1174,6 +1174,24 @@
                 </div>
                 <div id="uchinaActiveList" class="uchina-tags-wrap"></div>
             </div>
+
+            <!-- 💍 JANGAD (MAAL DIKHANE DIYA / LIYA) -->
+            <div class="uchina-panel" style="background:#f3e5f5; border-color:#ab47bc;">
+                <div class="uchina-header" style="color:#6a1b9a;">
+                    <span><i class="fas fa-people-arrows"></i> जांगड़ (Jangad) — maal diya / liya</span>
+                    <span id="jangadLockTag" style="display:none; font-size:0.72rem; background:#1e293b; color:#fbbf24; padding:2px 7px; border-radius:4px;"><i class="fas fa-lock"></i> Locked</span>
+                </div>
+                <div id="jangadFormWrap" class="uchina-form">
+                    <select id="jangadDir" class="uchina-input" style="flex:0 0 86px; min-width:86px;"><option value="diya">Diya →</option><option value="liya">← Liya</option></select>
+                    <input type="text" id="jangadName" class="uchina-input" placeholder="Party (e.g. Shah Jewellers)" list="jangadPartyList" />
+                    <datalist id="jangadPartyList"></datalist>
+                    <input type="text" id="jangadItem" class="uchina-input" placeholder="Maal (e.g. 2 Chain, 1 Haar)" />
+                    <input type="number" id="jangadWt" class="uchina-input" step="0.001" placeholder="Wazan (g)" style="flex:0 0 90px; min-width:90px;" />
+                    <input type="text" id="jangadPurity" class="uchina-input" placeholder="Purity" style="flex:0 0 70px; min-width:70px;" />
+                    <button type="button" class="uchina-add-btn" style="background:#8e24aa;" onclick="addJangadEntry()"><i class="fas fa-plus"></i> Add</button>
+                </div>
+                <div id="jangadActiveList" class="uchina-tags-wrap"></div>
+            </div>
         </div>
     </div>
 
@@ -1314,6 +1332,7 @@
             <div class="bk-col-bottom-area" id="printNamaBottomArea"></div>
         </div>
     </div>
+    <div id="printJangad" style="display:none; border:1px solid #000; margin-top:2mm; padding:1.5mm 2mm; font-size:8pt;"></div>
     <!-- Peechhe wala page: Sone ka stock (sirf total) -->
     <div id="printStockPage" class="bk-stock-page"></div>
 </div>
@@ -1823,6 +1842,81 @@
         } catch(e) {
             console.warn('Saved Uchina in localStorage fallback:', e);
         }
+    }
+
+    // --- 💍 JANGAD (maal dikhane diya / liya) — Uchina jaisa, din ke hisab se ---
+    let jangadRecords = [];
+    async function loadJangadRecords() {
+        try {
+            const saved = await getSetting('jangad_list');
+            if (Array.isArray(saved)) { jangadRecords = saved; try { localStorage.setItem('bharti_jangad_list', JSON.stringify(saved)); } catch (e) {} return; }
+        } catch (e) {}
+        try { const l = JSON.parse(localStorage.getItem('bharti_jangad_list') || '[]'); jangadRecords = Array.isArray(l) ? l : []; } catch (e) { jangadRecords = []; }
+    }
+    async function saveJangadRecords() {
+        try { localStorage.setItem('bharti_jangad_list', JSON.stringify(jangadRecords)); } catch (e) {}
+        await updateItem('settings', { id: 'jangad_list', key: 'jangad_list', value: jangadRecords });
+    }
+    function getJangadActiveOnDate(d) {
+        return jangadRecords.filter(j => (j.givenDate || '2000-01-01') <= d && (!j.returnedDate || j.returnedDate > d));
+    }
+    function jangadDays(j, d) {
+        const a = new Date(j.givenDate + 'T00:00:00'), b = new Date(d + 'T00:00:00');
+        return Math.max(0, Math.round((b - a) / 86400000));
+    }
+    async function addJangadEntry() {
+        const d = document.getElementById('selectedDate').value || getTodayLocalStr();
+        if (isDayLocked(d)) { showToast("यह दिन लॉक है! जांगड़ जोड़ने के लिए पहले Unlock करें।", "error"); return; }
+        const name = (document.getElementById('jangadName').value || '').trim();
+        const item = (document.getElementById('jangadItem').value || '').trim();
+        const wt = Math.abs(parseFloat(document.getElementById('jangadWt').value) || 0);
+        const purity = (document.getElementById('jangadPurity').value || '').trim();
+        const dir = document.getElementById('jangadDir').value;
+        if (!name || !item) { alert('Party ka naam aur Maal dono bharein!'); return; }
+        jangadRecords.push({ id: 'jng_' + Date.now(), dir, name, item, wt, purity, givenDate: d, returnedDate: null });
+        ['jangadName', 'jangadItem', 'jangadWt', 'jangadPurity'].forEach(id => document.getElementById(id).value = '');
+        await saveJangadRecords();
+        await updateDashboardAndLogs();
+    }
+    async function returnJangadEntry(id) {
+        const d = document.getElementById('selectedDate').value || getTodayLocalStr();
+        if (isDayLocked(d)) { showToast("यह दिन लॉक है! पहले Unlock करें।", "error"); return; }
+        const j = jangadRecords.find(x => x.id === id);
+        if (!j) return;
+        if (!confirm(`${j.dir === 'liya' ? 'Wapas diya' : 'Wapas aaya'}: ${j.name} — ${j.item}${j.wt ? ' (' + j.wt.toFixed(3) + ' g)' : ''}\n\n${d} ki tareekh se jangad band karein?`)) return;
+        if (j.givenDate === d) jangadRecords = jangadRecords.filter(x => x.id !== id); // usi din wapas = galti se dala, hata do
+        else j.returnedDate = d;
+        await saveJangadRecords();
+        await updateDashboardAndLogs();
+    }
+    function renderJangad(d, dayIsLocked) {
+        const list = getJangadActiveOnDate(d);
+        const el = document.getElementById('jangadActiveList');
+        const f3 = v => (parseFloat(v) || 0).toFixed(3);
+        const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        try {
+            const names = [...new Set([...(typeof allMerchants !== 'undefined' ? allMerchants : []).map(m => m.name), ...jangadRecords.map(j => j.name)].filter(Boolean))];
+            document.getElementById('jangadPartyList').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+        } catch (e) {}
+        const diya = list.filter(j => j.dir !== 'liya'), liya = list.filter(j => j.dir === 'liya');
+        const tot = arr => arr.reduce((a, j) => a + (parseFloat(j.wt) || 0), 0);
+        if (!list.length) {
+            el.innerHTML = '<span style="font-size:0.78rem; color:#666;">कोई जांगड़ बाकी नहीं</span>';
+        } else {
+            el.innerHTML = list.map(j => `<span class="uchina-chip" style="border-color:${j.dir === 'liya' ? '#64b5f6' : '#ce93d8'};">
+                <span><b style="color:${j.dir === 'liya' ? '#1565c0' : '#6a1b9a'};">${j.dir === 'liya' ? '← LIYA' : 'DIYA →'}</b> ${esc(j.name)}: ${esc(j.item)}${j.wt ? ' ' + f3(j.wt) + 'g' : ''}${j.purity ? ' ' + esc(j.purity) : ''} <small style="color:#888;">(${jangadDays(j, d)} din)</small></span>
+                ${dayIsLocked ? '' : `<button type="button" class="uchina-del-btn" onclick="returnJangadEntry('${j.id}')" title="Wapas"><i class="fas fa-undo"></i> Wapas</button>`}
+            </span>`).join('') + `<span class="uchina-chip uchina-chip-galla" style="background:#f3e5f5; border-color:#ab47bc; color:#4a148c;">Humara maal bahar: ${f3(tot(diya))}g | Unka maal humare paas: ${f3(tot(liya))}g</span>`;
+        }
+        // Print
+        const pj = document.getElementById('printJangad');
+        if (!list.length) { pj.style.display = 'none'; pj.innerHTML = ''; return; }
+        const row = j => `<tr><td style="border:1px solid #000; padding:0.8mm 1.5mm;">${j.dir === 'liya' ? 'लिया' : 'दिया'}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm;">${esc(j.name)}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm;">${esc(j.item)}${j.purity ? ' (' + esc(j.purity) + ')' : ''}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm; text-align:right;">${j.wt ? f3(j.wt) : '-'}</td><td style="border:1px solid #000; padding:0.8mm 1.5mm; text-align:right;">${jangadDays(j, d)} दिन</td></tr>`;
+        pj.innerHTML = `<div style="font-weight:800; text-align:center; margin-bottom:1mm;">जांगड़ बाकी (Jangad)</div>
+            <table style="width:100%; border-collapse:collapse;"><tr style="background:#eee;"><th style="border:1px solid #000;">दिया/लिया</th><th style="border:1px solid #000;">पार्टी</th><th style="border:1px solid #000;">माल</th><th style="border:1px solid #000;">वज़न (g)</th><th style="border:1px solid #000;">कब से</th></tr>
+            ${diya.map(row).join('')}${liya.map(row).join('')}</table>
+            <div style="font-weight:700; margin-top:1mm;">हमारा माल बाहर: ${f3(tot(diya))} g &nbsp;|&nbsp; उनका माल हमारे पास: ${f3(tot(liya))} g</div>`;
+        pj.style.display = 'block';
     }
 
     function getUchinaActiveOnDate(targetDate, isOpening = false) {
@@ -3955,9 +4049,15 @@
             let today = dateEl.value || getTodayLocalStr();
 
             await loadUchinaRecords();
+            await loadJangadRecords();
             await loadCashMilanHistory();
 
             const dayIsLocked = isDayLocked(today);
+            try {
+                document.getElementById('jangadFormWrap').style.display = dayIsLocked ? 'none' : 'flex';
+                document.getElementById('jangadLockTag').style.display = dayIsLocked ? 'inline-block' : 'none';
+                renderJangad(today, dayIsLocked);
+            } catch (e) { console.warn('jangad', e); }
             const lockedSnap = getLockedSnapshot(today);
             const prevLockInfo = getLatestLockedSnapshotBefore(today);
 
@@ -3990,6 +4090,7 @@
 
             allCustomers = await safeGetAll('customers');
             allMerchants = await safeGetAll('merchants');
+            try { renderJangad(today, dayIsLocked); } catch (e) {}
             allEmployees = await safeGetAll('employees');
             try {
                 let settingsData = await safeGetAll('settings');
