@@ -105,7 +105,7 @@
         ['KUL ORDER KA MAAL', 'कुल ऑर्डर का माल'], ['KUL SONA', 'कुल सोना'], ['KUL CHAANDI', 'कुल चांदी'], ['Order Items', 'ऑर्डर का माल'],
         ['Old Gold Box', 'पुराना सोना डिब्बा'], ['Old Metal Buy/Exch', ''], ['Old Gold', 'पुराना सोना'], ['Old Silver', 'पुरानी चांदी'], ['Purana Sona', 'पुराना सोना'], ['Purana sona', 'पुराना सोना'],
         ['paisa nahi', 'पैसा नहीं'], ['Purani Jama', 'पुरानी जमा'], ['Cust Deposit', 'ग्राहक जमा'], ['Contra In', 'कॉन्ट्रा जमा'], ['Contra Out', 'कॉन्ट्रा नामे'],
-        ['Cash Paid', 'नकद दिया'], ['BANK TRANSFER', 'बैंक ट्रांसफर'], ['Extra Amt', 'अतिरिक्त रकम'], ['Tea & Snacks', 'चाय नाश्ता'], ['Shop Expense', 'दुकान खर्च'],
+        ['Cash Paid', 'नकद दिया'], ['BANK TRANSFER', 'बैंक ट्रांसफर'], ['Extra Amt', 'अतिरिक्त रकम'], ['Tea & Snacks', 'चाय नाश्ता'], ['Shop Expense', 'दुकान खर्च'], ['Ghar Kharcha', 'घर खर्च'], ['Electricity Bill', 'बिजली बिल'], ['Shop Rent', 'दुकान किराया'], ['Puja & Temple', 'पूजा'], ['Packaging', 'पैकिंग'], ['Petrol', 'पेट्रोल'], ['Rashan', 'राशन'], ['Chai', 'चाय'], ['Sabzi', 'सब्जी'], ['Doodh', 'दूध'],
         ['Act Wt', 'असल वजन'], ['Purity baaki', 'टंच बाकी'], ['Kahan se', 'कहाँ से'], ['Order / Customer', 'ऑर्डर / ग्राहक'], ['Opening pcs (gram)', 'शुरू में नग (ग्राम)'],
         ['Closing pcs (gram)', 'बाकी नग (ग्राम)'], ['Gold Stock', ''], ['Silver Stock', ''], ['Gold nath', 'सोने की नथ'], ['Kada gold', 'सोने का कड़ा'], ['Swastik gold', 'सोने का स्वस्तिक'],
         ['Ms pendant', 'एमएस पेंडल'], ['Kanvel kaan', 'कानवेल'], ['S box', 'चांदी डिब्बा'], ['Silver box', 'चांदी डिब्बा'], ['Loose mani', 'लूज़ मणि'], ['Bugdi loose', 'बुगड़ी लूज़'],
