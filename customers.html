@@ -209,6 +209,7 @@
         </div>
 
         <div style="display:flex; justify-content:flex-end; margin:-5px 0 10px;">
+            <button id="btnHiNames" onclick="openHiNamesModal()" style="display:none; margin-right:8px; background:#fff3e0; color:#e65100; border:2px solid #ffb74d; padding:8px 14px; border-radius:8px; font-weight:700; cursor:pointer;">अ Hindi naam bharo (<span id="hiNamesCount">0</span> baaki)</button>
             <button id="btnDupMobile" onclick="openDupMobileModal()" style="display:none; background:#fff7ed; color:#c2410c; border:2px solid #fb923c; padding:8px 14px; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-clone"></i> Same Mobile wale (<span id="dupMobileCount">0</span>)</button>
         </div>
 
@@ -237,6 +238,17 @@
 
         <div class="fab" id="mainFab" onclick="openCustomerModal()">
             <i class="fas fa-user-plus"></i>
+        </div>
+    </div>
+
+    <!-- HINDI NAAM BHARO (Quick ke Hindi print ke liye) -->
+    <div id="hiNamesModal" class="modal">
+        <div class="modal-content" style="max-width:640px; max-height:90vh; overflow-y:auto;">
+            <button class="close-btn" onclick="closeModal('hiNamesModal')">&times;</button>
+            <h3 style="margin-top:0; color:#e65100;">अ Customers ke Hindi naam</h3>
+            <p style="font-size:0.8rem; color:#64748b; margin-top:-5px;">Har naam ke aage system ka andaaz bhara hai. Galat ho to theek karo, phir <b>✓</b> dabao. Jinka Hindi naam nahi bhara, unka naam print me English me hi chhapega. Jinki entry haal me hui, wo upar hain.</p>
+            <input type="text" id="hiNamesSearch" placeholder="Naam / mobile se dhoondo..." oninput="renderHiNames()" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:8px; margin-bottom:10px; box-sizing:border-box;">
+            <div id="hiNamesList"></div>
         </div>
     </div>
 
@@ -269,6 +281,10 @@
                 <div class="form-group">
                     <label>Full Name <span class="text-red">*</span></label>
                     <input type="text" id="cName" placeholder="e.g. Rahul Sharma">
+                </div>
+                <div class="form-group">
+                    <label>Hindi naam <span style="font-weight:400; color:#888; font-size:0.8rem;">(Quick ke print me yahi chhapega)</span></label>
+                    <input type="text" id="cNameHi" placeholder="Naam likhte hi andaaz aa jayega, theek kar do" lang="hi">
                 </div>
                 <div class="form-group">
                     <label>Mobile Number <span class="text-red">*</span></label>
@@ -481,6 +497,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=83"></script>
+    <script src="hindi.js?v=1"></script>
     <script>
         // --- UI CONTROLS ---
         function toggleSidebar() { 
@@ -502,6 +519,49 @@
             (dbCustomers || []).forEach(c => { const m = dupNorm(c.mobile); if (m && !/^0+$/.test(m)) (g[m] = g[m] || []).push(c); });
             return Object.entries(g).filter(([, list]) => list.length > 1).sort((a, b) => b[1].length - a[1].length);
         }
+        // ===== HINDI NAAM BHARO =====
+        let hiShowCount = 25;
+        function hiPending() {
+            const last = {};
+            const mark = (id, d) => { if (id == null) return; const k = String(id); const t = new Date(d || 0).getTime() || 0; if (!last[k] || t > last[k]) last[k] = t; };
+            dbSales.forEach(x => mark(x.customerId, x.date)); dbLoans.forEach(x => mark(x.customerId, x.date)); dbOrders.forEach(x => mark(x.customerId, x.orderDate || x.date));
+            dbDeposits.forEach(x => mark(x.customerId, x.date));
+            return dbCustomers.filter(c => c.name && !c.nameHi).sort((a, b) => (last[String(b.id)] || 0) - (last[String(a.id)] || 0) || String(a.name).localeCompare(String(b.name)));
+        }
+        function refreshHiNamesButton() {
+            const b = document.getElementById('btnHiNames'); if (!b) return;
+            const n = hiPending().length;
+            document.getElementById('hiNamesCount').innerText = n;
+            b.style.display = n ? '' : 'none';
+        }
+        function openHiNamesModal() { hiShowCount = 25; document.getElementById('hiNamesSearch').value = ''; renderHiNames(); openModal('hiNamesModal'); }
+        function renderHiNames() {
+            const q = document.getElementById('hiNamesSearch').value.trim().toLowerCase();
+            const list = hiPending().filter(c => !q || String(c.name).toLowerCase().includes(q) || String(c.mobile || '').includes(q));
+            const box = document.getElementById('hiNamesList');
+            if (!list.length) { box.innerHTML = '<div style="text-align:center; padding:20px; color:#16a34a; font-weight:700;">Sabke Hindi naam bhare hain 👍</div>'; return; }
+            const shown = list.slice(0, hiShowCount);
+            box.innerHTML = shown.map(c => `<div style="display:flex; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid #f1f5f9;">
+                <div style="flex:1; min-width:0;"><div style="font-weight:700; font-size:0.9rem;">${escapeHi(c.name)}</div><div style="font-size:0.75rem; color:#94a3b8;">${escapeHi(c.mobile || '')}</div></div>
+                <input type="text" lang="hi" id="hiN_${c.id}" value="${escapeHi(window.hiTranslitLocal ? hiTranslitLocal(c.name) : '')}" style="flex:1; min-width:0; padding:9px; border:1px solid #fdba74; border-radius:8px; font-size:1rem;" oninput="this.dataset.manual='1'">
+                <button onclick="saveHiName('${c.id}')" style="background:#16a34a; color:#fff; border:none; border-radius:8px; padding:9px 13px; font-weight:800; cursor:pointer;">✓</button>
+            </div>`).join('') + (list.length > hiShowCount ? `<button onclick="hiShowCount+=25; renderHiNames();" style="width:100%; margin-top:10px; padding:10px; border:1px dashed #ccc; background:#fff; border-radius:8px; cursor:pointer;">Aur dikhao (${list.length - hiShowCount} aur)</button>` : '');
+            // Google ka behtar andaaz (internet ho to) — sirf jo user ne nahi badla
+            if (window.hiSuggest) shown.forEach(async c => { const s = await hiSuggest(c.name); const el = document.getElementById('hiN_' + c.id); if (el && el.dataset.manual !== '1' && s) el.value = s; });
+        }
+        function escapeHi(s) { return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+        async function saveHiName(id) {
+            const el = document.getElementById('hiN_' + id); const v = el ? el.value.trim() : '';
+            if (!v) return alert('Hindi naam khaali hai');
+            try {
+                const c = await getItem('customers', id);
+                if (!c) return alert('Customer nahi mila');
+                c.nameHi = v; await updateItem('customers', c);
+                const local = dbCustomers.find(x => String(x.id) === String(id)); if (local) local.nameHi = v;
+                renderHiNames(); refreshHiNamesButton();
+            } catch (e) { alert('Save nahi hua: ' + e.message); }
+        }
+
         function refreshDupMobileButton() {
             const n = getDupMobileGroups().length;
             document.getElementById('dupMobileCount').innerText = n;
@@ -606,6 +666,7 @@
         let currentCustomerTags = [];
         const PRESET_TAGS = ['Good Customer', 'Credit Allowed', 'No Credit', 'Bargainer', 'Clear Accounts', 'Low Making', 'High Making'];
 
+        document.addEventListener('DOMContentLoaded', () => { if (window.hiAttach) hiAttach('cName', 'cNameHi'); });
         window.onload = async function() {
             await loadAllData();
         };
@@ -619,6 +680,7 @@
             try { dbDeposits = await getAllItems('deposits'); } catch(e){}
             aggregateData();
             refreshDupMobileButton();
+            refreshHiNamesButton();
         }
 
         function aggregateData() {
@@ -944,6 +1006,7 @@
                 document.getElementById('custModalTitle').innerText = "Edit Customer";
                 document.getElementById('cId').value = c.id;
                 document.getElementById('cName').value = c.name;
+                document.getElementById('cNameHi').value = c.nameHi || ''; document.getElementById('cNameHi').dataset.manual = c.nameHi ? '1' : '';
                 document.getElementById('cMobile').value = c.mobile;
                 document.getElementById('cAadhar').value = c.aadhar || '';
                 document.getElementById('cPan').value = c.pan || '';
@@ -959,6 +1022,7 @@
                 document.getElementById('custModalTitle').innerText = "New Customer";
                 document.getElementById('cId').value = '';
                 document.getElementById('cName').value = '';
+                document.getElementById('cNameHi').value = ''; document.getElementById('cNameHi').dataset.manual = '';
                 document.getElementById('cMobile').value = '';
                 document.getElementById('cAadhar').value = '';
                 document.getElementById('cPan').value = '';
@@ -974,6 +1038,7 @@
             const rawId = document.getElementById('cId').value;
             const id = rawId || null;
             const name = document.getElementById('cName').value.trim();
+            const nameHi = document.getElementById('cNameHi').value.trim();
             const mobile = document.getElementById('cMobile').value.trim();
             const aadhar = document.getElementById('cAadhar').value.trim();
             const pan = document.getElementById('cPan').value.trim().toUpperCase();
@@ -1004,11 +1069,11 @@
 
             if(id) {
                 const c = await getItem('customers', id);
-                c.name = name; c.mobile = mobile; c.aadhar = aadhar; c.pan = pan; c.city = city; c.photo = photo;
+                c.name = name; c.nameHi = nameHi; c.mobile = mobile; c.aadhar = aadhar; c.pan = pan; c.city = city; c.photo = photo;
                 c.tags = currentCustomerTags; // Save tags
                 await updateItem('customers', c);
             } else {
-                await addItem('customers', { name, mobile, aadhar, pan, city, photo, tags: currentCustomerTags, redeemedCoins: 0, joined: new Date().toISOString(), inquiries: [] });
+                await addItem('customers', { name, nameHi, mobile, aadhar, pan, city, photo, tags: currentCustomerTags, redeemedCoins: 0, joined: new Date().toISOString(), inquiries: [] });
             }
             closeModal('custModal');
             loadAllData(); 
