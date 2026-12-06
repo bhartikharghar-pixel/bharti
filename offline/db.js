@@ -53,13 +53,13 @@ function _docRef(coll, id) {
                 if (rec && _isObj(rec.data)) val = Object.assign({}, rec.data, val);
             }
             await _idbReq('readwrite', st => st.put({ k, c: coll, id: String(id), data: val }));
-            if (window.__bjAfterWrite) window.__bjAfterWrite(coll);
+            if (window.__bjAfterWrite) window.__bjAfterWrite(coll, String(id));
         },
         async update(data) { return this.set(data, { merge: true }); },
         async delete() {
             if (window.BJLic && BJLic.isReadonly()) { BJLic.blockedWrite(); throw new Error('Plan khatam: nayi entry band'); }
             await _idbReq('readwrite', st => st.delete(k));
-            if (window.__bjAfterWrite) window.__bjAfterWrite(coll);
+            if (window.__bjAfterWrite) window.__bjAfterWrite(coll, String(id));
         }
     };
 }
@@ -558,9 +558,10 @@ if (location.hash === '#bjnew') {
 
     if (EMBED) {
         document.documentElement.classList.add('bj-embed');
-        window.__bjAfterWrite = c => { if (userWrite()) { try { parent.postMessage({ bjWrite: c }, '*'); } catch (e) {} } };
-        // APK me popup ke andar print galat page chhaapta: page poora kholo
-        const askPrint = () => { try { parent.postMessage({ bjPrint: (location.pathname.split('/').pop() || '') }, '*'); } catch (e) {} };
+        let lastSale = '';
+        window.__bjAfterWrite = (c, id) => { if (c === 'sales') lastSale = id; if (userWrite()) { try { parent.postMessage({ bjWrite: c }, '*'); } catch (e) {} } };
+        // APK me popup ke andar print galat page chhaapta: bahar poore page par print
+        const askPrint = () => { try { parent.postMessage({ bjPrint: (location.pathname.split('/').pop() || ''), saleId: lastSale }, '*'); } catch (e) {} };
         addEventListener('DOMContentLoaded', () => {
             if (!window.AndroidInterface) return;
             window.print = askPrint;
@@ -571,11 +572,17 @@ if (location.hash === '#bjnew') {
         });
     }
     if (BACK_QUICK) {
-        // Kaam (save) ho gaya -> print khatam hote hi Quick par wapas
-        let wrote = false, t = null;
-        const goBack = () => { if (wrote) location.href = 'quick.html'; };
-        window.__bjAfterWrite = () => { if (!userWrite()) return; wrote = true; clearTimeout(t); t = setTimeout(goBack, 9000); };
-        addEventListener('afterprint', () => { if (wrote) setTimeout(goBack, 600); });
+        // Kaam (save) + print ho gaya -> Quick par wapas (print dialog band hone ke baad)
+        let wrote = false, sawHidden = false;
+        const ready = () => wrote || window.__bjPrintMode;
+        const goBack = () => { if (ready()) location.href = 'quick.html'; };
+        window.__bjAfterWrite = () => { if (userWrite()) wrote = true; };
+        addEventListener('afterprint', () => { if (!window.IS_ANDROID_APP) setTimeout(goBack, 600); });
+        addEventListener('bjresume', () => { if (ready()) setTimeout(goBack, 800); });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) { if (ready()) sawHidden = true; }
+            else if (sawHidden) setTimeout(goBack, 800);
+        });
         addEventListener('DOMContentLoaded', () => {
             const bar = document.createElement('a');
             bar.href = 'quick.html'; bar.className = 'bj-back-quick'; bar.innerHTML = '← Quick par wapas';

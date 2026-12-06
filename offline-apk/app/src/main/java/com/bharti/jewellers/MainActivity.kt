@@ -193,6 +193,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        // Print / camera jaise doosre screen se app me wapas aaye: page ko batao
+        try { webView.evaluateJavascript("try{window.dispatchEvent(new Event('bjresume'))}catch(e){}", null) } catch (_: Exception) { }
     }
 
     override fun onDestroy() {
