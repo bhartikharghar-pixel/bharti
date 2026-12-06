@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#111111">
+    <script src="ns.js"></script>
+    <script src="license-config.js"></script>
+    <script src="license.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>License Login</title>
+    <link href="assets/poppins.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/fa/css/all.min.css">
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; font-family: 'Poppins', sans-serif; background: #111; color: #222; display: flex; align-items: center; justify-content: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+        .card { width: 100%; max-width: 420px; background: #fff; border-radius: 16px; padding: 24px 20px; border-top: 5px solid #C5A059; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+        h2 { margin: 0 0 4px; font-size: 1.3rem; }
+        .sub { color: #666; font-size: .85rem; margin: 0 0 18px; }
+        label { display: block; font-size: .8rem; font-weight: 600; color: #444; margin: 12px 0 5px; }
+        input { width: 100%; padding: 13px 12px; border: 1.5px solid #d1d5db; border-radius: 10px; font: inherit; font-size: 1rem; }
+        input:focus { outline: none; border-color: #C5A059; }
+        .btn { width: 100%; margin-top: 18px; padding: 14px; border: none; border-radius: 10px; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; background: #111; color: #C5A059; }
+        .btn:disabled { opacity: .6; }
+        .btn.red { background: #b91c1c; color: #fff; }
+        .btn.light { background: #f1f5f9; color: #111; }
+        .msg { margin-top: 14px; padding: 10px 12px; border-radius: 10px; font-size: .85rem; display: none; line-height: 1.45; }
+        .msg.err { display: block; background: #fee2e2; color: #991b1b; }
+        .msg.info { display: block; background: #fffbeb; color: #92400e; }
+        .dev { margin-top: 16px; font-size: .75rem; color: #888; text-align: center; }
+        .wa { display: block; text-align: center; margin-top: 12px; color: #15803d; font-weight: 600; font-size: .85rem; text-decoration: none; }
+        .pw { position: relative; }
+        .pw button { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: none; background: none; color: #666; font-size: 1rem; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h2><i class="fas fa-gem" style="color:#C5A059;"></i> <span id="appName">Bharti Jewellers</span></h2>
+    <p class="sub">Software chalane ke liye apni ID se login karein</p>
+
+    <div id="whyBox" class="msg info"></div>
+
+    <div id="loginBox">
+        <label>User ID</label>
+        <input id="uid" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="jaise ramesh01">
+        <label>Password</label>
+        <div class="pw"><input id="pass" type="password" autocomplete="current-password" placeholder="••••••"><button type="button" onclick="togglePw()"><i class="fas fa-eye"></i></button></div>
+        <button class="btn" id="goBtn" onclick="doLogin()"><i class="fas fa-sign-in-alt"></i> Login</button>
+    </div>
+
+    <div id="wipeBox" style="display:none;">
+        <div class="msg err" style="display:block;" id="wipeText"></div>
+        <button class="btn red" onclick="doWipe()"><i class="fas fa-trash"></i> Pehle backup, phir purana data mitao</button>
+        <button class="btn light" onclick="location.reload()">Wapas</button>
+    </div>
+
+    <div id="err" class="msg err" style="display:none;"></div>
+    <a id="waLink" class="wa" style="display:none;" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> Software wale se baat karein</a>
+    <div class="dev">Device: <b id="devId"></b></div>
+</div>
+<script src="android-bridge.js?v=1"></script>
+<script>
+    const C = window.BJ_LICENSE_CONFIG || {};
+    const q = new URLSearchParams(location.search);
+    const next = (q.get('next') || 'index.html').replace(/^[a-z]+:/i, '');
+    let pendingId = '', pendingPass = '';
+
+    if (!window.BJLic || !BJLic.enabled) location.replace('index.html');
+    document.getElementById('devId').textContent = BJLic.deviceId();
+    if (C.sellerName) document.getElementById('appName').textContent = C.sellerName;
+    if (C.contact) { const w = document.getElementById('waLink'); w.href = 'https://wa.me/' + C.contact + '?text=' + encodeURIComponent('Namaste, mujhe software ke license me madad chahiye. Device: ' + BJLic.deviceId()); w.style.display = 'block'; }
+
+    const WHY = {
+        relogin: '🔐 Har ' + (C.checkDays || 7) + ' din me ek baar password se login zaroori hai. Net chalu karke login karein.',
+        clock: '🕒 Phone ki tareekh/samay galat lag raha hai. Settings me "Automatic date & time" chalu karein, phir net ke saath login karein.',
+        band: '⛔ Ye ID band hai. Software wale se baat karein.',
+        dusra: '📱 Is ID se kisi dusre phone par login hua hai, isliye yahan se bahar kiya gaya. Ek ID ek hi phone par chalti hai.',
+        login: ''
+    };
+    const why = q.get('why') || '';
+    if (WHY[why]) { const b = document.getElementById('whyBox'); b.textContent = WHY[why]; b.style.display = 'block'; }
+    const st = BJLic.state();
+    const own = BJLic.owner();
+    const lastId = (st && st.user) || (own && own.user) || '';
+    if (lastId) { document.getElementById('uid').value = lastId; document.getElementById('pass').focus(); }
+
+    function togglePw() { const p = document.getElementById('pass'); p.type = p.type === 'password' ? 'text' : 'password'; }
+    function showErr(t) { const e = document.getElementById('err'); e.textContent = t; e.style.display = 'block'; }
+
+    async function doLogin(ignoreOwner) {
+        const id = ignoreOwner ? pendingId : document.getElementById('uid').value.trim();
+        const pass = ignoreOwner ? pendingPass : document.getElementById('pass').value;
+        document.getElementById('err').style.display = 'none';
+        if (!id || !pass) return showErr('ID aur password dono bharein.');
+        if (navigator.onLine === false) return showErr('Login ke liye internet chahiye. Net chalu karein.');
+        const btn = document.getElementById('goBtn'); btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Jaanch ho rahi hai...';
+        try {
+            const r = await BJLic.login(id, pass, { ignoreOwner: !!ignoreOwner });
+            if (r.needWipe) {
+                pendingId = id; pendingPass = pass;
+                document.getElementById('loginBox').style.display = 'none';
+                document.getElementById('wipeText').innerHTML = 'Is phone me <b>"' + r.oldUser + '"</b> ID ka data hai. Nayi ID me purana data nahi chalega.<br><br>Ya to purani ID se login karein, ya purana data mitayein. Mitane se pehle uska backup Downloads me ban jayega (wo sirf purani ID se khulega).';
+                document.getElementById('wipeBox').style.display = 'block';
+                return;
+            }
+            location.replace(next || 'index.html');
+        } catch (e) {
+            showErr(e && e.message && !e.code ? e.message : BJLic.errText(e));
+        } finally { btn.disabled = false; btn.innerHTML = '<i class="fas fa-sign-in-alt"></i> Login'; }
+    }
+    async function doWipe() {
+        if (prompt('Purana data mitane ke liye MITAO likhein') !== 'MITAO') return;
+        try {
+            const own = BJLic.owner();
+            const b = await BJLic.buildBackup();
+            if (b.total > 0) {
+                const txt = (own && own.backupKey) ? await BJLic.wrapWith(own, b.json) : b.json;
+                BJLic.download('BhartiJewellers_Backup_' + String((own && own.user) || 'purana').replace(/[^A-Za-z0-9_-]/g, '') + '_mitane_se_pehle_' + new Date().toISOString().slice(0, 10) + '.json', txt);
+                await new Promise(r => setTimeout(r, 2500));
+            }
+            await BJLic.wipeAll();
+            await doLogin(true);
+        } catch (e) { showErr('Gadbad: ' + (e.message || e)); }
+    }
+    document.getElementById('pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+</script>
+</body>
+</html>

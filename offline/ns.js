@@ -7,7 +7,7 @@
         S.setItem = function (k, v) { return s.call(this, P + k, v); };
         S.removeItem = function (k) { return r.call(this, P + k); };
     } catch (e) {}
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    if ('serviceWorker' in navigator && !/BhartiJewellersApp/.test(navigator.userAgent) && (location.protocol === 'https:' || location.hostname === 'localhost')) {
         window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
     }
 })();

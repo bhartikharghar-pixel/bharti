@@ -46,6 +46,7 @@ function _docRef(coll, id) {
             return { exists: !!rec, id: String(id), data: () => (rec ? _clone(rec.data) : undefined) };
         },
         async set(data, opts) {
+            if (window.BJLic && BJLic.isReadonly()) { BJLic.blockedWrite(); throw new Error('Plan khatam: nayi entry band'); }
             let val = _clone(data);
             if (opts && opts.merge) {
                 const rec = await _idbReq('readonly', st => st.get(k));
@@ -54,7 +55,10 @@ function _docRef(coll, id) {
             await _idbReq('readwrite', st => st.put({ k, c: coll, id: String(id), data: val }));
         },
         async update(data) { return this.set(data, { merge: true }); },
-        async delete() { await _idbReq('readwrite', st => st.delete(k)); }
+        async delete() {
+            if (window.BJLic && BJLic.isReadonly()) { BJLic.blockedWrite(); throw new Error('Plan khatam: nayi entry band'); }
+            await _idbReq('readwrite', st => st.delete(k));
+        }
     };
 }
 function _query(coll, filters) {

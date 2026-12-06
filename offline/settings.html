@@ -4,6 +4,8 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#111111">
     <script src="ns.js"></script>
+    <script src="license-config.js"></script>
+    <script src="license.js?v=1"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Settings - Bharti Jewellers</title>
@@ -115,6 +117,7 @@
         .btn-secondary { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;}
     </style>
     <link rel="stylesheet" href="menu-colors.css?v=1">
+    <link rel="stylesheet" href="mobile-fix.css?v=1">
 </head>
 <body>
 
@@ -266,6 +269,23 @@
             <button onclick="saveShopProfile()" style="width:100%; padding:13px; background:#7c3aed; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Dukaan ki Jaankari Save Karein</button>
         </div>
 
+        <div class="card" id="licCard" style="border-top:4px solid #C5A059; display:none;">
+            <h3 style="color:#8a6d1f;"><i class="fas fa-id-card"></i> Mera License / Plan</h3>
+            <div id="licInfo" style="font-size:0.88rem; line-height:1.7;"></div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                <button onclick="licCheckNow()" style="flex:1; min-width:130px; padding:11px; background:#111; color:#C5A059; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-sync"></i> Abhi Jaancho</button>
+                <button onclick="licLogout()" style="flex:1; min-width:130px; padding:11px; background:#fff; color:#b91c1c; border:1px solid #b91c1c; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-sign-out-alt"></i> Logout</button>
+            </div>
+            <details style="margin-top:12px;"><summary style="cursor:pointer; font-weight:600; font-size:0.88rem;">🔑 License ka password badlo</summary>
+                <div class="form-group" style="margin-top:8px;"><label>Abhi ka password</label><input type="password" id="licOld" autocomplete="current-password"></div>
+                <div class="form-grid">
+                    <div class="form-group"><label>Naya password (6+ akshar)</label><input type="password" id="licNew" autocomplete="new-password"></div>
+                    <div class="form-group"><label>Naya dobara</label><input type="password" id="licNew2" autocomplete="new-password"></div>
+                </div>
+                <button onclick="licChangePass()" style="width:100%; padding:11px; background:#8a6d1f; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;">Password Badlo</button>
+            </details>
+        </div>
+
         <div class="card" style="border-top:4px solid #0f172a;">
             <h3 style="color:#0f172a;"><i class="fas fa-user-lock"></i> Login Password</h3>
             <p id="loginStatus" style="font-size:0.85rem; margin-top:-5px; font-weight:700;"></p>
@@ -314,7 +334,7 @@
 
         <div class="card backup-zone">
             <h3 style="color:#1976d2;"><i class="fas fa-database"></i> Backup & Restore</h3>
-            <p style="font-size:0.85rem; color:#555; margin-bottom:20px;">Download a secure offline copy of your entire database. This includes ALL modules (Sales, Orders, Old Gold, Cashbook, etc.).</p>
+            <p style="font-size:0.85rem; color:#555; margin-bottom:20px;">Poore data ki file (Sales, Orders, Girvi, Cashbook, sab) phone ke Downloads me. <span id="backupLockNote"></span> Hafte me kam se kam ek baar backup lekar WhatsApp/Drive par bhi rakhein.</p>
 
             <button class="btn btn-outline" onclick="exportData()">
                 <i class="fas fa-download"></i> Export Data File (.json)
@@ -323,22 +343,22 @@
             <button class="btn btn-outline" style="border-color: #555; color: #555; margin-bottom:0;" onclick="document.getElementById('fileInput').click()">
                 <i class="fas fa-upload"></i> Restore from File
             </button>
-            <input type="file" id="fileInput" style="display:none" accept=".json" onchange="importData(this)">
+            <input type="file" id="fileInput" style="display:none" accept=".json,application/json" onchange="importData(this)">
         </div>
 
         <div class="card danger-zone">
-            <h3 style="color:#d32f2f;"><i class="fas fa-exclamation-triangle"></i> Danger Zone</h3>
+            <h3 style="color:#d32f2f;"><i class="fas fa-exclamation-triangle"></i> Naya Shuru (sab data mitao)</h3>
             <p style="font-size:0.85rem; color:#b71c1c; font-weight:500;">
-                Warning: This action will permanently delete all data from Cloud!
+                Is phone ka SAARA data (bill, girvi, khaate, cashbook, dukaan ki jaankari) mit jayega. Mitane se pehle app khud ek backup Downloads me banayega. License/plan aur login par koi asar nahi.
             </p>
 
             <div class="form-group">
-                <label style="color:#c62828;">Type "DELETE" to enable reset</label>
-                <input type="text" id="deleteConfirm" placeholder="Type here..." onkeyup="checkDeleteSafe()">
+                <label style="color:#c62828;">Chalu karne ke liye "MITAO" likhein</label>
+                <input type="text" id="deleteConfirm" placeholder="Yahan likhein..." onkeyup="checkDeleteSafe()" autocomplete="off">
             </div>
 
             <button class="btn btn-danger" id="btnReset" disabled style="opacity: 0.5; cursor: not-allowed;" onclick="resetDB()">
-                <i class="fas fa-trash-alt"></i> WIPE CLOUD DATABASE
+                <i class="fas fa-trash-alt"></i> Backup lekar sab data mitao
             </button>
         </div>
     </div>
@@ -366,6 +386,7 @@
 <div id="toast">Message Saved!</div>
 
     <script src="db.js"></script>
+    <script src="android-bridge.js?v=1"></script>
     <script src="voice-kharcha.js?v=2"></script>
     <script src="voice-hub.js?v=1"></script>
 
@@ -611,7 +632,7 @@
     function checkDeleteSafe() {
         const input = document.getElementById('deleteConfirm').value;
         const btn = document.getElementById('btnReset');
-        if(input === "DELETE") {
+        if(input === "MITAO") {
             btn.disabled = false;
             btn.style.opacity = '1';
             btn.style.cursor = 'pointer';
@@ -623,13 +644,55 @@
     }
 
     async function resetDB() {
-        if(document.getElementById('deleteConfirm').value !== "DELETE") return;
-
-        const proceed = await appConfirm("⚠️ FINAL WARNING: You are about to wipe the entire Cloud Database. Proceed?");
-        if(proceed) {
-            appAlert("Cloud Wipe requested. Please delete collections directly from Firebase Console for safety.");
-        }
+        if(document.getElementById('deleteConfirm').value !== "MITAO") return;
+        const proceed = await appConfirm("⚠️ AAKHRI BAAR: is phone ka saara data mit jayega (pehle backup banega). Pakka?");
+        if(!proceed) return;
+        try {
+            const b = await BJLic.buildBackup();
+            if (b.total > 0) {
+                const txt = BJLic.enabled ? await BJLic.wrapBackup(b.json) : b.json;
+                BJLic.download(BJLic.backupName('mitane_se_pehle'), txt);
+                await new Promise(r => setTimeout(r, 2500));
+            }
+            await BJLic.wipeAll();
+            appAlert("Sab data mit gaya. App naye jaisa khul raha hai...");
+            setTimeout(() => location.replace('index.html'), 1800);
+        } catch (e) { appAlert("Data nahi mita: " + (e.message || e)); }
     }
+
+    // ─── LICENSE (bechne wala) ───
+    function licRender() {
+        if (!window.BJLic || !BJLic.enabled) return;
+        const s = BJLic.state(); if (!s) return;
+        document.getElementById('licCard').style.display = 'block';
+        const d = BJLic.daysLeft(), ro = BJLic.isReadonly();
+        const col = ro ? '#b91c1c' : (d <= 15 ? '#b45309' : '#15803d');
+        document.getElementById('licInfo').innerHTML =
+            `<div><b>Naam:</b> ${s.name || '-'}</div><div><b>User ID:</b> ${s.user}</div><div><b>Plan:</b> ${s.plan || '-'}</div>` +
+            `<div><b>Kab tak:</b> <span style="color:${col}; font-weight:700;">${new Date(s.expiry).toLocaleDateString('en-IN')} ${ro ? '(KHATAM - sirf dekhna)' : '(' + d + ' din baaki)'}</span></div>` +
+            `<div><b>Aakhri password login:</b> ${s.lastPwLogin ? new Date(s.lastPwLogin).toLocaleDateString('en-IN') : '-'}</div>` +
+            `<div><b>Device:</b> ${BJLic.deviceId()}</div>` +
+            (BJLic.config.contact ? `<div style="margin-top:4px;"><a href="https://wa.me/${BJLic.config.contact}?text=${encodeURIComponent('Namaste, mera User ID ' + s.user + ' hai. Plan badhwana hai.')}" target="_blank" style="color:#15803d; font-weight:700;"><i class="fab fa-whatsapp"></i> Plan badhwane ke liye WhatsApp</a></div>` : '');
+        document.getElementById('backupLockNote').textContent = '🔒 Backup aapki ID se lock hota hai, sirf aapki ID me hi khulega.';
+    }
+    async function licCheckNow() {
+        if (navigator.onLine === false) return appAlert('Internet chalu karein.');
+        showToast('Jaanch ho rahi hai...');
+        try { await BJLic.checkNow(); licRender(); showToast('License theek hai ✅'); } catch (e) { appAlert(BJLic.errText(e)); }
+    }
+    async function licLogout() {
+        if (!(await appConfirm('Logout karein? Data phone me hi rahega, dobara login ke liye net + password chahiye.'))) return;
+        BJLic.logout();
+    }
+    async function licChangePass() {
+        const o = document.getElementById('licOld').value, n = document.getElementById('licNew').value, n2 = document.getElementById('licNew2').value;
+        if (!o || !n) return appAlert('Dono password bharein.');
+        if (n.length < 6) return appAlert('Naya password kam se kam 6 akshar ka ho.');
+        if (n !== n2) return appAlert('Naya password dono jagah ek jaisa nahi hai.');
+        try { await BJLic.changePassword(o, n); ['licOld','licNew','licNew2'].forEach(i => document.getElementById(i).value = ''); appAlert('Password badal gaya ✅ Agli baar naya password lagega.'); }
+        catch (e) { appAlert(BJLic.errText(e)); }
+    }
+    document.addEventListener('DOMContentLoaded', licRender);
 
     // Sabhi Firestore collections jo app me use hoti hain
     const STORE_NAMES = [
@@ -643,51 +706,15 @@
         'bharti_cash_milan_history', 'bharti_rokad_uchina_list', 'bj_print_stock', 'bj_hide_bal'];
 
     async function exportData() {
-        const exportObj = { __meta: { app: 'BhartiJewellers', version: 2, createdAt: new Date().toISOString(), counts: {} } };
-        let totalRecords = 0;
-        const failed = [];
-
-        appAlert("Backup starting. Please wait...");
-        for (const storeName of STORE_NAMES) {
-            try {
-                const snap = await db.collection(storeName).get();
-                // Document ki ID bhi saath rakho, taaki restore sahi jagah ho (employees jaise records me id field nahi hoti)
-                const data = snap.docs.map(doc => ({ ...doc.data(), __docId: doc.id }));
-                exportObj[storeName] = data;
-                exportObj.__meta.counts[storeName] = data.length;
-                totalRecords += data.length;
-            } catch(e) {
-                console.error(`Skipping store: ${storeName}`, e);
-                failed.push(storeName);
-            }
-        }
-
-        const local = {};
-        LOCAL_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v !== null) local[k] = v; } catch (e) {} });
-        exportObj.__localStorage = local;
-
-        if (totalRecords === 0) {
-            appAlert("Backup Failed! No data found in Cloud.");
-            return;
-        }
-
-        const dataStr = JSON.stringify(exportObj);
-        const exportFileDefaultName = 'BhartiJewellers_CloudBackup_' + new Date().toISOString().slice(0,10) + '.json';
-
+        showToast("Backup ban raha hai...");
         try {
-            const blob = new Blob([dataStr], { type: 'application/json' });
-            const url = window.URL.createObjectURL(blob);
-            const linkElement = document.createElement('a');
-            linkElement.setAttribute('href', url);
-            linkElement.setAttribute('download', exportFileDefaultName);
-            document.body.appendChild(linkElement);
-            linkElement.click();
-            document.body.removeChild(linkElement);
-            window.URL.revokeObjectURL(url);
-            if (failed.length) appAlert("Backup download ho gaya, lekin ye hissa nahi aa paya: " + failed.join(', ') + ". Internet check karke dobara backup lein.");
-            else showToast(`Cloud Backup Downloaded! (${totalRecords} records)`);
+            const b = await BJLic.buildBackup();
+            if (b.total === 0) { appAlert("Backup nahi bana: abhi koi data nahi hai."); return; }
+            const txt = BJLic.enabled ? await BJLic.wrapBackup(b.json) : b.json;
+            BJLic.download(BJLic.backupName(''), txt);
+            showToast(`Backup download ho gaya (${b.total} records)` + (BJLic.enabled ? ' 🔒' : ''));
         } catch (err) {
-            appAlert("Backup save failed. Error: " + err.message);
+            appAlert("Backup nahi bana: " + (err.message || err));
         }
     }
 
@@ -699,18 +726,23 @@
         const reader = new FileReader();
         reader.onload = async function(e) {
             try {
-                const data = JSON.parse(e.target.result);
-                const proceed = await appConfirm("⚠️ Restore to Cloud: This will upload data to Firebase. Proceed?");
+                const un = await BJLic.unwrapBackup(e.target.result);
+                const data = JSON.parse(un.json);
+                if (!data.__meta && !data.sales && !data.customers) throw new Error('Ye Bharti Jewellers ka backup nahi lagta');
+                if (BJLic.enabled && !un.locked && !(await appConfirm("Ye purana (bina lock wala) backup hai. Phir bhi daalein?"))) { input.value = ""; return; }
+                if (BJLic.enabled && BJLic.isReadonly()) { BJLic.blockedWrite(); input.value = ""; return; }
+                const proceed = await appConfirm("⚠️ Backup ka data is phone me daala jayega (jo pehle se hai wo bhi rahega, same entry badal jayegi). Aage badhein?");
                 
                 if(!proceed) {
                     input.value = "";
                     return;
                 }
 
-                showToast("Uploading to Cloud Database...", "success");
+                showToast("Data daala ja raha hai...", "success");
                 let done = 0, skipped = 0;
 
-                for (const storeName of STORE_NAMES) {
+                const allStores = Array.from(new Set(STORE_NAMES.concat(Object.keys(data).filter(k => !k.startsWith('__') && Array.isArray(data[k])))));
+                for (const storeName of allStores) {
                     if (data[storeName] && Array.isArray(data[storeName])) {
                         for (const item of data[storeName]) {
                             const { __docId, ...rest } = item;
@@ -725,14 +757,14 @@
                 // Is device ki cheezein sirf tab wapas daalo jab yahan khaali ho (naya data na mite)
                 if (data.__localStorage) {
                     Object.keys(data.__localStorage).forEach(k => {
-                        try { if (LOCAL_KEYS.includes(k) && localStorage.getItem(k) === null) localStorage.setItem(k, data.__localStorage[k]); } catch (e) {}
+                        try { if (!['bj_login','bj_lic','bj_device_id','bj_data_owner'].includes(k) && localStorage.getItem(k) === null) localStorage.setItem(k, data.__localStorage[k]); } catch (e) {}
                     });
                 }
 
-                appAlert(`Data successfully pushed to Cloud! (${done} records${skipped ? ', ' + skipped + ' bina ID ke chhode' : ''}) Reloading...`);
+                appAlert(`Backup wapas aa gaya ✅ (${done} records${skipped ? ', ' + skipped + ' bina ID ke chhode' : ''}). Page dobara khul raha hai...`);
                 setTimeout(() => { window.location.reload(); }, 2500);
             } catch (err) {
-                appAlert("Restore Error: " + err);
+                appAlert("Restore nahi hua: " + (err.message || err)); input.value = "";
                 console.error(err);
             }
         };
