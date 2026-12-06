@@ -40,7 +40,7 @@
 
         /* --- SETTINGS CONTENT --- */
         .app-container { padding: 20px; max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start;}
-        @media (max-width: 900px) { .app-container { grid-template-columns: 1fr; } }
+        @media (max-width: 900px) { .app-container { grid-template-columns: minmax(0, 1fr); padding: 12px; } .app-container > * { min-width: 0; } .app-container h2, .app-container h3 { overflow-wrap: anywhere; } }
         
         .card {
             background: white; border-radius: 12px; padding: 25px;
@@ -91,7 +91,9 @@
         .cp-item span { color: #666; font-size: 0.85rem; background: #f0f0f0; padding: 3px 8px; border-radius: 6px; margin-left: 8px; font-weight: 600;}
         .cp-rate { font-weight: 700; color: var(--active-red); }
         
-        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 15px; }
+        .form-grid input, .form-grid select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+        @media (max-width: 420px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
 
         /* Toast Notifications */
         #toast {
@@ -299,6 +301,17 @@
             <button class="btn btn-success" onclick="saveDefaults()" style="width:100%; padding:14px; background:#2e7d32; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Save Defaults</button>
         </div>
 
+        <div class="card" style="border-top:4px solid #6d28d9;">
+            <h3 style="color:#6d28d9;"><i class="fas fa-key"></i> Security PIN (Din Unlock / Uchina)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Quick page par lock din kholne aur uchina wapas lene ke liye ye PIN lagta hai. Pehli baar purana PIN <b>1234</b> hai.</p>
+            <div class="form-grid">
+                <div class="form-group"><label>Purana PIN</label><input type="password" id="pinOld" inputmode="numeric" autocomplete="off"></div>
+                <div class="form-group"><label>Naya PIN (kam se kam 4 ank)</label><input type="password" id="pinNew" inputmode="numeric" autocomplete="off"></div>
+                <div class="form-group"><label>Naya PIN dobara</label><input type="password" id="pinNew2" inputmode="numeric" autocomplete="off"></div>
+            </div>
+            <button onclick="changeSecurityPin()" style="width:100%; padding:14px; background:#6d28d9; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> PIN Badlo</button>
+        </div>
+
         <div class="card backup-zone">
             <h3 style="color:#1976d2;"><i class="fas fa-database"></i> Backup & Restore</h3>
             <p style="font-size:0.85rem; color:#555; margin-bottom:20px;">Download a secure offline copy of your entire database. This includes ALL modules (Sales, Orders, Old Gold, Cashbook, etc.).</p>
@@ -352,7 +365,9 @@
 
 <div id="toast">Message Saved!</div>
 
-<script src="db.js"></script>
+    <script src="db.js"></script>
+    <script src="voice-kharcha.js?v=2"></script>
+    <script src="voice-hub.js?v=1"></script>
 
 <script>
     // --- MODAL UTILITIES ---
@@ -570,6 +585,28 @@
         showToast('Billing Defaults Saved!');
     }
 
+    // --- SECURITY PIN ---
+    async function pinHash(pin) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bharti-pin:' + pin));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    async function changeSecurityPin() {
+        const oldP = document.getElementById('pinOld').value.trim();
+        const n1 = document.getElementById('pinNew').value.trim();
+        const n2 = document.getElementById('pinNew2').value.trim();
+        if (!/^\d{4,8}$/.test(n1)) return appAlert('Naya PIN 4 se 8 ank ka hona chahiye (sirf number).');
+        if (n1 !== n2) return appAlert('Naya PIN dono jagah ek jaisa nahi hai.');
+        if (n1 === '1234') return appAlert('1234 sabko pata hai, koi aur PIN rakhein.');
+        try {
+            const cur = await getSetting('security_pin');
+            const ok = (cur && cur.hash) ? (await pinHash(oldP)) === cur.hash : oldP === '1234';
+            if (!ok) return appAlert('Purana PIN galat hai.');
+            await updateItem('settings', { id: 'security_pin', key: 'security_pin', value: { hash: await pinHash(n1), changedAt: new Date().toISOString() } });
+            ['pinOld', 'pinNew', 'pinNew2'].forEach(id => document.getElementById(id).value = '');
+            showToast('Security PIN badal gaya!');
+        } catch (e) { appAlert('PIN save nahi hua: ' + e.message); }
+    }
+
     // --- DANGER: RESET CLOUD DB ---
     function checkDeleteSafe() {
         const input = document.getElementById('deleteConfirm').value;
@@ -594,26 +631,40 @@
         }
     }
 
+    // Sabhi Firestore collections jo app me use hoti hain
     const STORE_NAMES = [
         'settings', 'merchants', 'customers', 'inventory', 'sales',
         'loans', 'purchases', 'rate_cuts', 'merchant_payments',
-        'orders', 'karigars', 'schemes', 'deposits', 'cashflow', 'old_gold'
+        'orders', 'karigars', 'schemes', 'deposits', 'cashflow', 'old_gold',
+        'employees', 'salary_payments', 'leaves', 'daybook_closures', 'jangads'
     ];
+    // Is computer/phone me rakhi cheezein (to-do, karigar repair list, kharche ki category wagera)
+    const LOCAL_KEYS = ['bj_todos', 'bj_karigar_repairs', 'bj_default_karigar', 'bj_default_repair_karigar_id', 'my_expense_cats',
+        'bharti_cash_milan_history', 'bharti_rokad_uchina_list', 'bj_print_stock', 'bj_hide_bal'];
 
     async function exportData() {
-        const exportObj = {};
+        const exportObj = { __meta: { app: 'BhartiJewellers', version: 2, createdAt: new Date().toISOString(), counts: {} } };
         let totalRecords = 0;
-        
+        const failed = [];
+
         appAlert("Backup starting. Please wait...");
         for (const storeName of STORE_NAMES) {
             try {
-                const data = await getAllItems(storeName);
-                exportObj[storeName] = data || [];
-                totalRecords += (data ? data.length : 0);
-            } catch(e) { 
-                console.error(`Skipping store: ${storeName}`, e); 
+                const snap = await db.collection(storeName).get();
+                // Document ki ID bhi saath rakho, taaki restore sahi jagah ho (employees jaise records me id field nahi hoti)
+                const data = snap.docs.map(doc => ({ ...doc.data(), __docId: doc.id }));
+                exportObj[storeName] = data;
+                exportObj.__meta.counts[storeName] = data.length;
+                totalRecords += data.length;
+            } catch(e) {
+                console.error(`Skipping store: ${storeName}`, e);
+                failed.push(storeName);
             }
         }
+
+        const local = {};
+        LOCAL_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v !== null) local[k] = v; } catch (e) {} });
+        exportObj.__localStorage = local;
 
         if (totalRecords === 0) {
             appAlert("Backup Failed! No data found in Cloud.");
@@ -633,7 +684,8 @@
             linkElement.click();
             document.body.removeChild(linkElement);
             window.URL.revokeObjectURL(url);
-            showToast("Cloud Backup Downloaded Successfully!");
+            if (failed.length) appAlert("Backup download ho gaya, lekin ye hissa nahi aa paya: " + failed.join(', ') + ". Internet check karke dobara backup lein.");
+            else showToast(`Cloud Backup Downloaded! (${totalRecords} records)`);
         } catch (err) {
             appAlert("Backup save failed. Error: " + err.message);
         }
@@ -656,19 +708,29 @@
                 }
 
                 showToast("Uploading to Cloud Database...", "success");
-                
-                // Using Firebase db directly
+                let done = 0, skipped = 0;
+
                 for (const storeName of STORE_NAMES) {
                     if (data[storeName] && Array.isArray(data[storeName])) {
                         for (const item of data[storeName]) {
-                            // Automatically assigns ID and pushes to cloud
-                            await updateItem(storeName, item);
+                            const { __docId, ...rest } = item;
+                            const id = __docId || rest.id || rest.key;
+                            if (id === undefined || id === null || id === '') { skipped++; continue; }
+                            await db.collection(storeName).doc(String(id)).set(rest, { merge: true });
+                            done++;
                         }
                     }
                 }
 
-                appAlert("Data successfully pushed to Cloud! Reloading...");
-                setTimeout(() => { window.location.reload(); }, 2000);
+                // Is device ki cheezein sirf tab wapas daalo jab yahan khaali ho (naya data na mite)
+                if (data.__localStorage) {
+                    Object.keys(data.__localStorage).forEach(k => {
+                        try { if (LOCAL_KEYS.includes(k) && localStorage.getItem(k) === null) localStorage.setItem(k, data.__localStorage[k]); } catch (e) {}
+                    });
+                }
+
+                appAlert(`Data successfully pushed to Cloud! (${done} records${skipped ? ', ' + skipped + ' bina ID ke chhode' : ''}) Reloading...`);
+                setTimeout(() => { window.location.reload(); }, 2500);
             } catch (err) {
                 appAlert("Restore Error: " + err);
                 console.error(err);

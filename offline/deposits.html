@@ -480,6 +480,8 @@
 
     <!-- Scripts -->
     <script src="db.js"></script>
+    <script src="voice-kharcha.js?v=2"></script>
+    <script src="voice-hub.js?v=1"></script>
 
     <script>
         function toggleSidebar() { 
@@ -506,6 +508,9 @@
             document.getElementById('kPayDate').valueAsDate = new Date();
             document.getElementById('bulkDate').valueAsDate = new Date();
             await loadData();
+            // Customers page se: seedha us customer ka khaata kholo
+            const cust = new URLSearchParams(location.search).get('cust');
+            if (cust) openKhataById(cust);
         };
 
         async function loadData() {
@@ -513,11 +518,54 @@
                 allCustomers = await getAllItems('customers');
                 allSales = await getAllItems('sales');
                 allDeposits = await getAllItems('deposits');
+                if (await applyCorrectionsToBills()) {
+                    allSales = await getAllItems('sales');
+                    allDeposits = await getAllItems('deposits');
+                }
                 calculateKhata();
             } catch (error) {
                 console.error("Error loading data:", error);
                 document.getElementById('customerList').innerHTML = `<div style="text-align:center; color:red; padding:20px;">Failed to load data. Check connection.</div>`;
             }
+        }
+
+        // "Correction" se Jama daala ho aur bill baaki hon -> bill me adjust karo (purana bill pehle).
+        // Cashbook me kuch nahi judta (correction bhi bina cashbook ka hota hai).
+        const corrLeft = d => Math.max(0, (parseFloat(d.amount) || 0) - (parseFloat(d.appliedToBills) || 0));
+        let correctionRunning = false;
+        async function applyCorrectionsToBills() {
+            if (correctionRunning) return false;
+            correctionRunning = true;
+            let changed = false;
+            try {
+                const byCust = {};
+                allDeposits.forEach(d => { if (d.type === 'ADV_CORRECTION' && corrLeft(d) > 0.5) (byCust[String(d.customerId)] = byCust[String(d.customerId)] || []).push(d); });
+                for (const cid of Object.keys(byCust)) {
+                    const bills = allSales.filter(s => String(s.customerId) === cid && s.status !== 'cancelled' && (parseFloat(s.pendingAmount) || 0) > 0.5)
+                        .sort((a, b) => new Date(a.date) - new Date(b.date));
+                    if (!bills.length) continue;
+                    const corrs = byCust[cid].sort((a, b) => new Date(a.date) - new Date(b.date));
+                    for (const corr of corrs) {
+                        let left = corrLeft(corr);
+                        for (const bill of bills) {
+                            if (left <= 0.5) break;
+                            const due = parseFloat(bill.pendingAmount) || 0;
+                            if (due <= 0.5) continue;
+                            const use = Math.round(Math.min(due, left) * 100) / 100;
+                            bill.pendingAmount = Math.round((due - use) * 100) / 100;
+                            bill.paidAmount = (parseFloat(bill.paidAmount) || 0) + use;
+                            if (!Array.isArray(bill.payments)) bill.payments = [];
+                            bill.payments.push({ mode: 'Correction', amount: use, date: corr.date, note: 'Correction se adjust (cashbook me nahi)', correctionId: corr.id });
+                            await updateItem('sales', bill);
+                            corr.appliedToBills = Math.round(((parseFloat(corr.appliedToBills) || 0) + use) * 100) / 100;
+                            left -= use; changed = true;
+                        }
+                        if (changed) await updateItem('deposits', corr);
+                    }
+                }
+            } catch (e) { console.error('Correction adjust error:', e); }
+            finally { correctionRunning = false; }
+            return changed;
         }
 
         function calculateKhata() {
@@ -547,7 +595,7 @@
                     
                     // Specific logic for silent dues correction handled via deposits table but marked special
                     if (d.type === 'DUE_CORRECTION') totalDue += parseFloat(d.amount);
-                    if (d.type === 'ADV_CORRECTION') totalAdvance += parseFloat(d.amount);
+                    if (d.type === 'ADV_CORRECTION') totalAdvance += corrLeft(d);
                 });
 
                 let netBalance = totalAdvance - totalDue;
@@ -651,7 +699,11 @@
 
             document.getElementById('kCustName').innerText = k.name;
             document.getElementById('kCustMobile').innerHTML = `<i class="fas fa-phone-alt"></i> ${k.mobile}`;
-            document.getElementById('kTotalDue').innerText = `₹${k.totalDue.toLocaleString()}`;
+            // Asli lena = Net (advance/correction kaat ke)
+            const netDue = Math.max(0, -k.netBalance);
+            const billDue = (k.pendingBills || []).reduce((x, b) => x + (parseFloat(b.pendingAmount) || 0), 0);
+            document.getElementById('kTotalDue').innerHTML = `₹${Math.round(netDue).toLocaleString('en-IN')}` + (Math.abs(netDue - billDue) > 0.5 && billDue > 0.5 ? `<div style="font-size:0.72rem; color:#888; font-weight:600;">Bills me baaki: ₹${Math.round(billDue).toLocaleString('en-IN')}</div>` : '');
+            document.getElementById('kTotalDue').style.color = netDue > 0.5 ? 'var(--active-red)' : '#16a34a';
             document.getElementById('kBillCount').innerText = k.pendingBills.length;
             document.getElementById('kPayAmt').value = '';
 
@@ -722,7 +774,7 @@
                 if (!amt) return;
                 const mode = d.mode ? ` (${escHtml(d.mode)})` : '';
                 if (d.type === 'IN') rows.push({ date: d.date, text: 'Advance Jama' + mode, note: d.note, jama: amt, nama: 0 });
-                else if (d.type === 'ADV_CORRECTION') rows.push({ date: d.date, text: 'Jama (Correction)', note: d.note, jama: amt, nama: 0 });
+                else if (d.type === 'ADV_CORRECTION') { const l = corrLeft(d); if (l > 0.5) rows.push({ date: d.date, text: 'Jama (Correction)', note: (d.note || '') + (l < amt ? ` — ₹${(amt - l).toLocaleString('en-IN')} bill me adjust` : ''), jama: l, nama: 0 }); }
                 else if (d.type === 'OUT') rows.push({ date: d.date, text: 'Wapas Diya (Refund)' + mode, note: d.note, jama: 0, nama: amt });
                 else if (d.type === 'DUE_CORRECTION') rows.push({ date: d.date, text: 'Baki (Correction)', note: d.note, jama: 0, nama: amt });
             });

@@ -60,6 +60,15 @@
         .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .form-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
         .form-group { margin-bottom: 10px; }
+        .tick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+        .tick { border: 2px solid #ddd; background: #fff; color: #444; border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 0.88rem; cursor: pointer; font-family: inherit; }
+        .tick.on { border-color: var(--accent-gold); background: #fff8e1; color: #8d6e00; }
+        .tick.silver.on { border-color: #90a4ae; background: #eceff1; color: #37474f; }
+        .item-suggest { position: absolute; left: 0; right: 0; top: 100%; z-index: 50; background: #fff; border: 1px solid #ddd; border-radius: 8px; box-shadow: 0 8px 20px rgba(0,0,0,0.12); max-height: 260px; overflow-y: auto; }
+        .item-suggest .is-h { font-size: 0.72rem; color: #888; padding: 6px 10px 2px; font-weight: 700; }
+        .item-suggest .is-row { padding: 9px 10px; border-top: 1px solid #f3f3f3; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; font-size: 0.9rem; }
+        .item-suggest .is-row:hover { background: #fff8e1; }
+        .item-suggest .is-row small { color: #999; white-space: nowrap; }
         label { display: block; font-size: 0.78rem; font-weight: 600; color: #666; margin-bottom: 4px; }
 
         .input-group { display: flex; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; }
@@ -320,18 +329,21 @@
                         <div class="card-title"><i class="fas fa-pen-nib"></i> Custom Item Sale (Non-Barcode)</div>
                     </div>
 
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label>Metal Type</label>
-                            <select id="mMetalType" onchange="handleManualMetalChange()">
-                                <option value="Gold">Gold</option>
-                                <option value="Silver">Silver</option>
-                            </select>
+                    <div class="form-group">
+                        <label>Metal</label>
+                        <div class="tick-row" id="mMetalTicks">
+                            <button type="button" class="tick on" data-v="Gold" onclick="pickManualMetal('Gold')">✓ Sona (Gold)</button>
+                            <button type="button" class="tick" data-v="Silver" onclick="pickManualMetal('Silver')">Chaandi (Silver)</button>
                         </div>
-                        <div class="form-group">
-                            <label>Purity / Karat</label>
-                            <select id="mItemPurity" onchange="autoFillManualRate()"></select>
-                        </div>
+                        <select id="mMetalType" onchange="handleManualMetalChange()" style="display:none;">
+                            <option value="Gold">Gold</option>
+                            <option value="Silver">Silver</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Purity / Karat</label>
+                        <div class="tick-row" id="mPurityTicks"></div>
+                        <select id="mItemPurity" onchange="autoFillManualRate(); renderPurityTicks();" style="display:none;"></select>
                     </div>
 
                     <!-- Custom Purity Input -->
@@ -342,7 +354,10 @@
                     
                     <div class="form-group">
                         <label>Item Name / Description</label>
-                        <input type="text" id="mItemName" placeholder="e.g. Nose Pin, Repair Gold, Custom Ring">
+                        <div style="position:relative;">
+                            <input type="text" id="mItemName" placeholder="e.g. Nose Pin, Repair Gold, Custom Ring" autocomplete="off" onfocus="showItemSuggest()" oninput="showItemSuggest()" onblur="setTimeout(hideItemSuggest, 200)">
+                            <div id="mItemSuggest" class="item-suggest" style="display:none;"></div>
+                        </div>
                     </div>
 
                     <div class="form-grid-3">
@@ -622,6 +637,8 @@
 
 
     <script src="db.js"></script>
+    <script src="voice-kharcha.js?v=2"></script>
+    <script src="voice-hub.js?v=1"></script>
     <script>
         // --- HELPERS ---
         function formatInv(saleOrId) { 
@@ -1090,6 +1107,92 @@
             document.getElementById('itemEntry').style.display = 'none';
         }
 
+        // --- Metal / Purity tick buttons + item naam suggestion ---
+        function pickManualMetal(m) {
+            const sel = document.getElementById('mMetalType');
+            if (sel.value !== m) { sel.value = m; handleManualMetalChange(); }
+            document.querySelectorAll('#mMetalTicks .tick').forEach(b => {
+                const on = b.dataset.v === m;
+                b.classList.toggle('on', on); b.classList.toggle('silver', b.dataset.v === 'Silver');
+                b.textContent = (on ? '✓ ' : '') + (b.dataset.v === 'Gold' ? 'Sona (Gold)' : 'Chaandi (Silver)');
+            });
+        }
+        function pickManualPurity(v) {
+            const sel = document.getElementById('mItemPurity');
+            if (![...sel.options].some(o => o.value === v)) {
+                const pct = parseFloat(String(v).replace('%', ''));
+                if (pct > 0) { sel.value = 'CUSTOM'; autoFillManualRate(); document.getElementById('mCustomPurityPct').value = pct; }
+                else return;
+            } else sel.value = v;
+            autoFillManualRate(); renderPurityTicks();
+            if (sel.value === 'CUSTOM') setTimeout(() => document.getElementById('mCustomPurityPct').focus(), 50);
+        }
+        function renderPurityTicks() {
+            const sel = document.getElementById('mItemPurity'), box = document.getElementById('mPurityTicks');
+            if (!sel || !box) return;
+            const isS = document.getElementById('mMetalType').value === 'Silver';
+            box.innerHTML = [...sel.options].map(o => {
+                const on = o.value === sel.value;
+                const lbl = o.value === 'CUSTOM' ? 'Custom %' : o.text;
+                return `<button type="button" class="tick${isS ? ' silver' : ''}${on ? ' on' : ''}" onclick="pickManualPurity('${String(o.value).replace(/'/g, "\\'")}')">${on ? '✓ ' : ''}${lbl}</button>`;
+            }).join('');
+        }
+        function usedItemNames() {
+            // Pehle bike custom item: naya pehle, ek naam ek baar
+            const seen = new Map();
+            let recent = []; try { recent = JSON.parse(localStorage.getItem('bharti_recent_custom_items') || '[]'); } catch (e) {}
+            recent.forEach(r => { const k = String(r.name || '').trim().toLowerCase(); if (k && !seen.has(k)) seen.set(k, { name: r.name, metal: r.metal, purity: r.purity, t: r.t || 0 }); });
+            const sales = (allSalesData || []).slice().sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+            sales.forEach(sl => {
+                if (sl.status === 'cancelled') return;
+                (sl.items || []).forEach(i => {
+                    if (i.isOldGold || !i.category) return;
+                    const bc = String(i.barcode || '').toUpperCase();
+                    if (!(bc === 'CUSTOM' || bc.startsWith('CUST'))) return;
+                    const k = String(i.category).trim().toLowerCase();
+                    if (!k || seen.has(k)) return;
+                    const metal = i.metal || (/sil|92\.5|chandi/i.test(String(i.purity || '')) ? 'Silver' : 'Gold');
+                    seen.set(k, { name: String(i.category).trim(), metal, purity: i.purity, t: new Date(sl.date || 0).getTime() || 0 });
+                });
+            });
+            return [...seen.values()];
+        }
+        function showItemSuggest() {
+            const inp = document.getElementById('mItemName'), box = document.getElementById('mItemSuggest');
+            const q = inp.value.trim().toLowerCase();
+            const metal = document.getElementById('mMetalType').value;
+            const all = usedItemNames();
+            const same = all.filter(x => (x.metal || 'Gold') === metal);
+            let list, head;
+            if (!q) { list = same.slice(0, 5); head = 'Haal me bike (' + (metal === 'Silver' ? 'chaandi' : 'sona') + ')'; }
+            else {
+                list = same.filter(x => x.name.toLowerCase().includes(q))
+                    .sort((a, b) => (b.name.toLowerCase().startsWith(q)) - (a.name.toLowerCase().startsWith(q)))
+                    .slice(0, 8);
+                head = 'Pehle bech chuke';
+            }
+            if (!list.length || (list.length === 1 && list[0].name.toLowerCase() === q)) { box.style.display = 'none'; return; }
+            window._itemSug = list;
+            const e = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            box.innerHTML = `<div class="is-h">${head}</div>` + list.map((x, i) => `<div class="is-row" onmousedown="event.preventDefault(); pickItemSuggest(${i})"><span>${e(x.name)}</span></div>`).join('');
+            box.style.display = 'block';
+        }
+        function hideItemSuggest() { const b = document.getElementById('mItemSuggest'); if (b) b.style.display = 'none'; }
+        function pickItemSuggest(i) {
+            const x = (window._itemSug || [])[i]; if (!x) return;
+            document.getElementById('mItemName').value = x.name;
+            hideItemSuggest();
+            document.getElementById('mGrossWt').focus();
+        }
+        function rememberCustomItem(name, metal, purity) {
+            try {
+                let r = JSON.parse(localStorage.getItem('bharti_recent_custom_items') || '[]');
+                r = r.filter(x => String(x.name).toLowerCase() !== name.toLowerCase());
+                r.unshift({ name, metal, purity, t: Date.now() });
+                localStorage.setItem('bharti_recent_custom_items', JSON.stringify(r.slice(0, 40)));
+            } catch (e) {}
+        }
+
         // --- SECTION 3: CUSTOM ITEM ENTRY (DIRECT SALE + CUSTOM PURITY %) ---
         function handleManualMetalChange() {
             const metal = document.getElementById('mMetalType').value;
@@ -1128,6 +1231,8 @@
             document.getElementById('mCustomPurityDiv').style.display = 'none';
             document.getElementById('mCustomPurityPct').value = '';
             autoFillManualRate();
+            renderPurityTicks();
+            pickManualMetal(metal);
         }
 
         function autoFillManualRate() {
@@ -1242,6 +1347,7 @@
             });
 
             renderCart();
+            rememberCustomItem(name, metal, purity);
             
             document.getElementById('mItemName').value = '';
             document.getElementById('mGrossWt').value = '';

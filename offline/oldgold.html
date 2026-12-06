@@ -49,7 +49,7 @@
         .metal-tab.active[data-metal="Silver"] { background: var(--silver-color); color: #fff; box-shadow: 0 4px 10px rgba(158, 158, 158, 0.4);}
 
         /* Stats Grid */
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 15px; margin-bottom: 20px; }
         .stat-card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border-bottom: 4px solid #ccc; display: flex; flex-direction: column; position: relative; overflow: hidden;}
         .stat-val { font-size: 1.6rem; font-weight: 700; color: #333; margin-bottom: 5px;}
         .stat-lbl { font-size: 0.85rem; color: #666; font-weight: 600; text-transform: uppercase; }
@@ -227,6 +227,7 @@
                 <option value="POS">POS Exchanges</option>
                 <option value="ORDER">Custom Orders</option>
                 <option value="MELT">Sent to Refinery</option>
+                <option value="KARIGAR">Karigar ko diya</option>
             </select>
             <button class="btn-filter" onclick="loadOldGoldLedger()"><i class="fas fa-search"></i> Apply</button>
         </div>
@@ -366,6 +367,9 @@
 
 
     <script src="db.js"></script>
+    <script src="voice-kharcha.js?v=2"></script>
+    <script src="voice-hub.js?v=1"></script>
+    <script src="bill-view.js?v=1"></script>
     <script>
         function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
@@ -518,7 +522,7 @@
                         description: `Order Adv - ${o.description}`, purity: o.oldGoldPurity,
                         netWt: parseFloat(o.oldGoldNet), rate: o.oldGoldRate,
                         amount: parseFloat(o.oldGoldValue),
-                        isSilverItem: checkIsSilver(o.oldGoldPurity)
+                        isSilverItem: /^[0-9.]+%$/.test(String(o.oldGoldPurity || '')) ? false : checkIsSilver(o.oldGoldPurity)
                     });
                 }
             });
@@ -541,6 +545,17 @@
                         description: textDesc, purity: d.purity || 'Pending',
                         netWt: -parseFloat(d.sentWt), 
                         rate: 0, amount: parseFloat(d.charges || 0),
+                        isSilverItem: isSilv
+                    });
+                } else if (d.type === 'KARIGAR_ISSUE') {
+                    const km = (typeof allMerchants !== 'undefined' && Array.isArray(allMerchants)) ? allMerchants.find(x => String(x.id) === String(d.merchantId)) : null;
+                    combinedLedger.push({
+                        rawId: d.orderId || d.id, source: 'KARIGAR', date: d.date,
+                        customerName: km ? km.name : 'KARIGAR', customerPhone: '-',
+                        description: `Order ke liye karigar ko diya${d.purity ? '' : (d.estPurity ? ' (andaaz ' + d.estPurity + '%)' : '')}`,
+                        purity: d.purity || 'Pending',
+                        netWt: -parseFloat(d.sentWt || 0),
+                        rate: 0, amount: 0,
                         isSilverItem: isSilv
                     });
                 } else if (d.type === 'BUY') { 
@@ -649,12 +664,14 @@
                 if(t.source === 'ORDER') formattedRef = 'ORD-' + String(t.rawId).padStart(4, '0');
                 if(t.source === 'DIRECT') formattedRef = 'DIR-' + String(t.rawId).padStart(4, '0');
                 if(t.source === 'MELT') formattedRef = 'MLT-' + String(t.rawId).padStart(4, '0');
+                if(t.source === 'KARIGAR') formattedRef = 'ORD-' + String(t.rawId).padStart(4, '0');
                 
                 let badgeClass = '', badgeText = '', linkUrl = '';
-                if(t.source === 'POS') { badgeClass = 'b-pos'; badgeText = 'POS Exch'; linkUrl = `sales.html?edit=${t.rawId}`; }
-                if(t.source === 'ORDER') { badgeClass = 'b-order'; badgeText = 'Order Adv'; linkUrl = `orders.html`; }
+                if(t.source === 'POS') { badgeClass = 'b-pos'; badgeText = 'POS Exch'; linkUrl = ''; }
+                if(t.source === 'ORDER') { badgeClass = 'b-order'; badgeText = 'Order Adv'; linkUrl = `orders.html?open=${encodeURIComponent(t.rawId)}`; }
                 if(t.source === 'DIRECT') { badgeClass = 'b-direct'; badgeText = 'Cash Buy'; }
                 if(t.source === 'MELT') { badgeClass = 'b-melt'; badgeText = 'Melting'; }
+                if(t.source === 'KARIGAR') { badgeClass = 'b-melt'; badgeText = 'Karigar ko'; linkUrl = `orders.html?open=${encodeURIComponent(t.rawId)}`; }
 
                 let actionBtn = '';
                 if (t.source === 'DIRECT') {
@@ -668,10 +685,10 @@
                 } else if (t.source === 'MELT') {
                     actionBtn = `<button style="padding:5px 10px; background:#455a64; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:0.75rem;" onclick="openMeltModal(); switchMeltTab('TRACK');">Manage Process</button>`;
                 } else {
-                    actionBtn = `<button style="padding:5px 10px; background:#f0f0f0; border:1px solid #ddd; border-radius:4px; cursor:pointer; font-weight:bold; font-size:0.8rem; color:#333;" onclick="window.location.href='${linkUrl}'">Source</button>`;
+                    actionBtn = `<button style="padding:5px 10px; background:#f0f0f0; border:1px solid #ddd; border-radius:4px; cursor:pointer; font-weight:bold; font-size:0.8rem; color:#333;" onclick="${t.source === 'POS' ? `openBillView('${t.rawId}')` : `window.location.href='${linkUrl}'`}">${t.source === 'POS' ? 'Bill dekho' : 'Source'}</button>`;
                 }
 
-                let amountText = t.source === 'MELT' ? `(Fee) ₹${t.amount.toLocaleString()}` : `₹${t.amount.toLocaleString()}`;
+                let amountText = t.source === 'MELT' ? `(Fee) ₹${t.amount.toLocaleString()}` : (t.source === 'KARIGAR' ? '-' : `₹${t.amount.toLocaleString()}`);
                 if(t.source === 'DIRECT') amountText += `<br><span style="font-size:0.75rem; color:#666;"><i class="fas fa-wallet"></i> ${t.mode}</span>`;
 
                 const wtColor = t.netWt < 0 ? 'color:var(--out-red);' : '';

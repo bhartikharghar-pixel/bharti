@@ -39,7 +39,7 @@
         /* --- DASHBOARD --- */
         .app-container { padding: 20px; max-width: 1100px; margin: 0 auto; }
 
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 15px; margin-bottom: 20px; }
         .stat-card { background: white; padding: 20px; border-radius: 12px; border-left: 5px solid var(--accent-gold); box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
         .stat-val { font-size: 1.6rem; font-weight: 700; color: #333; }
         .stat-lbl { font-size: 0.9rem; color: #666; font-weight: 500; }
@@ -51,7 +51,7 @@
         .tab.active { background: white; color: var(--active-red); box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
 
         /* Scheme Cards */
-        .scheme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 15px; }
+        .scheme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 15px; }
         .scheme-card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); position: relative; border-top: 4px solid #1976d2; transition: transform 0.2s; display: flex; flex-direction: column;}
         .scheme-card:hover { transform: translateY(-3px); box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
         .scheme-card.completed { border-top-color: var(--accent-gold); }
@@ -386,6 +386,8 @@
     </div>
 
     <script src="db.js"></script>
+    <script src="voice-kharcha.js?v=2"></script>
+    <script src="voice-hub.js?v=1"></script>
     <script>
         function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
@@ -417,6 +419,9 @@
             document.getElementById('sDate').valueAsDate = new Date();
             await loadCustomers();
             await loadSchemes();
+            // Customers page ke "Manage" se: seedha wahi scheme kholo
+            const openId = new URLSearchParams(location.search).get('open');
+            if (openId && allSchemes.some(s => String(s.id) === String(openId))) { try { await openManageModal(openId); } catch (e) { console.error(e); } }
         };
 
         // --- DATA LOADING ---
@@ -938,48 +943,43 @@
             const id = document.getElementById('viewSchemeId').value;
             const refVal = document.getElementById('redeemRefInput').value.trim() || 'Wallet Transfer';
             
-            const db = await dbPromise;
-            const tx = db.transaction(['schemes', 'customers', 'cashflow'], 'readwrite');
-            
-            let parsedId = isNaN(id) ? id : parseInt(id);
-            let sReq = tx.objectStore('schemes').get(parsedId);
-            sReq.onsuccess = (e) => {
-                const s = e.target.result;
-                if(s.status === 'redeemed') return; 
-                
+            try {
+                const s = await getItem('schemes', id);
+                if (!s) return alert("Scheme nahi mili. Page refresh karke dobara try karein.");
+                if (s.status === 'redeemed') return alert("Ye scheme pehle hi redeem ho chuki hai.");
+
                 const totalReq = (parseInt(s.paidMonthsRequired) || 11) + (parseInt(s.bonusMonthsRequired) || 1);
                 const maturityVal = getSafeNum(s.amount) * totalReq;
                 const bonusValue = getSafeNum(s.amount) * (parseInt(s.bonusMonthsRequired) || 1);
-                
-                // 1. Update Scheme Status
+
+                // 1. Customer ke BC Wallet me paisa
+                const cust = await getItem('customers', s.customerId);
+                if (!cust) return alert("Is scheme ka customer nahi mila, redeem nahi kiya.");
+                cust.bcBalance = getSafeNum(cust.bcBalance) + maturityVal;
+                await updateItem('customers', cust);
+
+                // 2. Scheme band
                 s.status = 'redeemed';
                 s.redeemDate = new Date().toISOString();
-                s.redeemRef = refVal; // Save invoice/reference number
-                tx.objectStore('schemes').put(s);
-                
-                // 2. Update Customer Wallet Balance
-                let cReq = tx.objectStore('customers').get(parseInt(s.customerId));
-                cReq.onsuccess = (ce) => {
-                    const cust = ce.target.result;
-                    if(cust) {
-                        cust.bcBalance = (getSafeNum(cust.bcBalance)) + maturityVal;
-                        tx.objectStore('customers').put(cust);
-                    }
-                };
-                
-                // 3. Log the Bonus as an Expense in Master Cashbook
-                tx.objectStore('cashflow').add({
-                    date: new Date().toISOString(), type: 'OUT', mode: 'System',
-                    category: 'Scheme Bonus Expense', amount: bonusValue,
-                    note: `Bonus given for Matured Scheme #${s.id} (Added to Wallet)`
-                });
-                
-                tx.oncomplete = () => {
-                    alert("Scheme Redeemed! ₹" + maturityVal.toLocaleString() + " added to Customer Wallet.");
-                    closeModal('viewModal');
-                    loadSchemes();
-                };
-            };
+                s.redeemRef = refVal;
+                await updateItem('schemes', s);
+
+                // 3. Bonus ka kharcha cashbook me
+                if (bonusValue > 0) {
+                    await addItem('cashflow', {
+                        date: new Date().toISOString(), type: 'OUT', mode: 'System',
+                        category: 'Scheme Bonus Expense', amount: bonusValue, customerId: s.customerId,
+                        note: `Bonus given for Matured Scheme #${s.id} (Added to Wallet)`
+                    });
+                }
+
+                alert("Scheme Redeemed! ₹" + maturityVal.toLocaleString() + " customer ke BC Wallet me jud gaye.");
+                closeModal('viewModal');
+                loadSchemes();
+            } catch (e) {
+                console.error(e);
+                alert("Redeem me dikkat aayi: " + (e && e.message ? e.message : e));
+            }
         }
 
         // --- WHATSAPP REMINDER ---

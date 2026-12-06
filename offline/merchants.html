@@ -43,7 +43,7 @@
         .app-container { padding: 25px; max-width: 1400px; margin: 0 auto; }
         .section-title { font-size: 1.4rem; font-weight: 700; color: #333; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center;}
 
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 25px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 15px; margin-bottom: 25px; }
         .stat-card { background: white; padding: 20px; border-radius: 12px; box-shadow: var(--card-shadow); display: flex; flex-direction: column; border-top: 4px solid #cbd5e1;}
         .stat-val { font-size: 1.5rem; font-weight: 700; color: #333; margin-top: 8px; }
         .stat-lbl { font-size: 0.8rem; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -337,6 +337,10 @@
             <div class="form-group">
                 <label>Merchant / Karigar Name</label>
                 <input type="text" id="mName" placeholder="Enter Full Name">
+            </div>
+            <div class="form-group">
+                <label>Hindi naam <span style="font-weight:400; color:#888; font-size:0.8rem;">(Quick ke print me yahi chhapega)</span></label>
+                <input type="text" id="mNameHi" placeholder="Naam likhte hi andaaz aa jayega, theek kar do" lang="hi">
             </div>
             <div class="form-group">
                 <label>Mobile Number</label>
@@ -641,6 +645,9 @@
     <div id="toast">Message Saved!</div>
 
     <script src="db.js"></script>
+    <script src="voice-kharcha.js?v=2"></script>
+    <script src="voice-hub.js?v=1"></script>
+    <script src="hindi.js?v=1"></script>
 
     <script>
         // ─── HELPER FUNCTIONS ──────────────────────────────────────────────────
@@ -777,6 +784,7 @@
         let currentPaperPage = 1;
         const ROWS_PER_PAPER_PAGE = 15;
 
+        document.addEventListener('DOMContentLoaded', () => { if (window.hiAttach) hiAttach('mName', 'mNameHi'); });
         window.onload = async function () {
             const r = await getSetting('gold_rates');
             if (r) goldRates = r;
@@ -1223,6 +1231,7 @@
         function openAddModal() {
             document.getElementById('mId').value = '';
             document.getElementById('mName').value = '';
+            document.getElementById('mNameHi').value = ''; document.getElementById('mNameHi').dataset.manual = '';
             document.getElementById('mMobile').value = '';
             document.getElementById('mBalance').value = '0';
             document.getElementById('mGoldBalance').value = '0';
@@ -1239,6 +1248,7 @@
 
             document.getElementById('mId').value = m.id;
             document.getElementById('mName').value = m.name || '';
+            document.getElementById('mNameHi').value = m.nameHi || ''; document.getElementById('mNameHi').dataset.manual = m.nameHi ? '1' : '';
             document.getElementById('mMobile').value = m.mobile || '';
             setMCat(m.category || 'Both');
             
@@ -1260,6 +1270,7 @@
             try {
                 const id = document.getElementById('mId').value;
                 const name = document.getElementById('mName').value.trim();
+                const nameHi = document.getElementById('mNameHi').value.trim();
                 const mobile = document.getElementById('mMobile').value;
                 const category = document.getElementById('mCategoryVal').value;
 
@@ -1282,6 +1293,7 @@
 
                     const patch = { 
                         name: name, 
+                        nameHi: nameHi,
                         mobile: mobile, 
                         category: category, 
                         openingBalance: opBal,
@@ -1309,7 +1321,7 @@
                 } else {
                     const nowISO = new Date().toISOString();
                     await addItem('merchants', { 
-                        name, mobile, category, 
+                        name, nameHi, mobile, category, 
                         openingBalance: opBal, openingGold: opGold, openingSilver: opSilver,
                         openingUpdatedAt: nowISO,
                         balance: opBal, goldBalance: opGold, silverBalance: opSilver 
@@ -1961,6 +1973,7 @@
 
                 // 2. Orders/Jobwork Processing 
                 let pendingGoldAcc = 0, pendingSilverAcc = 0;
+                let pendPurityList = [];
                 myOrders.filter(o => o.status === 'in_progress').forEach(o => {
                     if (o.issuedFineWt > 0) {
                         const isSilv = (o.metal === 'Silver') || (o.category && String(o.category).toUpperCase().includes('SILVER')) || (o.issuedPurity && (String(o.issuedPurity).toUpperCase().includes('SIL') || String(o.issuedPurity).includes('92.5')));
@@ -1973,6 +1986,13 @@
 
                         let oSafeDate = getSafeDateISO(o.orderDate);
                         transactions.push({ date: oSafeDate, type: 'Jobwork Issued', desc: `Assigned Order ORD-${o.id}${mathDesc}`, gold: isSilv ? 0 : -o.issuedFineWt, silver: isSilv ? -o.issuedFineWt : 0, cash: 0, badge: 'b-unfix' });
+                    } else if (o.issuedPurityPending && parseFloat(o.issuedGrossWt) > 0) {
+                        const g = parseFloat(o.issuedGrossWt);
+                        const est = parseFloat(o.issuedEstPurity) || 0;
+                        pendPurityList.push({ id: o.id, g, est });
+                        transactions.push({ date: getSafeDateISO(o.assignedDate || o.orderDate), type: 'Jobwork Issued (Purity Baaki)',
+                            desc: `Order ORD-${o.id}: ${g.toFixed(3)}g purana sona diya — <b style="color:#d32f2f;">purity baaki</b>${est ? ` (andaaz ${est}% ≈ ${(g * est / 100).toFixed(3)}g)` : ''}<br><small>Balance me tab judega jab order me purity bharoge</small>`,
+                            gold: 0, silver: 0, cash: 0, badge: 'b-unfix', pendingGross: g, pendingEst: est });
                     }
                 });
 
@@ -2096,7 +2116,8 @@
                     openSilver: effOp.openS,
                     openCash: effOp.openC,
                     lastClearDate: merchant.lastClearDate || null,
-                    hasClear: lastClearIdx !== -1
+                    hasClear: lastClearIdx !== -1,
+                    pendPurity: pendPurityList
                 };
 
                 currentPaperPage = 1;
@@ -2257,7 +2278,7 @@
                             </td>
                             ${showGold ? `
                             <td class="val-jama" style="${bdrL}">${fxCell('Gold', 'J', gJ)}</td>
-                            <td class="val-nama">${fxCell('Gold', 'N', gN)}</td>` : ''}
+                            <td class="val-nama">${t.pendingGross ? `<span style="color:#d32f2f; font-style:italic; opacity:0.8;">${t.pendingGross.toFixed(3)} g<br><small style="font-size:0.66rem; font-weight:700;">purity baaki</small></span>` : fxCell('Gold', 'N', gN)}</td>` : ''}
                             ${showSilver ? `
                             <td class="val-jama" style="${bdrL}">${fxCell('Silver', 'J', sJ)}</td>
                             <td class="val-nama">${fxCell('Silver', 'N', sN)}</td>` : ''}
@@ -2283,6 +2304,20 @@
                 ${balCell(endGold, endSilver, endCash, true, true, true, '#fef9c3')}
             `;
             tbody.appendChild(trClose);
+
+            const pp = (currentReportMeta.pendPurity || []);
+            if (pp.length && currentPaperPage >= totalPages) {
+                const tg = pp.reduce((a, x) => a + x.g, 0);
+                const te = pp.reduce((a, x) => a + (x.est ? x.g * x.est / 100 : 0), 0);
+                const allEst = pp.every(x => x.est);
+                const trP = document.createElement('tr');
+                trP.style.background = '#fff1f2';
+                trP.innerHTML = `<td class="text-left" colspan="${nCols}" style="border-top:2px dashed #d32f2f; padding:10px;">
+                    <div style="font-weight:800; color:#b91c1c; font-size:0.95rem;"><i class="fas fa-flask"></i> PURITY BAAKI — iske alawa karigar se lena hai: ${tg.toFixed(3)} g purana sona${te > 0 ? ` (andaaz ≈ ${te.toFixed(3)} g fine${allEst ? '' : ', kuch ka andaaz nahi'})` : ''}</div>
+                    <div style="font-size:0.8rem; color:#7f1d1d; margin-top:4px;">${pp.map(x => `ORD-${x.id}: ${x.g.toFixed(3)} g${x.est ? ` @ ~${x.est}% ≈ ${(x.g * x.est / 100).toFixed(3)} g` : ''}`).join(' &nbsp;|&nbsp; ')}</div>
+                    <div style="font-size:0.75rem; color:#64748b; margin-top:2px;">Order me purity bharte hi ye upar ke Sona balance me jud jayega.</div></td>`;
+                tbody.appendChild(trP);
+            }
 
             document.getElementById('btnPrevPage').disabled = currentPaperPage <= 1;
             document.getElementById('btnNextPage').disabled = currentPaperPage >= totalPages;
