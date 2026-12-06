@@ -138,14 +138,26 @@ var firebase = {
 // ─── DUKAAN KI JAANKARI (Settings se) - naam, logo, address, GST sab pages aur bill par ───
 function bjShop() { try { return JSON.parse(localStorage.getItem('bj_shop_profile') || 'null'); } catch (e) { return null; } }
 (function () {
-    const P = bjShop();
-    if (!P || !P.name) return;
+    // Naam na bhara ho to kisi aur dukaan ka naam/GST/pata nahi, "Meri Dukaan" dikhe
+    const P0 = bjShop();
+    const P = (P0 && P0.name) ? P0 : { name: 'Meri Dukaan', _default: true };
+    const pageNow = (location.pathname.split('/').pop() || 'index.html');
+    // Pehli baar app khule (dukaan ka naam nahi bhara) to seedha Settings > Dukaan ki Jaankari
+    try {
+        if (P._default && !localStorage.getItem('bj_setup_seen') && !/^(settings|login|license)\.html$/.test(pageNow)) {
+            localStorage.setItem('bj_setup_seen', '1');
+            location.replace('settings.html?setup=1');
+            return;
+        }
+    } catch (e) {}
     const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const addrHtml = esc(P.address || '').replace(/\n/g, '<br>') + (P.phone ? `<br>Mob: ${esc(P.phone)}` : '');
-    const bl = Array.isArray(P.blessings) ? P.blessings : null;
+    const bl = Array.isArray(P.blessings) ? P.blessings : (P._default ? ['', ''] : null);
+    const shortName = String(P.name).toUpperCase().length > 11 ? String(P.name).toUpperCase().slice(0, 10) + '.' : String(P.name).toUpperCase();
     const textMap = [
         ['BHARTI JEWELLERS', String(P.name).toUpperCase()],
-        ['Bharti Jewellers', P.name], ['Bharti Jewellery', P.name],
+        ['Bharti Jewellers', P.name], ['Bharti Jewellery', P.name], ['BHARTI JEW.', shortName],
+        ['*, Kharghar', '*'], ['Plot No.D 56, Opp Gokhale School,', ''], ['Sector 12, Kharghar, Navi Mumbai 410210.', ''],
         ['27BGYPJ5125N1ZM', P.gst || 'NA'],
         ['Kharghar - 410210', ''],
         ['27 - Maharashtra', P.state || '27 - Maharashtra']
@@ -179,8 +191,22 @@ function bjShop() { try { return JSON.parse(localStorage.getItem('bj_shop_profil
         });
     }
     if (document.title) textMap.forEach(([a, b]) => { document.title = document.title.split(a).join(b); });
+    // Header me naam ke saath chhota gol logo (Settings wala)
+    function headerLogo() {
+        if (!P.logo) return;
+        document.querySelectorAll('.app-header .header-title').forEach(h => {
+            if (h.querySelector('.bj-hlogo')) return;
+            const img = document.createElement('img');
+            img.className = 'bj-hlogo'; img.src = P.logo; img.alt = '';
+            img.style.cssText = 'width:30px; height:30px; border-radius:50%; object-fit:cover; background:#fff; margin:0 8px; vertical-align:middle; flex-shrink:0; border:1px solid rgba(197,160,89,.7);';
+            const btn = h.querySelector('.menu-toggle');
+            if (btn) btn.insertAdjacentElement('afterend', img); else h.insertBefore(img, h.firstChild);
+            if (getComputedStyle(h).display.indexOf('flex') < 0) { h.style.display = 'flex'; h.style.alignItems = 'center'; h.style.gap = '6px'; }
+        });
+    }
     const start = () => {
         apply(document.body);
+        headerLogo();
         new MutationObserver(ms => ms.forEach(m => {
             if (m.type === 'characterData') fixText(m.target);
             m.addedNodes && m.addedNodes.forEach(apply);
@@ -191,15 +217,26 @@ function bjShop() { try { return JSON.parse(localStorage.getItem('bj_shop_profil
     // WhatsApp sandesh me bhi dukaan ka naam
     const fixWa = url => {
         try {
-            if (!/wa\.me|whatsapp/.test(String(url))) return url;
-            const u = new URL(url); const t = u.searchParams.get('text');
-            if (t) { let c = t; textMap.forEach(([x, y]) => { c = c.split(x).join(y); }); u.searchParams.set('text', c); return u.toString(); }
+            if (!/wa\.me|whatsapp|^mailto:/.test(String(url))) return url;
+            const u = new URL(url); let ch = false;
+            ['text', 'subject', 'body'].forEach(pn => {
+                const t = u.searchParams.get(pn); if (!t) return;
+                let c = t; textMap.forEach(([x, y]) => { c = c.split(x).join(y); });
+                if (c !== t) { u.searchParams.set(pn, c); ch = true; }
+            });
+            if (ch) return /^mailto:/.test(url) ? u.toString().replace(/\+/g, '%20') : u.toString();
         } catch (e) {}
         return url;
     };
     const _open = window.open;
     window.open = function (url, ...rest) { return _open.call(window, fixWa(url), ...rest); };
     document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href*="wa.me"]'); if (a) a.href = fixWa(a.href); }, true);
+    const _aClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { try { if (this.href) this.href = fixWa(this.href); } catch (e) {} return _aClick.apply(this, arguments); };
+    try {
+        const _assign = location.assign.bind(location);
+        window.bjOpenMail = u => _assign(fixWa(u));
+    } catch (e) {}
 })();
 
 // --- API Helper Functions ---
