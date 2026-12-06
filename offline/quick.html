@@ -665,7 +665,7 @@
     </style>
     <link rel="stylesheet" href="menu-colors.css?v=1">
     <link rel="stylesheet" href="mobile-fix.css?v=1">
-    <link rel="stylesheet" href="ui.css?v=2">
+    <link rel="stylesheet" href="ui.css?v=3">
 </head>
 <body class="hide-empty">
 
@@ -5941,6 +5941,94 @@
         const inp = document.getElementById('selectedDate'); if (inp) inp.addEventListener('change', qdDayName);
         setTimeout(qdDayName, 300); setTimeout(qdDayName, 1500);
     });
+</script>
+<script>
+    // ─── Quick ke dabbe: dusre page ki jagah popup me kaam, kaam hote hi wapas ───
+    (function () {
+        let busyT = null, lastWrite = 0, curHref = '';
+        function ensure() {
+            if (document.getElementById('qePop')) return;
+            const st = document.createElement('style');
+            st.textContent = `
+            #qePop { position:fixed; inset:0; z-index:3100; background:rgba(15,23,42,.5); display:none; }
+            #qePop.show { display:block; }
+            #qePop .qe-sheet { position:absolute; left:0; right:0; bottom:0; top:calc(28px + env(safe-area-inset-top)); background:#f4f5f7; border-radius:18px 18px 0 0; overflow:hidden; display:flex; flex-direction:column; animation:qeUp .22s cubic-bezier(.2,.8,.2,1); }
+            @keyframes qeUp { from { transform:translateY(40px); opacity:.5; } to { transform:none; opacity:1; } }
+            #qePop .qe-head { display:flex; align-items:center; justify-content:space-between; padding:10px 12px 10px 16px; background:#111; color:#C5A059; font-weight:700; font-size:.95rem; flex-shrink:0; }
+            #qePop .qe-x { border:none; background:rgba(255,255,255,.1); color:#fff; width:36px; height:36px; border-radius:50%; font-size:1.1rem; cursor:pointer; }
+            #qePop iframe { flex:1; width:100%; border:none; background:#f4f5f7; }
+            #qePop .qe-load { position:absolute; top:60%; left:50%; transform:translate(-50%,-50%); color:#64748b; font-size:.9rem; }
+            #qeToast { position:fixed; left:50%; bottom:100px; transform:translateX(-50%); background:#15803d; color:#fff; padding:10px 18px; border-radius:22px; font-weight:700; z-index:3200; display:none; font-size:.9rem; box-shadow:0 6px 16px rgba(0,0,0,.25); }`;
+            document.head.appendChild(st);
+            const d = document.createElement('div'); d.id = 'qePop';
+            d.innerHTML = `<div class="qe-sheet"><div class="qe-head"><span id="qeTitle"></span><button type="button" class="qe-x" aria-label="Band" onclick="qeClose()">✕</button></div><div class="qe-load" id="qeLoad"><i class="fas fa-spinner fa-spin"></i> Khul raha hai...</div></div>`;
+            document.body.appendChild(d);
+            const t = document.createElement('div'); t.id = 'qeToast'; document.body.appendChild(t);
+        }
+        window.qeOpen = function (href, title) {
+            ensure(); curHref = href;
+            document.getElementById('qeTitle').textContent = title || '';
+            document.getElementById('qeLoad').style.display = 'block';
+            // Har baar naya iframe (src pehle se): history me extra "back" na bane
+            const old = document.getElementById('qeFrame'); if (old) old.remove();
+            const f = document.createElement('iframe'); f.id = 'qeFrame'; f.title = 'kaam';
+            f.src = href + (href.includes('?') ? '&' : '?') + 'embed=1';
+            f.addEventListener('load', () => { document.getElementById('qeLoad').style.display = 'none'; });
+            document.querySelector('#qePop .qe-sheet').appendChild(f);
+            document.getElementById('qePop').classList.add('show');
+            document.body.style.overflow = 'hidden';
+        };
+        window.qeClose = function (done) {
+            const p = document.getElementById('qePop'); if (!p || !p.classList.contains('show')) return;
+            clearInterval(busyT); busyT = null;
+            p.classList.remove('show'); document.body.style.overflow = '';
+            setTimeout(() => { const f = document.getElementById('qeFrame'); if (f) f.remove(); }, 50);
+            if (typeof updateDashboardAndLogs === 'function') updateDashboardAndLogs();
+            if (done) { const t = document.getElementById('qeToast'); t.textContent = '✓ Ho gaya'; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 1800); }
+        };
+        // Popup ke andar koi khula dabba (modal) hai?
+        function innerBusy() {
+            try {
+                const w = document.getElementById('qeFrame').contentWindow, doc = w.document;
+                return [...doc.querySelectorAll('body *')].some(el => {
+                    const cs = w.getComputedStyle(el);
+                    if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return false;
+                    if (el.matches('.sidebar-drawer, .sidebar-overlay, #bottomPmBar, .app-header, #bjLicBanner')) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.width >= w.innerWidth * 0.8 && r.height >= w.innerHeight * 0.5;
+                });
+            } catch (e) { return false; }
+        }
+        window.addEventListener('message', e => {
+            const d = e.data || {};
+            const p = document.getElementById('qePop');
+            if (!p || !p.classList.contains('show')) return;
+            if (d.bjWrite) {
+                lastWrite = Date.now();
+                if (busyT) return;
+                let calm = 0;
+                busyT = setInterval(() => {
+                    if (Date.now() - lastWrite < 1200) { calm = 0; return; }
+                    calm = innerBusy() ? 0 : calm + 1;
+                    if (calm >= 2) qeClose(true);
+                }, 400);
+            }
+            if (d.bjPrint) {
+                alert('Print ke liye ye page poora khul raha hai. Wahan Print dobara dabayein.');
+                location.href = d.bjPrint + '?back=quick';
+            }
+        });
+        // Quick ke dabbe: tap = popup (Sale: poora page, kaam ke baad wapas)
+        document.addEventListener('click', e => {
+            const a = e.target.closest && e.target.closest('.action-grid a.action-btn[href]');
+            if (!a) return;
+            const href = a.getAttribute('href') || '';
+            if (!/^[a-z]+\.html/.test(href)) return;
+            e.preventDefault();
+            if (/^sales\.html/.test(href)) { location.href = href + (href.includes('?') ? '&' : '?') + 'back=quick'; return; }
+            qeOpen(href, (a.textContent || '').trim());
+        }, true);
+    })();
 </script>
 </body>
 </html>

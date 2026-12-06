@@ -53,11 +53,13 @@ function _docRef(coll, id) {
                 if (rec && _isObj(rec.data)) val = Object.assign({}, rec.data, val);
             }
             await _idbReq('readwrite', st => st.put({ k, c: coll, id: String(id), data: val }));
+            if (window.__bjAfterWrite) window.__bjAfterWrite(coll);
         },
         async update(data) { return this.set(data, { merge: true }); },
         async delete() {
             if (window.BJLic && BJLic.isReadonly()) { BJLic.blockedWrite(); throw new Error('Plan khatam: nayi entry band'); }
             await _idbReq('readwrite', st => st.delete(k));
+            if (window.__bjAfterWrite) window.__bjAfterWrite(coll);
         }
     };
 }
@@ -144,7 +146,7 @@ function bjShop() { try { return JSON.parse(localStorage.getItem('bj_shop_profil
     const pageNow = (location.pathname.split('/').pop() || 'index.html');
     // Pehli baar app khule (dukaan ka naam nahi bhara) to seedha Settings > Dukaan ki Jaankari
     try {
-        if (P._default && !localStorage.getItem('bj_setup_seen') && !/^(settings|login|license)\.html$/.test(pageNow)) {
+        if (P._default && !localStorage.getItem('bj_setup_seen') && !/^(settings|login|license)\.html$/.test(pageNow) && window.self === window.top) {
             localStorage.setItem('bj_setup_seen', '1');
             location.replace('settings.html?setup=1');
             return;
@@ -543,3 +545,41 @@ if (location.hash === '#bjnew') {
         for (const f of ['openNewJobModal', 'openNew']) { if (typeof window[f] === 'function') { try { window[f](); } catch (e) {} break; } }
     }, 700));
 }
+
+// ─── Quick ke popup (embed) / Quick se aaye (back=quick) ───────────────────
+(function () {
+    const qs = new URLSearchParams(location.search);
+    const EMBED = window.self !== window.top && qs.get('embed') === '1';
+    const BACK_QUICK = !EMBED && qs.get('back') === 'quick';
+    if (!EMBED && !BACK_QUICK) return;
+    let lastAct = 0;
+    ['pointerdown', 'keydown', 'input', 'change'].forEach(e => addEventListener(e, () => { lastAct = Date.now(); }, true));
+    const userWrite = () => Date.now() - lastAct < 30000;
+
+    if (EMBED) {
+        document.documentElement.classList.add('bj-embed');
+        window.__bjAfterWrite = c => { if (userWrite()) { try { parent.postMessage({ bjWrite: c }, '*'); } catch (e) {} } };
+        // APK me popup ke andar print galat page chhaapta: page poora kholo
+        const askPrint = () => { try { parent.postMessage({ bjPrint: (location.pathname.split('/').pop() || '') }, '*'); } catch (e) {} };
+        addEventListener('DOMContentLoaded', () => {
+            if (!window.AndroidInterface) return;
+            window.print = askPrint;
+            try {
+                const real = window.AndroidInterface;
+                window.AndroidInterface = new Proxy(real, { get(t, p) { if (p === 'printPage') return askPrint; const v = t[p]; return typeof v === 'function' ? v.bind(t) : v; } });
+            } catch (e) {}
+        });
+    }
+    if (BACK_QUICK) {
+        // Kaam (save) ho gaya -> print khatam hote hi Quick par wapas
+        let wrote = false, t = null;
+        const goBack = () => { if (wrote) location.href = 'quick.html'; };
+        window.__bjAfterWrite = () => { if (!userWrite()) return; wrote = true; clearTimeout(t); t = setTimeout(goBack, 9000); };
+        addEventListener('afterprint', () => { if (wrote) setTimeout(goBack, 600); });
+        addEventListener('DOMContentLoaded', () => {
+            const bar = document.createElement('a');
+            bar.href = 'quick.html'; bar.className = 'bj-back-quick'; bar.innerHTML = '← Quick par wapas';
+            document.body.appendChild(bar);
+        });
+    }
+})();
