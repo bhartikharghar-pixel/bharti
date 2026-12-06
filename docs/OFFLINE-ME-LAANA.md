@@ -1,0 +1,106 @@
+# LIVE app ke badlav → OFFLINE app me laane hain
+
+Ye list **LIVE (Firestore) app** ki chat ne banayi hai (4–6 Dec 2026), taaki **offline app** (`offline/` folder) wali chat wahi features offline me bhi bana sake.
+
+**Offline chat ke liye niyam:**
+- LIVE ka code dekhne ke liye: `git show <commit>`, ya root ke page (jaise `orders.html`) ko `offline/orders.html` se milao.
+- LIVE me data Firestore helpers (`getAllItems`, `addItem`, `updateItem`, `getItem`, `getSetting`) se aata hai. Offline me jo helper hain unse badlo. Hisab ka tareeka (logic) wahi rakho.
+- **Ulta mat karo:** neeche "❌ Hata diya" wale badlav offline me **nahi** laane.
+- Har badlav ke saath commit no. hai. Woh LIVE repo ka hai, offline me copy-paste se pehle samajh lo.
+
+---
+
+## 1. Orders (`orders.html`) — sabse bade badlav
+| Commit | Kya hai |
+|---|---|
+| 3b3d7f2 | Karigar ko diye **stone** record (pcs, wazan, desc), receive pe apne aap bhare, "stone kam karo" tick |
+| 3183e1b | Karigar ko dete waqt **narration/note**, receive, parchi aur WhatsApp me dikhe |
+| 0a913ec | Making ka khaana mobile pe chauda |
+| ea55ebe | Order lete waqt stone **customer ka ya dukan ka**, dukan ke stone ka daam |
+| ddd1513 | Order lete waqt **Net Wt** khaana, Gross apne aap (Net + Stone) |
+| 3d0443c | Design photo ke liye alag **Camera** aur **Gallery** button |
+| b262635 | Purana sona lena aasaan: sirf wazan, less, purity %, pure bhav (apne aap, badal sakte), amount apne aap |
+| 7b84fa3 | **Final amount** khud likh sako (making apne aap adjust), purane sone me final amount (purity apne aap) |
+| de7218a | Order detail me rangeen item aur purane sone ke card, item **size** khaana |
+| 58eb2ec | Customer ki order **receipt print** dukan ke bill jaisi |
+| 751b9b8 | Karigar ko dhatu dete waqt **custom purity %** |
+| e1e0260 | Karigar ko sona **stock se** (melt bar / fine) do, stock se ghate |
+| 8f1a755 | **Purana sona bina melt** karigar ko do, purity baad me bharo (andaaz purity sirf reference) |
+| c7db93d | Order kholne pe **"Karigar ke paas"** dabba (karigar, tareekh, dhatu, source, stone, note) |
+| 3d45d88 | Karigar khaate me **"sona diya"** aur **"maal aaya"** alag lines; order cancel pe karigar ka sona rakho/wapas lo; purity-baaki line |
+| baab2b3 | Karigar ko sona **baad me / aur** do (Change Karigar se), kai issue track |
+| cae423c | Customer WhatsApp saaf (ready / chalu / deliver), wa.me number theek |
+| b61912f | `orders.html?open=<id>` se wahi order seedha khule |
+| f5cd7c1 | **Bhav lock**: order ke din ka bhav fix ya delivery ke din ka; bill pe aaj ka bhav |
+| f7ac726 | Order **delete** pe chetawani: karigar ke paas sona wapas nahi aayega, karigar khaate me rehta hai |
+| b9e9f2d | Upar ke 4 bade dabbe (Active, Pending, Advance, Overdue) **hata diye** |
+| b180794 + 1f5470f | **Receive (karigar se maal aaya):** har item me Gross / Stone / Net (Gross ya Stone badlo to Net bane, **Net badlo to Gross bane**, Stone wahi). "Actual Making" ki jagah **Karigar Ghat (Net pe, % ya +g) har item**. Neeche ka "Wastage (Total)" hata, kul ghat = items ka jod → karigar khaate me. Customer making order wali (yahan nahi badalti, bill pe badalti hai) |
+
+## 2. Quick (`quick.html`)
+| Commit | Kya hai |
+|---|---|
+| a18f6cb | Alag khaana **"Karigar ko Sona (Order)"**: karigar, order, customer; stock print page pe karigar table |
+| e6173a0 | Order ka purana sona alag (advance vs purana sona), detail line me wazan/less/purity/order no; bill ke din judne wala purana sona |
+| 7e09cc3 | Quick sale me **HUID** rakhe aur print kare |
+| d7ff90b → a8b3eeb | **Jangad**: aaya Jama (left), gaya Nama (right), neeche "Jangad baaki" list (screen + print) |
+| faf0ee7 | Khaane chhote, **khaali khaane chhupe** (button se dikhte), har khaane me entry ginti |
+| 182a970 | **Print poora Hindi** (`hindi.js`): khaane, shabd, gehne, samay; customer/vyapari ka **Hindi naam**; jinka Hindi naam nahi wo English me |
+| c6f0e1c | **Ghar Kharcha** khaana (Reports/Dashboard me dukan kharcha nahi ginta); bol ke kharcha (neeche 🎤 dekho) |
+| 66379d3 | Mobile: Grand Tally phone pe upar-neeche |
+
+## 3. Reports (`reports.html`) — poora naya (3e91db0, 83709d8)
+- Tabs: **Saar** (tareekh ke button: Aaj, Kal, 7 din, Ye mahina, Pichhla mahina, Ye saal), **Mahine ka Saar**, **Bikri Register**, **Paisa Kahan Hai**, **CA / GST**, **Aur Hisab** (links).
+- Sahi hisab:
+  - Bikri = bill ki maal ki keemat. Normal bill: `grandTotal + oldGoldDeduction`. Order bill: `grandTotal`.
+  - Order lene ke din ki raqam bikri me **nahi** judti.
+  - Purana sona **ek hi baar** ginna.
+  - "S box" / ₹1500/g se sasta maal = **chaandi**.
+  - Tareekh India time (IST) se.
+- CA CSV me invoice no, PAN, HSN 7113, CGST/SGST. Jobwork entries **nahi** jaati.
+
+## 4. Sales (`sales.html`)
+| Commit | Kya hai |
+|---|---|
+| 97ccee3 + 856cc34 | Custom item: **Sona/Chaandi aur purity tick button** (Custom % bhi); item naam me haal ke 5 naam + type karte hi suggestion. **Sirf naam**, karat nahi; chuni hui metal ke hi; chunne pe purity nahi badalti |
+
+## 5. Customers (`customers.html`)
+| Commit | Kya hai |
+|---|---|
+| 182a970 | Form me **Hindi naam** khaana (andaaz apne aap) + "अ Hindi naam bharo" list |
+| 95e6ce2 | **Kaam yaad rakho** → pipeline me (reason "Kaam (Yaad)", kab tak, "✓ Ho gaya"); Dashboard pe late/aaj/kal |
+| 04b912b | 360 → Dues → **Receive Due** wahin chhota dabba (raqam, mode, date). Bill edit pe **nahi** jata. Cashbook me "Purani Udhari Jama" |
+| 4a665d3 | **View Bill** chhote dabbe me (`bill-view.js`, edit nahi); Manage → wahi order/girvi/scheme/deposit seedha khule |
+
+## 6. Khata / Deposits (`deposits.html`) — 9aed3c1
+- "Correction" se Jama ho aur bill baaki hon → **bill me adjust** (purana bill pehle, cashbook me nahi). Bill ke `payments` me `{mode:'Correction'}`, deposit pe `appliedToBills`.
+- Header me asli Net lena.
+- Customers/Dashboard me adjust hua correction dobara nahi ginte.
+- `deposits.html?cust=<id>` se khaata seedha khule.
+
+## 7. Baaki pages
+| Commit | Page | Kya hai |
+|---|---|---|
+| 5108786 | merchants | Purity-baaki sona khaate me + "PURITY BAAKI" line |
+| 7742d75 | settings | Backup me employees, salary, leaves, daybook_closures, jangads; doc id se restore |
+| 139babf | settings + quick | **Security PIN** (hash me), Settings se badlo |
+| cfbff06 | index | Roz pehli baar **aaj ka bhav** puchhe |
+| b1d6a77 | schemes | Redeem theek |
+| 7e09cc3 | db.js | **Chetawani (sirf warning):** ek din me ₹2 lakh cash, ₹2 lakh+ pe PAN, HUID bina gehna |
+| a838e94, acc0a44, 1e951f9, 89ead89 | jangad.html (naya) | **Jangad page:** diya/liya, wapas/rakh liya, parchi, WhatsApp, chaandi bhi, bina stock maal |
+| 4a665d3 | oldgold, loans, schemes | `?open=<id>` se seedha khule; purane sone ka bill chhote dabbe me |
+| 43a47f6 | sab | Sidebar ke **har icon ka alag rang** (`menu-colors.css`) |
+| 66379d3 | sab | **Mobile:** card screen se bahar na jaye: `minmax(min(340px,100%),1fr)`; Quick tally, Daybook, Settings, Girvi badge |
+
+## 8. 🎤 Bol ke kaam (offline me dhyan se)
+- Files: `voice-hub.js` (ek 🎤 button kone me), `voice-kharcha.js`, `voice-customer.js`, `hindi.js`.
+- Kaam: **bol ke kharcha**, **dhoondo** (girvi/udhar/order), **naya customer**, **kaam yaad rakho**.
+- ⚠️ Phone ka bolne wala system (Chrome) **internet maangta hai**. Internet na ho to sirf "likh ke" wala raasta chalega, wo bhi rakhna.
+
+## 9. Android app (`android-app/`, `android-bridge.js`)
+- LIVE website ko WebView me kholta hai. Offline app ka APK alag sochna padega (offline files app ke andar `assets` me).
+
+## ❌ Hata diya — offline me MAT laana
+- 0a227de: Order detail ki compact ek-line rows (revert)
+- 5289b35: Karigar Report page (hata diya, e6c90a1)
+- 218cc97: Customers "Open Khata" (revert, 073b40b)
+- Customers ka alag 🎤 button aur Quick ka bada baingani "Bol ke kharcha" button (ab sirf ek 🎤, cc3a485)
