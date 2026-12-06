@@ -535,3 +535,11 @@ setTimeout(() => {
         if (v && v.name && JSON.stringify(v) !== localStorage.getItem('bj_shop_profile')) localStorage.setItem('bj_shop_profile', JSON.stringify(v));
     }).catch(() => {});
 }, 800);
+
+// ＋ grid se aaye (page.html#bjnew): page ka "naya" form seedha kholo
+if (location.hash === '#bjnew') {
+    window.addEventListener('load', () => setTimeout(() => {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+        for (const f of ['openNewJobModal', 'openNew']) { if (typeof window[f] === 'function') { try { window[f](); } catch (e) {} break; } }
+    }, 700));
+}

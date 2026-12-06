@@ -226,6 +226,15 @@
         if (SR) setTimeout(() => toggleVoiceKharcha(true), 250);
     }
     window.openVoiceKharcha = openVoiceKharcha;
+    // 🎤 hub se: bola hua text seedha kharcha me (mic dobara nahi)
+    window.openVoiceKharchaText = function (text) {
+        rows = []; heard = '';
+        renderRows();
+        document.getElementById('vkModal').style.display = 'flex';
+        const hb = document.getElementById('vkHeard'); hb.style.display = ''; hb.innerText = '"' + text + '"';
+        setStatus('');
+        addFromText(text);
+    };
     window.closeVoiceKharcha = () => { stopRec(); document.getElementById('vkModal').style.display = 'none'; };
 
     function stopRec() { try { if (rec) rec.stop(); } catch (e) {} listening = false; const m = document.getElementById('vkMic'); if (m) m.classList.remove('on'); }
