@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <title>License Admin - Offline App</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Poppins', sans-serif; background: #f3f4f7; color: #1e293b; padding-bottom: 40px; }
+        header { background: #111; color: #C5A059; padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top)); display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 10; }
+        header b { font-size: 1.05rem; }
+        header button { background: none; border: 1px solid #C5A059; color: #C5A059; border-radius: 8px; padding: 5px 10px; font: inherit; font-size: .8rem; }
+        .wrap { max-width: 760px; margin: 0 auto; padding: 12px; }
+        .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+        h3 { margin: 0 0 10px; font-size: 1rem; }
+        label { display: block; font-size: .75rem; font-weight: 600; color: #475569; margin: 8px 0 4px; }
+        input, select, textarea { width: 100%; padding: 11px; border: 1.5px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: .95rem; }
+        .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 0 10px; }
+        .btn { border: none; border-radius: 9px; padding: 11px 14px; font: inherit; font-weight: 700; cursor: pointer; font-size: .88rem; }
+        .b-dark { background: #111; color: #C5A059; } .b-green { background: #15803d; color: #fff; } .b-red { background: #fff; color: #b91c1c; border: 1px solid #b91c1c; }
+        .b-light { background: #f1f5f9; color: #0f172a; } .b-wa { background: #25D366; color: #fff; }
+        .full { width: 100%; margin-top: 12px; }
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+        .stat { background: #fff; border-radius: 10px; padding: 10px; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+        .stat b { display: block; font-size: 1.3rem; } .stat span { font-size: .7rem; color: #64748b; }
+        .cust { border-left: 5px solid #15803d; }
+        .cust.warn { border-left-color: #f59e0b; } .cust.dead { border-left-color: #b91c1c; } .cust.off { border-left-color: #64748b; opacity: .8; }
+        .row { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+        .muted { color: #64748b; font-size: .78rem; }
+        .pill { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: .72rem; font-weight: 700; }
+        .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+        .acts .btn { padding: 8px 10px; font-size: .78rem; }
+        #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; padding: 10px 16px; border-radius: 10px; display: none; z-index: 99; font-size: .85rem; max-width: 92vw; }
+        .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+        .modal .card { width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; margin: 0; max-height: 90vh; overflow: auto; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+        .newbox { background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; padding: 10px; margin-top: 10px; font-size: .88rem; display: none; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+<header><b><i class="fas fa-key"></i> License Admin</b><button id="outBtn" style="display:none;" onclick="auth.signOut()">Logout</button></header>
+<div class="wrap">
+    <div id="cfgMsg" class="card" style="display:none; color:#b91c1c;"></div>
+
+    <div id="loginCard" class="card" style="display:none;">
+        <h3>Admin Login</h3>
+        <label>Email</label><input id="aEmail" type="email" autocomplete="username">
+        <label>Password</label><input id="aPass" type="password" autocomplete="current-password">
+        <button class="btn b-dark full" onclick="adminLogin()">Login</button>
+    </div>
+
+    <div id="app" style="display:none;">
+        <div class="stats">
+            <div class="stat"><b id="sTotal">0</b><span>Kul</span></div>
+            <div class="stat"><b id="sOk" style="color:#15803d;">0</b><span>Chalu</span></div>
+            <div class="stat"><b id="sWarn" style="color:#b45309;">0</b><span>15 din me</span></div>
+            <div class="stat"><b id="sDead" style="color:#b91c1c;">0</b><span>Khatam/Band</span></div>
+        </div>
+
+        <div class="card" style="margin-top:12px;">
+            <h3><i class="fas fa-user-plus" style="color:#15803d;"></i> Naya Customer</h3>
+            <div class="grid2">
+                <div><label>Dukaan / Naam *</label><input id="nName" oninput="suggestId()"></div>
+                <div><label>Mobile (WhatsApp) *</label><input id="nPhone" inputmode="numeric" placeholder="9876543210"></div>
+                <div><label>User ID * (chhote akshar/ank)</label><input id="nUser" autocapitalize="none"></div>
+                <div><label>Password *</label><input id="nPass"></div>
+                <div><label>Kitne din (Trial)</label><input id="nDays" type="number" value="120"></div>
+                <div><label>Plan</label><input id="nPlan" value="Trial"></div>
+            </div>
+            <button class="btn b-green full" onclick="createCustomer()"><i class="fas fa-check"></i> Customer Banao</button>
+            <div id="newBox" class="newbox"></div>
+            <button id="newWa" class="btn b-wa full" style="display:none;"><i class="fab fa-whatsapp"></i> ID-Password WhatsApp karo</button>
+        </div>
+
+        <div class="card">
+            <div class="row"><h3 style="margin:0;"><i class="fas fa-users"></i> Customers</h3><button class="btn b-light" onclick="loadAll()"><i class="fas fa-sync"></i></button></div>
+            <input id="q" placeholder="Naam / ID / mobile dhundo" oninput="render()" style="margin-top:10px;">
+            <select id="fil" onchange="render()" style="margin-top:8px;"><option value="">Sab</option><option value="ok">Chalu</option><option value="warn">15 din me khatam</option><option value="dead">Khatam / Band</option></select>
+        </div>
+        <div id="list"></div>
+
+        <div class="card">
+            <h3><i class="fas fa-mobile-alt"></i> App Update (sab customers ko patti dikhegi)</h3>
+            <div class="grid2">
+                <div><label>Naya version number (APK build no.)</label><input id="uVer" type="number"></div>
+                <div><label>APK link</label><input id="uUrl"></div>
+            </div>
+            <label>Note</label><input id="uNote" placeholder="kya naya hai">
+            <button class="btn b-dark full" onclick="saveMeta()">Save</button>
+        </div>
+    </div>
+</div>
+
+<div id="extModal" class="modal" onclick="if(event.target===this)closeM()"><div class="card">
+    <h3 id="extTitle">Plan badhao</h3>
+    <div class="acts" style="margin-top:0;">
+        <button class="btn b-light" onclick="setDays(30)">+1 Mahina</button><button class="btn b-light" onclick="setDays(90)">+3 Mahine</button>
+        <button class="btn b-light" onclick="setDays(180)">+6 Mahine</button><button class="btn b-light" onclick="setDays(365)">+1 Saal</button>
+    </div>
+    <div class="grid2">
+        <div><label>Kitne din jodne</label><input id="eDays" type="number" value="365" oninput="extPreview()"></div>
+        <div><label>Ya seedha tareekh</label><input id="eDate" type="date" oninput="extPreview(true)"></div>
+        <div><label>Paisa mila (₹)</label><input id="eAmt" type="number" placeholder="0"></div>
+        <div><label>Plan naam</label><input id="ePlan" placeholder="Saal / Mahina"></div>
+    </div>
+    <label>Note</label><input id="eNote" placeholder="UPI ref / cash">
+    <p id="ePrev" class="muted"></p>
+    <button class="btn b-green full" onclick="saveExt()">Save</button>
+    <button class="btn b-light full" onclick="closeM()">Wapas</button>
+</div></div>
+
+<div id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<script src="../offline/license-config.js"></script>
+<script>
+    const C = window.BJ_LICENSE_CONFIG || {};
+    const DAY = 864e5;
+    const APK_URL = 'https://github.com/bhartikharghar-pixel/bharti/releases/download/offline-apk-latest/BhartiJewellersOffline.apk';
+    let auth, fs, creator, ALL = [], extId = null;
+
+    function toast(t) { const e = document.getElementById('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 3200); }
+    function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+    function fmtD(ms) { return ms ? new Date(ms).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'; }
+    function email(u) { return String(u).trim().toLowerCase() + '@' + (C.idDomain || 'bj-offline.app'); }
+    function randKey() { const a = new Uint8Array(32); crypto.getRandomValues(a); return btoa(String.fromCharCode.apply(null, a)); }
+    function randPass() { const s = 'abcdefghjkmnpqrstuvwxyz23456789'; let p = ''; const a = new Uint8Array(7); crypto.getRandomValues(a); a.forEach(x => p += s[x % s.length]); return p; }
+    function wa(phone, text) { let p = String(phone || '').replace(/\D/g, ''); if (p.length === 10) p = '91' + p; window.open('https://wa.me/' + p + '?text=' + encodeURIComponent(text), '_blank'); }
+
+    if (!C.apiKey || !C.projectId) {
+        const m = document.getElementById('cfgMsg'); m.style.display = 'block';
+        m.innerHTML = '⚠️ Firebase ki jaankari abhi <b>offline/license-config.js</b> me nahi bhari. Pehle wo bharni hai.';
+    } else {
+        const cfg = { apiKey: C.apiKey, projectId: C.projectId, authDomain: C.projectId + '.firebaseapp.com' };
+        firebase.initializeApp(cfg);
+        creator = firebase.initializeApp(cfg, 'creator'); // naye customer ki ID isse banti hai (admin login nahi badalta)
+        auth = firebase.auth(); fs = firebase.firestore();
+        auth.onAuthStateChanged(u => {
+            document.getElementById('loginCard').style.display = u ? 'none' : 'block';
+            document.getElementById('app').style.display = u ? 'block' : 'none';
+            document.getElementById('outBtn').style.display = u ? 'inline-block' : 'none';
+            if (u) { loadAll(); loadMeta(); }
+        });
+        document.getElementById('nPass').value = randPass();
+    }
+
+    async function adminLogin() {
+        try { await auth.signInWithEmailAndPassword(document.getElementById('aEmail').value.trim(), document.getElementById('aPass').value); }
+        catch (e) { toast('Login nahi hua: ' + e.message); }
+    }
+    function suggestId() {
+        const u = document.getElementById('nUser');
+        if (u.dataset.touched) return;
+        u.value = String(document.getElementById('nName').value).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) + (Math.floor(Math.random() * 90) + 10);
+    }
+    document.getElementById('nUser').addEventListener('input', e => e.target.dataset.touched = '1');
+
+    function msgFor(c, pass) {
+        return `Namaste ${c.name} ji 🙏\n\n${C.sellerName || 'Jewellers Software'} (offline app) aapke liye chalu hai.\n\n📲 App: ${APK_URL}\n👤 User ID: ${c.user}\n🔑 Password: ${pass}\n📅 Plan: ${c.plan} — ${fmtD(c.expiry)} tak\n\nZaroori:\n• Har ${C.checkDays || 7} din me ek baar net ke saath login karna hoga.\n• Ek ID ek hi phone par chalegi.\n• Har hafte Settings se Backup lekar WhatsApp/Drive pe rakhein.`;
+    }
+
+    async function createCustomer() {
+        const name = nName.value.trim(), phone = nPhone.value.replace(/\D/g, ''), user = nUser.value.trim().toLowerCase(), pass = nPass.value.trim();
+        const days = parseInt(nDays.value) || 120, plan = nPlan.value.trim() || 'Trial';
+        if (!name || !phone || !user || !pass) return toast('Sab * wale khaane bharein');
+        if (!/^[a-z0-9_]{3,24}$/.test(user)) return toast('User ID me sirf chhote akshar, ank, _ (3-24)');
+        if (pass.length < 6) return toast('Password kam se kam 6 akshar');
+        try {
+            const cred = await creator.auth().createUserWithEmailAndPassword(email(user), pass);
+            const uid = cred.user.uid;
+            await creator.auth().signOut();
+            const c = { lid: uid, user, email: email(user), name, phone, plan, expiry: Date.now() + days * DAY, active: true,
+                backupKey: randKey(), deviceId: '', createdAt: Date.now(), lastSeen: 0, appVersion: '',
+                payments: [{ date: Date.now(), amount: 0, days, note: plan }] };
+            await fs.collection('licenses').doc(uid).set(c);
+            const box = document.getElementById('newBox'); box.style.display = 'block';
+            box.textContent = `✅ Ban gaya\nUser ID: ${user}\nPassword: ${pass}\n(Password ab dobara nahi dikhega, abhi bhej dein)`;
+            const b = document.getElementById('newWa'); b.style.display = 'block'; b.onclick = () => wa(phone, msgFor(c, pass));
+            ['nName', 'nPhone', 'nUser'].forEach(i => { const el = document.getElementById(i); el.value = ''; delete el.dataset.touched; });
+            nPass.value = randPass();
+            loadAll();
+        } catch (e) {
+            toast(/email-already-in-use/.test(e.code) ? 'Ye User ID pehle se hai, dusri chunein' : 'Nahi bana: ' + e.message);
+        }
+    }
+
+    async function loadAll() {
+        try {
+            const snap = await fs.collection('licenses').get();
+            ALL = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.expiry || 0) - (b.expiry || 0));
+            render();
+        } catch (e) { toast('List nahi aayi: ' + e.message + ' (Firestore rules me admin email sahi hai?)'); }
+    }
+    function status(c) {
+        const d = Math.ceil(((c.expiry || 0) - Date.now()) / DAY);
+        if (c.active === false) return { k: 'dead', cls: 'off', t: 'BAND', col: '#64748b', d };
+        if (d <= 0) return { k: 'dead', cls: 'dead', t: 'KHATAM', col: '#b91c1c', d };
+        if (d <= 15) return { k: 'warn', cls: 'warn', t: d + ' din', col: '#b45309', d };
+        return { k: 'ok', cls: '', t: d + ' din', col: '#15803d', d };
+    }
+    function render() {
+        const q = document.getElementById('q').value.trim().toLowerCase(), f = document.getElementById('fil').value;
+        let ok = 0, warn = 0, dead = 0;
+        ALL.forEach(c => { const s = status(c); if (s.k === 'ok') ok++; else if (s.k === 'warn') warn++; else dead++; });
+        sTotal.textContent = ALL.length; sOk.textContent = ok; sWarn.textContent = warn; sDead.textContent = dead;
+        const rows = ALL.filter(c => (!q || [c.name, c.user, c.phone].join(' ').toLowerCase().includes(q)) && (!f || status(c).k === f));
+        document.getElementById('list').innerHTML = rows.map(c => {
+            const s = status(c);
+            const paid = (c.payments || []).reduce((a, p) => a + (Number(p.amount) || 0), 0);
+            return `<div class="card cust ${s.cls}">
+                <div class="row"><div><b>${esc(c.name)}</b><div class="muted">ID: <b>${esc(c.user)}</b> · 📞 ${esc(c.phone)}</div></div>
+                <span class="pill" style="background:${s.col}1a; color:${s.col};">${s.t}</span></div>
+                <div class="muted" style="margin-top:6px;">Plan: ${esc(c.plan)} · Kab tak: <b>${fmtD(c.expiry)}</b> · Kul mila: ₹${paid.toLocaleString('en-IN')}</div>
+                <div class="muted">Aakhri baar dikha: ${c.lastSeen ? new Date(c.lastSeen).toLocaleString('en-IN') : 'kabhi nahi'} · App: ${esc(c.appVersion || '-')} · Phone: ${esc(c.deviceId || '-')}</div>
+                ${c.replacedBy ? `<div class="muted" style="color:#b45309;">Is ID ki jagah ab: ${esc(c.replacedBy)}</div>` : ''}
+                <div class="acts">
+                    <button class="btn b-green" onclick="openExt('${c.id}')"><i class="fas fa-calendar-plus"></i> Plan badhao</button>
+                    <button class="btn b-wa" onclick="remind('${c.id}')"><i class="fab fa-whatsapp"></i> Yaad dilao</button>
+                    <button class="btn ${c.active === false ? 'b-light' : 'b-red'}" onclick="toggleActive('${c.id}')">${c.active === false ? 'Chalu karo' : 'Band karo'}</button>
+                    <button class="btn b-light" onclick="newIdFor('${c.id}')"><i class="fas fa-key"></i> Password bhool gaya</button>
+                </div></div>`;
+        }).join('') || '<div class="card muted">Koi customer nahi</div>';
+    }
+    function find(id) { return ALL.find(c => c.id === id); }
+
+    function openExt(id) {
+        extId = id; const c = find(id);
+        extTitle.textContent = 'Plan badhao: ' + c.name;
+        eDays.value = 365; eDate.value = ''; eAmt.value = ''; ePlan.value = c.plan === 'Trial' ? 'Saal' : (c.plan || ''); eNote.value = '';
+        extPreview(); extModal.style.display = 'flex';
+    }
+    function closeM() { extModal.style.display = 'none'; }
+    function setDays(n) { eDays.value = n; eDate.value = ''; extPreview(); }
+    function newExpiry() {
+        const c = find(extId);
+        if (eDate.value) return new Date(eDate.value + 'T23:59:00').getTime();
+        return Math.max(c.expiry || 0, Date.now()) + (parseInt(eDays.value) || 0) * DAY; // bacha hua samay bhi jude
+    }
+    function extPreview(byDate) { if (!byDate) eDate.value = eDate.value; ePrev.textContent = 'Naya: ' + fmtD(newExpiry()) + ' tak'; }
+    async function saveExt() {
+        const c = find(extId), exp = newExpiry();
+        const pay = { date: Date.now(), amount: Number(eAmt.value) || 0, days: Math.round((exp - Math.max(c.expiry || 0, Date.now())) / DAY), note: eNote.value.trim(), till: exp };
+        try {
+            await fs.collection('licenses').doc(extId).update({ expiry: exp, plan: ePlan.value.trim() || c.plan, active: true, payments: firebase.firestore.FieldValue.arrayUnion(pay) });
+            closeM(); toast('✅ ' + fmtD(exp) + ' tak badh gaya. Customer ke app me agli jaanch pe apne aap.'); loadAll();
+        } catch (e) { toast('Nahi hua: ' + e.message); }
+    }
+    async function toggleActive(id) {
+        const c = find(id), to = c.active === false;
+        if (!confirm(`${c.name} ko ${to ? 'CHALU' : 'BAND'} karein?`)) return;
+        await fs.collection('licenses').doc(id).update({ active: to }); toast('Ho gaya'); loadAll();
+    }
+    function remind(id) {
+        const c = find(id), s = status(c);
+        const t = s.d <= 0 ? `Namaste ${c.name} ji, aapke software (ID: ${c.user}) ka plan ${fmtD(c.expiry)} ko khatam ho gaya hai. Abhi aap sirf purana data dekh sakte hain. Plan badhwane ke liye payment karke yahan bata dein 🙏`
+            : `Namaste ${c.name} ji, aapke software (ID: ${c.user}) ka plan ${fmtD(c.expiry)} ko khatam hoga (${s.d} din baaki). Samay pe badhwa lein taaki kaam na ruke 🙏`;
+        wa(c.phone, t);
+    }
+    // Password bhool gaya: nayi ID (naya password) banti hai, purana data/backup isi se chalega
+    async function newIdFor(id) {
+        const c = find(id);
+        const nu = prompt(`${c.name} ki nayi User ID (purani "${c.user}" band ho jayegi, data aur backup nayi ID me chalega):`, c.user.replace(/\d+$/, '') + (Math.floor(Math.random() * 900) + 100));
+        if (!nu) return;
+        const user = nu.trim().toLowerCase();
+        if (!/^[a-z0-9_]{3,24}$/.test(user)) return toast('User ID me sirf chhote akshar, ank, _');
+        const pass = randPass();
+        try {
+            const cred = await creator.auth().createUserWithEmailAndPassword(email(user), pass);
+            const uid = cred.user.uid; await creator.auth().signOut();
+            const nc = Object.assign({}, c, { user, email: email(user), deviceId: '', createdAt: Date.now(), lastSeen: 0, active: true });
+            delete nc.id; delete nc.replacedBy;
+            await fs.collection('licenses').doc(uid).set(nc);
+            await fs.collection('licenses').doc(id).update({ active: false, replacedBy: user });
+            loadAll();
+            if (confirm(`✅ Nayi ID: ${user}\nPassword: ${pass}\n\nWhatsApp karein?`)) wa(c.phone, msgFor(nc, pass));
+        } catch (e) { toast(/email-already-in-use/.test(e.code) ? 'Ye ID pehle se hai' : 'Nahi hua: ' + e.message); }
+    }
+    async function loadMeta() {
+        try { const d = await fs.collection('meta').doc('app').get(); const m = d.exists ? d.data() : {}; uVer.value = m.latestVersion || ''; uUrl.value = m.apkUrl || APK_URL; uNote.value = m.note || ''; }
+        catch (e) { uUrl.value = APK_URL; }
+    }
+    async function saveMeta() {
+        try { await fs.collection('meta').doc('app').set({ latestVersion: parseInt(uVer.value) || 0, apkUrl: uUrl.value.trim(), note: uNote.value.trim() }); toast('Save ho gaya'); }
+        catch (e) { toast('Nahi hua: ' + e.message); }
+    }
+</script>
+</body>
+</html>

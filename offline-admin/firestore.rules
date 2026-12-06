@@ -1,0 +1,31 @@
+rules_version = '2';
+// Offline app ke license ke niyam. Firebase Console > Firestore Database > Rules me poora paste karein.
+// NICHE "ADMIN_EMAIL_YAHAN" ki jagah apna admin email likhein (chhote aksharon me).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email == 'ADMIN_EMAIL_YAHAN';
+    }
+
+    // Har customer ka license. Customer sirf apna padh sakta hai,
+    // aur sirf deviceId / lastSeen / appVersion badal sakta hai (tareekh ya plan nahi).
+    match /licenses/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (request.auth != null && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId', 'lastSeen', 'appVersion']));
+    }
+
+    // App update ki jaankari
+    match /meta/app {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // Baaki kuch bhi nahi
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

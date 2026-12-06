@@ -1,0 +1,79 @@
+name: Offline APK banao
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'offline/**'
+      - 'offline-apk/**'
+      - '.github/workflows/offline-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: offline-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK licence
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Offline app ki files APK ke andar daalo
+        run: |
+          mkdir -p offline-apk/app/src/main/assets/www
+          rsync -a --delete --exclude 'quick2.html' offline/ offline-apk/app/src/main/assets/www/
+          ls offline-apk/app/src/main/assets/www | head -50
+
+      - name: Pakki chaabi (GitHub Secret ho to)
+        env:
+          KS_B64: ${{ secrets.OFFLINE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "OFFLINE_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "KEYTYPE=ASLI" >> "$GITHUB_ENV"
+          else
+            echo "KEYTYPE=TEST" >> "$GITHUB_ENV"
+          fi
+
+      - name: APK build
+        working-directory: offline-apk
+        env:
+          OFFLINE_KEYSTORE_PASS: ${{ secrets.OFFLINE_KEYSTORE_PASS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease -PvCode=${{ github.run_number }}
+
+      - name: APK ka naam
+        run: cp offline-apk/app/build/outputs/apk/release/app-release.apk BhartiJewellersOffline.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BhartiJewellersOffline-apk
+          path: BhartiJewellersOffline.apk
+
+      - name: Download link (Release) update karo
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: offline-apk-latest
+          name: Bharti Jewellers OFFLINE App (latest)
+          body: |
+            Offline app ka APK: **BhartiJewellersOffline.apk**
+            Version (build no.): ${{ github.run_number }}  ·  Chaabi: ${{ env.KEYTYPE }}
+            Pehli baar phone "Unknown apps" ki permission maangega, Allow karo.
+            Build: ${{ github.sha }}
+          files: BhartiJewellersOffline.apk
+          prerelease: false
+          make_latest: false
