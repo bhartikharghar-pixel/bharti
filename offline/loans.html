@@ -2547,7 +2547,18 @@
         function whenLoaded(fn, tries = 0) {
             if ((typeof allLoans !== 'undefined' && allLoans.length) || tries > 40) fn(); else setTimeout(() => whenLoaded(fn, tries + 1), 150);
         }
-        if (act === 'new') { document.addEventListener('DOMContentLoaded', () => whenLoaded(() => openCreateModal())); return; }
+        if (act === 'new') {
+            // Sirf New Gold Loan ka form (baaki page chhupa)
+            const st0 = document.createElement('style');
+            st0.textContent = `body.lp-only > *:not(#createModal):not(#newCustModal):not(script):not(style):not(link) { display: none !important; }
+                body.lp-only #createModal { display: flex !important; }`;
+            document.head.appendChild(st0);
+            document.addEventListener('DOMContentLoaded', () => {
+                document.body.classList.add('lp-only');
+                whenLoaded(() => openCreateModal());
+            });
+            return;
+        }
         if (act !== 'byaaj' && act !== 'girvi') return;
         const girvi = act === 'girvi';
         let mode = 'Cash', sel = null;
@@ -2608,11 +2619,15 @@
             const q = (document.getElementById('lpSearch').value || '').trim().toLowerCase();
             const act = (typeof allLoans !== 'undefined' ? allLoans : []).filter(l => l.status === 'active');
             let rows = act.map(l => ({ l, c: custOf(l) }));
-            if (q) rows = rows.filter(({ l, c }) => [c.name, l.custName, c.mobile, l.custMobile, l.loanNo, l.id].join(' ').toLowerCase().includes(q));
-            else rows = rows.slice().sort((a, b) => new Date(b.l.date) - new Date(a.l.date)).slice(0, 15);
             const box = document.getElementById('lpList');
-            if (!rows.length) { box.innerHTML = `<div class="lp-empty">${q ? 'Is naam se koi chalu girvi nahi mili' : 'Koi chalu girvi nahi'}</div>`; return; }
-            box.innerHTML = (q ? '' : '<div class="lp-sub" style="margin:8px 2px 0;">Haal ki girvi (naam likho to dhoondo)</div>') + rows.map(({ l, c }) => {
+            // Kam se kam 3 akshar: tabhi girvi dhoondho (poori list nahi)
+            if (q.length < 3 && !/^\d{2,}$/.test(q)) {
+                box.innerHTML = '<div class="lp-empty">Customer ka naam ke 3 akshar likho<br>(ya girvi / mobile number)</div>';
+                return;
+            }
+            rows = rows.filter(({ l, c }) => [c.name, l.custName, c.mobile, l.custMobile, l.loanNo, l.id].join(' ').toLowerCase().includes(q));
+            if (!rows.length) { box.innerHTML = `<div class="lp-empty">Is naam se koi chalu girvi nahi mili</div>`; return; }
+            box.innerHTML = rows.map(({ l, c }) => {
                 const d = due(l);
                 return `<div class="lp-loan${sel && String(sel.id) === String(l.id) ? ' on' : ''}" data-id="${esc(l.id)}">
                     <div class="lp-top"><span class="lp-name">${esc(c.name || l.custName || 'Customer')}</span><span class="lp-no">Girvi #${esc(l.loanNo || l.id)}</span></div>
@@ -2621,7 +2636,7 @@
                 </div>`;
             }).join('');
             box.querySelectorAll('.lp-loan').forEach(el => el.onclick = () => pick(el.dataset.id));
-            if (rows.length === 1 && q) pick(rows[0].l.id);
+            if (rows.length === 1) pick(rows[0].l.id);
         }
         function pick(id) {
             sel = allLoans.find(l => String(l.id) === String(id)); if (!sel) return;

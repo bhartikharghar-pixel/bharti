@@ -682,6 +682,10 @@
         .qt-box .qt { width: 100%; }
         .qt-box .mini-log { margin-top: 3px; }
         .qt-box .mini-log:empty { display: none; }
+
+        /* Dabbe ab column ke andar */
+        .column .qt-box { margin-bottom: 7px; }
+        .column .qt { width: 100%; }
     </style>
     <link rel="stylesheet" href="menu-colors.css?v=1">
     <link rel="stylesheet" href="mobile-fix.css?v=1">
@@ -1243,7 +1247,7 @@
                 <button type="button" class="qt out big" onclick="qeOpen('purchases.html?act=new','Purchase')"><i class="fas fa-cart-arrow-down"></i><span class="qt-l">Purchase</span><span class="qt-v" data-log="log-Purchase"></span></button>
                 </div>
                 <div class="qt-box" data-log="log-Other Out">
-                <button type="button" class="qt out sm" onclick="openUniversalModal('OUT','expense_out')"><i class="fas fa-receipt"></i><span class="qt-l">Kharcha</span><span class="qt-v" data-log="log-Other Out"></span></button>
+                <button type="button" class="qt out sm" onclick="openUniversalModal('OUT','expense_out',true)"><i class="fas fa-receipt"></i><span class="qt-l">Kharcha</span><span class="qt-v" data-log="log-Other Out"></span></button>
                 </div>
                 <div class="qt-box" data-log="log-Girvi Diya">
                 <button type="button" class="qt out" onclick="qeOpen('loans.html?act=new','Girvi OUT (Naya Loan)')"><i class="fas fa-ring"></i><span class="qt-l">Girvi OUT</span><span class="qt-v" data-log="log-Girvi Diya"></span></button>
@@ -2545,7 +2549,7 @@
     // =========================================================================
     // 🔥 UNIVERSAL SMART MODAL LOGIC
     // =========================================================================
-    async function openUniversalModal(direction, defaultReason = null) {
+    async function openUniversalModal(direction, defaultReason = null, onlyReason = false) {
         let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         if (isDayLocked(selectedDate)) {
             // Lock ke baad ki entry agle khule din par (bahi ki tarah)
@@ -2587,6 +2591,12 @@
             modalBox.style.borderTop = '5px solid var(--out-red)';
             renderReasonPills(REASONS_OUT, defaultReason || 'expense_out', 'OUT');
         }
+
+        // Sirf ek hi kaam (jaise Kharcha): reason ki list chhupao
+        const rl = document.getElementById('uniReasonLabel'), rp = document.getElementById('uniReasonPills');
+        if (rl) rl.style.display = onlyReason ? 'none' : '';
+        if (rp) rp.style.display = onlyReason ? 'none' : '';
+        if (onlyReason && title) title.innerHTML = `<i class="fas fa-receipt" style="color:var(--out-red);"></i> Dukaan ka Kharcha`;
 
         openModal('universalModal');
         setTimeout(() => amtInput.focus(), 100);
@@ -6107,8 +6117,19 @@
             if (!log) return;
             const oldWrap = log.closest('.action-wrapper');
             box.appendChild(log);
-            if (oldWrap) oldWrap.style.display = 'none';
+            if (oldWrap) oldWrap.remove();
         });
+        // Dabbe CASH IN / CASH OUT ke andar, balance ke theek neeche
+        const cols = document.querySelectorAll('#qtGrid .qt-col');
+        [['.col-left', '#uiOpenBal'], ['.col-right', '#uiCloseBal']].forEach(([sel, after], i) => {
+            const col = document.querySelector(sel), src = cols[i];
+            if (!col || !src) return;
+            const anchor = col.querySelector(after) || col.querySelector('.inline-bal-box');
+            const frag = document.createDocumentFragment();
+            while (src.firstElementChild) frag.appendChild(src.firstElementChild);
+            if (anchor && anchor.parentElement === col) anchor.after(frag); else col.appendChild(frag);
+        });
+        const g = document.getElementById('qtGrid'); if (g) g.remove();
     });
 </script>
 </body>
