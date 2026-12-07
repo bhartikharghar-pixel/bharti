@@ -2527,5 +2527,132 @@
         }
     </script>
 <script src="ui.js?v=3"></script>
+<script>
+    // ===== Quick ke popup se: act=byaaj / act=girvi (sirf jama) ya act=new (naya girvi) =====
+    (function () {
+        const act = new URLSearchParams(location.search).get('act');
+        if (!act) return;
+        const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const rs = n => '₹' + Math.round(n || 0).toLocaleString('en-IN');
+        function due(l0) {
+            // Loans page ka hi hisaab: aaj tak ka byaaj naye sire se (copy par)
+            let l = l0;
+            try { l = JSON.parse(JSON.stringify(l0)); recalculateLoanLedger(l); } catch (e) { l = l0; }
+            let ic = 0, ip = 0, prin = Number(l.amount) || 0;
+            (l.ledger || []).forEach(r => { ic += r.interestCharged || 0; ip += r.paidInterest || 0; });
+            (l.topUps || []).forEach(t => { prin += Number(t.amount) || 0; (t.ledger || []).forEach(r => { ic += r.interestCharged || 0; ip += r.paidInterest || 0; }); });
+            const jama = (l.payments || []).reduce((a, p) => a + (Number(p.totalAmount) || 0), 0);
+            return { byaaj: Math.max(0, ic - ip), kul: Math.max(0, prin + ic - jama) };
+        }
+        function whenLoaded(fn, tries = 0) {
+            if ((typeof allLoans !== 'undefined' && allLoans.length) || tries > 40) fn(); else setTimeout(() => whenLoaded(fn, tries + 1), 150);
+        }
+        if (act === 'new') { document.addEventListener('DOMContentLoaded', () => whenLoaded(() => openCreateModal())); return; }
+        if (act !== 'byaaj' && act !== 'girvi') return;
+        const girvi = act === 'girvi';
+        let mode = 'Cash', sel = null;
+
+        const st = document.createElement('style');
+        st.textContent = `
+            body.lp-mode > *:not(#lpPanel):not(.modal):not(script):not(style):not(link) { display: none !important; }
+            #lpPanel { padding: 10px; font-family: 'Poppins', sans-serif; max-width: 640px; margin: 0 auto; }
+            #lpSearch { width: 100%; box-sizing: border-box; padding: 12px; border: 2px solid #C5A059; border-radius: 12px; font-size: 1rem; font-family: inherit; }
+            .lp-loan { background: #fff; border: 1.5px solid #e5e7eb; border-radius: 14px; padding: 10px 12px; margin-top: 8px; cursor: pointer; }
+            .lp-loan.on { border-color: #15803d; box-shadow: 0 0 0 3px rgba(21,128,61,.15); }
+            .lp-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+            .lp-name { font-weight: 700; color: #0f172a; font-size: .95rem; }
+            .lp-no { font-size: .72rem; color: #64748b; white-space: nowrap; }
+            .lp-sub { font-size: .74rem; color: #64748b; margin-top: 2px; }
+            .lp-nums { display: flex; justify-content: space-between; margin-top: 6px; align-items: flex-end; }
+            .lp-byaaj { font-size: 1.45rem; font-weight: 800; color: #b45309; line-height: 1; }
+            .lp-byaaj small, .lp-kul small { display: block; font-size: .62rem; font-weight: 600; color: #94a3b8; margin-bottom: 2px; }
+            .lp-kul { text-align: right; font-weight: 700; color: #0f172a; font-size: .95rem; }
+            #lpPay { position: sticky; bottom: 0; background: #fff; border-top: 2px solid #15803d; padding: 10px; margin: 10px -10px -10px; display: none; box-shadow: 0 -6px 16px rgba(0,0,0,.08); }
+            #lpPay .row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+            #lpAmt { padding: 12px; font-size: 1.3rem; font-weight: 800; border: 2px solid #15803d; border-radius: 12px; width: 100%; box-sizing: border-box; font-family: inherit; min-width: 0; }
+            .lp-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: 12px; }
+            .lp-seg button { border: none; background: transparent; border-radius: 9px; font: 700 .85rem Poppins, sans-serif; padding: 0 10px; color: #475569; }
+            .lp-seg button.on { background: #fff; color: #0f172a; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+            #lpSplit { font-size: .76rem; color: #15803d; font-weight: 600; margin: 6px 2px; min-height: 1em; }
+            .lp-go { width: 100%; border: none; border-radius: 12px; padding: 13px; font: 800 1rem Poppins, sans-serif; background: #15803d; color: #fff; cursor: pointer; }
+            .lp-full { width: 100%; border: 1.5px solid #b91c1c; background: #fff; color: #b91c1c; border-radius: 12px; padding: 10px; font: 700 .9rem Poppins, sans-serif; margin-bottom: 6px; cursor: pointer; }
+            .lp-empty { text-align: center; color: #94a3b8; font-size: .85rem; padding: 20px 0; }`;
+        document.head.appendChild(st);
+
+        document.addEventListener('DOMContentLoaded', () => {
+            document.body.classList.add('lp-mode');
+            const p = document.createElement('div'); p.id = 'lpPanel';
+            p.innerHTML = `<input id="lpSearch" placeholder="Customer ka naam / mobile / girvi no." autocomplete="off">
+                <div id="lpList"><div class="lp-empty">Load ho raha hai...</div></div>
+                <div id="lpPay">
+                    <div id="lpSel" style="font-size:.8rem; font-weight:700; color:#0f172a; margin-bottom:6px;"></div>
+                    ${girvi ? '<button type="button" class="lp-full" id="lpFull">🔓 Poori Girvi Chhudao</button>' : ''}
+                    <div class="row"><input id="lpAmt" type="number" inputmode="decimal" placeholder="₹ Raqam">
+                        <div class="lp-seg"><button type="button" data-m="Cash" class="on">💵 Cash</button><button type="button" data-m="Bank">🏦 Bank</button></div></div>
+                    <div id="lpSplit"></div>
+                    <button type="button" class="lp-go" id="lpGo">✓ Jama Karo</button>
+                </div>`;
+            document.body.insertBefore(p, document.body.firstChild);
+            const $ = id => document.getElementById(id);
+            $('lpSearch').addEventListener('input', render);
+            p.querySelectorAll('.lp-seg button').forEach(b => b.onclick = () => { mode = b.dataset.m; p.querySelectorAll('.lp-seg button').forEach(x => x.classList.toggle('on', x === b)); });
+            $('lpAmt').addEventListener('input', split);
+            if (girvi) $('lpFull').onclick = () => { if (!sel) return; $('lpAmt').value = Math.round(due(sel).kul); split(); };
+            $('lpGo').onclick = pay;
+            whenLoaded(render);
+            setTimeout(() => $('lpSearch').focus(), 300);
+        });
+
+        function custOf(l) { return (typeof allCustomers !== 'undefined' && allCustomers.find(c => String(c.id) === String(l.customerId))) || {}; }
+        function render() {
+            const q = (document.getElementById('lpSearch').value || '').trim().toLowerCase();
+            const act = (typeof allLoans !== 'undefined' ? allLoans : []).filter(l => l.status === 'active');
+            let rows = act.map(l => ({ l, c: custOf(l) }));
+            if (q) rows = rows.filter(({ l, c }) => [c.name, l.custName, c.mobile, l.custMobile, l.loanNo, l.id].join(' ').toLowerCase().includes(q));
+            else rows = rows.slice().sort((a, b) => new Date(b.l.date) - new Date(a.l.date)).slice(0, 15);
+            const box = document.getElementById('lpList');
+            if (!rows.length) { box.innerHTML = `<div class="lp-empty">${q ? 'Is naam se koi chalu girvi nahi mili' : 'Koi chalu girvi nahi'}</div>`; return; }
+            box.innerHTML = (q ? '' : '<div class="lp-sub" style="margin:8px 2px 0;">Haal ki girvi (naam likho to dhoondo)</div>') + rows.map(({ l, c }) => {
+                const d = due(l);
+                return `<div class="lp-loan${sel && String(sel.id) === String(l.id) ? ' on' : ''}" data-id="${esc(l.id)}">
+                    <div class="lp-top"><span class="lp-name">${esc(c.name || l.custName || 'Customer')}</span><span class="lp-no">Girvi #${esc(l.loanNo || l.id)}</span></div>
+                    <div class="lp-sub">${esc(l.description || 'Gold')} ${l.weight ? '· ' + esc(l.weight) + 'g' : ''} · ${new Date(l.date).toLocaleDateString('en-IN')} · Asal ${rs(l.amount)} · ${esc(l.ratePercent)}%</div>
+                    <div class="lp-nums"><div class="lp-byaaj"><small>BAAKI BYAAJ</small>${rs(d.byaaj)}</div><div class="lp-kul"><small>KUL BAAKI (chhudane ke liye)</small>${rs(d.kul)}</div></div>
+                </div>`;
+            }).join('');
+            box.querySelectorAll('.lp-loan').forEach(el => el.onclick = () => pick(el.dataset.id));
+            if (rows.length === 1 && q) pick(rows[0].l.id);
+        }
+        function pick(id) {
+            sel = allLoans.find(l => String(l.id) === String(id)); if (!sel) return;
+            document.querySelectorAll('.lp-loan').forEach(el => el.classList.toggle('on', el.dataset.id === String(id)));
+            const d = due(sel), c = custOf(sel);
+            document.getElementById('lpSel').textContent = `${c.name || sel.custName || ''} · Girvi #${sel.loanNo || sel.id} · Byaaj ${rs(d.byaaj)}`;
+            document.getElementById('lpPay').style.display = 'block';
+            const a = document.getElementById('lpAmt'); a.value = girvi ? '' : (Math.round(d.byaaj) || ''); split(); a.focus();
+        }
+        function split() {
+            const amt = parseFloat(document.getElementById('lpAmt').value) || 0, el = document.getElementById('lpSplit');
+            if (!sel || amt <= 0) { el.textContent = ''; return; }
+            const d = due(sel), toInt = Math.min(amt, d.byaaj), toPrin = Math.max(0, amt - d.byaaj);
+            el.textContent = `Byaaj me ${rs(toInt)}` + (toPrin > 0 ? ` · Asal me ${rs(toPrin)}` : '') + (amt >= d.kul && d.kul > 0 ? ' · ✅ Girvi chhoot jayegi' : '');
+        }
+        async function pay() {
+            if (!sel) return alert('Pehle girvi chuno');
+            const amt = parseFloat(document.getElementById('lpAmt').value) || 0;
+            if (amt <= 0) return alert('Raqam likho');
+            const btn = document.getElementById('lpGo'); btn.disabled = true;
+            currentLoanId = sel.id;
+            document.getElementById('payDate').value = getTodayISTDateStr();
+            document.getElementById('payCash').value = mode === 'Cash' ? amt : '';
+            document.getElementById('payBank').value = mode === 'Bank' ? amt : '';
+            const realOpen = window.openLedger; window.openLedger = () => {};   // ledger popup na khule
+            try { await processPayment(); } finally { window.openLedger = realOpen; btn.disabled = false; }
+            try { closeModal('viewModal'); } catch (e) {}
+            sel = null; document.getElementById('lpPay').style.display = 'none'; document.getElementById('lpAmt').value = '';
+            render();
+        }
+    })();
+</script>
 </body>
 </html>

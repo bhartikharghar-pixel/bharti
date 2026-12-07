@@ -2387,5 +2387,43 @@
         }
     </script>
 <script src="ui.js?v=3"></script>
+<script>
+    // ===== Quick ke popup se: act=IN / act=OUT -> vyapari chuno, phir wahi Settlement form =====
+    (function () {
+        const act = new URLSearchParams(location.search).get('act');
+        if (act !== 'IN' && act !== 'OUT') return;
+        const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const st = document.createElement('style');
+        st.textContent = `
+            body.mp-mode > *:not(#mpPanel):not(.modal):not(script):not(style):not(link) { display: none !important; }
+            #mpPanel { padding: 10px; font-family: 'Poppins', sans-serif; max-width: 640px; margin: 0 auto; }
+            #mpSearch { width: 100%; box-sizing: border-box; padding: 12px; border: 2px solid ${act === 'IN' ? '#15803d' : '#b91c1c'}; border-radius: 12px; font-size: 1rem; font-family: inherit; }
+            .mp-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #fff; border: 1.5px solid #e5e7eb; border-radius: 12px; padding: 11px 12px; margin-top: 7px; cursor: pointer; }
+            .mp-row b { color: #0f172a; font-size: .95rem; }
+            .mp-row span { font-size: .72rem; color: #64748b; }
+            .mp-head { font-size: .8rem; font-weight: 700; margin: 0 2px 8px; color: ${act === 'IN' ? '#15803d' : '#b91c1c'}; }`;
+        document.head.appendChild(st);
+        document.addEventListener('DOMContentLoaded', () => {
+            document.body.classList.add('mp-mode');
+            const p = document.createElement('div'); p.id = 'mpPanel';
+            p.innerHTML = `<div class="mp-head">${act === 'IN' ? '⬇ Vyapari se aaya (We Receive)' : '⬆ Vyapari ko diya (We Give)'}: vyapari chuno</div>
+                <input id="mpSearch" placeholder="Vyapari ka naam / mobile" autocomplete="off"><div id="mpList"></div>`;
+            document.body.insertBefore(p, document.body.firstChild);
+            document.getElementById('mpSearch').addEventListener('input', render);
+            let tries = 0;
+            (function wait() { if ((typeof allMerchants !== 'undefined' && allMerchants.length) || tries++ > 40) render(); else setTimeout(wait, 150); })();
+        });
+        function render() {
+            const q = (document.getElementById('mpSearch').value || '').trim().toLowerCase();
+            let list = (typeof allMerchants !== 'undefined' ? allMerchants : []).slice();
+            if (q) list = list.filter(m => [m.name, m.mobile, m.phone, m.city].join(' ').toLowerCase().includes(q));
+            list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+            document.getElementById('mpList').innerHTML = list.slice(0, 40).map(m =>
+                `<div class="mp-row" data-id="${esc(m.id)}"><div><b>${esc(m.name)}</b><br><span>${esc(m.category || '')} ${m.mobile ? '· ' + esc(m.mobile) : ''}</span></div><i class="fas fa-chevron-right" style="color:#94a3b8;"></i></div>`
+            ).join('') || '<div style="text-align:center; color:#94a3b8; padding:20px;">Koi vyapari nahi mila</div>';
+            document.querySelectorAll('.mp-row').forEach(el => el.onclick = async () => { await openPay(el.dataset.id); setPayType(act); });
+        }
+    })();
+</script>
 </body>
 </html>
