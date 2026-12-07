@@ -61,7 +61,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         // Andar ki files ek pakke https pate se khulti hain, taaki data (IndexedDB) aur crypto sahi chale
         const val SITE_HOST = "appassets.androidplatform.net"
-        const val HOME_URL = "https://$SITE_HOST/assets/www/index.html"
+        const val HOME_URL = "https://$SITE_HOST/assets/www/quick.html"
     }
 
     private lateinit var webView: WebView

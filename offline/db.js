@@ -590,3 +590,14 @@ if (location.hash === '#bjnew') {
         });
     }
 })();
+
+// ─── App khulte hi Quick Entry (main page). Dashboard menu se khulta rahe ───
+(function () {
+    try {
+        const page = (location.pathname.split('/').pop() || 'index.html');
+        if (/^(login|license)\.html$/.test(page)) return;   // login ke baad bhi Quick
+        const fresh = !sessionStorage.getItem('bj_started');
+        sessionStorage.setItem('bj_started', '1');
+        if (fresh && page === 'index.html' && !location.search && window.self === window.top) location.replace('quick.html');
+    } catch (e) {}
+})();
