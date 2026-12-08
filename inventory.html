@@ -51,6 +51,8 @@
         .metal-tab.active-gold-fine { background: white; color: #fbc02d; box-shadow: 0 2px 8px rgba(0,0,0,0.1); border-bottom: 3px solid #fbc02d;}
         .metal-tab.active-gold-order { background: white; color: var(--info-blue); box-shadow: 0 2px 8px rgba(0,0,0,0.1); border-bottom: 3px solid var(--info-blue);}
         .metal-tab.active-silver { background: white; color: #455a64; box-shadow: 0 2px 8px rgba(0,0,0,0.1); border-bottom: 3px solid var(--accent-silver);}
+        .metal-tab.active-gold-all { background: white; color: #b8860b; box-shadow: 0 2px 8px rgba(0,0,0,0.1); border-bottom: 3px solid #b8860b; font-weight:800; }
+        .inv-sec-row td { background:#1e293b !important; color:#fff; font-weight:800; font-size:0.8rem; letter-spacing:0.5px; padding:6px 10px !important; }
         .metal-tab.active-all { background: white; color: #333; box-shadow: 0 2px 8px rgba(0,0,0,0.1); border-bottom: 3px solid #333;}
 
         .btn-export { background: #10b981; color: white; padding: 10px 20px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: 0.2s;}
@@ -197,6 +199,7 @@
             .metal-tab.active-gold-order { border-left-color: var(--info-blue); border-bottom: none;}
             .metal-tab.active-silver { border-left-color: var(--accent-silver); border-bottom: none;}
             .metal-tab.active-all { border-left-color: #333; border-bottom: none;}
+            .metal-tab.active-gold-all { border-left-color: #b8860b; border-bottom: none;}
             
             .filter-bar-new { flex-direction: column; align-items: stretch; padding: 15px;}
             .grid-2, .grid-3 { grid-template-columns: 1fr !important; gap: 15px; }
@@ -299,7 +302,8 @@
     <div class="header-actions">
         <div class="header-top-row">
             <div class="metal-toggle-container">
-                <div class="metal-tab active-gold" id="metal-tab-gold-tagged" onclick="setMetalFilter('GOLD_TAGGED')"><i class="fas fa-tags"></i> Gold (Tagged)</div>
+                <div class="metal-tab active-gold-all" id="metal-tab-gold-all" onclick="setMetalFilter('GOLD_ALL')"><i class="fas fa-gem"></i> Sab Gold</div>
+                <div class="metal-tab" id="metal-tab-gold-tagged" onclick="setMetalFilter('GOLD_TAGGED')"><i class="fas fa-tags"></i> Gold (Tagged)</div>
                 <div class="metal-tab" id="metal-tab-gold-loose" onclick="setMetalFilter('GOLD_LOOSE')"><i class="fas fa-layer-group"></i> Bulk/Loose Stock</div>
                 
                 <div class="metal-tab" id="metal-tab-gold-total" onclick="setMetalFilter('GOLD_TOTAL')"><i class="fas fa-coins"></i> Total Gold (Tag+Loose)</div>
@@ -1311,7 +1315,7 @@
     const BASE_SILVER_CATS = ['Payal', 'Bracelet', 'Ring', 'Chain', 'Coin', 'Idol/Murti', 'Utensils'];
     let goldCategories = [...BASE_GOLD_CATS]; let silverCategories = [...BASE_SILVER_CATS];
     let categoryModes = {}; 
-    let currentMetalFilter = 'GOLD_TAGGED'; let activeCatManagerMode = 'Gold'; 
+    let currentMetalFilter = 'GOLD_ALL'; let oldGoldBoxWt = null; let activeCatManagerMode = 'Gold'; 
 
     window.onload = async function() {
         const r = await getSetting('gold_rates'); if(r) goldRates = r;
@@ -1592,11 +1596,27 @@
         return code;
     }
 
+    // Purana sona (Old Gold Box) abhi kitna hai - Quick / Orders jaisa hi hisab
+    function calcOldGoldBoxWt(ogRecs) {
+        const sv = p => { const u = String(p || '').toUpperCase(); return u.includes('SIL') || u.includes('92.5') || u.includes('99.9'); };
+        let tot = 0;
+        (allSalesData || []).forEach(sl => { if (sl.status === 'cancelled') return; (sl.items || []).forEach(it => { if (it.isOldGold && !sv(it.purity)) tot += parseFloat(it.weight) || 0; }); });
+        (allOrdersData || []).forEach(od => { if (od.status === 'cancelled' && od.oldGoldReturned) return; if (od.oldGoldValue > 0 && !sv(od.oldGoldPurity)) tot += parseFloat(od.oldGoldNet) || 0; });
+        (ogRecs || []).forEach(d => {
+            const isS = d.metal ? d.metal === 'Silver' : sv(d.purity);
+            if (isS) return;
+            if (d.type === 'MELT' || d.type === 'KARIGAR_ISSUE') tot -= parseFloat(d.sentWt) || 0;
+            else if (d.type === 'BUY' && !d.saleId && !d.isPos) tot += parseFloat(d.netWt) || 0;
+        });
+        return Math.max(0, tot);
+    }
+
     async function loadInventory() {
         allInventory = await getAllItems('inventory');
         allSalesData = await getAllItems('sales').catch(()=>[]);
         allMerchantsData = await getAllItems('merchants').catch(()=>[]);
         allOrdersData = await getAllItems('orders').catch(()=>[]);
+        try { oldGoldBoxWt = calcOldGoldBoxWt(await getAllItems('old_gold').catch(()=>[])); } catch (e) { oldGoldBoxWt = null; }
         allInventory.sort((a,b) => new Date(b.addedDate || 0) - new Date(a.addedDate || 0));
         applyFilters();
         updateSubCatFilter();
@@ -1706,9 +1726,10 @@
         const subCatSelect = document.getElementById('filterSubCategory');
         if(subCatSelect) subCatSelect.value = 'ALL';
         
-        document.querySelectorAll('.metal-tab').forEach(btn => btn.classList.remove('active-gold', 'active-gold-fine', 'active-gold-order', 'active-silver', 'active-all', 'active-gold-loose', 'active-gold-total'));
+        document.querySelectorAll('.metal-tab').forEach(btn => btn.classList.remove('active-gold-all', 'active-gold', 'active-gold-fine', 'active-gold-order', 'active-silver', 'active-all', 'active-gold-loose', 'active-gold-total'));
         
-        if(metalFilter === 'GOLD_TAGGED') document.getElementById('metal-tab-gold-tagged').classList.add('active-gold');
+        if(metalFilter === 'GOLD_ALL') document.getElementById('metal-tab-gold-all').classList.add('active-gold-all');
+        else if(metalFilter === 'GOLD_TAGGED') document.getElementById('metal-tab-gold-tagged').classList.add('active-gold');
         else if(metalFilter === 'GOLD_LOOSE') document.getElementById('metal-tab-gold-loose').classList.add('active-gold-loose');
         else if(metalFilter === 'GOLD_TOTAL') document.getElementById('metal-tab-gold-total').classList.add('active-gold-total'); 
         else if(metalFilter === 'GOLD_FINE') document.getElementById('metal-tab-gold-fine').classList.add('active-gold-fine');
@@ -1803,6 +1824,7 @@
                                      s.startsWith('melt_');
                 const isUntagged = (c === 'MIX' || b.startsWith('LOOSE')) && !isFineOrMelt; // loose Fine (99.5) 'Fine/Melt' tab me
                                      
+                if (currentMetalFilter === 'GOLD_ALL') return true; // sab sona: tag, loose, MIX, Fine, order
                 if (currentMetalFilter === 'GOLD_ORDER') return isOrder;
                 if (currentMetalFilter === 'GOLD_LOOSE') return isUntagged && !isOrder; 
                 if (currentMetalFilter === 'GOLD_TOTAL') return !isOrder && !isFineOrMelt; 
@@ -1997,10 +2019,26 @@
             });
         }
 
-        let groupsArray = Object.values(groupedInventory).sort((a, b) => String(a.category || '').localeCompare(String(b.category || ''), undefined, {numeric: true, sensitivity: 'base'}));
+        // Sab Gold: pehle Tagged, phir Loose, MIX, Fine/Langadi, Order ka maal
+        const grpRank = g => {
+            if (String(g.key).startsWith('ORDER_')) return 4;
+            const c = String(g.category || '').toUpperCase();
+            if (c === 'MIX') return 2;
+            if (c === 'FINE' || c === 'MIXED GOLD' || c.includes('MELT') || c === 'LANGADI' || g.items.some(it => { const b = String(it.barcode || '').toUpperCase(); return b.startsWith('LOOSE-FIN') || b.startsWith('BAR'); })) return 3;
+            if (getCategoryMode(g.category) === 'bulk' || g.items.some(it => String(it.barcode || '').toUpperCase().startsWith('LOOSE'))) return 1;
+            return 0;
+        };
+        const RANK_TITLE = ['🏷️ TAGGED MAAL', '📦 LOOSE / BULK', '🔵 MIX MAAL (kharida, tag baaki)', '🟡 FINE / LANGADI (99.5, 99.9, bar)', '🔨 ORDER KA MAAL'];
+        const sabGold = currentMetalFilter === 'GOLD_ALL';
+        let groupsArray = Object.values(groupedInventory).sort((a, b) => (sabGold ? grpRank(a) - grpRank(b) : 0) || String(a.category || '').localeCompare(String(b.category || ''), undefined, {numeric: true, sensitivity: 'base'}));
+        let lastRank = -1;
 
         groupsArray.forEach(group => {
             if (group.openingQty === 0 && group.addedQty === 0 && group.outQty === 0 && group.closingQty === 0 && group.taggedOutQty === 0) return;
+            if (sabGold) {
+                const rk = grpRank(group);
+                if (rk !== lastRank) { lastRank = rk; const hr = document.createElement('tr'); hr.className = 'inv-sec-row'; hr.innerHTML = `<td colspan="8">${RANK_TITLE[rk]}</td>`; container.appendChild(hr); }
+            }
 
             tOpenQty += group.openingQty; tOpenWt += group.openingWt;
             tAddQty += group.addedQty; tAddWt += group.addedWt;
@@ -2049,6 +2087,15 @@
             container.appendChild(tr);
         });
 
+        if (sabGold && oldGoldBoxWt > 0.0005) {
+            const hr = document.createElement('tr'); hr.className = 'inv-sec-row'; hr.innerHTML = `<td colspan="8">♻️ PURANA SONA (Old Gold Box - customer se aaya, galana baaki)</td>`; container.appendChild(hr);
+            const og = document.createElement('tr'); og.style.boxShadow = 'inset 4px 0 0 #8e24aa';
+            og.innerHTML = `<td><strong style="color:#8e24aa;">Purana Sona</strong></td><td><span class="badge badge-22k" style="font-size:0.7rem;">Old Gold</span></td>
+                <td colspan="4" style="text-align:center; color:#64748b; font-size:0.78rem;">Aana-jaana Old Metal page par</td>
+                <td style="background:#f0f9ff;"><div style="font-weight:700; color:#0369a1; font-size:1.05rem;">=</div><div style="font-size:0.75rem; color:#075985; font-weight:600;">${oldGoldBoxWt.toFixed(3)} g</div></td>
+                <td style="text-align:center;"><a class="btn-sm btn-view" href="oldgold.html" style="text-decoration:none;"><i class="fas fa-external-link-alt"></i> Old Metal</a></td>`;
+            container.appendChild(og);
+        }
         let totalRow = document.createElement('tr');
         totalRow.style.backgroundColor = '#e2e8f0';
         totalRow.style.position = 'sticky';
@@ -2079,6 +2126,14 @@
             <td></td>
         `;
         container.appendChild(totalRow);
+        if (sabGold && oldGoldBoxWt > 0.0005) {
+            const kr = document.createElement('tr');
+            kr.style.background = '#fef3c7'; kr.style.position = 'sticky'; kr.style.bottom = '0'; kr.style.zIndex = '10';
+            kr.innerHTML = `<td colspan="6" style="text-align:right; font-weight:800; color:#92400e;">KUL SONA (dukaan stock ${tCloseNet.toFixed(3)} g + purana sona ${oldGoldBoxWt.toFixed(3)} g):</td>
+                <td style="background:#fde68a;"><div style="font-size:0.95rem; color:#92400e; font-weight:800;">${(tCloseNet + oldGoldBoxWt).toFixed(3)} g</div></td><td></td>`;
+            container.appendChild(kr);
+            totalRow.style.bottom = '44px';
+        }
     }
 
     function openManualEntry() {
