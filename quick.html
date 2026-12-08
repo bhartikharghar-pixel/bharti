@@ -1233,7 +1233,7 @@
             <div class="md-cols">
                 <div class="md-col md-jama">
                     <div class="md-colhead" style="color:#2e7d32;">⬇️ JAMA (Opening + Aaya)</div>
-                    <div class="md-open">Opening <span id="uiOpenNet">0.000g</span></div>
+                    <div class="md-open">Opening <span id="uiOpenNet">0.000g</span><div class="md-src" id="uiOpenSrcNet"></div></div>
                     <div id="mdNetIn"></div>
                 </div>
                 <div class="md-col md-nama">
@@ -1253,7 +1253,7 @@
             <div class="md-cols">
                 <div class="md-col md-jama">
                     <div class="md-colhead" style="color:#2e7d32;">⬇️ JAMA (Opening + Aaya)</div>
-                    <div class="md-open">Opening <span id="uiOpenOld">0.000g</span></div>
+                    <div class="md-open">Opening <span id="uiOpenOld">0.000g</span><div class="md-src" id="uiOpenSrcOld"></div></div>
                     <div id="mdOldIn"></div>
                 </div>
                 <div class="md-col md-nama">
@@ -1273,7 +1273,7 @@
             <div class="md-cols">
                 <div class="md-col md-jama">
                     <div class="md-colhead" style="color:#2e7d32;">⬇️ JAMA (Opening + Aaya)</div>
-                    <div class="md-open">Opening <span id="uiOpenMix">0.000g</span></div>
+                    <div class="md-open">Opening <span id="uiOpenMix">0.000g</span><div class="md-src" id="uiOpenSrcMix"></div></div>
                     <div id="mdMixIn"></div>
                 </div>
                 <div class="md-col md-nama">
@@ -4136,6 +4136,7 @@
             let baseTodayCashIn = 0, baseTodayCashOut = 0;
 
             let todayNetIn = 0, todayNetOut = 0;
+            let gapNet = 0, gapMix = 0; // pichle lock ke baad, aaj se pehle ke (bina lock) dinon ka maal
             let todayMixIn = 0, todayMixOut = 0;
             let openOld = prevLockInfo ? parseNum(prevLockInfo.snapshot.closingOld) : 0;
             let todayOldIn = 0, todayOldOut = 0;
@@ -4220,6 +4221,8 @@
                 
                 if (d > calcStartDate && d < today) {
                     if (category === 'OLD') openOld += signedAmt;
+                    else if (category === 'MIX') gapMix += signedAmt; // beech ke bina-lock din
+                    else gapNet += signedAmt;
                 } else if (d === today) {
                     if (category === 'OLD') { if(isPos) todayOldIn += amt; else todayOldOut += amt; }
                     else if (category === 'MIX') { if(isPos) todayMixIn += amt; else todayMixOut += amt; }
@@ -4321,6 +4324,17 @@
                         if (isSameDay(iDate, today) && shopIssued > 0) pushMetalLog(shopIssued, 'Net', kName, 'Repair Issue', false);
                         let aDate = o.repairMeta?.auditDate || o.orderDate;
                         if (isSameDay(aDate, today) && returnedRaw > 0) pushMetalLog(returnedRaw, 'Net', kName, 'Repair Recv', true);
+                    } else if (o.assignedDate || (o.metalIssues || []).length || inventory.some(iv => String(iv.source || '') === 'order_' + o.id)) {
+                        // Naya tarika: maal aaya = inventory me 'order_' item jud ke (wahi IN hai). Purana sona diya = Old Gold me.
+                        // Yahan sirf dukaan ke STOCK se karigar ko diya sona Net OUT hai, jis din diya.
+                        const stockIssues = (o.metalIssues || []).length
+                            ? o.metalIssues.filter(x => String(x.source || '').startsWith('Stock')).map(x => ({ date: x.date, wt: parseNum(x.gross), bc: String(x.source).replace('Stock', '').trim() }))
+                            : ((!o.issuedFromOldGold && (o.sourceStockId || o.sourceStockBarcode) && parseNum(o.issuedGrossWt) > 0) ? [{ date: o.assignedDate || o.orderDate, wt: parseNum(o.issuedGrossWt), bc: o.sourceStockBarcode || '' }] : []);
+                        stockIssues.forEach(x => {
+                            if (!(x.wt > 0)) return;
+                            logMetal(x.date, x.wt, false, 'NET');
+                            if (isSameDay(x.date, today)) pushMetalLog(x.wt, 'Net', kName, `Order ke liye stock se diya ${x.bc} (${o.invoiceNo || o.barcode || ''})`, false);
+                        });
                     } else {
                         let karigarIssuedWt = parseNum(o.issuedGrossWt || o.assignedWt || o.karigarWt || o.mixMetalWt);
                         if (karigarIssuedWt > 0) logMetal(o.orderDate, karigarIssuedWt, false, 'NET');
@@ -4400,6 +4414,9 @@
             });
 
             purchases.forEach(p => { if (String(p.category || '').includes('Jobwork')) return; // karigar khaate ki entry, stock nahi
+                const pPur = p.purity || p.averagePurity || ((p.itemDetails || [])[0] || {}).purity || '';
+                if (p.metal === 'Silver' || checkIsSilver(pPur)) return; // chandi ki kharidi sone ke hisab me nahi
+                const pIsMix = String(p.category || '').toUpperCase() === 'MIX' || (p.itemDetails || []).some(i => String(i.category || '').toUpperCase() === 'MIX' || String(i.barcode || '').toUpperCase().includes('-MIX-'));
                 let mIn = 0;
                 let explicitTotal = parseNum(p.totalWeight || p.totalNetWeight || p.totalNetWt);
                 
@@ -4428,14 +4445,14 @@
                 });
                 
                 if (mIn > 0 && !isDouble) {
-                    logMetal(p.date, mIn, true, 'NET');
+                    logMetal(p.date, mIn, true, pIsMix ? 'MIX' : 'NET');
                     if (isSameDay(p.date, today)) {
                         let actualWt = parseNum(p.totalNetWeight || p.totalWeight || p.totalGrossWeight || p.grossWt);
                         if (actualWt === 0) actualWt = mIn;
                         let displayPurity = p.purity || p.averagePurity || (p.itemDetails && p.itemDetails.length > 0 ? p.itemDetails[0].purity : "24K / Fine");
 
                         let pDesc = `Purchase Stock <br><span style="font-size:0.7rem; color:#666;">Wt: ${parseFloat(actualWt).toFixed(3)}g | Tounch: ${displayPurity}</span>`;
-                        pushMetalLog(mIn, 'Net', getMerchName(p.merchantId), pDesc, true);
+                        pushMetalLog(mIn, pIsMix ? 'Mix' : 'Net', getMerchName(p.merchantId), pDesc, true);
                     }
                 }
             });
@@ -4507,7 +4524,7 @@
             const isRealToday = today === getTodayLocalStr();
             const prevSnap = prevLockInfo ? prevLockInfo.snapshot : null;
             let openNet, openMix;
-            if (prevSnap && prevSnap.closingNet != null) { openNet = parseNum(prevSnap.closingNet); openMix = parseNum(prevSnap.closingMix); }
+            if (prevSnap && prevSnap.closingNet != null) { openNet = parseNum(prevSnap.closingNet) + gapNet; openMix = parseNum(prevSnap.closingMix) + gapMix; }
             else if (lockedSnap) { openNet = parseNum(lockedSnap.openNet); openMix = parseNum(lockedSnap.openMix); }
             else { openNet = liveInventoryStockNet - todayNetIn + todayNetOut; openMix = liveInventoryStockMix - todayMixIn + todayMixOut; }
 
@@ -4515,6 +4532,13 @@
             if (lockedSnap) { closingNet = parseNum(lockedSnap.closingNet); closingMix = parseNum(lockedSnap.closingMix); closeSrc = 'Lock ke waqt inventory ka stock'; }
             else if (isRealToday) { closingNet = liveInventoryStockNet; closingMix = liveInventoryStockMix; closeSrc = 'Inventory ka abhi ka stock (bulk, loose, order sab)'; }
             else { closingNet = openNet + todayNetIn - todayNetOut; closingMix = openMix + todayMixIn - todayMixOut; closeSrc = 'Din lock nahi hua - closing hisab se (inventory se milan nahi)'; }
+            let openSrc = 'Pehla lock nahi mila - hisab se';
+            if (prevLockInfo) {
+                const pd = new Date(prevLockInfo.date + 'T00:00:00'); const td = new Date(today + 'T00:00:00');
+                const gapDays = Math.round((td - pd) / 86400000) - 1;
+                const pdTxt = pd.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                openSrc = gapDays > 0 ? `${pdTxt} ke lock ka closing + beech ke ${gapDays} din (lock nahi hue) ki entry` : `Kal (${pdTxt}) ka closing`;
+            }
             const closeSrcOld = lockedSnap ? 'Lock ke waqt ka' : 'Hisab se (purane sone ka alag stock nahi)';
 
             let jamaNet = openNet + todayNetIn;
@@ -4618,6 +4642,7 @@
                 document.getElementById('mdJ' + k).innerText = j.toFixed(3) + 'g';
                 document.getElementById('mdN' + k).innerText = n.toFixed(3) + 'g';
                 document.getElementById('uiCloseSrc' + k).innerText = src;
+                document.getElementById('uiOpenSrc' + k).innerText = openSrc;
                 const dEl = document.getElementById('mdD' + k); const df = n - j;
                 if (Math.abs(df) < 0.0005) { dEl.className = 'md-diff ok'; dEl.innerText = '✔ Jama = Nama, hisab barabar'; }
                 else { dEl.className = 'md-diff bad'; dEl.innerText = `⚠️ Farak ${df > 0 ? '+' : ''}${df.toFixed(3)}g — ${df > 0 ? 'stock me zyada hai, koi "aaya" entry chhooti' : 'stock me kam hai, koi "gaya" entry chhooti'}`; }
