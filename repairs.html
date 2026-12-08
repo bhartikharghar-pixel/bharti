@@ -826,6 +826,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=83"></script>
+    <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=1"></script>
     <script src="voice-kharcha.js?v=2"></script>
     <script src="voice-hub.js?v=1"></script>
@@ -920,7 +921,7 @@
             if (!file || !activeJobData) return;
             compressImageFile(file, async (compressed) => {
                 try {
-                    activeJobData.image = compressed;
+                    await setRepairImg(activeJobData, compressed);
                     await updateItem('orders', activeJobData);
                     const thumb = document.getElementById('vJobPhotoThumb');
                     thumb.src = compressed;
@@ -939,6 +940,21 @@
             if (!src) return;
             document.getElementById('viewerImgSrc').src = src;
             openModal('imageViewerModal');
+        }
+
+        // Repair ki photo: badi photo 'photos' khaane me, record me sirf chhoti jhalak (imageThumb)
+        async function getRepairImg(o) { if (!o) return ''; if (o.image) return o.image; if (o.imageRef) return await loadPhotoDoc('repair', o.id); return ''; }
+        function repairThumbSrc(o) { return (o && (o.imageThumb || o.image)) || ''; }
+        async function openRepairPhoto(id) {
+            const o = allOrders.find(x => String(x.id) === String(id));
+            if (!o) return;
+            viewLargeImage(repairThumbSrc(o));
+            const full = await getRepairImg(o);
+            if (full) document.getElementById('viewerImgSrc').src = full;
+        }
+        async function setRepairImg(o, dataUrl) {
+            if (await savePhotoDoc('repair', o.id, dataUrl)) { o.image = ''; o.imageRef = true; o.imageThumb = await makePhotoThumb(dataUrl); }
+            else { o.image = dataUrl; o.imageRef = false; o.imageThumb = ''; }
         }
 
         // --- FAST 1-TAP METAL & PURITY PILLS ---
@@ -1220,7 +1236,7 @@
                 const icon = '<i class="fas fa-tools" style="color:var(--repair-purple);"></i>';
                 const metalLabel = meta.metal === 'Silver' ? '[SILVER]' : '[GOLD]';
                 let displayWt = `${(meta.custOldWt||0).toFixed(3)}g (In) / ${(meta.estExtraGold||0).toFixed(3)}g (Est.Ex)`;
-                const photoThumb = o.image ? `<img src="${o.image}" class="repair-card-thumb" onclick="event.stopPropagation(); viewLargeImage('${o.image}')" title="Tap to view item photo">` : '';
+                const photoThumb = repairThumbSrc(o) ? `<img src="${repairThumbSrc(o)}" class="repair-card-thumb" onclick="event.stopPropagation(); openRepairPhoto('${o.id}')" title="Tap to view item photo">` : '';
 
                 container.innerHTML += `
                     <div class="order-card ${cardClass}">
@@ -1429,8 +1445,8 @@
                     ? `<span style="color:#475569; font-weight:700;">[Silver]</span>`
                     : `<span style="color:#b45309; font-weight:700;">[Gold]</span>`;
                 const dStr = new Date(o.repairMeta?.issuedDate || o.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-                const miniPhoto = o.image
-                    ? `<img src="${o.image}" onclick="event.stopPropagation(); viewLargeImage('${o.image}')" style="width:28px; height:28px; border-radius:5px; object-fit:cover; border:1px solid #cbd5e1; flex-shrink:0;">`
+                const miniPhoto = repairThumbSrc(o)
+                    ? `<img src="${repairThumbSrc(o)}" onclick="event.stopPropagation(); openRepairPhoto('${o.id}')" style="width:28px; height:28px; border-radius:5px; object-fit:cover; border:1px solid #cbd5e1; flex-shrink:0;">`
                     : '';
 
                 const wapasCell = calc.isReturned
@@ -1610,6 +1626,7 @@
                 let savedOrder = await getItem('orders', orderId);
                 if(savedOrder) {
                     savedOrder.invoiceNo = invoiceNo;
+                    if (savedOrder.image) { try { await setRepairImg(savedOrder, savedOrder.image); } catch (e) { console.warn(e); } }
                     await updateItem('orders', savedOrder);
                 }
                 
@@ -1649,8 +1666,10 @@
             const vPhoto = document.getElementById('vJobPhotoThumb');
             const vPhotoLbl = document.getElementById('vPhotoBtnLbl');
             document.getElementById('vAddPhotoInput').value = '';
-            if (o.image) {
-                vPhoto.src = o.image;
+            if (o.image || o.imageRef) {
+                vPhoto.src = repairThumbSrc(o);
+                const want = String(o.id);
+                getRepairImg(o).then(full => { if (full && activeJobData && String(activeJobData.id) === want) vPhoto.src = full; });
                 vPhoto.style.display = 'block';
                 vPhotoLbl.innerText = 'Change Photo';
             } else {

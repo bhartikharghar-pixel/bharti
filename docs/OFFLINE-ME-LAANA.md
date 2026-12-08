@@ -99,6 +99,21 @@ Ye list **LIVE (Firestore) app** ki chat ne banayi hai (4–6 Dec 2026), taaki *
 ## 9. Android app (`android-app/`, `android-bridge.js`)
 - LIVE website ko WebView me kholta hai. Offline app ka APK alag sochna padega (offline files app ke andar `assets` me).
 
+## 10. Karigar hisab, Metal Daybook, Langadi, Photo (8-9 Dec)
+| Commit | Page | Kya hai |
+|---|---|---|
+| d400f24, e37a36e | quick, rojmail, cashflow, quick2 | Karigar khaate ki Jobwork lines (Sona Diya / Maal Aaya) na stock me, na "Payment Aaya / Vyapari" me |
+| 8de25af | quick | Naya khaana **"Karigar se Maal Aaya (Order Jama)"**: har order ki ek line, tunch (92+4), fine; purity baad me bhari to diye sone ka note; print me bhi |
+| a4bfc69, 3dc70d6 | quick, quick2, rojmail | **Computer stock ke bahar ka maal**: bill me CUSTOM item, aur vyapari/karigar ko diya-liya sona jisme stock item nahi chuna - stock/tally me nahi, alag peela dabba |
+| be52251, 0a914f8 | quick | **Metal Daybook jama-nama**: left Opening + Aaya, right Gaya + Closing; opening = pichle lock ka closing (+ beech ke bina-lock din), closing = inventory; har khaane me Jama/Nama aur farak ⚠️ |
+| 0a914f8 | quick | Order ka purana "Metal Issue/Recv" (order ki tarikh pe) naye orders me band; chandi ki kharidi sone me nahi |
+| f0edfe0 | quick, quick2, inventory, purchases | **Langadi = galaayi bar + Fine (99.5/99.9)**; kharida **MIX** maal dukaan stock me. MIX **neela**, Fine **sunehra**; dono default category (delete nahi). Purane lock (metalRule 2 se pehle) ka metal us din ke langadi stock se baanta |
+| 319659d | inventory | Pehla tab **"Sab Gold"**: Tagged, Loose, MIX, Fine/Langadi, Order maal hisson me + Purana Sona (Old Gold Box) + kul sona |
+| 763d80b | customers, loans | **4 akshar likhne par hi** customer / girvi dikhe, "Sab dikhao" button; data ek saath (parallel) |
+| (photo commit) | orders, repairs, loans, settings, `photo-store.js` | **Photo alag khaana `photos`**: order design / repair / girvi photo alag, record me sirf `designThumb` / `imageThumb` / `photoThumb`; Settings me "Photo alag karo (ek baar)"; backup me `photos` |
+
+⚠️ Offline me photo: offline app ka data apna hai. Agar wo LIVE se data leta hai to `designPhotoRef / imageRef / photoRef = true` wale record me photo `photos` khaane se lani padegi (`kind_refId`, jaise `order_design_123`).
+
 ## ❌ Hata diya — offline me MAT laana
 - 0a227de: Order detail ki compact ek-line rows (revert)
 - 5289b35: Karigar Report page (hata diya, e6c90a1)

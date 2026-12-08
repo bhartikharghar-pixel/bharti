@@ -960,6 +960,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js"></script>
+    <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=1"></script>
     <script src="voice-kharcha.js?v=2"></script>
     <script src="voice-hub.js?v=1"></script>
@@ -983,6 +984,34 @@
             if (!src) return;
             document.getElementById('zoomedPhotoImg').src = src;
             openModal('photoZoomModal');
+        }
+
+        // ── Design photo: badi photo 'photos' khaane me, order me sirf chhoti jhalak (designThumb) ──
+        // Dhyan: puri photo kabhi order object (o.designPhoto) me wapas nahi daalni, warna save par phir order me chali jayegi.
+        async function getOrderDesign(o) {
+            if (!o) return '';
+            if (o.designPhoto) return o.designPhoto;
+            if (o.designPhotoRef) return await loadPhotoDoc('order_design', o.id);
+            return '';
+        }
+        function orderThumbSrc(o) { return (o && (o.designThumb || o.designPhoto)) || ''; }
+        async function openOrderDesignFull(id) {
+            const o = allOrders.find(x => String(x.id) === String(id));
+            if (!o) return;
+            openFullPhotoModal(orderThumbSrc(o));
+            const full = await getOrderDesign(o);
+            if (full) document.getElementById('zoomedPhotoImg').src = full;
+        }
+        async function setOrderDesign(o, dataUrl) {
+            if (!dataUrl) { if (o.designPhotoRef) await deletePhotoDoc('order_design', o.id); o.designPhoto = ''; o.designPhotoRef = false; o.designThumb = ''; return; }
+            if (await savePhotoDoc('order_design', o.id, dataUrl)) { o.designPhoto = ''; o.designPhotoRef = true; o.designThumb = await makePhotoThumb(dataUrl); }
+            else { o.designPhoto = dataUrl; o.designPhotoRef = false; o.designThumb = ''; }
+        }
+        function syncOrderPhotoFields(o) {
+            const pick = x => { x.designPhoto = o.designPhoto; x.designPhotoRef = o.designPhotoRef; x.designThumb = o.designThumb; };
+            if (activeJobData && String(activeJobData.id) === String(o.id)) pick(activeJobData);
+            const ix = allOrders.findIndex(x => String(x.id) === String(o.id));
+            if (ix !== -1) pick(allOrders[ix]);
         }
 
         function compressImageToDataURL(file, maxWidth = 800, quality = 0.72) {
@@ -1086,12 +1115,9 @@
                 const compressed = await compressImageToDataURL(file);
                 let o = await getItem('orders', activeJobData.id);
                 if (!o) o = activeJobData;
-                o.designPhoto = compressed;
+                await setOrderDesign(o, compressed);
                 await updateItem('orders', o);
-
-                activeJobData.designPhoto = compressed;
-                const idx = allOrders.findIndex(x => String(x.id) === String(o.id));
-                if (idx !== -1) allOrders[idx].designPhoto = compressed;
+                syncOrderPhotoFields(o);
 
                 document.getElementById('vOrderPhotoImg').src = compressed;
                 document.getElementById('vPhotoEmptyState').style.display = 'none';
@@ -1112,12 +1138,9 @@
             try {
                 let o = await getItem('orders', activeJobData.id);
                 if (!o) o = activeJobData;
-                o.designPhoto = '';
+                await setOrderDesign(o, '');
                 await updateItem('orders', o);
-
-                activeJobData.designPhoto = '';
-                const idx = allOrders.findIndex(x => String(x.id) === String(o.id));
-                if (idx !== -1) allOrders[idx].designPhoto = '';
+                syncOrderPhotoFields(o);
 
                 document.getElementById('vOrderPhotoImg').src = '';
                 document.getElementById('vPhotoPreviewWrap').style.display = 'none';
@@ -1328,8 +1351,8 @@
                 let hasStockBooked = (o.orderItems || []).some(i => i.fromStock || i.stockId);
                 let stockBadgeHtml = hasStockBooked ? `<span class="stock-tag"><i class="fas fa-box"></i> Order Box (Stock)</span>` : '';
 
-                let thumbHtml = o.designPhoto 
-                    ? `<img src="${o.designPhoto}" class="card-thumb-img" alt="Design" onclick="openFullPhotoModal(this.src)" title="Click to view design">` 
+                let thumbHtml = orderThumbSrc(o) 
+                    ? `<img src="${orderThumbSrc(o)}" class="card-thumb-img" alt="Design" onclick="openOrderDesignFull('${o.id}')" title="Click to view design">` 
                     : `<i class="fas fa-ring" style="color:var(--accent-gold);"></i>`;
 
                 let displayWt = (o.status === 'completed' || o.status === 'ready' || o.status === 'billed' || o.status === 'delivered') 
@@ -1988,6 +2011,14 @@
 
                 const orderId = await addItem('orders', jobObj);
                 const invoiceNo = 'ORD-INV' + String(orderId).padStart(3, '0');
+                // Design photo ko alag khaane me bhejo, order me sirf chhoti jhalak
+                if (jobObj.designPhoto) {
+                    try {
+                        const po = { id: orderId, designPhoto: jobObj.designPhoto };
+                        await setOrderDesign(po, jobObj.designPhoto);
+                        if (po.designPhotoRef) await db.collection('orders').doc(String(orderId)).update({ designPhoto: '', designPhotoRef: true, designThumb: po.designThumb });
+                    } catch (e) { console.warn('design photo alag nahi hui', e); }
+                }
 
                 for (let item of newOrderItems) {
                     if (item.fromStock && item.stockId) {
@@ -2101,10 +2132,13 @@
             }
 
             ['vOrderPhotoInput','vOrderPhotoInputCam'].forEach(id => { const vi = document.getElementById(id); if (vi) vi.value = ''; });
-            if (o.designPhoto) {
-                document.getElementById('vOrderPhotoImg').src = o.designPhoto;
+            if (o.designPhoto || o.designPhotoRef) {
+                const vImg = document.getElementById('vOrderPhotoImg');
+                vImg.src = orderThumbSrc(o);
                 document.getElementById('vPhotoEmptyState').style.display = 'none';
                 document.getElementById('vPhotoPreviewWrap').style.display = 'block';
+                const want = String(o.id);
+                getOrderDesign(o).then(full => { if (full && activeJobData && String(activeJobData.id) === want) vImg.src = full; });
             } else {
                 document.getElementById('vOrderPhotoImg').src = '';
                 document.getElementById('vPhotoPreviewWrap').style.display = 'none';
@@ -3796,6 +3830,7 @@
             }
             const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
+            const designSrc = await getOrderDesign(o);
 
             const M = '#6c1122';
             const esc = escHtmlV;
@@ -3867,7 +3902,7 @@
             html += `<div style="display:grid; grid-template-columns:1fr 1fr; border:1px solid ${M}; margin-top:10px;">
                 <div style="border-right:1px solid ${M}; padding:8px;">
                     <div style="font-weight:bold; color:${M}; font-size:12px; margin-bottom:4px;">ADVANCE JAMA</div>${payHtml}
-                    ${o.designPhoto ? `<div style="margin-top:8px; text-align:center;"><img src="${o.designPhoto}" style="max-width:140px; max-height:110px; border:1px solid #999;"><div style="font-size:10px;">Design</div></div>` : ''}
+                    ${designSrc ? `<div style="margin-top:8px; text-align:center;"><img src="${designSrc}" style="max-width:140px; max-height:110px; border:1px solid #999;"><div style="font-size:10px;">Design</div></div>` : ''}
                 </div>
                 <div style="padding:4px 0;">
                     ${row('Items Total', rs(gross - (o.gstAmount || 0) - (o.roundOff || 0) + (o.discount || 0) - (o.otherCharge || 0)))}
@@ -3890,16 +3925,17 @@
             triggerAppPrint(html, 'Receipt_' + invoiceNo);
         }
 
-        function printKarigarSlip() {
+        async function printKarigarSlip() {
             const o = activeJobData;
             if(!o) return;
+            const designSrc = await getOrderDesign(o);
             const m = allMerchants.find(x => x.id == o.merchantId);
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
 
-            let photoHtml = o.designPhoto 
+            let photoHtml = designSrc 
                 ? `<div style="text-align:center; margin:12px 0; padding:8px; border:1px dashed #000;">
                     <div style="font-size:11px; font-weight:bold; margin-bottom:4px;">DESIGN REFERENCE PHOTO:</div>
-                    <img src="${o.designPhoto}" style="max-width:220px; max-height:180px; border:1px solid #000;">
+                    <img src="${designSrc}" style="max-width:220px; max-height:180px; border:1px solid #000;">
                    </div>` 
                 : '';
 
@@ -3985,9 +4021,10 @@
                       `${metalInfo}\n\n` +
                       `Please confirm receipt.`;
 
-            if (o.designPhoto && o.designPhoto.startsWith('data:image')) {
+            const designSrc = await getOrderDesign(o);
+            if (designSrc && designSrc.startsWith('data:image')) {
                 try {
-                    const res = await fetch(o.designPhoto);
+                    const res = await fetch(designSrc);
                     const blob = await res.blob();
                     const file = new File([blob], `${invoiceNo}_Design.jpg`, { type: 'image/jpeg' });
 
@@ -4004,7 +4041,7 @@
                 }
 
                 const a = document.createElement('a');
-                a.href = o.designPhoto;
+                a.href = designSrc;
                 a.download = `${invoiceNo}_Design.jpg`;
                 document.body.appendChild(a);
                 a.click();

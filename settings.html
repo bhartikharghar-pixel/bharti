@@ -285,6 +285,15 @@
                 <i class="fas fa-upload"></i> Restore from File
             </button>
             <input type="file" id="fileInput" style="display:none" accept=".json" onchange="importData(this)">
+
+            <div style="margin-top:18px; padding-top:14px; border-top:1px dashed #cbd5e1;">
+                <div style="font-weight:800; color:#0f766e;"><i class="fas fa-images"></i> Photo alag karo (ek baar)</div>
+                <p style="font-size:0.82rem; color:#555; margin:6px 0 12px;">Order, Repair aur Girvi ki badi photo ek alag khaane me chali jayengi. Record me sirf chhoti jhalak rahegi, puri photo kholne / print par aayegi. Isse Quick, Dashboard, Customers, Orders jaise page tez khulenge. Pehle backup download hoga. Koi photo delete nahi hogi.</p>
+                <button class="btn btn-outline" style="border-color:#0f766e; color:#0f766e; margin-bottom:6px;" onclick="migratePhotos()">
+                    <i class="fas fa-file-export"></i> Photo alag karo
+                </button>
+                <div id="photoMigStatus" style="font-size:0.85rem; color:#334155; white-space:pre-line;"></div>
+            </div>
         </div>
 
         <div class="card danger-zone">
@@ -330,6 +339,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=83"></script>
+<script src="photo-store.js?v=1"></script>
 <script src="android-bridge.js?v=1"></script>
 <script src="voice-kharcha.js?v=2"></script>
 <script src="voice-hub.js?v=1"></script>
@@ -601,7 +611,7 @@
         'settings', 'merchants', 'customers', 'inventory', 'sales',
         'loans', 'purchases', 'rate_cuts', 'merchant_payments',
         'orders', 'karigars', 'schemes', 'deposits', 'cashflow', 'old_gold',
-        'employees', 'salary_payments', 'leaves', 'daybook_closures', 'jangads'
+        'employees', 'salary_payments', 'leaves', 'daybook_closures', 'jangads', 'photos'
     ];
     // Is computer/phone me rakhi cheezein (to-do, karigar repair list, kharche ki category wagera)
     const LOCAL_KEYS = ['bj_todos', 'bj_karigar_repairs', 'bj_default_karigar', 'bj_default_repair_karigar_id', 'my_expense_cats',
@@ -657,6 +667,56 @@
     }
 
     // --- FIREBASE RESTORE LOGIC ---
+    // Purani photo order / girvi ke record se 'photos' khaane me (ek baar). Dobara chalane par sirf bachi hui photo jayengi.
+    async function migratePhotos() {
+        const ok = await appConfirm("Order, Repair aur Girvi ki badi photo alag khaane me jayengi (delete nahi hongi).\nPehle backup file download hogi.\n\nShuru karein?");
+        if (!ok) return;
+        const st = document.getElementById('photoMigStatus');
+        const say = t => { st.innerText = t; };
+        try {
+            say('1/3 Backup ban raha hai...');
+            await exportData();
+            let moved = 0, failed = 0, bytes = 0;
+            const tryMove = async (kind, refId, data, upd, fields, thumbField) => {
+                if (!isPhotoData(data)) return;
+                if (await savePhotoDoc(kind, refId, data)) {
+                    fields.forEach(f => upd[f] = '');
+                    upd[kind === 'order_design' ? 'designPhotoRef' : kind === 'order_item' ? 'itemImageRef' : kind === 'repair' ? 'imageRef' : 'photoRef'] = true;
+                    if (thumbField) upd[thumbField] = await makePhotoThumb(data);
+                    moved++; bytes += data.length;
+                } else failed++;
+            };
+
+            say('2/3 Order / Repair ki photo...');
+            const os = await db.collection('orders').get();
+            let n = 0;
+            for (const doc of os.docs) {
+                const o = doc.data(); const id = (o.id !== undefined && o.id !== null && o.id !== '') ? o.id : doc.id; const upd = {};
+                await tryMove('order_design', id, o.designPhoto, upd, ['designPhoto'], 'designThumb');
+                await tryMove('order_item', id, o.itemImage, upd, ['itemImage'], null);
+                await tryMove('repair', id, o.image, upd, ['image'], 'imageThumb');
+                if (Object.keys(upd).length) await db.collection('orders').doc(doc.id).update(upd);
+                n++; if (n % 5 === 0) say(`2/3 Order / Repair: ${n}/${os.size} dekhe, ${moved} photo alag`);
+            }
+
+            say('3/3 Girvi ki photo...');
+            const ls = await db.collection('loans').get();
+            n = 0;
+            for (const doc of ls.docs) {
+                const l = doc.data(); const id = (l.id !== undefined && l.id !== null && l.id !== '') ? l.id : doc.id; const upd = {};
+                await tryMove('loan', id, l.itemPhoto || l.photo, upd, ['itemPhoto', 'photo'], 'photoThumb');
+                if (Object.keys(upd).length) await db.collection('loans').doc(doc.id).update(upd);
+                n++; if (n % 20 === 0) say(`3/3 Girvi: ${n}/${ls.size} dekhe, ${moved} photo alag`);
+            }
+
+            say(`✅ Ho gaya! ${moved} photo alag ki (${(bytes / 1048576).toFixed(2)} MB record se hata).` + (failed ? `\n⚠️ ${failed} photo alag nahi ho saki - wo record me hi hain (Firebase rules dekhne honge).` : '') + (moved === 0 && !failed ? '\nKoi photo bachi nahi thi - pehle hi alag hai.' : ''));
+            showToast(`Photo alag ho gayi: ${moved}`);
+        } catch (e) {
+            console.error(e);
+            say('❌ Ruk gaya: ' + (e.message || e) + '\nDobara dabao - jo ho chuka wo dobara nahi hoga.');
+        }
+    }
+
     function importData(input) {
         const file = input.files[0];
         if (!file) return;

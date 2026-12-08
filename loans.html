@@ -596,6 +596,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=83"></script>
+    <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=1"></script>
     <script src="voice-kharcha.js?v=2"></script>
     <script src="voice-hub.js?v=1"></script>
@@ -672,6 +673,21 @@
             document.getElementById('imageZoomModal').style.display = 'flex';
         }
 
+        // Girvi ke gahne ki photo: badi photo 'photos' khaane me, record me sirf chhoti jhalak (photoThumb)
+        async function getLoanImg(l) { if (!l) return ''; const v = l.itemPhoto || l.photo; if (v) return v; if (l.photoRef) return await loadPhotoDoc('loan', l.id); return ''; }
+        function loanThumbSrc(l) { return (l && (l.photoThumb || l.itemPhoto || l.photo)) || ''; }
+        async function openLoanPhoto(id, title) {
+            const l = allLoans.find(x => String(x.id) === String(id));
+            if (!l) return;
+            zoomImage(loanThumbSrc(l), title || 'Gold Loan Item Photo');
+            const full = await getLoanImg(l);
+            if (full) document.getElementById('zoomModalImg').src = full;
+        }
+        async function setLoanImg(l, dataUrl) {
+            if (await savePhotoDoc('loan', l.id, dataUrl)) { l.itemPhoto = ''; l.photo = ''; l.photoRef = true; l.photoThumb = await makePhotoThumb(dataUrl); }
+            else { l.itemPhoto = dataUrl; l.photo = dataUrl; l.photoRef = false; l.photoThumb = ''; }
+        }
+
         // --- UPLOAD / UPDATE GOLD ITEM PHOTO FOR EXISTING / OLD LOANS ---
         function triggerExistingLoanPhotoUpload(loanId, event) {
             if (event) event.stopPropagation();
@@ -694,14 +710,13 @@
                     return;
                 }
 
-                dbLoan.itemPhoto = compressedBase64;
-                dbLoan.photo = compressedBase64;
+                await setLoanImg(dbLoan, compressedBase64);
                 await updateItem('loans', dbLoan);
 
                 const memLoan = allLoans.find(x => String(x.id) === String(targetLoanIdForPhotoUpload));
                 if (memLoan) {
-                    memLoan.itemPhoto = compressedBase64;
-                    memLoan.photo = compressedBase64;
+                    memLoan.itemPhoto = dbLoan.itemPhoto; memLoan.photo = dbLoan.photo;
+                    memLoan.photoRef = dbLoan.photoRef; memLoan.photoThumb = dbLoan.photoThumb;
                 }
 
                 if (currentCustomerViewId) {
@@ -1655,9 +1670,9 @@
 
                 let closedDateInfo = (l.status === 'closed' && l.closeDate) ? ` | Settled: <strong>${new Date(l.closeDate).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</strong>` : '';
 
-                const itemPhotoUrl = l.itemPhoto || l.photo || '';
+                const itemPhotoUrl = loanThumbSrc(l);
                 const itemPhotoHtml = itemPhotoUrl
-                    ? `<img src="${itemPhotoUrl}" class="photo-preview-thumb" style="width:52px; height:52px;" onclick="zoomImage(this.src, 'Loan A/C #${l.loanNo || l.id} - ${l.description || 'Gold Item'}')" title="Click to Zoom Gold Item">`
+                    ? `<img src="${itemPhotoUrl}" class="photo-preview-thumb" style="width:52px; height:52px;" onclick="openLoanPhoto('${l.id}', 'Loan A/C #${l.loanNo || l.id} - ${String(l.description || 'Gold Item').replace(/'/g, '')}')" title="Click to Zoom Gold Item">`
                     : `<div onclick="triggerExistingLoanPhotoUpload('${l.id}', event)" style="width:52px; height:52px; border:1.5px dashed #d97706; border-radius:8px; background:#fffbeb; color:#b45309; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:0.65rem; font-weight:700; cursor:pointer; flex-shrink:0; text-align:center;" title="Gold Item ki photo add karein"><i class="fas fa-camera" style="font-size:0.95rem; margin-bottom:2px;"></i>Photo</div>`;
 
                 container.innerHTML += `
@@ -1922,7 +1937,14 @@
                 };
 
                 syncLoanLedger(loan);
-                await addItem('loans', loan);
+                const newLoanId = await addItem('loans', loan);
+                if (itemPhotoData) {
+                    try {
+                        const lp = { id: newLoanId };
+                        await setLoanImg(lp, itemPhotoData);
+                        if (lp.photoRef) await db.collection('loans').doc(String(newLoanId)).update({ itemPhoto: '', photo: '', photoRef: true, photoThumb: lp.photoThumb });
+                    } catch (e) { console.warn('girvi photo alag nahi hui', e); }
+                }
                 
                 if (cashAmt > 0) {
                     await addItem('cashflow', {
@@ -1993,13 +2015,15 @@
                     vCustKycEl.style.display = 'none';
                 }
 
-                const itemPhotoUrl = l.itemPhoto || l.photo || '';
+                const itemPhotoUrl = loanThumbSrc(l);
                 const itemPhotoImg = document.getElementById('vLoanItemPhotoImg');
                 const itemPhotoStatus = document.getElementById('vLoanItemPhotoStatus');
                 const itemPhotoBtnText = document.getElementById('vLoanPhotoBtnText');
 
                 if (itemPhotoUrl) {
                     itemPhotoImg.src = itemPhotoUrl;
+                    const wantLoan = String(l.id);
+                    getLoanImg(l).then(full => { if (full && String(currentLoanId) === wantLoan) itemPhotoImg.src = full; });
                     itemPhotoImg.style.display = 'block';
                     itemPhotoStatus.innerText = 'फोटो सेव है (बड़ा देखने के लिए फोटो पर क्लिक करें)';
                     itemPhotoBtnText.innerText = 'Change Photo';
@@ -2522,7 +2546,10 @@
                     maxLoanNo++;
                     loan.loanNo = maxLoanNo;
                     syncLoanLedger(loan);
-                    await addItem('loans', loan);
+                    const bId = await addItem('loans', loan);
+                    if (loan.itemPhoto) {
+                        try { const lp = { id: bId }; await setLoanImg(lp, loan.itemPhoto); if (lp.photoRef) await db.collection('loans').doc(String(bId)).update({ itemPhoto: '', photo: '', photoRef: true, photoThumb: lp.photoThumb }); } catch (e) { console.warn(e); }
+                    }
                 }
 
                 alert(`✅ ${loansToSave.length} Purane Loans successfully create ho gaye!\n(Cashbook mein inka koi asar nahi hua hai.)`);
