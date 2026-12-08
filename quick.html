@@ -274,6 +274,7 @@
         .c-in { color: #2e7d32; }
         .c-out { color: #c62828; }
         .log-code { flex: 1; text-align: center; color: #444; font-size: 0.85rem; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 5px;}
+        #log-KarigarIn .log-main { flex-wrap: wrap; } #log-KarigarIn .log-code { order: -1; flex-basis: 100%; text-align: left; padding: 0 0 3px; } #log-KarigarIn .log-wt { flex: 1; }
         .log-wt { min-width: 65px; text-align: right; font-size: 0.85rem; display: flex; flex-direction: column; gap: 2px;}
         
         .wt-tag { font-size: 0.75rem; padding: 2px 5px; border-radius: 4px; display: inline-block; font-weight: 800; white-space: nowrap; }
@@ -1143,6 +1144,7 @@
             <div class="action-wrapper"><button type="button" onclick="openUniversalModal('IN', 'other_in')" class="action-btn btn-in"><i class="fas fa-wallet"></i> Other Money IN</button><div id="log-Other In" class="mini-log"></div></div>
             <div class="action-wrapper" id="wrap-PurchaseDue" style="display:none;"><div class="action-btn btn-auto-in"><i class="fas fa-truck-loading"></i> Vyapari Udhari (M. Credit)</div><div id="log-PurchaseDue" class="mini-log"></div></div>
             <div class="action-wrapper" id="wrap-MeltIn" style="display:none;"><div class="action-btn btn-auto-in" style="background: #e1f5fe; color: #0277bd; border-bottom: 2px dashed #81d4fa; cursor: default;"><i class="fas fa-fire"></i> Refinery Recv (Pure/Mix)</div><div id="log-MeltIn" class="mini-log"></div></div>
+            <div class="action-wrapper" id="wrap-KarigarIn" style="display:none;"><div class="action-btn btn-auto-in" style="background: #e8f5e9; color: #2e7d32; border-bottom: 2px dashed #a5d6a7; cursor: default;"><i class="fas fa-user-cog"></i> Karigar se Maal Aaya (Order Jama)</div><div id="log-KarigarIn" class="mini-log"></div></div>
             <div class="action-wrapper" id="wrap-JangadIn" style="display:none;"><div class="action-btn btn-auto-in" style="background: #e3f2fd; color: #1565c0; border-bottom: 2px dashed #90caf9; cursor: default;"><i class="fas fa-people-arrows"></i> Jangad Aaya (maal)</div><div id="log-JangadIn" class="mini-log"></div></div>
         </div>
 
@@ -3987,6 +3989,35 @@
         return out;
     }
 
+    // Karigar se order ka maal aaya (Jama) - har order ki ek line. Fine wahi jo karigar khaate ki 'Maal Aaya' line me hai
+    function karigarReceiptsForDay(orders, purchases, day) {
+        const out = [];
+        const kt = v => { const t = String(v || '').toUpperCase(); return t.includes('24') ? 99.9 : t.includes('22') ? 91.6 : t.includes('20') ? 83.3 : t.includes('18') ? 75 : t.includes('14') ? 58.5 : (parseFloat(t) || 0); };
+        (purchases || []).forEach(p => {
+            if (p.jobworkSide !== 'receive' || !isSameDay(p.date, day)) return;
+            const o = (orders || []).find(x => String(x.id) === String(p.orderId)) || {};
+            const km = (allMerchants || []).find(x => String(x.id) === String(p.merchantId || o.merchantId));
+            const its = (o.orderItems || []).filter(i => !i.fromStock && !i.stockId);
+            const desc = its.map(i => {
+                const net = parseFloat(i.finalNet) || 0;
+                const gp = i.ghatMode === 'pct' ? (parseFloat(i.ghatVal) || 0) : (net > 0 ? (parseFloat(i.ghatWt) || 0) / net * 100 : 0);
+                const st = (parseFloat(i.finalStone) || 0) + (parseFloat(i.stoneNotLessWt) || 0);
+                return `${i.category || 'Item'} ${net.toFixed(3)}g${st ? ' (stone ' + st.toFixed(3) + ' alag)' : ''} @ ${Math.round(kt(i.purity))}+${+gp.toFixed(2)}`;
+            }).join(', ');
+            let note = '';
+            const iss = (purchases || []).find(x => x.jobworkSide === 'issue' && String(x.orderId) === String(p.orderId));
+            if (o.issuedEstPurity && iss) {
+                const og = (window.__ogForKarigar || []).find(d => d.type === 'KARIGAR_ISSUE' && String(d.orderId) === String(p.orderId));
+                const ad = (o.metalIssues && o.metalIssues[0] && o.metalIssues[0].date) || (og && og.date) || o.assignedDate;
+                const dd = ad ? new Date(ad).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'pehle';
+                note = `Diya tha ${dd}: ${(parseFloat(o.issuedGrossWt) || 0).toFixed(3)}g @ ${o.issuedPurity} = ${Math.abs(parseFloat(iss.totalFineWeight) || 0).toFixed(3)}g fine (purity aaj bhari)`;
+            }
+            out.push({ karigar: km ? km.name : 'Karigar', inv: o.barcode || o.invoiceNo || ('Order #' + p.orderId), cust: o.customerId ? getCustName(o.customerId) : (o.custName || ''),
+                desc: desc || ((parseFloat(p.totalNetWeight) || 0).toFixed(3) + 'g'), net: parseFloat(p.totalNetWeight) || 0, fine: parseFloat(p.totalFineWeight) || 0, note, rec: p });
+        });
+        return out;
+    }
+
     function renderPrintStockPage(inventory, sales, day, old, orders) {
         const box = document.getElementById('printStockPage');
         if (!box) return;
@@ -4585,13 +4616,13 @@
                 'Sale': [], 'Byaaj Jama': [], 'Girvi Chhudaya': [], 'Order In': [], 'Repair In': [], 'BC In': [], 'Vyapari Aaya': [], 'Other In': [], 
                 'SaleDueRecv': [], 'PurchaseDue': [], 'MeltIn': [],
                 'Purchase': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'Expense': [],
-                'SaleDueGiven': [], 'OldGold': [], 'MeltOut': [], 'KarigarOut': [], 'JangadIn': [], 'JangadOut': []
+                'SaleDueGiven': [], 'OldGold': [], 'MeltOut': [], 'KarigarOut': [], 'KarigarIn': [], 'JangadIn': [], 'JangadOut': []
             };
 
             let printRaw = {
                 'Sale': [], 'Byaaj Jama': [], 'Girvi Chhudaya': [], 'Order In': [], 'SaleDueRecv': [], 'Repair In': [], 'BC In': [], 'Vyapari Aaya': [], 'Other In': [], 'PurchaseDue': [],
                 'Purchase': [], 'SaleDueGiven': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'OldGold': [],
-                'JangadIn': [], 'JangadOut': []
+                'KarigarIn': [], 'JangadIn': [], 'JangadOut': []
             };
 
             let sumJama = openingTotal;
@@ -5121,6 +5152,9 @@
             try {
                 karigarIssuesForDay(orders, today).forEach(x => pushLog('KarigarOut', 0, `${x.karigar} • ${x.inv} ${x.cust}`, `${x.purity || ''} • ${x.source}`, '', false, [{val: -x.gross, label: x.fromOld ? 'Old' : ''}], '<span style="color:#e65100;">KARIGAR</span>'));
             } catch (e) { console.warn('karigar log', e); }
+            try {
+                karigarReceiptsForDay(orders, purchases, today).forEach(x => { logTimeRec = x.rec; pushLog('KarigarIn', 0, `${x.karigar} • ${x.inv} ${x.cust}`, `${x.desc}${x.note ? '<span style="display:none;"> | </span><br><small style="color:#6a1b9a;">' + x.note + '</small>' : ''}`, '', true, [{val: x.net, label: 'Maal'}], `<span style="color:#2e7d32;">JAMA ${x.fine.toFixed(3)}gF</span>`); });
+            } catch (e) { console.warn('karigar jama log', e); }
             oldGold.filter(d => isSameDay(d.date, today)).forEach(d => {
                 logTimeRec = d;
                 const isSilv = d.metal ? (d.metal === 'Silver') : checkIsSilver(d.purity);
@@ -5467,7 +5501,7 @@
                         if(wrapElement) wrapElement.style.display = 'block'; 
                     } else {
                         logElement.innerHTML = '<div class="empty-log">Aaj koi entry nahi</div>';
-                        if(wrapElement && ['PurchaseDue', 'OldGold', 'MeltOut', 'MeltIn', 'KarigarOut', 'JangadIn', 'JangadOut'].includes(key)) {
+                        if(wrapElement && ['PurchaseDue', 'OldGold', 'MeltOut', 'MeltIn', 'KarigarOut', 'KarigarIn', 'JangadIn', 'JangadOut'].includes(key)) {
                             wrapElement.style.display = 'none';
                         } else if(wrapElement) {
                             wrapElement.style.display = 'block';
@@ -5724,6 +5758,7 @@
                 { key: 'PurchaseDue', title: 'व्यापारी उधारी (Merchant Credit)' },
                 { key: 'Other In', title: 'अन्य जमा (Other Money In)' }
             ];
+            jamaSectionList.push({ key: 'KarigarIn', title: 'कारीगर से माल आया (Order Jama)' });
             jamaSectionList.push({ key: 'JangadIn', title: 'जांगड़ आया (माल)' });
             jamaSectionList.forEach(sec => {
                 jamaSectionsHtml += renderCategorySection(sec.title, printRaw[sec.key]);
