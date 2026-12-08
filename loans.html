@@ -993,13 +993,12 @@
         }
 
         window.onload = async function() {
-            try {
-                const r = await getSetting('gold_rates');
-                if(r) goldRates = r;
-            } catch(e) { console.error("Settings load issue", e); }
-            
-            await loadCashBalance(); 
-            await loadCustomers();
+            // rate, cash aur customer ek saath mangwao - page jaldi khulega
+            await Promise.all([
+                getSetting('gold_rates').then(r => { if (r) goldRates = r; }).catch(e => console.error("Settings load issue", e)),
+                loadCashBalance(),
+                loadCustomers()
+            ]);
             await loadLoans();
             // Customers page ke "Manage" se: seedha wahi girvi kholo
             const openId = new URLSearchParams(location.search).get('open');
@@ -1396,11 +1395,14 @@
             }
         }
 
+        // Sab loan ek saath nahi: naam / mobile ke 4 akshar par ya 'Sab dikhao' par
+        let loansShowAll = false;
+        function showAllLoans(v) { loansShowAll = v; renderLoans(); }
         function renderLoans() {
             const container = document.getElementById('loans-list');
             container.innerHTML = '';
             
-            const term = document.getElementById('loanListSearch').value.toLowerCase();
+            const term = document.getElementById('loanListSearch').value.trim().toLowerCase();
             
             let groups = {};
             allLoans.forEach(l => {
@@ -1460,15 +1462,27 @@
             }
 
             let filteredGroups = allTabGroups.filter(g => {
-                return g.custName.toLowerCase().includes(term) || String(g.custMobile).includes(term);
+                return String(g.custName || '').toLowerCase().includes(term) || String(g.custMobile).includes(term);
             });
+
+            if (!loansShowAll && term.replace(/\s/g, '').length < 4) {
+                container.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:35px 15px; color:#64748b;">
+                    <i class="fas fa-search" style="font-size:2rem; color:#cbd5e1;"></i>
+                    <div style="margin:10px 0 4px; font-weight:700; color:#334155;">Girvi wale customer ka naam ya mobile likho</div>
+                    <div style="font-size:0.85rem;">${term ? 'Kam se kam 4 akshar likho (' + term.replace(/\s/g, '').length + '/4)' : 'Pehle 4 akshar likhte hi naam aa jayega'}</div>
+                    <button class="btn-view" style="margin-top:14px; padding:10px 18px;" onclick="showAllLoans(true)"><i class="fas fa-list"></i> Sab ${currentTab === 'active' ? 'chalu' : 'band'} girvi dikhao (${allTabGroups.length} customer)</button>
+                </div>`;
+                return;
+            }
 
             if(filteredGroups.length === 0) {
                 container.innerHTML = `<div style="text-align:center; padding:30px; color:#999; grid-column: span 3;">No ${currentTab} loan records found.</div>`;
                 return;
             }
 
-            filteredGroups.sort((a,b) => a.custName.localeCompare(b.custName)).forEach(g => {
+            const cardsHtml = [];
+            if (loansShowAll) cardsHtml.push(`<div style="grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; background:#f1f5f9; padding:8px 12px; border-radius:8px; font-size:0.85rem;"><span>Sab dikh rahe hain (${filteredGroups.length})</span><button class="btn-view" style="padding:6px 12px;" onclick="showAllLoans(false)"><i class="fas fa-eye-slash"></i> Chhupao</button></div>`);
+            filteredGroups.sort((a,b) => String(a.custName || '').localeCompare(String(b.custName || ''))).forEach(g => {
                 const isClosedTab = (currentTab === 'closed');
                 let isRisky = !isClosedTab && g.hasRiskyLoan;
                 let borderTopColor = !isClosedTab ? (isRisky ? '#d32f2f' : '#1976d2') : '#2e7d32';
@@ -1509,7 +1523,7 @@
                     `;
                 }
 
-                container.innerHTML += `
+                cardsHtml.push(`
                     <div class="loan-card ${isCustVerified ? 'verified-card' : ''}" style="border-top-color: ${borderTopColor}; ${isRisky ? 'border-left: 2px solid #d32f2f;' : ''}">
                         <div class="l-header">
                             <div style="display:flex; align-items:flex-start; gap:10px;">
@@ -1532,8 +1546,9 @@
                             <button class="btn-view" onclick="openCustomerLoans('${g.customerId}')">View ${!isClosedTab ? 'Active' : 'Closed'}</button>
                         </div>
                     </div>
-                `;
+                `);
             });
+            container.innerHTML = cardsHtml.join('');
         }
 
         function switchTab(tab, btn) {
