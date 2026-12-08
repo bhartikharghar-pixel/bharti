@@ -110,7 +110,7 @@ Ye list **LIVE (Firestore) app** ki chat ne banayi hai (4–6 Dec 2026), taaki *
 | f0edfe0 | quick, quick2, inventory, purchases | **Langadi = galaayi bar + Fine (99.5/99.9)**; kharida **MIX** maal dukaan stock me. MIX **neela**, Fine **sunehra**; dono default category (delete nahi). Purane lock (metalRule 2 se pehle) ka metal us din ke langadi stock se baanta |
 | 319659d | inventory | Pehla tab **"Sab Gold"**: Tagged, Loose, MIX, Fine/Langadi, Order maal hisson me + Purana Sona (Old Gold Box) + kul sona |
 | 763d80b | customers, loans | **4 akshar likhne par hi** customer / girvi dikhe, "Sab dikhao" button; data ek saath (parallel) |
-| (photo commit) | orders, repairs, loans, settings, `photo-store.js` | **Photo alag khaana `photos`**: order design / repair / girvi photo alag, record me sirf `designThumb` / `imageThumb` / `photoThumb`; Settings me "Photo alag karo (ek baar)"; backup me `photos` |
+| 78da254 | orders, repairs, loans, settings, `photo-store.js` | **Photo alag khaana `photos`**: order design / repair / girvi photo alag, record me sirf `designThumb` / `imageThumb` / `photoThumb`; Settings me "Photo alag karo (ek baar)"; backup me `photos` |
 
 ⚠️ Offline me photo: offline app ka data apna hai. Agar wo LIVE se data leta hai to `designPhotoRef / imageRef / photoRef = true` wale record me photo `photos` khaane se lani padegi (`kind_refId`, jaise `order_design_123`).
 
