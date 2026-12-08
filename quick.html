@@ -1281,6 +1281,8 @@
 
     </div>
 
+    <div id="customStockBox" style="display:none; background:#fff8e1; border:2px dashed #f9a825; border-radius:12px; padding:12px 16px; margin-top:15px;"></div>
+
     <div class="grand-metal-tally" style="background: #1e293b; color: #fff; padding: 15px 25px; border-radius: 12px; margin-top: 15px; box-shadow: 0 5px 15px rgba(0,0,0,0.2); border: 2px solid #C5A059;">
         <div style="font-size: 1.1rem; text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px dashed #555; padding-bottom: 8px; text-align: center; color: #C5A059; font-weight: 800;">
             <i class="fas fa-balance-scale"></i> Gold Metal Grand Tally
@@ -4217,6 +4219,7 @@
             };
 
             let posOgTracker = [];
+            let customSoldToday = []; // Custom stock: dukaan ka maal jo computer me chadha nahi tha - stock/tally me nahi
 
             sales.forEach(s => {
                 if (s.status === 'cancelled') return;
@@ -4250,6 +4253,10 @@
                                 }
                             }
                         } else if (isGold(item)) {
+                            if (String(item.barcode || '').toUpperCase() === 'CUSTOM' && !item.stockId && !item.inventoryId) {
+                                if (isSameDay(s.date, today) && getSafeNet(item) > 0) customSoldToday.push({ cust: custName, inv: s.invoiceNo || '', cat: item.category || item.itemName || 'Item', pur: item.purity || '', wt: getSafeNet(item) });
+                                return;
+                            }
                             let isFromInventory = item.stockId || item.inventoryId || item.barcode || item.fromInventory || item.itemId || (item.id && !String(item.id).startsWith('qs_item_'));
                             if (isFromInventory) {
                                 let itemWt = getSafeNet(item);
@@ -4593,6 +4600,19 @@
             document.getElementById('uiCloseNet').innerText = closingNet.toFixed(3) + "g";
             document.getElementById('uiCloseOld').innerText = closingOld.toFixed(3) + "g";
             document.getElementById('uiCloseMix').innerText = closingMix.toFixed(3) + "g";
+
+            try {
+                const cb = document.getElementById('customStockBox');
+                if (cb) {
+                    if (customSoldToday.length) {
+                        const ct = customSoldToday.reduce((a, x) => a + x.wt, 0);
+                        cb.innerHTML = `<div style="font-weight:800; color:#e65100; margin-bottom:6px;"><i class="fas fa-box-open"></i> Custom Stock se Bika (computer me chadha nahi tha) — stock / tally me nahi joda</div>` +
+                            customSoldToday.map(x => `<div style="display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed #ffe082; font-size:0.85rem;"><span><b>${x.cat}</b>${x.pur ? ' (' + x.pur + ')' : ''} • ${x.cust}${x.inv ? ' [' + x.inv + ']' : ''}</span><b style="color:#c62828; white-space:nowrap;">-${x.wt.toFixed(3)}g</b></div>`).join('') +
+                            (customSoldToday.length > 1 ? `<div style="text-align:right; font-weight:800; margin-top:6px;">Kul: ${ct.toFixed(3)}g</div>` : '');
+                        cb.style.display = 'block';
+                    } else { cb.innerHTML = ''; cb.style.display = 'none'; }
+                }
+            } catch (e) { console.warn('custom stock box', e); }
 
             ['Net', 'Old', 'Mix'].forEach(cat => {
                 let elIn = document.getElementById(`md${cat}In`);
