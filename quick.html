@@ -4439,7 +4439,7 @@
                 mPayments.forEach(mp => {
                     let mpDate = toLocalDateStr(mp.date);
                     let pDate = toLocalDateStr(p.date);
-                    if (mp.goldType !== 'fixed' && mpDate === pDate && parseNum(mp.gold) === mIn && String(mp.merchantId) === String(p.merchantId)) {
+                    if (mp.goldType !== 'fixed' && (mp.inventoryId || mp.inventoryBarcode) && mpDate === pDate && parseNum(mp.gold) === mIn && String(mp.merchantId) === String(p.merchantId)) {
                         isDouble = true;
                     }
                 });
@@ -4461,6 +4461,11 @@
                 if (!isGold(mp)) return; 
                 if (mp.goldType !== 'fixed') {
                     let fineWt = parseNum(mp.gold);
+                    if (!mp.inventoryId && !mp.inventoryBarcode) {
+                        // Stock ka item chuna nahi = computer stock ke bahar ka sona (custom jaisa) - stock / tally me nahi
+                        if (isSameDay(mp.date, today) && fineWt > 0) customSoldToday.push({ cust: getMerchName(mp.merchantId), inv: '', cat: mp.paymentType === 'OUT' ? 'Vyapari/Karigar ko diya' : 'Vyapari/Karigar se aaya', pur: mp.purity || '', wt: fineWt, inFlow: mp.paymentType !== 'OUT', gross: parseNum(mp.originalGrossWt) });
+                        return;
+                    }
                     let isFromMixBar = mp.inventoryBarcode && (String(mp.inventoryBarcode).toUpperCase().startsWith('BARGLD') || String(mp.inventoryBarcode).toUpperCase().includes('MIX'));
                     let targetCat = isFromMixBar ? 'MIX' : 'NET';
                     let logCat = isFromMixBar ? 'Mix' : 'Net';
@@ -4652,10 +4657,10 @@
                 const cb = document.getElementById('customStockBox');
                 if (cb) {
                     if (customSoldToday.length) {
-                        const ct = customSoldToday.reduce((a, x) => a + x.wt, 0);
-                        cb.innerHTML = `<div style="font-weight:800; color:#e65100; margin-bottom:6px;"><i class="fas fa-box-open"></i> Custom Stock se Bika (computer me chadha nahi tha) — stock / tally me nahi joda</div>` +
-                            customSoldToday.map(x => `<div style="display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed #ffe082; font-size:0.85rem;"><span><b>${x.cat}</b>${x.pur ? ' (' + x.pur + ')' : ''} • ${x.cust}${x.inv ? ' [' + x.inv + ']' : ''}</span><b style="color:#c62828; white-space:nowrap;">-${x.wt.toFixed(3)}g</b></div>`).join('') +
-                            (customSoldToday.length > 1 ? `<div style="text-align:right; font-weight:800; margin-top:6px;">Kul: ${ct.toFixed(3)}g</div>` : '');
+                        const ct = customSoldToday.reduce((a, x) => a + (x.inFlow ? -x.wt : x.wt), 0);
+                        cb.innerHTML = `<div style="font-weight:800; color:#e65100; margin-bottom:6px;"><i class="fas fa-box-open"></i> Computer stock ke bahar ka maal (custom bika / bahar se diya-liya) — stock / tally me nahi joda</div>` +
+                            customSoldToday.map(x => `<div style="display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed #ffe082; font-size:0.85rem;"><span><b>${x.cat}</b>${x.pur ? ' (' + x.pur + ')' : ''} • ${x.cust}${x.inv ? ' [' + x.inv + ']' : ''}</span><b style="color:${x.inFlow ? '#1565c0' : '#c62828'}; white-space:nowrap;">${x.inFlow ? '+' : '-'}${x.wt.toFixed(3)}g${x.gross && Math.abs(x.gross - x.wt) > 0.0005 ? ' F <span style="font-weight:500;color:#777;">(' + x.gross.toFixed(3) + 'g)</span>' : ''}</b></div>`).join('') +
+                            (customSoldToday.length > 1 ? `<div style="text-align:right; font-weight:800; margin-top:6px;">Kul gaya: ${ct.toFixed(3)}g</div>` : '');
                         cb.style.display = 'block';
                     } else { cb.innerHTML = ''; cb.style.display = 'none'; }
                 }
