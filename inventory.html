@@ -164,6 +164,8 @@
         .cat-list { list-style: none; padding: 0; margin: 0 0 15px 0; border: 1px solid #e2e8f0; border-radius: 10px; max-height: 250px; overflow-y: auto;}
         .cat-item { display: flex; justify-content: space-between; padding: 12px 15px; border-bottom: 1px solid #e2e8f0; background: #fff; font-weight: 500;}
         .cat-del { color: var(--active-red); cursor: pointer; font-weight: bold;}
+        .kind-mix { background:#1565c0; color:#fff; padding:1px 6px; border-radius:4px; font-size:0.66rem; font-weight:800; }
+        .kind-fine { background:#b8860b; color:#fff; padding:1px 6px; border-radius:4px; font-size:0.66rem; font-weight:800; }
         .mode-badge { font-size:0.7rem; padding:3px 6px; border-radius:4px; margin-left:8px; font-weight:700; text-transform:uppercase;}
 
         .print-item-row { display: flex; align-items: center; justify-content: space-between; padding: 12px; border-bottom: 1px solid #eee; transition: 0.2s; }
@@ -1320,6 +1322,9 @@
         if (savedGoldCats && Array.isArray(savedGoldCats)) goldCategories = savedGoldCats;
         if (savedSilvCats && Array.isArray(savedSilvCats)) silverCategories = savedSilvCats;
         if (savedModes) categoryModes = savedModes;
+        // Default (pakki) category: 'Fine' hamesha rahegi (MIX 'Mixed / Untagged' pehle se built-in hai)
+        if (!goldCategories.some(c => String(c).toLowerCase() === 'fine')) goldCategories.push('Fine');
+        categoryModes['Fine'] = 'bulk'; categoryModes['MIX'] = 'bulk';
         if (sc) savedSubCategories = sc;
         populatePurityDropdowns('Gold', 'editPurity');
         populatePurityDropdowns('Gold', 'manPurity');
@@ -1506,11 +1511,23 @@
         document.getElementById('catTabSilver').className = mode === 'Silver' ? 'cat-tab active' : 'cat-tab';
         renderCatList();
     }
+    function isDefaultCat(cat) { return ['fine', 'mix'].includes(String(cat || '').toLowerCase()); }
+    function catKindBadge(cat) {
+        const c = String(cat || '').toUpperCase();
+        if (c === 'MIX') return '<span class="kind-mix">MIX maal</span>';
+        if (c === 'FINE') return '<span class="kind-fine">FINE</span>';
+        return '';
+    }
     function renderCatList() {
         const list = document.getElementById('catListDisplay'); list.innerHTML = '';
         const cats = activeCatManagerMode === 'Gold' ? goldCategories : silverCategories;
+        if (activeCatManagerMode === 'Gold') list.innerHTML += `<li class="cat-item" style="border-left:4px solid #1565c0;"><span><b style="color:#1565c0;">MIX</b> <span class="kind-mix">Default</span> <small style="color:#64748b;">Kharida mix maal (tag baad me)</small></span><i class="fas fa-lock" style="color:#94a3b8;" title="Default category - delete nahi hogi"></i></li>`;
         cats.forEach((cat, idx) => {
             const modeLabel = getCategoryMode(cat) === 'bulk' ? '<span class="mode-badge" style="background:#fef08a;">Bulk</span>' : '<span class="mode-badge" style="background:#dcfce7;">Unique</span>';
+            if (activeCatManagerMode === 'Gold' && isDefaultCat(cat)) {
+                list.innerHTML += `<li class="cat-item" style="border-left:4px solid #b8860b;"><span><b style="color:#b8860b;">${cat}</b> <span class="kind-fine">Default</span> <small style="color:#64748b;">99.5 / 99.9 - Langadi khaane me</small></span><i class="fas fa-lock" style="color:#94a3b8;" title="Default category - delete nahi hogi"></i></li>`;
+                return;
+            }
             list.innerHTML += `<li class="cat-item"><span>${cat} ${modeLabel}</span><i class="fas fa-trash cat-del" onclick="deleteCategory(${idx})"></i></li>`;
         });
     }
@@ -1532,6 +1549,7 @@
     async function deleteCategory(idx) {
         const cats = activeCatManagerMode === 'Gold' ? goldCategories : silverCategories;
         const catToDelete = cats[idx];
+        if (activeCatManagerMode === 'Gold' && isDefaultCat(catToDelete)) { appAlert("Ye default category hai, delete nahi ho sakti."); return; }
         const duplicateCount = cats.filter(c => c.toLowerCase() === catToDelete.toLowerCase()).length;
         const isUsed = allInventory.some(item => item.category && String(item.category).toLowerCase() === String(catToDelete).toLowerCase());
         if (isUsed && duplicateCount <= 1) {
@@ -1778,13 +1796,12 @@
                 const p = String(i.purity || '');
 
                 const isOrder = b.startsWith('ORD-') || s.startsWith('order_') || i.status === 'order_reserved';
-                const isUntagged = c === 'MIX' || b.startsWith('LOOSE');
-                
                 const isFineOrMelt = p === '24K' || 
                                      c.toUpperCase().includes('MELT') || 
                                      c.toUpperCase().includes('FINE') || 
-                                     b.startsWith('BAR') || 
+                                     b.startsWith('BAR') || b.startsWith('LOOSE-FIN') ||
                                      s.startsWith('melt_');
+                const isUntagged = (c === 'MIX' || b.startsWith('LOOSE')) && !isFineOrMelt; // loose Fine (99.5) 'Fine/Melt' tab me
                                      
                 if (currentMetalFilter === 'GOLD_ORDER') return isOrder;
                 if (currentMetalFilter === 'GOLD_LOOSE') return isUntagged && !isOrder; 
@@ -2001,8 +2018,11 @@
             let purityHtml = Array.from(group.purities).map(p => `<span class="badge badge-22k" style="margin-right:4px; font-size:0.7rem;">${p}</span>`).join('');
             
             let tr = document.createElement('tr');
+            const kCat = String(group.category || '').toUpperCase();
+            const kColor = kCat === 'MIX' ? '#1565c0' : (kCat === 'FINE' ? '#b8860b' : '');
+            if (kColor) tr.style.boxShadow = `inset 4px 0 0 ${kColor}`;
             tr.innerHTML = `
-                <td><strong>${group.category}</strong>${photoBadgeHtml}</td>
+                <td><strong${kColor ? ` style="color:${kColor};"` : ''}>${group.category}</strong> ${catKindBadge(group.category)}${photoBadgeHtml}</td>
                 <td>${purityHtml}</td>
                 <td class="clickable-stat-cell" onclick="openGroupDetails('${group.key}', 'OPENING')" title="Click karke Opening items dekhein" style="background:#f0fdf4; border-right: 1px solid #dcfce7;">
                     <div style="font-weight:700; color:#15803d; font-size:1.05rem;">${group.openingQty}</div>
