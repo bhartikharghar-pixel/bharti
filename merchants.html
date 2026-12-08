@@ -644,8 +644,8 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-    <script src="db.js?v=83"></script>
-    <script src="android-bridge.js?v=2"></script>
+    <script src="db.js?v=84"></script>
+    <script src="android-bridge.js?v=3"></script>
     <script src="voice-kharcha.js?v=2"></script>
     <script src="voice-hub.js?v=1"></script>
     <script src="hindi.js?v=1"></script>
@@ -1051,7 +1051,7 @@
                             <span>${m.name}</span>
                             ${cat !== 'Both' ? `<span style="font-size:0.68rem; background:#f1f5f9; padding:2px 6px; border-radius:4px; color:#64748b; border:1px solid #e2e8f0;">${cat}</span>` : ''}
                         </div>
-                        <div class="m-list-sub"><i class="fas fa-phone-alt" style="font-size:0.72rem;"></i> ${m.mobile || 'No Contact'} • ID #${m.id}</div>
+                        <div class="m-list-sub"><i class="fas fa-phone-alt" style="font-size:0.72rem;"></i> ${m.mobile || 'No Contact'} • ID #${m.merchantNo ? 'V-' + m.merchantNo : m.id}</div>
                     </td>
                     <td class="text-right">
                         <span class="${cs.cClass}">₹${Math.abs(cashBal).toLocaleString()}</span>
@@ -1497,7 +1497,7 @@
 
             merchPurchases.sort((a, b) => new Date(b.date) - new Date(a.date)).forEach(p => {
                 const dateStr = new Date(p.date).toLocaleDateString('en-IN');
-                let displayTxt = `PUR-${p.id} (${dateStr}) - ${p.category} | `;
+                let displayTxt = `PUR-${p.purchaseNo || p.id} (${dateStr}) - ${p.category} | `;
                 if (p.type === 'Fixed') {
                     if (p.dueAmount > 0) pSelect.innerHTML += `<option value="${p.id}">[FIXED] ${displayTxt} Due: ₹${p.dueAmount}</option>`;
                 } else {
@@ -1670,7 +1670,7 @@
                     await addItem('cashflow', {
                         date: new Date().toISOString(), type: direction, mode: payMode,
                         merchantId: id, merchantName: merchName, partyName: merchName,
-                        category: 'Merchant Settlement', amount: amt, note: `Ledger Settlement - ${merchName} (ID #${id})`
+                        category: 'Merchant Settlement', amount: amt, note: `Ledger Settlement - ${merchName} (ID #${(merchObj && merchObj.merchantNo) ? 'V-' + merchObj.merchantNo : id})`
                     });
                 }
 
@@ -1683,7 +1683,7 @@
                         if (transferGross >= itemGross - 0.005) {
                             item.status = 'sold';
                             item.soldDate = new Date().toISOString();
-                            item.note = `Transferred to Merchant (ID #${id})`;
+                            item.note = `Transferred to Merchant (ID #${(merchObj && merchObj.merchantNo) ? 'V-' + merchObj.merchantNo : id})`;
                         } else {
                             const ratio = (itemGross - transferGross) / itemGross;
                             item.fineWt = parseFloat((parseFloat(item.fineWt || 0) * ratio).toFixed(3));
@@ -1932,7 +1932,8 @@
 
                 // 1. Purchases Processing
                 myPurchases.forEach(p => {
-                    let desc = `${p.category || 'Purchase'} - Ref #${p.id}`;
+                    const catTxt = String(p.category || 'Purchase').replace(/\(Ord #(\d+)\)/, (mm, oid) => { const oo = orders.find(x => String(x.id) === oid); return oo && oo.invoiceNo ? `(${oo.invoiceNo})` : mm; });
+                    let desc = `${catTxt} - Ref #${p.purchaseNo ? 'PUR-' + p.purchaseNo : p.id}`;
                     let goldChange = 0, silverChange = 0, cashChange = 0;
                     const invItem = p.itemDetails && p.itemDetails[0] ? p.itemDetails[0] : {};
                     const isSilv = (p.metal === 'Silver') || (p.category && String(p.category).toUpperCase().includes('SILVER')) || (invItem.category && String(invItem.category).toUpperCase().includes('SILVER')) || (invItem.purity && (String(invItem.purity).toUpperCase().includes('SIL') || String(invItem.purity).includes('92.5')));
@@ -1951,7 +1952,7 @@
                         let instantPayment = Math.round(currentPaid - laterNama);
                         if (instantPayment > 0) {
                             let instantDate = getSafeDateISO(p.date, 1000);
-                            transactions.push({ date: instantDate, type: 'Advance Paid', desc: `Cash Paid instantly for PUR-${p.id}`, gold: 0, silver: 0, cash: -instantPayment, badge: 'b-pay' });
+                            transactions.push({ date: instantDate, type: 'Advance Paid', desc: `Cash Paid instantly for PUR-${p.purchaseNo || p.id}`, gold: 0, silver: 0, cash: -instantPayment, badge: 'b-pay' });
                         }
                     }
                     if (p.type === 'Unfixed' || p.type === 'Rate Cut (Settlement)') {
@@ -1966,7 +1967,7 @@
                     }
                     
                     if (p.type === 'Unfixed' && (parseFloat(p.paidAmount) || 0) > 0) {
-                        transactions.push({ date: getSafeDateISO(p.date, 1000), type: 'Advance Paid', desc: `Cash Paid with Unfixed PUR-${p.id}`, gold: 0, silver: 0, cash: -(parseFloat(p.paidAmount) || 0), badge: 'b-pay' });
+                        transactions.push({ date: getSafeDateISO(p.date, 1000), type: 'Advance Paid', desc: `Cash Paid with Unfixed PUR-${p.purchaseNo || p.id}`, gold: 0, silver: 0, cash: -(parseFloat(p.paidAmount) || 0), badge: 'b-pay' });
                     }
                     let pSafeDate = getSafeDateISO(p.date);
                     transactions.push({ date: pSafeDate, type: p.type, desc: desc, gold: goldChange, silver: silverChange, cash: cashChange, badge: p.type === 'Unfixed' ? 'b-unfix' : 'b-fix' });
@@ -1986,13 +1987,13 @@
                         let mathDesc = `<br><span style="font-size:0.74rem; color:#475569; background:#f8fafc; padding:2px 6px; border-radius:4px; margin-top:3px; display:inline-block; border:1px solid #cbd5e1;">Gross: ${parseFloat(grossWt).toFixed(3)}g × Purity: ${displayPurity} = Fine: ${parseFloat(o.issuedFineWt).toFixed(3)}g</span>`;
 
                         let oSafeDate = getSafeDateISO(o.orderDate);
-                        transactions.push({ date: oSafeDate, type: 'Jobwork Issued', desc: `Assigned Order ORD-${o.id}${mathDesc}`, gold: isSilv ? 0 : -o.issuedFineWt, silver: isSilv ? -o.issuedFineWt : 0, cash: 0, badge: 'b-unfix' });
+                        transactions.push({ date: oSafeDate, type: 'Jobwork Issued', desc: `Assigned Order ${o.invoiceNo || 'ORD-' + o.id}${mathDesc}`, gold: isSilv ? 0 : -o.issuedFineWt, silver: isSilv ? -o.issuedFineWt : 0, cash: 0, badge: 'b-unfix' });
                     } else if (o.issuedPurityPending && parseFloat(o.issuedGrossWt) > 0) {
                         const g = parseFloat(o.issuedGrossWt);
                         const est = parseFloat(o.issuedEstPurity) || 0;
-                        pendPurityList.push({ id: o.id, g, est });
+                        pendPurityList.push({ id: o.id, inv: o.invoiceNo, g, est });
                         transactions.push({ date: getSafeDateISO(o.assignedDate || o.orderDate), type: 'Jobwork Issued (Purity Baaki)',
-                            desc: `Order ORD-${o.id}: ${g.toFixed(3)}g purana sona diya — <b style="color:#d32f2f;">purity baaki</b>${est ? ` (andaaz ${est}% ≈ ${(g * est / 100).toFixed(3)}g)` : ''}<br><small>Balance me tab judega jab order me purity bharoge</small>`,
+                            desc: `Order ${o.invoiceNo || 'ORD-' + o.id}: ${g.toFixed(3)}g purana sona diya — <b style="color:#d32f2f;">purity baaki</b>${est ? ` (andaaz ${est}% ≈ ${(g * est / 100).toFixed(3)}g)` : ''}<br><small>Balance me tab judega jab order me purity bharoge</small>`,
                             gold: 0, silver: 0, cash: 0, badge: 'b-unfix', pendingGross: g, pendingEst: est });
                     }
                 });
@@ -2315,7 +2316,7 @@
                 trP.style.background = '#fff1f2';
                 trP.innerHTML = `<td class="text-left" colspan="${nCols}" style="border-top:2px dashed #d32f2f; padding:10px;">
                     <div style="font-weight:800; color:#b91c1c; font-size:0.95rem;"><i class="fas fa-flask"></i> PURITY BAAKI — iske alawa karigar se lena hai: ${tg.toFixed(3)} g purana sona${te > 0 ? ` (andaaz ≈ ${te.toFixed(3)} g fine${allEst ? '' : ', kuch ka andaaz nahi'})` : ''}</div>
-                    <div style="font-size:0.8rem; color:#7f1d1d; margin-top:4px;">${pp.map(x => `ORD-${x.id}: ${x.g.toFixed(3)} g${x.est ? ` @ ~${x.est}% ≈ ${(x.g * x.est / 100).toFixed(3)} g` : ''}`).join(' &nbsp;|&nbsp; ')}</div>
+                    <div style="font-size:0.8rem; color:#7f1d1d; margin-top:4px;">${pp.map(x => `${x.inv || 'ORD-' + x.id}: ${x.g.toFixed(3)} g${x.est ? ` @ ~${x.est}% ≈ ${(x.g * x.est / 100).toFixed(3)} g` : ''}`).join(' &nbsp;|&nbsp; ')}</div>
                     <div style="font-size:0.75rem; color:#64748b; margin-top:2px;">Order me purity bharte hi ye upar ke Sona balance me jud jayega.</div></td>`;
                 tbody.appendChild(trP);
             }

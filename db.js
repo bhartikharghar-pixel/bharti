@@ -132,8 +132,43 @@ async function _checkDuplicateCustomerMobile(data) {
     throw new Error('Duplicate mobile: ' + data.mobile);
 }
 
+// ─── CHHOTA CHALTA NUMBER (sirf NAYE record ko) ─────────────────────────────
+// Purane record jaise hain waise rahenge. Naye order/repair/girvi/BC/kharidi/vyapari/galaai
+// ko computer ID (13 ank) ki jagah chhota number milta hai: ORD-INV004, ORD-INVR001, BC-4 ...
+async function _maxNo(store, getNum) {
+    const snap = await db.collection(store).get();
+    let max = 0;
+    snap.docs.forEach(d => { const n = getNum(d.data() || {}) || 0; if (n > max) max = n; });
+    return max;
+}
+async function _assignShortNo(storeName, data) {
+    try {
+        if (storeName === 'orders' && !data.invoiceNo) {
+            const rep = data.jobType === 'Repair';
+            const pre = rep ? 'ORD-INVR' : 'ORD-INV';
+            const rx = rep ? /^ORD-INVR(\d{1,6})$/ : /^ORD-INV(\d{1,6})$/;
+            const n = await _maxNo('orders', r => {
+                const inv = r.invoiceNo || ((r.jobType === 'Repair' ? 'ORD-INVR' : 'ORD-INV') + String(r.id || '').padStart(3, '0'));
+                const m = String(inv).match(rx); return m ? parseInt(m[1], 10) : 0;
+            });
+            data.invoiceNo = pre + String(n + 1).padStart(3, '0');
+        } else if (storeName === 'loans' && !data.loanNo) {
+            data.loanNo = (await _maxNo('loans', r => parseInt(r.loanNo, 10))) + 1;
+        } else if (storeName === 'schemes' && !data.schemeNo) {
+            data.schemeNo = (await _maxNo('schemes', r => parseInt(r.schemeNo, 10))) + 1;
+        } else if (storeName === 'purchases' && !data.purchaseNo) {
+            data.purchaseNo = (await _maxNo('purchases', r => parseInt(r.purchaseNo, 10))) + 1;
+        } else if (storeName === 'merchants' && !data.merchantNo) {
+            data.merchantNo = (await _maxNo('merchants', r => parseInt(r.merchantNo, 10))) + 1;
+        } else if (storeName === 'old_gold' && data.type === 'MELT' && !data.batchNo) {
+            data.batchNo = (await _maxNo('old_gold', r => r.type === 'MELT' ? parseInt(r.batchNo, 10) : 0)) + 1;
+        }
+    } catch (e) { console.warn('[DB] chhota number nahi mila', e); }
+}
+
 async function addItem(storeName, data) {
     if (!data) throw new Error("No data provided to addItem");
+    if (data.id === undefined || data.id === null || data.id === '') await _assignShortNo(storeName, data);
     if (storeName === 'customers' && (data.id === undefined || data.id === null || data.id === '')) {
         await _checkDuplicateCustomerMobile(data);
     }

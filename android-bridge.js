@@ -6,32 +6,6 @@
 //  3. Excel/CSV/backup download (blob: link) -> phone ke Downloads/Bharti me save
 // Ye file baaki voice-*.js se PEHLE load honi chahiye.
 // =====================================================================
-// ---------- Phone par Chrome ka 'Desktop site' chalu ho to batao ----------
-// Desktop site me Chrome page ko 980px chauda bana deta hai: kabhi sab chhota, kabhi bada aur kata hua dikhta hai.
-(function () {
-    try {
-        if (window.AndroidInterface) return;
-        const dev = Math.min(screen.width || 0, screen.height || 0);
-        const touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
-        const show = () => {
-            const vw = document.documentElement.clientWidth || window.innerWidth;
-            if (!(touch && dev > 0 && dev < 600 && vw > 900)) return;
-            try { if (sessionStorage.getItem('bj_dsk_hide')) return; } catch (e) {}
-            if (document.getElementById('bjDeskWarn')) return;
-            const k = vw / dev; // page kitna chhota dikh raha hai - utna bada likho
-            const d = document.createElement('div');
-            d.id = 'bjDeskWarn';
-            d.style.cssText = `position:fixed;left:0;right:0;top:0;z-index:2147483646;background:#b91c1c;color:#fff;font-family:sans-serif;padding:${10 * k}px ${12 * k}px;font-size:${14 * k}px;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.3);`;
-            d.innerHTML = `<b>📱 Chrome me "Desktop site" chalu hai</b> — isliye page kabhi bahut chhota, kabhi bada aur kata hua dikhta hai.<br>
-                Theek karo: upar <b>⋮</b> menu dabao → <b>"Desktop site"</b> ka ✓ hatao.
-                <button style="margin-left:${8 * k}px;font-size:${13 * k}px;padding:${4 * k}px ${10 * k}px;border:0;border-radius:${6 * k}px;background:#fff;color:#b91c1c;font-weight:700;">Baad me</button>`;
-            d.querySelector('button').onclick = () => { try { sessionStorage.setItem('bj_dsk_hide', '1'); } catch (e) {} d.remove(); };
-            document.body.appendChild(d);
-        };
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
-    } catch (e) {}
-})();
-
 (function () {
     const A = window.AndroidInterface;
     if (!A || typeof A.isApp !== 'function') return;

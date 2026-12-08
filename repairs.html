@@ -825,9 +825,9 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-    <script src="db.js?v=83"></script>
+    <script src="db.js?v=84"></script>
     <script src="photo-store.js?v=1"></script>
-    <script src="android-bridge.js?v=2"></script>
+    <script src="android-bridge.js?v=3"></script>
     <script src="voice-kharcha.js?v=2"></script>
     <script src="voice-hub.js?v=1"></script>
 
@@ -1621,7 +1621,7 @@
                 };
 
                 const orderId = await addItem('orders', jobObj);
-                const invoiceNo = 'ORD-INVR' + String(orderId).padStart(3, '0');
+                const invoiceNo = jobObj.invoiceNo || ('ORD-INVR' + String(orderId).padStart(3, '0')); // naya repair: chhota number
                 
                 let savedOrder = await getItem('orders', orderId);
                 if(savedOrder) {
@@ -1631,7 +1631,7 @@
                 }
                 
                 if(advPaid > 0) {
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: payMode, category: 'Repair Advance', amount: advPaid, note: `Adv for ${invoiceNo} (Job #${orderId})` });
+                    await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: payMode, category: 'Repair Advance', amount: advPaid, note: `Adv for ${invoiceNo}`, orderId: orderId });
                 }
                 
                 showToast(`Repair Logged Successfully!`, "success"); 
@@ -2055,19 +2055,19 @@
                 if (retW > 0) {
                     const barcode = typeof generateBarcode === 'function' ? await generateBarcode('RAW-RET') : ('RAW-' + Date.now());
                     await addItem('inventory', {
-                        barcode: barcode, category: 'Raw Metal Returned', name: `From Repair #${o.id}`, purity: `${workBase}${sym}`,
+                        barcode: barcode, category: 'Raw Metal Returned', name: `From Repair ${o.invoiceNo || '#' + o.id}`, purity: `${workBase}${sym}`,
                         grossWt: retW, stoneWt: 0, netWt: retW, weight: retW, pieces: 1, status: 'stock', source: `order_${o.id}`, addedDate: new Date().toISOString()
                     });
                 }
 
                 await addItem('merchant_payments', {
                     merchantId: o.repairMeta.merchantId, amount: lab, gold: -(finWFine + retWFine + allowedLossFine), goldType: 'unfixed', metal: isSilver ? 'Silver' : 'Gold', paymentType: 'OUT',
-                    date: new Date().toISOString(), mode: 'System Audit', note: `Audit Settled Rep #${o.id} (Total Lab: ${lab})`
+                    date: new Date().toISOString(), mode: 'System Audit', note: `Audit Settled ${o.invoiceNo || 'Rep #' + o.id} (Total Lab: ${lab})`
                 });
 
                 if (paidNow > 0) {
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: payMode, category: 'Karigar Repair Payment', amount: paidNow, note: `Paid to Karigar for Rep #${o.id}` });
-                    await addItem('merchant_payments', { merchantId: o.repairMeta.merchantId, amount: paidNow, gold: 0, goldType: 'fixed', metal: 'Cash', paymentType: 'IN', date: new Date().toISOString(), mode: payMode, note: `Cash/UPI Paid for Rep #${o.id}` });
+                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: payMode, category: 'Karigar Repair Payment', amount: paidNow, note: `Paid to Karigar for ${o.invoiceNo || 'Rep #' + o.id}` });
+                    await addItem('merchant_payments', { merchantId: o.repairMeta.merchantId, amount: paidNow, gold: 0, goldType: 'fixed', metal: 'Cash', paymentType: 'IN', date: new Date().toISOString(), mode: payMode, note: `Cash/UPI Paid for ${o.invoiceNo || 'Rep #' + o.id}` });
                 }
 
                 showToast("Audit Complete!", "success"); closeModal('receiveModal'); await loadOrders(); resetButton(btn, origHTML);

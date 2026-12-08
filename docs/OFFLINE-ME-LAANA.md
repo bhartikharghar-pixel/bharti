@@ -111,6 +111,8 @@ Ye list **LIVE (Firestore) app** ki chat ne banayi hai (4–6 Dec 2026), taaki *
 | 319659d | inventory | Pehla tab **"Sab Gold"**: Tagged, Loose, MIX, Fine/Langadi, Order maal hisson me + Purana Sona (Old Gold Box) + kul sona |
 | 763d80b | customers, loans | **4 akshar likhne par hi** customer / girvi dikhe, "Sab dikhao" button; data ek saath (parallel) |
 | 78da254 | orders, repairs, loans, settings, `photo-store.js` | **Photo alag khaana `photos`**: order design / repair / girvi photo alag, record me sirf `designThumb` / `imageThumb` / `photoThumb`; Settings me "Photo alag karo (ek baar)"; backup me `photos` |
+| (number commit) | db.js + orders, repairs, schemes, sales, purchases, merchants, oldgold, cashflow, daybook, customers, quick | **Naye record ko chhota number** (purane jaise the): `db.js addItem` me `_assignShortNo` - order `ORD-INV004`, repair `ORD-INVR001`, girvi `loanNo`, BC `schemeNo` (BC-1), kharidi `purchaseNo` (PUR-1), vyapari `merchantNo` (V-1), galaai `batchNo` (MLT-001). Cashbook entry me `schemeId` / `purchaseId` / `orderId` se link. Customer profile me bill no. |
+| (number commit) | android-bridge.js | Desktop-site laal patti hata di (user ne mana kiya) |
 
 ⚠️ Offline me photo: offline app ka data apna hai. Agar wo LIVE se data leta hai to `designPhotoRef / imageRef / photoRef = true` wale record me photo `photos` khaane se lani padegi (`kind_refId`, jaise `order_design_123`).
 
