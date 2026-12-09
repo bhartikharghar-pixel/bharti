@@ -171,7 +171,8 @@
         const titleText = isGst ? 'TAX INVOICE' : 'ESTIMATE';
         const billName = (anySilver && anyGold) ? `${esc(fmt.gold.title)} / ${esc(fmt.silver.title)}` : esc(head.title);
         const cols = head.cols || {};
-        const showCol = k => cols[k] !== false && !(k === 'purity' && head.purityMode === 'hide');
+        const anyHuid = items.some(i => !isSilverItem(i) && String(i.huid || '').trim());
+        const showCol = k => cols[k] !== false && !(k === 'purity' && head.purityMode === 'hide') && !(k === 'huid' && !anyHuid);
 
         let gstPct = num((items[0] || {}).gstPct);
         if (!gstPct && num(sale.subTotal) > 0 && num(sale.gst) > 0) gstPct = Math.round(num(sale.gst) / num(sale.subTotal) * 1000) / 10;
@@ -204,10 +205,9 @@
             const rateTxt = F.rateUnit === 'kg' ? `₹${Math.round(rate * 1000).toLocaleString('en-IN')}/kg` : `₹${rate.toLocaleString('en-IN')}`;
             const name = esc(i.category || i.itemName || 'Item');
             const bc = (F.showBarcode && i.barcode && i.barcode !== 'CUSTOM') ? `<br><span style="font-size:8.5px; color:#555;">[${esc(i.barcode)}]</span>` : '';
-            const huidInName = (!showCol('huid') && i.huid && !silver) ? `<br><span style="font-size:8.5px;">HUID: ${esc(i.huid)}</span>` : '';
             const td = [];
             if (showCol('hsn')) td.push(`<td>${esc(i.hsn || F.hsn || '7113')}</td>`);
-            td.push(`<td style="text-align:left;"><b>${name}</b>${bc}${huidInName}</td>`);
+            td.push(`<td style="text-align:left;"><b>${name}</b>${bc}</td>`);
             if (showCol('huid')) td.push(`<td>${silver ? '-' : esc(i.huid || '-')}</td>`);
             if (showCol('purity')) td.push(`<td>${purityText(i, F.purityMode, silver) || ''}</td>`);
             if (showCol('pcs')) td.push(`<td>${pcs}</td>`);
@@ -356,6 +356,62 @@
             setTimeout(() => document.addEventListener('pointerdown', done, { once: true, capture: true }), 800);
         }, 300);
     }
+
+    // ───── Bill banate waqt: sone ke item (2 g+) me HUID nahi to wahin bharne ka dabba ─────
+    // Sirf tab jab Settings -> Gold bill me HUID column chalu ho. Bhara HUID bill + stock (inventory) dono me.
+    function huidNeeded(i) {
+        if (!i || i.isOldGold || isSilverItem(i)) return false;
+        const bc = String(i.barcode || '').toUpperCase();
+        if (bc.startsWith('SIL') || bc.startsWith('LOOSE') || bc.startsWith('URD')) return false;
+        const nw = num(i.netWt !== undefined ? i.netWt : i.weight);
+        return nw >= 2 && !String(i.huid || '').trim();
+    }
+    async function askMissingHuid(items) {
+        try {
+            const fmt = await loadBillFormat();
+            if (!fmt.gold || !fmt.gold.cols || fmt.gold.cols.huid === false) return;
+            const miss = (items || []).filter(huidNeeded);
+            if (!miss.length) return;
+            const vals = await new Promise(resolve => {
+                const ov = document.createElement('div');
+                ov.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:100000; display:flex; align-items:center; justify-content:center; padding:12px; font-family:Poppins,Arial,sans-serif;';
+                ov.innerHTML = `<div style="background:#fff; border-radius:12px; width:100%; max-width:440px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.3); max-height:90vh; overflow:auto;">
+                    <div style="font-weight:800; color:#6c1122; font-size:1.05rem; margin-bottom:4px;">🏷️ HUID bhar do</div>
+                    <div style="font-size:0.82rem; color:#555; margin-bottom:12px;">In sone ke item me HUID nahi hai. Yahin bhar do (6 akshar/ank, jaise A1B2C3). Khali chhodoge to bina HUID ke jayega.</div>
+                    ${miss.map((i, k) => `<div style="margin-bottom:10px;">
+                        <div style="font-size:0.85rem; font-weight:700;">${esc(i.category || i.itemName || 'Item')} ${i.barcode && i.barcode !== 'CUSTOM' ? '<span style="color:#888; font-weight:500;">(' + esc(i.barcode) + ')</span>' : ''} <span style="color:#888; font-weight:500;">${num(i.netWt !== undefined ? i.netWt : i.weight).toFixed(3)} g</span></div>
+                        <input data-k="${k}" maxlength="6" placeholder="HUID" style="width:100%; box-sizing:border-box; padding:10px; border:1px solid #cbd5e1; border-radius:8px; font-size:1rem; text-transform:uppercase; letter-spacing:2px; margin-top:4px;">
+                        <div data-e="${k}" style="color:#c62828; font-size:0.75rem; display:none;">HUID 6 akshar/ank ka hota hai</div>
+                    </div>`).join('')}
+                    <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
+                        <button data-act="with" style="flex:1; min-width:150px; padding:12px; border:none; border-radius:8px; background:#6c1122; color:#fff; font-weight:700; cursor:pointer;">HUID ke saath save karo</button>
+                        <button data-act="without" style="flex:1; min-width:150px; padding:12px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-weight:700; cursor:pointer;">Bina HUID ke save karo</button>
+                    </div>
+                </div>`;
+                document.body.appendChild(ov);
+                const inputs = [...ov.querySelectorAll('input[data-k]')];
+                if (inputs[0]) setTimeout(() => inputs[0].focus(), 50);
+                inputs.forEach(inp => inp.addEventListener('input', () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); ov.querySelector(`[data-e="${inp.dataset.k}"]`).style.display = 'none'; inp.style.borderColor = '#cbd5e1'; }));
+                ov.querySelector('[data-act="without"]').onclick = () => { ov.remove(); resolve(null); };
+                ov.querySelector('[data-act="with"]').onclick = () => {
+                    let bad = false;
+                    inputs.forEach(inp => { const v = inp.value.trim(); if (v && !/^[A-Z0-9]{6}$/.test(v)) { bad = true; ov.querySelector(`[data-e="${inp.dataset.k}"]`).style.display = 'block'; inp.style.borderColor = '#c62828'; } });
+                    if (bad) return;
+                    const out = inputs.map(inp => inp.value.trim());
+                    ov.remove(); resolve(out);
+                };
+            });
+            if (!vals) return;
+            for (let k = 0; k < miss.length; k++) {
+                const h = vals[k]; if (!h) continue;
+                const i = miss[k]; i.huid = h;
+                const id = String(i.id || '');
+                if (!id || /^(manual_|qs_item_|urd_)/.test(id) || String(i.barcode || '').toUpperCase() === 'CUSTOM') continue;
+                try { const inv = await getItem('inventory', id); if (inv) await db.collection('inventory').doc(id).update({ huid: h }); } catch (e) { console.warn('[huid] stock me save nahi hua', e); }
+            }
+        } catch (e) { console.warn('[huid] dabba', e); }
+    }
+    window.askMissingHuid = askMissingHuid;
 
     window.BILL_COLS = COLS;
     window.BILL_DEFAULT_FMT = DEFAULT_FMT;

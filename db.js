@@ -186,7 +186,7 @@ async function addItem(storeName, data) {
     return id;
 }
 
-// ===================== KANOON CHETAWANI (₹2 lakh cash, PAN, HUID) =====================
+// ===================== KANOON CHETAWANI (₹2 lakh cash, PAN, Jangad) =====================
 const _CASH_LIMIT = 200000;
 function _showComplianceBanner(html) {
     try {
@@ -289,17 +289,7 @@ async function _complianceWarnings(storeName, data) {
             if (onJ.length) {
                 _showComplianceBanner(`Ye maal abhi <b>Jangad pe bahar</b> hai, phir bhi bill bana:<br>${onJ.map(_bjEsc).join('<br>')}<br>Agar party ne rakh liya hai to Jangad page par <b>"Unhone rakh liya"</b> daba dein.`);
             }
-            const miss = (data.items || []).filter(i => {
-                if (i.isOldGold) return false;
-                const silver = String(i.metal || '').toLowerCase() === 'silver' || /SIL|92\.5|99\.9/i.test(String(i.purity || '')) || String(i.barcode || '').toUpperCase().startsWith('SIL');
-                if (silver) return false;
-                const nw = parseFloat(i.netWt || i.weight) || 0;
-                return nw >= 2 && !String(i.huid || '').trim();
-            });
-            if (miss.length) {
-                _showComplianceBanner(`Bill me <b>${miss.length} sone ke item bina HUID</b> ke hain: ${miss.slice(0, 4).map(i => _bjEsc((i.itemName || i.category || 'Item') + (i.barcode ? ' (' + i.barcode + ')' : ''))).join(', ')}${miss.length > 4 ? '...' : ''}.<br>
-                    Hallmark wale gehne ke bill me item, net wazan, purity (jaise 22K916) aur HUID hona chahiye (BIS). Inventory me item ka HUID bhar dein.`);
-            }
+            // HUID: ab bill banate waqt hi bharne ka dabba aata hai (bill-print.js askMissingHuid), yahan chetawani nahi
         }
     }
 }
