@@ -3995,7 +3995,7 @@
         const counted = new Set();
         (orders || []).forEach(o => {
             const km = (allMerchants || []).find(x => String(x.id) === String(o.merchantId));
-            const base = { karigar: km ? km.name : 'Karigar', inv: o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0')), cust: getCustName(o.customerId), item: (o.orderItems || []).filter(i => !i.fromStock && !i.stockId).map(i => i.category).join(', ') || (o.category || '') };
+            const base = { silver: o.metal === 'Silver', karigar: km ? km.name : 'Karigar', inv: o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0')), cust: getCustName(o.customerId), item: (o.orderItems || []).filter(i => !i.fromStock && !i.stockId).map(i => i.category).join(', ') || (o.category || '') };
             if ((o.metalIssues || []).length) {
                 o.metalIssues.forEach(x => { if (isSameDay(x.date, day) && parseFloat(x.gross) > 0) counted.add(String(o.id)), out.push({ ...base, gross: parseFloat(x.gross), purity: x.purity === 'Pending' ? ('Purity baaki' + (x.est ? ' (~' + x.est + '%)' : '')) : x.purity, source: x.source, fromOld: String(x.source || '').startsWith('Purana') }); });
             } else if (o.assignedDate && isSameDay(o.assignedDate, day) && parseFloat(o.issuedGrossWt) > 0) {
@@ -4019,7 +4019,7 @@
     // Karigar se order ka maal aaya (Jama) - har order ki ek line. Fine wahi jo karigar khaate ki 'Maal Aaya' line me hai
     function karigarReceiptsForDay(orders, purchases, day) {
         const out = [];
-        const kt = v => { const t = String(v || '').toUpperCase(); return t.includes('24') ? 99.9 : t.includes('22') ? 91.6 : t.includes('20') ? 83.3 : t.includes('18') ? 75 : t.includes('14') ? 58.5 : (parseFloat(t) || 0); };
+        const kt = v => { const t = String(v || '').toUpperCase(); if (t.includes('SIL')) return parseFloat(t.replace(/[^0-9.]/g, '')) || 0; return t.includes('24') ? 99.9 : t.includes('22') ? 91.6 : t.includes('20') ? 83.3 : t.includes('18') ? 75 : t.includes('14') ? 58.5 : (parseFloat(t) || 0); };
         (purchases || []).forEach(p => {
             if (p.jobworkSide !== 'receive' || !isSameDay(p.date, day)) return;
             const o = (orders || []).find(x => String(x.id) === String(p.orderId)) || {};
@@ -4029,7 +4029,7 @@
                 const net = parseFloat(i.finalNet) || 0;
                 const gp = i.ghatMode === 'pct' ? (parseFloat(i.ghatVal) || 0) : (net > 0 ? (parseFloat(i.ghatWt) || 0) / net * 100 : 0);
                 const st = (parseFloat(i.finalStone) || 0) + (parseFloat(i.stoneNotLessWt) || 0);
-                return `${i.category || 'Item'} ${net.toFixed(3)}g${st ? ' (stone ' + st.toFixed(3) + ' alag)' : ''} @ ${Math.round(kt(i.purity))}+${+gp.toFixed(2)}`;
+                return `${i.category || 'Item'} ${net.toFixed(3)}g${st ? ' (stone ' + st.toFixed(3) + ' alag)' : ''} @ ${/SIL/i.test(String(i.purity || '')) ? +kt(i.purity).toFixed(1) : Math.round(kt(i.purity))}+${+gp.toFixed(2)}`;
             }).join(', ');
             let note = '';
             const iss = (purchases || []).find(x => x.jobworkSide === 'issue' && String(x.orderId) === String(p.orderId));
@@ -4039,7 +4039,7 @@
                 const dd = ad ? new Date(ad).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'pehle';
                 note = `Diya tha ${dd}: ${(parseFloat(o.issuedGrossWt) || 0).toFixed(3)}g @ ${o.issuedPurity} = ${Math.abs(parseFloat(iss.totalFineWeight) || 0).toFixed(3)}g fine (purity aaj bhari)`;
             }
-            out.push({ karigar: km ? km.name : 'Karigar', inv: o.barcode || o.invoiceNo || ('Order #' + p.orderId), cust: o.customerId ? getCustName(o.customerId) : (o.custName || ''),
+            out.push({ silver: o.metal === 'Silver' || p.metal === 'Silver', karigar: km ? km.name : 'Karigar', inv: o.barcode || o.invoiceNo || ('Order #' + p.orderId), cust: o.customerId ? getCustName(o.customerId) : (o.custName || ''),
                 desc: desc || ((parseFloat(p.totalNetWeight) || 0).toFixed(3) + 'g'), net: parseFloat(p.totalNetWeight) || 0, fine: parseFloat(p.totalFineWeight) || 0, note, rec: p });
         });
         return out;
@@ -4082,7 +4082,7 @@
             <table class="stk-tbl" style="margin-top:4mm;"><tbody>
             <tr class="stk-tot"><td>Purana Sona (Old Gold)</td><td class="n">Opening ${w(old.open)} g</td><td class="n">${old.inW ? '+' + w(old.inW) + ' g' : '–'}</td><td class="n">${old.outW ? '−' + w(old.outW) + ' g' : '–'}</td><td class="n">Closing ${w(old.close)} g</td></tr>
             </tbody></table>` + (() => {
-                const ki = karigarIssuesForDay(orders, day);
+                const ki = karigarIssuesForDay(orders, day).filter(x => !x.silver); // chandi sone ke stock page me nahi
                 if (!ki.length) return '';
                 const tot = ki.reduce((a, x) => a + x.gross, 0);
                 return `<div class="stk-title" style="font-size:10pt; margin-top:4mm;">कारीगर को दिया सोना (Karigar ko Order ke liye)</div>
@@ -5264,10 +5264,10 @@
                 });
             } catch (e) { console.warn('jangad log', e); }
             try {
-                karigarIssuesForDay(orders, today).forEach(x => pushLog('KarigarOut', 0, `${x.karigar} • ${x.inv} ${x.cust}`, `${x.purity || ''} • ${x.source}`, '', false, [{val: -x.gross, label: x.fromOld ? 'Old' : ''}], '<span style="color:#e65100;">KARIGAR</span>'));
+                karigarIssuesForDay(orders, today).forEach(x => pushLog('KarigarOut', 0, `${x.karigar} • ${x.inv} ${x.cust}`, `${x.purity || ''} • ${x.source}`, '', false, [{val: -x.gross, label: x.silver ? 'Chandi' : (x.fromOld ? 'Old' : '')}], x.silver ? '<span style="color:#475569;">KARIGAR (CHANDI)</span>' : '<span style="color:#e65100;">KARIGAR</span>'));
             } catch (e) { console.warn('karigar log', e); }
             try {
-                karigarReceiptsForDay(orders, purchases, today).forEach(x => { logTimeRec = x.rec; pushLog('KarigarIn', 0, `${x.karigar} • ${x.inv} ${x.cust}`, `${x.desc}${x.note ? '<span style="display:none;"> | </span><br><small style="color:#6a1b9a;">' + x.note + '</small>' : ''}`, '', true, [{val: x.net, label: 'Maal'}], `<span style="color:#2e7d32;">JAMA ${x.fine.toFixed(3)}gF</span>`); });
+                karigarReceiptsForDay(orders, purchases, today).forEach(x => { logTimeRec = x.rec; pushLog('KarigarIn', 0, `${x.karigar} • ${x.inv} ${x.cust}`, `${x.desc}${x.note ? '<span style="display:none;"> | </span><br><small style="color:#6a1b9a;">' + x.note + '</small>' : ''}`, '', true, [{val: x.net, label: x.silver ? 'Chandi Maal' : 'Maal'}], `<span style="color:#2e7d32;">JAMA ${x.fine.toFixed(3)}g${x.silver ? ' Chandi F' : 'F'}</span>`); });
             } catch (e) { console.warn('karigar jama log', e); }
             oldGold.filter(d => isSameDay(d.date, today)).forEach(d => {
                 logTimeRec = d;

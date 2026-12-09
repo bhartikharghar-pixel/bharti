@@ -185,6 +185,12 @@
             .inv-header p { margin: 5px 0; font-size: 14px; }
             .inv-flex { display: flex; justify-content: space-between; margin-bottom: 20px; }
         }
+        .metal-seg { display:flex; gap:6px; margin-bottom:12px; }
+        .metal-seg button { flex:1; padding:10px; border:1px solid #d6d3d1; background:#fff; border-radius:8px; font-weight:700; cursor:pointer; }
+        .metal-seg button.on { background:#1e293b; color:#fff; border-color:#1e293b; }
+        .metal-filter { max-width:360px; margin:8px 0 0; }
+        .metal-filter button { padding:6px 10px; font-size:0.85rem; }
+        .silver-tag { display:inline-block; background:#e2e8f0; color:#334155; border:1px solid #94a3b8; border-radius:10px; padding:1px 8px; font-size:0.72rem; font-weight:800; margin-left:4px; }
     </style>
     <link rel="stylesheet" href="menu-colors.css?v=2">
 </head>
@@ -235,6 +241,11 @@
                 <button class="tab" onclick="switchTab('completed', this)">Ready (In Stock) <span class="tab-count" id="cnt-completed">0</span></button>
                 <button class="tab" onclick="switchTab('billed', this)">Billed / Delivered <span class="tab-count" id="cnt-billed">0</span></button>
                 <button class="tab" onclick="switchTab('cancelled', this)">Cancelled / Deleted <span class="tab-count" id="cnt-cancelled">0</span></button>
+            </div>
+            <div class="metal-seg metal-filter" id="oMetalFilter">
+                <button type="button" data-f="all" class="on" onclick="setMetalFilter('all')">Sab</button>
+                <button type="button" data-f="Gold" onclick="setMetalFilter('Gold')">🟡 Sona</button>
+                <button type="button" data-f="Silver" onclick="setMetalFilter('Silver')">⚪ Chandi</button>
             </div>
         </div>
 
@@ -294,6 +305,10 @@
             <!-- MULTIPLE ORDER ITEMS + STOCK BARCODE TRANSFER -->
             <div class="form-section">
                 <div class="form-section-title">Order Items</div>
+                <div class="metal-seg" id="oMetalSeg">
+                    <button type="button" data-m="Gold" class="on" onclick="setOrderMetal('Gold')">🟡 Sona</button>
+                    <button type="button" data-m="Silver" onclick="setOrderMetal('Silver')">⚪ Chandi</button>
+                </div>
 
                 <table class="item-table" id="oiTable" style="display:none;">
                     <thead>
@@ -425,7 +440,7 @@
             </div>
 
             <!-- MULTIPLE OLD GOLD ITEMS -->
-            <div class="form-section" style="border-left: 4px solid var(--old-gold); background: #fdfaf6;">
+            <div class="form-section" id="oOldGoldSection" style="border-left: 4px solid var(--old-gold); background: #fdfaf6;">
                 <div class="form-section-title" style="color: var(--old-gold); border-color: #e1bee7;">Old Gold Exchanged</div>
 
                 <table class="item-table" id="ogTable" style="display:none;">
@@ -849,7 +864,7 @@
             </div>
 
             <!-- EDITABLE OLD GOLD SECTION -->
-            <div class="form-section" style="border-left: 4px solid var(--old-gold); background: #fdf7ff;">
+            <div class="form-section" id="billOldGoldSection" style="border-left: 4px solid var(--old-gold); background: #fdf7ff;">
                 <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e1bee7; padding-bottom:6px; margin-bottom:10px;">
                     <div class="form-section-title" style="margin:0; border:none; padding:0; color:var(--old-gold);">
                         <i class="fas fa-sync-alt"></i> Edit / Add Old Gold Exchanged
@@ -1042,8 +1057,66 @@
             });
         }
 
+        // ───── Sona / Chandi ─────
+        let orderMetal = 'Gold', metalFilter = 'all', goldCatOptionsHtml = null, goldPurOptionsHtml = null;
+        const SILVER_CATS = ['Payal', 'Bichhiya', 'Kada', 'Chain', 'Ring', 'Bracelet', 'Glass / Thali', 'Murti', 'Other'];
+        function isSilverPurity(p) { const u = String(p || '').toUpperCase(); return u.includes('SIL') || u.includes('92.5'); }
+        function isSilverOrder(o) { return !!o && (o.metal === 'Silver' || (!o.metal && (o.orderItems || []).length > 0 && (o.orderItems || []).every(i => i.metal === 'Silver' || isSilverPurity(i.purity)))); }
+        function silverPurityList() {
+            const list = [['Silver 99.9', 99.9], ['Silver 92.5', 92.5]];
+            (goldRates.customSilverPurities || []).forEach(cp => {
+                const nm = /SIL/i.test(String(cp.name)) ? String(cp.name) : 'Silver ' + cp.name;
+                const pct = parseFloat(cp.pct) || parseFloat(String(cp.name).replace(/[^0-9.]/g, '')) || 100;
+                if (!list.some(x => x[0] === nm)) list.push([nm, pct]);
+            });
+            return list;
+        }
+        function silverFactor(p) {
+            const l = silverPurityList().find(x => x[0] === p);
+            if (l) return l[1] / 100;
+            const n = parseFloat(String(p).replace(/[^0-9.]/g, ''));
+            return (n > 0 && n <= 100) ? n / 100 : 1;
+        }
+        // Chandi ka bhav (Settings: per kg) -> per gram
+        function silverRatePerGram(p) {
+            const base = (parseFloat(goldRates.rateSilver) || 0) / 1000;
+            if (!p || p === 'Silver 99.9') return +base.toFixed(2);
+            return +(base * silverFactor(p)).toFixed(2);
+        }
+        function silverPurityOptionsHTML(sel) {
+            return silverPurityList().map(([nm]) => `<option value="${nm}" ${nm === sel ? 'selected' : ''}>${nm}</option>`).join('');
+        }
+        function setOrderMetal(m, force) {
+            if (!force && m === orderMetal) return;
+            if (!force && newOrderItems.length && !confirm('Dhatu badalne se abhi jode gaye items hat jayenge. Badlein?')) return;
+            if (!force && newOrderItems.length) { newOrderItems = []; renderOrderItems(); }
+            orderMetal = m;
+            document.querySelectorAll('#oMetalSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+            const cat = document.getElementById('oiCat');
+            if (goldCatOptionsHtml === null) goldCatOptionsHtml = cat.innerHTML;
+            cat.innerHTML = m === 'Silver' ? SILVER_CATS.map(c => `<option value="${c}">${c}</option>`).join('') : goldCatOptionsHtml;
+            const pur = document.getElementById('oiPurity');
+            if (goldPurOptionsHtml === null) goldPurOptionsHtml = pur.innerHTML || buildPurityOptionsHTML('22K');
+            pur.innerHTML = m === 'Silver' ? silverPurityOptionsHTML('Silver 92.5') : goldPurOptionsHtml;
+            if (m !== 'Silver') pur.value = '22K';
+            document.getElementById('oiMakingVal').value = m === 'Silver' ? '25' : '12';
+            document.getElementById('oiDesc').placeholder = m === 'Silver' ? 'e.g. Payal jodi, Kada' : 'e.g. Mens Gold Ring';
+            const og = document.getElementById('oOldGoldSection');
+            if (og) og.style.display = m === 'Silver' ? 'none' : 'block';
+            if (m === 'Silver' && newOldGoldItems.length) { newOldGoldItems = []; renderOldGoldItems(); }
+            clearSelectedStockForOrder();
+            autoFillOIRate();
+            if (typeof calcOrderGrandTotal === 'function') calcOrderGrandTotal();
+        }
+        function setMetalFilter(f) {
+            metalFilter = f;
+            document.querySelectorAll('#oMetalFilter button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
+            renderOrders();
+        }
+
         function getPurityFactor(key) {
             if(!key) return 1.0;
+            if (isSilverPurity(key)) return silverFactor(key);
             if (key === '24K') return 1.000;
             if (key === '22K') return 0.9166;
             if (key === '18K') return 0.7500;
@@ -1292,6 +1365,8 @@
                 else if (currentTab === 'billed') matchTab = ((o.status === 'billed' || o.status === 'delivered') && !o.isDeleted);
                 else if (currentTab === 'cancelled') matchTab = (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted);
 
+                const matchMetal = metalFilter === 'all' || (metalFilter === 'Silver' ? isSilverOrder(o) : !isSilverOrder(o));
+                if (!matchMetal) return false;
                 const matchSearch = o.custName.toLowerCase().includes(term) || 
                                     String(o.custMobile).includes(term) || 
                                     (o.description||'').toLowerCase().includes(term) || 
@@ -1365,7 +1440,7 @@
                         <div class="o-header">
                             <div>
                                 <div class="o-cust">${o.custName}</div>
-                                <div style="font-size:0.8rem; color:#888;">${o.custMobile} | <b style="color:var(--bill-blue);">${invoiceNo}</b></div>
+                                <div style="font-size:0.8rem; color:#888;">${o.custMobile} | <b style="color:var(--bill-blue);">${invoiceNo}</b>${isSilverOrder(o) ? '<span class="silver-tag">⚪ CHANDI</span>' : ''}</div>
                                 ${stockBadgeHtml}
                             </div>
                             <span class="badge ${badgeClass}">${badgeText}</span>
@@ -1435,6 +1510,8 @@
             const matches = allInventoryGlobal.filter(i => {
                 if (i.status !== 'stock') return false;
                 if (addedStockIds.includes(String(i.id))) return false;
+                const invSilv = String(i.barcode || '').toUpperCase().startsWith('SIL') || String(i.metal || '').toLowerCase() === 'silver' || isSilverPurity(i.purity);
+                if ((orderMetal === 'Silver') !== invSilv) return false; // chandi ke order me sirf chandi ka stock
                 const net = parseFloat(i.netWt || i.weight) || 0;
                 if (net <= 0) return false;
                 return (i.barcode && String(i.barcode).toLowerCase().includes(term)) ||
@@ -1567,12 +1644,16 @@
             document.getElementById('oiMakingVal').value = '12';
 
             document.getElementById('oRateLock').value = 'locked';
-            autoFillOIRate();
+            setOrderMetal('Gold', true);
             autoFillOGRate();
             calcOrderGrandTotal();
         }
 
+        // Bill me stock se joda extra item: chandi ho to chandi ka bhav, warna sone ka
+        function extraItemRate(p) { return isSilverPurity(p) ? silverRatePerGram(p) : (goldRates.rate24k/10) * getPurityFactor(p); }
+
         function todayRatePerGram(purity) {
+            if (isSilverPurity(purity)) return silverRatePerGram(purity);
             let rate = 0;
             if (purity === '22K') rate = goldRates.rate22k;
             else if (purity === '24K') rate = goldRates.rate24k;
@@ -1583,6 +1664,7 @@
 
         function autoFillOIRate() {
             const purity = document.getElementById('oiPurity').value;
+            if (orderMetal === 'Silver' || isSilverPurity(purity)) { document.getElementById('oiRate').value = silverRatePerGram(purity); calcOIItem(); return; }
             let rate = 0;
             if(purity === '22K') rate = goldRates.rate22k;
             else if(purity === '24K') rate = goldRates.rate24k;
@@ -1655,7 +1737,7 @@
 
             let itemObj = {
                 id: 'oi_' + Date.now() + Math.random(),
-                category: cat, description: desc, purity: pur,
+                category: cat, description: desc, purity: pur, metal: orderMetal,
                 size: (document.getElementById('oiSize').value || '').trim(),
                 grossWt: gross, stoneWt: stone, netWt: net,
                 rate: rate, makingType: mkType, makingVal: mkVal,
@@ -1694,7 +1776,7 @@
             document.getElementById('oiStoneDesc').value = '';
             document.getElementById('oiStoneAmt').value = '0';
             document.getElementById('oiStoneOwner').value = 'customer';
-            document.getElementById('oiMakingVal').value = '12';
+            document.getElementById('oiMakingVal').value = orderMetal === 'Silver' ? '25' : '12';
             clearSelectedStockForOrder();
 
             renderOrderItems();
@@ -1974,6 +2056,7 @@
 
                 let jobObj = {
                     jobType: 'Order',
+                    metal: orderMetal, // 'Gold' / 'Silver'
                     customerId: custId,
                     orderDate: finalOrderDate,
                     dueDate: new Date(document.getElementById('oDue').value).toISOString(),
@@ -2116,7 +2199,7 @@
             }
 
             document.getElementById('vId').value = o.id;
-            setText('vOrderId', `${invoiceNo}`);
+            setText('vOrderId', `${invoiceNo}${isSilverOrder(o) ? '  ⚪ CHANDI' : ''}`);
             setText('vCustName', o.custName);
 
             let displayCat = o.category; let displayDesc = o.description;
@@ -2382,6 +2465,8 @@
         function openAssignModal() {
             const o = activeJobData;
             document.getElementById('aOrderId').value = o.id;
+            const silvO = isSilverOrder(o);
+            document.getElementById('aIssuedPurity').innerHTML = (silvO ? silverPurityOptionsHTML('Silver 99.9') : buildPurityOptionsHTML('22K')) + '<option value="__custom">Custom % ...</option>';
 
             let totalFineReq = 0;
             if(o.orderItems) { 
@@ -2398,14 +2483,15 @@
                 document.getElementById('aMerchantSelect').value = o.merchantId || '';
                 document.getElementById('aShopGoldWrapper').style.display = 'block';
                 document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-exchange-alt"></i> Change Karigar / Stone / Sona';
-                document.getElementById('aProvideShopGoldLbl').innerText = (parseFloat(o.issuedGrossWt) || 0) > 0 ? `Aur sona do (pehle diya: ${(parseFloat(o.issuedGrossWt)||0).toFixed(3)} g)` : 'Ab sona do (karigar ko)';
+                const dh = silvO ? 'chandi' : 'sona';
+                document.getElementById('aProvideShopGoldLbl').innerText = (parseFloat(o.issuedGrossWt) || 0) > 0 ? `Aur ${dh} do (pehle diya: ${(parseFloat(o.issuedGrossWt)||0).toFixed(3)} g)` : `Ab ${dh} do (karigar ko)`;
                 document.getElementById('aProvideShopGold').checked = false;
                 toggleShopGoldSection();
                 document.getElementById('aEstPurity').value = '';
                 document.getElementById('aOldGoldBox').style.display = 'none';
                 populateAssignSource();
             } else {
-                document.getElementById('aProvideShopGoldLbl').innerText = 'Issue Metal to Karigar';
+                document.getElementById('aProvideShopGoldLbl').innerText = silvO ? 'Karigar ko chandi do' : 'Issue Metal to Karigar';
                 document.getElementById('aAssignTitle').innerHTML = '<i class="fas fa-truck-loading"></i> Issue to Karigar';
                 document.getElementById('aMerchantSelect').value = '';
                 document.getElementById('aShopGoldWrapper').style.display = 'block';
@@ -2509,6 +2595,16 @@
             const sel = document.getElementById('aRepSourceSelect');
             sel.innerHTML = '<option value="">-- Stock se nahi (bahar se diya) --</option>';
             document.getElementById('aSourceAvail').innerText = '';
+            if (isSilverOrder(activeJobData)) {
+                // Chandi ka order: sirf chandi ka stock, Old Gold Box nahi
+                try {
+                    const inv = (await getAllItems('inventory')) || [];
+                    assignSourceItems = inv.filter(i => i.status === 'stock' && (parseFloat(i.netWt) || 0) > 0 && (String(i.barcode || '').toUpperCase().startsWith('SIL') || String(i.barcode || '').toUpperCase().startsWith('BARSLV') || String(i.metal || '').toLowerCase() === 'silver' || isSilverPurity(i.purity)));
+                    assignSourceItems.forEach(i => { sel.innerHTML += `<option value="${i.id}">Chandi | ${i.barcode || ''} | ${i.category || ''} | ${i.purity || ''} | ${(parseFloat(i.netWt) || 0).toFixed(3)}g</option>`; });
+                    if (!assignSourceItems.length) sel.innerHTML += '<option value="" disabled>Stock me chandi nahi mili</option>';
+                } catch (e) { console.warn(e); }
+                return;
+            }
             try {
                 oldGoldBoxAvail = await calcOldGoldBoxAvail();
                 sel.innerHTML += `<option value="__oldgold">Old Gold Box (purana sona, bina pighla) | ~${oldGoldBoxAvail.toFixed(3)}g</option>`;
@@ -2887,7 +2983,8 @@
             const lessStone = document.getElementById('rLessStone').checked;
 
             const hasNewCustomItems = items.some(i => !i.fromStock && !i.stockId);
-            const generatedBarcode = hasNewCustomItems ? await generateBarcode('ORD-MTM') : '';
+            const silvO = isSilverOrder(o);
+            const generatedBarcode = hasNewCustomItems ? await generateBarcode(silvO ? 'SIL-ORD' : 'ORD-MTM') : '';
             let allBarcodes = [];
 
             for (let idx = 0; idx < items.length; idx++) {
@@ -2926,7 +3023,7 @@
                     allBarcodes.push(generatedBarcode);
 
                     await addItem('inventory', {
-                        barcode: generatedBarcode, category: item.category, name: `Custom: ${item.description}`, purity: item.purity, 
+                        barcode: generatedBarcode, category: item.category, name: `Custom: ${item.description}`, purity: item.purity, metal: silvO ? 'Silver' : 'Gold', 
                         grossWt: fGross, stoneWt: fStone, netWt: fNet, weight: fGross, pieces: 1, status: 'stock', source: `order_${o.id}`, addedDate: new Date().toISOString()
                     });
                 } else if (item.barcode) {
@@ -2966,15 +3063,19 @@
                 const recvFine = parseFloat((karigarCustomFine + wastageWt).toFixed(3));
                 if (metalDiffToKarigar !== 0) {
                     let m = await getItem('merchants', o.merchantId);
-                    if (m) { m.goldBalance = (parseFloat(m.goldBalance)||0) + metalDiffToKarigar; await updateItem('merchants', m); }
+                    if (m) {
+                        if (silvO) m.silverBalance = (parseFloat(m.silverBalance)||0) + metalDiffToKarigar; // chandi ka khaata
+                        else m.goldBalance = (parseFloat(m.goldBalance)||0) + metalDiffToKarigar;
+                        await updateItem('merchants', m);
+                    }
                 }
                 const nowIso = new Date().toISOString();
                 if (issueFine > 0) {
-                    await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - Sona Diya${o.assignedDate ? ' ' + new Date(o.assignedDate).toLocaleDateString('en-IN') : ''}`,
+                    await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - ${silvO ? 'Chandi' : 'Sona'} Diya${o.assignedDate ? ' ' + new Date(o.assignedDate).toLocaleDateString('en-IN') : ''}`, metal: silvO ? 'Silver' : 'Gold',
                         totalFineWeight: -issueFine, totalNetWeight: parseFloat(o.issuedGrossWt) || 0, purity: o.issuedPurity || '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'issue' });
                 }
                 if (recvFine > 0) {
-                    await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - Maal Aaya`,
+                    await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - Maal Aaya`, metal: silvO ? 'Silver' : 'Gold',
                         totalFineWeight: recvFine, totalNetWeight: parseFloat(karigarCustomNet.toFixed(3)), purity: wastageWt ? `Fine + Ghaat ${parseFloat(wastageWt.toFixed(3))}g` : '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'receive' });
                 }
             }
@@ -2990,6 +3091,7 @@
         function openBillingModal() {
             const o = activeJobData;
             document.getElementById('billOrderId').value = o.id;
+            { const og = document.getElementById('billOldGoldSection'); if (og) og.style.display = (isSilverOrder(o) && !(o.oldGoldItems || []).length) ? 'none' : ''; }
             document.getElementById('billCustId').value = o.customerId;
             document.getElementById('billCustNameText').innerText = o.custName;
 
@@ -3328,7 +3430,7 @@
             document.getElementById('bExtraRow').style.display = 'flex';
 
             extraBillingItems.forEach(item => {
-                let rate = (goldRates.rate24k/10) * getPurityFactor(item.purity);
+                let rate = extraItemRate(item.purity);
                 const itemVal = Math.round((item.weight * rate) + parseFloat(item.makingCharge || 0));
                 container.innerHTML += `
                     <div style="display:flex; justify-content:space-between; background:#fff; border:1px solid #c8e6c9; padding:8px; border-radius:6px; font-size:0.85rem; align-items:center;">
@@ -3366,7 +3468,7 @@
             // 2. Sum of Extra Stock Items
             let extraTotal = 0;
             extraBillingItems.forEach(item => {
-                let rate = (goldRates.rate24k/10) * getPurityFactor(item.purity);
+                let rate = extraItemRate(item.purity);
                 extraTotal += Math.round((item.weight * rate) + parseFloat(item.makingCharge || 0));
             });
 
@@ -3530,7 +3632,7 @@
 
             let extraTotal = 0;
             extraBillingItems.forEach(item => { 
-                let rate = (goldRates.rate24k/10) * getPurityFactor(item.purity); 
+                let rate = extraItemRate(item.purity); 
                 extraTotal += Math.round((item.weight * rate) + parseFloat(item.makingCharge || 0)); 
             });
 
@@ -3562,6 +3664,7 @@
                     barcode: itemBc,
                     category: i.category,
                     purity: i.purity,
+                    metal: (i.metal === 'Silver' || isSilverOrder(o) || isSilverPurity(i.purity)) ? 'Silver' : 'Gold',
                     weight: w,
                     netWt: w,
                     rate: i.rate,
@@ -3582,7 +3685,7 @@
             }
 
             for (let ext of extraBillingItems) {
-                let rate = (goldRates.rate24k/10) * getPurityFactor(ext.purity);
+                let rate = extraItemRate(ext.purity);
                 salesItems.push({
                     id: ext.id, stockId: ext.id, fromInventory: true, barcode: ext.barcode, category: ext.category, purity: ext.purity,
                     weight: ext.weight, netWt: ext.weight, rate: rate, makingAmount: ext.makingCharge || 0,
@@ -3728,10 +3831,10 @@
             // 2. Jo karigar ke paas raha wo khaate me naam
             if (c.naamFine > 0.0005) {
                 await addItem('purchases', { merchantId: o.merchantId, date: now, type: 'Unfixed',
-                    category: `Jobwork Liability (Ord #${o.id}) - Order Cancel, sona karigar ke paas`,
+                    category: `Jobwork Liability (Ord #${o.id}) - Order Cancel, ${isSilverOrder(o) ? 'chandi' : 'sona'} karigar ke paas`, metal: isSilverOrder(o) ? 'Silver' : 'Gold',
                     totalFineWeight: -c.naamFine, totalNetWeight: c.short, purity: parseFloat(c.pct.toFixed(2)) + '%', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'cancel' });
                 const m = await getItem('merchants', o.merchantId);
-                if (m) { m.goldBalance = parseFloat(((parseFloat(m.goldBalance) || 0) - c.naamFine).toFixed(3)); await updateItem('merchants', m); }
+                if (m) { const fk = isSilverOrder(o) ? 'silverBalance' : 'goldBalance'; m[fk] = parseFloat(((parseFloat(m[fk]) || 0) - c.naamFine).toFixed(3)); await updateItem('merchants', m); }
             }
             if (o.issuedPurityPending && c.pct > 0) { o.issuedPurity = parseFloat(c.pct.toFixed(2)) + '%'; o.issuedPurityPending = false; }
             o.karigarCancelSettle = { mode: c.mode, returnedWt: c.ret, keptWt: c.short, keptFine: c.naamFine, date: now };
@@ -3785,10 +3888,10 @@
                 const fine = parseFloat(o.issuedFineWt) || 0;
                 if (fine > 0.0005) {
                     await addItem('purchases', { merchantId: o.merchantId, date: new Date().toISOString(), type: 'Unfixed',
-                        category: `Jobwork Liability (Ord #${o.id}) - Order Delete, sona karigar ke paas`,
+                        category: `Jobwork Liability (Ord #${o.id}) - Order Delete, ${isSilverOrder(o) ? 'chandi' : 'sona'} karigar ke paas`, metal: isSilverOrder(o) ? 'Silver' : 'Gold',
                         totalFineWeight: -fine, totalNetWeight: parseFloat(o.issuedGrossWt) || 0, purity: o.issuedPurity || '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'delete' });
                     const m = await getItem('merchants', o.merchantId);
-                    if (m) { m.goldBalance = parseFloat(((parseFloat(m.goldBalance) || 0) - fine).toFixed(3)); await updateItem('merchants', m); }
+                    if (m) { const fk = isSilverOrder(o) ? 'silverBalance' : 'goldBalance'; m[fk] = parseFloat(((parseFloat(m[fk]) || 0) - fine).toFixed(3)); await updateItem('merchants', m); }
                     o.karigarCancelSettle = { mode: 'delete-keep', returnedWt: 0, keptWt: parseFloat(o.issuedGrossWt) || 0, keptFine: fine, date: new Date().toISOString() };
                 } else {
                     alert(`Purity nahi likhi, isliye ${kName} ke khaate me is sone ki entry NAHI gayi. Khaate me haath se entry kar dena.`);
@@ -3849,7 +3952,7 @@
                     <div style="font-size:12px; font-weight:bold; color:${M}; padding-top:6px;">प्लॉट नं.डी ५६, गोखले स्कुल समोर,<br>सेक्टर १२, खारघर, नवी मुंबई ४१०२१०.</div>
                     <div style="text-align:right; color:${M};"><div style="font-size:32px; font-weight:900; line-height:1;">भारती</div><div style="font-size:16px; font-weight:bold; letter-spacing:2px;">ज्वेलर्स</div></div>
                 </div>
-                <div style="text-align:center; margin:8px 0; color:${M}; font-weight:800; font-size:15px; letter-spacing:1px;">${isFinal ? 'ORDER RECEIPT (READY)' : 'ORDER BOOKING RECEIPT'}</div>
+                <div style="text-align:center; margin:8px 0; color:${M}; font-weight:800; font-size:15px; letter-spacing:1px;">${isFinal ? 'ORDER RECEIPT (READY)' : 'ORDER BOOKING RECEIPT'}${isSilverOrder(o) ? ' — CHANDI' : ''}</div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; font-size:12px; border:1px solid ${M}; padding:8px; margin-bottom:10px;">
                     <div><b>Order No:</b> <span style="color:#d32f2f; font-weight:bold;">${invoiceNo}</span></div>
                     <div style="text-align:right;"><b>Order Date:</b> ${dt(o.orderDate)}</div>
@@ -3943,7 +4046,7 @@
             let html = `<div class="receipt-card" style="border: 2px dashed #000; padding: 20px; max-width: 600px; margin: 0 auto; font-family:monospace;">
                 <div style="text-align:center; border-bottom:2px solid #000; margin-bottom:15px; padding-bottom:10px;">
                     <h2 style="margin:0;">BHARTI JEWELLERS</h2>
-                    <h3 style="margin:5px 0 0 0;">KARIGAR ISSUE SLIP</h3>
+                    <h3 style="margin:5px 0 0 0;">KARIGAR ISSUE SLIP${isSilverOrder(o) ? ' — CHANDI (SILVER)' : ''}</h3>
                     <div style="font-size:15px; margin-top:6px; font-weight:bold;">Order Ref: ${invoiceNo}</div>
                 </div>
                 <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
@@ -4014,7 +4117,7 @@
             if (o.issuedStones && o.issuedStones.given) metalInfo += `\nStones Issued: *${stoneGivenText(o.issuedStones)}*`;
             if (o.karigarNote) metalInfo += `\nNote: ${o.karigarNote}`;
 
-            let msg = `*BHARTI JEWELLERS - KARIGAR ORDER*\n` +
+            let msg = `*BHARTI JEWELLERS - KARIGAR ORDER${isSilverOrder(o) ? ' (CHANDI)' : ''}*\n` +
                       `Order Ref: *${invoiceNo}*\n` +
                       `Karigar: ${m.name}\n` +
                       `Delivery Due: *${dueStr}*\n\n` +
