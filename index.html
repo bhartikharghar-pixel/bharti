@@ -375,7 +375,7 @@
         .gst-summary-table th { background: #6c1122; color: white; border: 1px solid #fff; padding: 4px; }
         .gst-summary-table td { border: 1px solid #6c1122; padding: 4px; }
     </style>
-    <link rel="stylesheet" href="menu-colors.css?v=1">
+    <link rel="stylesheet" href="menu-colors.css?v=2">
 </head>
 <body>
 
@@ -950,6 +950,7 @@
     <script src="db.js?v=85"></script>
     <script src="bill-print.js?v=2"></script>
     <script src="android-bridge.js?v=3"></script>
+    <script src="kaam-badge.js?v=1"></script>
     <script src="voice-kharcha.js?v=2"></script>
     <script src="voice-hub.js?v=1"></script>
     <script src="loan-engine.js?v=1"></script>
@@ -2823,7 +2824,7 @@
         const KARIGAR_LATE_DAYS = 10;
         async function loadOrderAlerts() {
             try {
-                const [orders, custs, merchs, jangads] = await Promise.all([safeFetch('orders'), safeFetch('customers'), safeFetch('merchants'), safeFetch('jangads')]);
+                const [orders, custs, merchs, jangads, shopKaam] = await Promise.all([safeFetch('orders'), safeFetch('customers'), safeFetch('merchants'), safeFetch('jangads'), safeFetch('kaam')]);
                 const pad = n => String(n).padStart(2, '0');
                 const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
                 const now = new Date();
@@ -2876,8 +2877,9 @@
                     if (!d || q.status === 'Done' || d > tomorrow) return;
                     kaam.push({ c, q, d, days: Math.round((new Date(today) - new Date(d)) / 86400000) });
                 }));
+                (shopKaam || []).forEach(k => { const d = k.dueDate; if (!d || k.status === 'Done' || d > tomorrow) return; kaam.push({ c: { name: k.party || 'Dukaan' }, q: { item: k.title }, d, days: Math.round((new Date(today) - new Date(d)) / 86400000) }); });
                 kaam.sort((a, b) => b.days - a.days);
-                html += sec('📝 CUSTOMER KA KAAM', '#e0f2fe', '#075985', kaam, x => `<a href="customers.html" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
+                html += sec('📝 KAAM & YAAD', '#e0f2fe', '#075985', kaam, x => `<a href="kaam.html" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
                     <span><b>${esc(x.c.name)}</b> <small style="color:#64748b;">${esc(x.q.item || x.q.task || '')}</small></span><span style="color:${x.days > 0 ? '#b91c1c' : x.days === 0 ? '#c2410c' : '#075985'}; font-weight:700; white-space:nowrap;">${x.days > 0 ? x.days + ' din late' : x.days === 0 ? 'Aaj' : 'Kal'}</span></a>`);
                 if (groups.karigar.some(x => x.approx)) html += `<div style="font-size:0.7rem; color:#94a3b8; padding:3px 6px;">* order ki date se gina (karigar ko dene ki date save nahi thi)</div>`;
                 const card = document.getElementById('ordAlertCard');
