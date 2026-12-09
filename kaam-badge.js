@@ -38,9 +38,27 @@
         (shop || []).forEach(k => { if (k.status !== 'Done' && k.dueDate && k.dueDate <= t) n++; });
         return n;
     }
+    // Android app: baaki kaam ki list phone ko do - roz 11 / 5 baje notification isi se banta hai
+    function sendToApp(list) {
+        try {
+            if (!(window.AndroidInterface && AndroidInterface.setKaamReminders)) return;
+            AndroidInterface.setKaamReminders(JSON.stringify((list || []).slice(0, 200)));
+        } catch (e) { console.warn('[kaam-badge] app', e); }
+    }
+    function listFrom(custs, shop) {
+        const out = [];
+        (custs || []).forEach(c => (c.inquiries || []).forEach(q => {
+            if (q.status === 'Done') return;
+            const d = q.dueDate || ((q.reason === 'Kaam (Yaad)' || (q.occasion && q.occasion !== 'None')) ? (q.date || '') : '');
+            if (d) out.push({ n: c.name || '', t: q.item || q.task || '', d });
+        }));
+        (shop || []).forEach(k => { if (k.status !== 'Done' && k.dueDate) out.push({ n: k.party || 'Dukaan', t: k.title || '', d: k.dueDate }); });
+        return out;
+    }
     // kaam.html se: pehle se bani list se ginti
     window.bjKaamBadgeRefresh = function (all) {
         const t = todayS();
+        sendToApp((all || []).filter(x => x.status !== 'Done' && x.due).map(x => ({ n: x.name, t: x.title, d: x.due })));
         const n = (all || []).filter(x => x.status !== 'Done' && x.due && x.due <= t).length;
         try { sessionStorage.setItem(KEY, JSON.stringify({ n, at: Date.now(), day: t })); } catch (e) {}
         show(n);
@@ -54,6 +72,7 @@
         try {
             const [cu, sh] = await Promise.all([getAllItems('customers'), getAllItems('kaam').catch(() => [])]);
             const n = countFrom(cu, sh);
+            sendToApp(listFrom(cu, sh));
             try { sessionStorage.setItem(KEY, JSON.stringify({ n, at: Date.now(), day: todayS() })); } catch (e) {}
             show(n);
         } catch (e) { console.warn('[kaam-badge]', e); }

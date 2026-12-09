@@ -59,6 +59,8 @@ class MainActivity : AppCompatActivity() {
         const val HOME_URL = "https://bhartikharghar-pixel.github.io/bharti/index.html"
         const val SITE_HOST = "bhartikharghar-pixel.github.io"
         private const val OFFLINE_URL = "file:///android_asset/offline.html"
+        const val KAAM_URL = "https://bhartikharghar-pixel.github.io/bharti/kaam.html"
+        const val EXTRA_OPEN_URL = "open_url"
     }
 
     private lateinit var webView: WebView
@@ -102,6 +104,19 @@ class MainActivity : AppCompatActivity() {
         val req = pendingWebPermission ?: return@registerForActivityResult
         pendingWebPermission = null
         if (res.values.all { it }) req.grant(req.resources) else req.deny()
+    }
+
+    // Notification ki ijazat (Android 13+) - Kaam & Yaad ke liye
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) toast("Notification band hai - Kaam ki yaad phone pe nahi aayegi")
+    }
+    private fun askNotifPermissionOnce() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val p = getSharedPreferences("app", Context.MODE_PRIVATE)
+        if (p.getBoolean("notif_asked", false)) return
+        p.edit().putBoolean("notif_asked", true).apply()
+        notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -164,8 +179,18 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState != null) webView.restoreState(savedInstanceState)
-        else webView.loadUrl(if (isOnline()) HOME_URL else OFFLINE_URL)
+        val openUrl = intent?.getStringExtra(EXTRA_OPEN_URL)
+        if (savedInstanceState != null && openUrl == null) webView.restoreState(savedInstanceState)
+        else webView.loadUrl(if (isOnline()) (openUrl ?: HOME_URL) else OFFLINE_URL)
+
+        KaamReminder.scheduleAll(this) // roz 11 aur 5 baje ki yaad (pehle se ho to bhi theek)
+    }
+
+    // Notification dabane par app pehle se khula ho to yahan aata hai
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val u = intent.getStringExtra(EXTRA_OPEN_URL) ?: return
+        webView.loadUrl(u)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -299,7 +324,7 @@ class MainActivity : AppCompatActivity() {
         fun isApp(): Boolean = true
 
         @JavascriptInterface
-        fun appVersion(): String = "1.0"
+        fun appVersion(): String = "1.1"
 
         @JavascriptInterface
         fun printPage() {
@@ -359,6 +384,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopVoice() {
             runOnUiThread { try { recognizer?.stopListening() } catch (_: Exception) { } }
+        }
+
+        /** Kaam & Yaad: baaki kaam ki list [{n:naam, t:kaam, d:'YYYY-MM-DD'}] - roz 11 / 5 baje notification isi se */
+        @JavascriptInterface
+        fun setKaamReminders(json: String) {
+            KaamReminder.save(this@MainActivity, json)
+            KaamReminder.scheduleAll(this@MainActivity)
+            runOnUiThread { askNotifPermissionOnce() }
         }
 
         @JavascriptInterface
