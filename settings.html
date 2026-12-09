@@ -88,6 +88,15 @@
         .cp-item span { color: #666; font-size: 0.85rem; background: #f0f0f0; padding: 3px 8px; border-radius: 6px; margin-left: 8px; font-weight: 600;}
         .cp-rate { font-weight: 700; color: var(--active-red); }
         
+        .bf-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+        .bf-tab { flex:1; min-width:110px; padding:10px; border:1px solid #e5d5d8; background:#fff; border-radius:8px; font-weight:700; cursor:pointer; color:#6c1122; }
+        .bf-tab.active { background:#6c1122; color:#fff; }
+        .bf-sec { font-weight:800; color:#334155; font-size:0.85rem; margin:12px 0 6px; }
+        .bf-chips { display:flex; flex-wrap:wrap; gap:8px; }
+        .bf-chip { display:flex; align-items:center; gap:6px; padding:7px 10px; border:1px solid #e2e8f0; border-radius:8px; font-size:0.85rem; background:#f8fafc; cursor:pointer; }
+        .bf-chip input { width:auto; margin:0; }
+        .bf-prev-modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:5000; align-items:flex-start; justify-content:center; overflow:auto; padding:15px; }
+        .bf-prev-box { background:#fff; border-radius:10px; width:100%; max-width:860px; padding:10px; }
         .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 15px; }
         .form-grid input, .form-grid select { min-width: 0; max-width: 100%; box-sizing: border-box; }
         @media (max-width: 420px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -262,6 +271,24 @@
             <button class="btn btn-success" onclick="saveDefaults()" style="width:100%; padding:14px; background:#2e7d32; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Save Defaults</button>
         </div>
 
+        <div class="card" id="billFmtCard" style="border-top:4px solid #6c1122; grid-column:1/-1;">
+            <h3 style="color:#6c1122;"><i class="fas fa-print"></i> Bill Print Format (A4)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Sales, Quick aur Dashboard teeno ka bill isi se chhapega. Sone aur chandi ka format alag. Ek bill me dono hon to har line apne dhatu ke niyam se.</p>
+            <div class="bf-tabs">
+                <button type="button" class="bf-tab active" data-t="gold" onclick="bfTab('gold')">🟡 Gold bill</button>
+                <button type="button" class="bf-tab" data-t="silver" onclick="bfTab('silver')">⚪ Silver bill</button>
+                <button type="button" class="bf-tab" data-t="common" onclick="bfTab('common')">🏪 Dukaan / T&amp;C</button>
+            </div>
+            <div id="bfMetal"></div>
+            <div id="bfCommon" style="display:none;"></div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
+                <button class="btn" onclick="bfSave()" style="flex:2; min-width:160px; padding:13px; background:#6c1122; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Save Format</button>
+                <button class="btn" onclick="bfPreview('gold')" style="flex:1; min-width:120px; padding:13px; background:#fff8e1; color:#8d6e00; border:1px solid #f0c94a; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-eye"></i> Namuna: Gold</button>
+                <button class="btn" onclick="bfPreview('silver')" style="flex:1; min-width:120px; padding:13px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-eye"></i> Namuna: Silver</button>
+                <button class="btn" onclick="bfReset()" style="flex:1; min-width:120px; padding:13px; background:#fff; color:#c62828; border:1px solid #fecaca; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-undo"></i> Shuruaati format</button>
+            </div>
+        </div>
+
         <div class="card" style="border-top:4px solid #6d28d9;">
             <h3 style="color:#6d28d9;"><i class="fas fa-key"></i> Security PIN (Din Unlock / Uchina)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Quick page par lock din kholne aur uchina wapas lene ke liye ye PIN lagta hai. Pehli baar purana PIN <b>1234</b> hai.</p>
@@ -340,6 +367,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=84"></script>
 <script src="photo-store.js?v=1"></script>
+<script src="bill-print.js?v=1"></script>
 <script src="android-bridge.js?v=3"></script>
 <script src="voice-kharcha.js?v=2"></script>
 <script src="voice-hub.js?v=1"></script>
@@ -384,7 +412,128 @@
     let customSilverPurities = [];
 
     // --- Init Logic ---
+    // ───────── Bill Print Format ─────────
+    let bfFmt = null, bfCur = 'gold';
+    const bfEsc = v => String(v === undefined || v === null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    function bfTab(t) {
+        bfCollect(); bfCur = t;
+        document.querySelectorAll('.bf-tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+        document.getElementById('bfMetal').style.display = t === 'common' ? 'none' : 'block';
+        document.getElementById('bfCommon').style.display = t === 'common' ? 'block' : 'none';
+        if (t !== 'common') bfRenderMetal(t);
+    }
+    function bfRenderMetal(t) {
+        const F = bfFmt[t];
+        const radio = (name, val, label) => `<label class="bf-chip"><input type="radio" name="${name}" value="${val}" ${F[name.replace('bf_', '')] == val ? 'checked' : ''}> ${label}</label>`;
+        document.getElementById('bfMetal').innerHTML = `
+            <div class="form-grid">
+                <div class="form-group"><label>Bill ka naam</label><input id="bf_title" value="${bfEsc(F.title)}"></div>
+                <div class="form-group"><label>HSN code (item me na ho to)</label><input id="bf_hsn" value="${bfEsc(F.hsn)}"></div>
+            </div>
+            <div class="bf-sec">Purity kaise dikhe</div>
+            <div class="bf-chips">
+                ${radio('bf_purityMode', 'asis', 'Jaisi item me hai (55%, 92.5)')}
+                ${radio('bf_purityMode', 'simple', t === 'silver' ? 'Sirf "Silver"' : 'Sirf karat (22K)')}
+                ${radio('bf_purityMode', 'hide', 'Na dikhaye')}
+            </div>
+            <div class="bf-sec">Kaunse column chhapne hain</div>
+            <div class="bf-chips">
+                ${BILL_COLS.map(([k, l]) => `<label class="bf-chip"><input type="checkbox" class="bf-col" data-k="${k}" ${F.cols[k] !== false ? 'checked' : ''}> ${l}</label>`).join('')}
+            </div>
+            <div class="form-grid" style="margin-top:12px;">
+                <div class="form-group"><label>Rate kaise</label><select id="bf_rateUnit"><option value="g" ${F.rateUnit === 'g' ? 'selected' : ''}>Per gram</option><option value="kg" ${F.rateUnit === 'kg' ? 'selected' : ''}>Per kg</option></select></div>
+                <div class="form-group"><label>Wazan</label><select id="bf_wtDec"><option value="3" ${String(F.wtDec) !== '2' ? 'selected' : ''}>3 dashamlav (0.000)</option><option value="2" ${String(F.wtDec) === '2' ? 'selected' : ''}>2 dashamlav (0.00)</option></select></div>
+                <div class="form-group"><label>Making kaise</label><select id="bf_makingMode"><option value="both" ${F.makingMode === 'both' ? 'selected' : ''}>% / per g aur ₹ dono</option><option value="amt" ${F.makingMode === 'amt' ? 'selected' : ''}>Sirf ₹</option><option value="hide" ${F.makingMode === 'hide' ? 'selected' : ''}>Na dikhaye</option></select></div>
+            </div>
+            <div class="bf-sec">Aur</div>
+            <div class="bf-chips">
+                <label class="bf-chip"><input type="checkbox" id="bf_showBarcode" ${F.showBarcode ? 'checked' : ''}> Item ke neeche barcode</label>
+                <label class="bf-chip"><input type="checkbox" id="bf_showUrd" ${F.showUrd ? 'checked' : ''}> Purana sona (URD) ka hissa</label>
+                <label class="bf-chip"><input type="checkbox" id="bf_tcPage" ${F.tcPage ? 'checked' : ''}> Terms &amp; Conditions ka doosra panna</label>
+            </div>`;
+    }
+    function bfRenderCommon() {
+        const C = bfFmt.common;
+        const inp = (id, label, v) => `<div class="form-group"><label>${label}</label><input id="bfc_${id}" value="${bfEsc(v)}"></div>`;
+        document.getElementById('bfCommon').innerHTML = `
+            <div class="form-grid">
+                ${inp('logoTop', 'Naam (bada)', C.logoTop)}${inp('logoSub', 'Naam ke neeche', C.logoSub)}
+                ${inp('gstin', 'GSTIN', C.gstin)}${inp('gstType', 'GST Type', C.gstType)}
+                ${inp('mobile', 'Dukaan mobile (khali = na chhape)', C.mobile)}${inp('cityPin', 'City & Pin', C.cityPin)}
+                ${inp('state', 'State & Code', C.state)}${inp('signLabel', 'Neeche sign ki jagah', C.signLabel)}
+                ${inp('tcSideText', 'T&C panne ki side patti', C.tcSideText)}
+            </div>
+            <div class="form-group" style="margin-top:10px;"><label>Pata (har line nayi line me)</label><textarea id="bfc_address" rows="3" style="width:100%; box-sizing:border-box;">${bfEsc(C.address)}</textarea></div>
+            <div class="form-group" style="margin-top:10px;"><label>Terms &amp; Conditions (har sharat nayi line me)</label><textarea id="bfc_tcList" rows="9" style="width:100%; box-sizing:border-box; font-size:0.8rem;">${bfEsc((C.tcList || []).join('\n'))}</textarea></div>`;
+    }
+    function bfCollect() {
+        if (!bfFmt) return;
+        if (bfCur !== 'common' && document.getElementById('bf_title')) {
+            const F = bfFmt[bfCur];
+            F.title = document.getElementById('bf_title').value.trim() || F.title;
+            F.hsn = document.getElementById('bf_hsn').value.trim();
+            const pm = document.querySelector('input[name="bf_purityMode"]:checked'); if (pm) F.purityMode = pm.value;
+            document.querySelectorAll('.bf-col').forEach(c => { F.cols[c.dataset.k] = c.checked; });
+            F.rateUnit = document.getElementById('bf_rateUnit').value;
+            F.wtDec = parseInt(document.getElementById('bf_wtDec').value, 10);
+            F.makingMode = document.getElementById('bf_makingMode').value;
+            F.showBarcode = document.getElementById('bf_showBarcode').checked;
+            F.showUrd = document.getElementById('bf_showUrd').checked;
+            F.tcPage = document.getElementById('bf_tcPage').checked;
+        }
+        if (document.getElementById('bfc_logoTop')) {
+            const C = bfFmt.common;
+            ['logoTop', 'logoSub', 'gstin', 'gstType', 'mobile', 'cityPin', 'state', 'signLabel', 'tcSideText', 'address'].forEach(k => { C[k] = document.getElementById('bfc_' + k).value; });
+            C.tcList = document.getElementById('bfc_tcList').value.split('\n').map(x => x.trim()).filter(Boolean);
+        }
+    }
+    async function bfInit() {
+        if (typeof loadBillFormat !== 'function') return;
+        bfFmt = JSON.parse(JSON.stringify(await loadBillFormat(true)));
+        bfRenderCommon(); bfRenderMetal('gold');
+    }
+    async function bfSave() {
+        bfCollect();
+        try { bfFmt = JSON.parse(JSON.stringify(await saveBillFormat(bfFmt))); showToast('Bill format save ho gaya'); }
+        catch (e) { console.error(e); appAlert('Save nahi hua: ' + (e.message || e)); }
+    }
+    async function bfReset() {
+        if (!(await appConfirm('Bill ka format shuruaati (default) par wapas karein? Abhi ke badlaav hat jayenge (Save dabane par).'))) return;
+        bfFmt = JSON.parse(JSON.stringify(BILL_DEFAULT_FMT)); bfRenderCommon(); bfRenderMetal(bfCur === 'common' ? 'gold' : bfCur);
+        showToast('Default bhar diya - Save dabao');
+    }
+    function bfSample(metal) {
+        const silver = metal === 'silver';
+        const items = silver ? [
+            { category: 'Payal', barcode: 'PAY012', purity: '55%', metal: 'Silver', grossWt: 62.4, netWt: 62.4, rate: 95, goldValue: 5928, makingType: 'gm', makingRate: 20, makingAmount: 1248, baseAmount: 7176, sellQty: 1 },
+            { category: 'Bichhiya', barcode: 'CUSTOM', purity: 'Silver 92.5%', metal: 'Silver', grossWt: 8.1, netWt: 8.1, rate: 110, goldValue: 891, makingAmount: 150, baseAmount: 1041, sellQty: 2 }
+        ] : [
+            { category: 'Ring', barcode: 'RIN121', huid: 'A1B2C3', purity: '22K', grossWt: 4.25, netWt: 4.1, rate: 7250, goldValue: 29725, makingType: 'pct', makingRate: 12, makingAmount: 3567, baseAmount: 33292, sellQty: 1 },
+            { category: 'Bali', barcode: 'CUSTOM', purity: '91.6%', grossWt: 1.07, netWt: 1.07, rate: 7250, goldValue: 7758, makingAmount: 800, baseAmount: 8558, sellQty: 1 }
+        ];
+        const sub = items.reduce((a, i) => a + i.baseAmount, 0), gst = Math.round(sub * 0.03);
+        return { invoiceNo: silver ? 'S-NAMUNA' : 'NAMUNA', date: new Date().toISOString(), items, subTotal: sub, gst, discount: 0, grandTotal: sub + gst, paidAmount: sub + gst, pendingAmount: 0, payments: [{ mode: 'Cash', amount: sub + gst }] };
+    }
+    function bfPreview(metal) {
+        bfCollect();
+        const html = buildBillHtml(bfSample(metal), { name: 'Namuna Grahak', mobile: '9999999999', city: 'Kharghar' }, bfFmt, { isGst: true });
+        let m = document.getElementById('bfPrevModal');
+        if (!m) {
+            m = document.createElement('div'); m.id = 'bfPrevModal'; m.className = 'bf-prev-modal';
+            m.innerHTML = `<div class="bf-prev-box"><div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"><b>Bill ka namuna</b><button onclick="document.getElementById('bfPrevModal').style.display='none'" style="border:none; background:#eee; border-radius:6px; padding:6px 12px; cursor:pointer;">Band karo ✕</button></div><div id="bfPrevWrap" style="overflow:hidden;"><iframe id="bfPrevFrame" style="border:1px solid #ddd; width:794px; height:1123px; transform-origin:0 0;"></iframe></div></div>`;
+            document.body.appendChild(m);
+        }
+        m.style.display = 'flex';
+        const fr = document.getElementById('bfPrevFrame'), wrap = document.getElementById('bfPrevWrap');
+        fr.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${billPrintCss} body{margin:0;background:#fff;}</style></head><body><div id="bjBillArea" style="display:block;">${html}</div></body></html>`;
+        const k = Math.min(1, (wrap.clientWidth || 794) / 794);
+        fr.style.transform = `scale(${k})`;
+        wrap.style.height = (1123 * k * (fr.dataset.pages || 1)) + 'px';
+        fr.onload = () => { try { const h = fr.contentDocument.body.scrollHeight; fr.style.height = h + 'px'; wrap.style.height = (h * k) + 'px'; } catch (e) {} };
+    }
+
     window.onload = async function() {
+        try { bfInit(); } catch (e) { console.warn('bill format', e); }
         // Load Rates
         const rates = await getSetting('gold_rates');
         if(rates) {

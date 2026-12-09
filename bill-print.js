@@ -1,0 +1,367 @@
+/**
+ * Bill Print (A4) - Sales, Quick aur Dashboard teeno ka bill yahin se chhapta hai.
+ * Format Settings -> "Bill Print Format" se aata hai (Firebase settings: 'bill_print_format').
+ * Gold aur Silver ka format alag. Ek bill me dono hon to har line apne dhatu ke niyam se.
+ */
+(function () {
+    const KEY = 'bill_print_format';
+
+    const COLS = [
+        ['hsn', 'HSN Code'], ['huid', 'HUID'], ['purity', 'Purity'], ['pcs', 'Pcs'],
+        ['gross', 'Gross Wt'], ['net', 'Net Wt'], ['rate', 'Rate'], ['value', 'Dhatu ki keemat'], ['making', 'Making']
+    ];
+
+    const DEFAULT_TC = [
+        'Jewellery once sold can be exchanged to full value only if returned by the customer in same condition in which it was sold, within seven (7) days from date of invoice/sale. No cash refund is admissible.',
+        'Only the jewellery purchased from Bharti Jewellery is applicable for buyback/refund. 5% of current gold value will be deducted while granting the refund. (Stone and wax weight will be deducted).',
+        'Hallmark jewellery will be eligible for weight to weight exchange, only making charges and GST will have to be paid. (Stone and wax weight will be deducted)',
+        'Payment of amount greater than Rs 10,000 to customers will be done only through Cheque/RTGS/IMPS/NEFT',
+        'We are not responsible for any loss due to mishandle of ornaments which may cause breakage, chipping of enamel and falling of stones.',
+        'The original Sales bill has to be submitted at the time of above sales return / exchange.',
+        'If the payment is made by Cheque/IMPS/RTGS/NEFT, delivery of items purchased will be made only after realization of the amount to company.',
+        'The daily rates of sale, exchange and purchase (buyback) displayed in showroom will be applicable for all transactions.',
+        'Only the diamond and platinum jewellery purchased from Bharti Jewellers is applicable for buyback/refund. 25% of the total invoice value and G.S.T. will be deducted while granting the refund.',
+        'While exchanging diamond jewellery 10% of the total invoice value and G.S.T. will be deducted.',
+        'While exchanging platinum jewellery 10% of the total invoice value and G.S.T. will be deducted.',
+        'In case of any dispute, only the courts in Mumbai will have jurisdiction.',
+        'We reserve the right to modify these terms and condition from to time.'
+    ];
+
+    const DEFAULT_FMT = {
+        common: {
+            logoTop: 'भारती', logoSub: 'ज्वेलर्स',
+            address: 'प्लॉट नं.डी ५६, गोखले स्कुल समोर,\nसेक्टर १२, खारघर, नवी मुंबई ४१०२१०.',
+            gstin: '27BGYPJ5125N1ZM', gstType: 'SGST + CGST', mobile: '',
+            cityPin: 'Kharghar - 410210', state: '27 - Maharashtra',
+            signLabel: 'For Bharti Jewellers', tcSideText: 'BHARTI JEWELLERS',
+            tcList: DEFAULT_TC
+        },
+        gold: {
+            title: 'GOLD SALES BILL', hsn: '7113',
+            cols: { hsn: true, huid: true, purity: true, pcs: true, gross: true, net: true, rate: true, value: true, making: true },
+            purityMode: 'simple', rateUnit: 'g', wtDec: 3, makingMode: 'both',
+            showBarcode: true, showUrd: true, tcPage: true
+        },
+        silver: {
+            title: 'SILVER SALES BILL', hsn: '7113',
+            cols: { hsn: true, huid: false, purity: true, pcs: true, gross: true, net: true, rate: true, value: true, making: true },
+            purityMode: 'simple', rateUnit: 'g', wtDec: 3, makingMode: 'both',
+            showBarcode: true, showUrd: true, tcPage: true
+        }
+    };
+
+    const clone = o => JSON.parse(JSON.stringify(o));
+    function merge(base, over) {
+        const out = clone(base);
+        if (!over || typeof over !== 'object') return out;
+        Object.keys(over).forEach(k => {
+            const v = over[k];
+            if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) out[k] = merge(out[k], v);
+            else if (v !== undefined && v !== null) out[k] = v;
+        });
+        return out;
+    }
+
+    let cached = null;
+    async function loadBillFormat(force) {
+        if (cached && !force) return cached;
+        let saved = null;
+        try { saved = await getSetting(KEY); } catch (e) { console.warn('[bill] format load', e); }
+        cached = merge(DEFAULT_FMT, saved);
+        return cached;
+    }
+    async function saveBillFormat(fmt) {
+        cached = merge(DEFAULT_FMT, fmt);
+        await updateItem('settings', { id: KEY, key: KEY, value: cached });
+        return cached;
+    }
+
+    const esc = s => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+    const money = v => '₹' + Math.round(num(v)).toLocaleString('en-IN');
+
+    function isSilverItem(i) {
+        if (!i) return false;
+        if (i.metal === 'Silver') return true;
+        if (i.metal === 'Gold') return false;
+        const p = String(i.purity || '').toUpperCase();
+        return p.includes('SIL') || p.includes('92.5') || p.includes('S BOX');
+    }
+
+    // Purity kaise chhape: asis = jaisi item me hai, simple = sirf "Silver" / "22K", hide = khali
+    function purityText(i, mode, silver) {
+        const raw = String(i.purity || '').trim();
+        if (mode === 'hide') return '';
+        if (mode === 'asis') return esc(raw || '-');
+        if (silver) return 'Silver';
+        const u = raw.toUpperCase();
+        const k = u.match(/(\d{2})\s*K/);
+        if (k) return k[1] + 'K';
+        const pct = parseFloat(u);
+        if (!isNaN(pct)) {
+            if (pct >= 99) return '24K'; if (pct >= 91) return '22K'; if (pct >= 83) return '20K';
+            if (pct >= 75) return '18K'; if (pct >= 58) return '14K';
+        }
+        return esc(raw || 'Gold');
+    }
+
+    function numberToWordsBJ(n) {
+        n = Math.round(Math.abs(num(n)));
+        if (n === 0) return 'Zero Only';
+        const a = ['', 'One ', 'Two ', 'Three ', 'Four ', 'Five ', 'Six ', 'Seven ', 'Eight ', 'Nine ', 'Ten ', 'Eleven ', 'Twelve ', 'Thirteen ', 'Fourteen ', 'Fifteen ', 'Sixteen ', 'Seventeen ', 'Eighteen ', 'Nineteen '];
+        const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+        let s = n.toString(); if (s.length > 9) return '';
+        const m = ('000000000' + s).substr(-9).match(/^(\d{2})(\d{2})(\d{2})(\d{1})(\d{2})$/);
+        if (!m) return '';
+        let str = '';
+        str += (m[1] != 0) ? (a[Number(m[1])] || b[m[1][0]] + ' ' + a[m[1][1]]) + 'Crore ' : '';
+        str += (m[2] != 0) ? (a[Number(m[2])] || b[m[2][0]] + ' ' + a[m[2][1]]) + 'Lakh ' : '';
+        str += (m[3] != 0) ? (a[Number(m[3])] || b[m[3][0]] + ' ' + a[m[3][1]]) + 'Thousand ' : '';
+        str += (m[4] != 0) ? (a[Number(m[4])] || b[m[4][0]] + ' ' + a[m[4][1]]) + 'Hundred ' : '';
+        str += (m[5] != 0) ? ((str != '') ? 'and ' : '') + (a[Number(m[5])] || b[m[5][0]] + ' ' + a[m[5][1]]) : '';
+        return str.trim() + ' Only';
+    }
+
+    const CSS = `
+    #bjBillArea { display:none; background:#fff; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; color:#000; }
+    #bjBillArea .bjb-page { width:200mm; padding:8mm; margin:0 auto; box-sizing:border-box; background:#fff; position:relative; border:1px solid #6c1122; }
+    #bjBillArea .bjb-break { page-break-before:always; break-before:page; }
+    #bjBillArea .bjb-head { display:grid; grid-template-columns:1fr 1fr; margin-bottom:5px; }
+    #bjBillArea .bjb-addr { font-size:12px; font-weight:bold; padding-top:10px; color:#6c1122; white-space:pre-line; }
+    #bjBillArea .bjb-logo { text-align:right; color:#6c1122; }
+    #bjBillArea .bjb-logo1 { font-size:32px; font-weight:900; line-height:1; }
+    #bjBillArea .bjb-logo2 { font-size:16px; font-weight:bold; letter-spacing:2px; }
+    #bjBillArea .bjb-bar { display:grid; grid-template-columns:1fr 1.5fr 1fr; margin-bottom:10px; }
+    #bjBillArea .bjb-cust { display:grid; grid-template-columns:90px 10px 1fr; row-gap:4px; font-size:11px; font-weight:600; padding:8px; border-top:1px solid #6c1122; border-bottom:1px solid #6c1122; }
+    #bjBillArea table.bjb-items { width:100%; border-collapse:collapse; text-align:center; font-size:10px; font-weight:600; }
+    #bjBillArea table.bjb-items th { border:1px solid #6c1122; padding:6px 2px; background:#6c1122; color:#fff; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #bjBillArea table.bjb-items td { border-left:1px solid #6c1122; border-right:1px solid #6c1122; padding:6px 3px; vertical-align:middle; }
+    #bjBillArea .bjb-itemsbox { border-bottom:1px solid #6c1122; }
+    #bjBillArea .bjb-foot { display:grid; grid-template-columns:1.6fr 1.2fr; font-size:11px; font-weight:600; }
+    #bjBillArea .bjb-footl { border-right:1px solid #6c1122; display:flex; flex-direction:column; justify-content:space-between; }
+    #bjBillArea .bjb-row { display:flex; justify-content:space-between; padding:3px 8px; border-bottom:1px solid #eee; }
+    #bjBillArea .bjb-row.b { font-weight:800; border-bottom:none; border-top:1px solid #6c1122; padding-top:5px; }
+    #bjBillArea table.bjb-urd { width:100%; border-collapse:collapse; font-size:10px; text-align:center; }
+    #bjBillArea table.bjb-urd th, #bjBillArea table.bjb-urd td { border:1px solid #6c1122; padding:4px; }
+    #bjBillArea .bjb-tc { display:flex; min-height:260mm; border:1px solid #6c1122; }
+    #bjBillArea .bjb-tcside { background:#6c1122; width:60px; color:#fff; display:flex; align-items:center; justify-content:center; writing-mode:vertical-rl; transform:rotate(180deg); font-size:24px; font-weight:bold; letter-spacing:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #bjBillArea .bjb-tcbody { padding:30px; flex:1; }
+    #bjBillArea .bjb-tctitle { color:#6c1122; font-size:18px; font-weight:bold; margin-bottom:20px; text-decoration:underline; }
+    #bjBillArea .bjb-tclist { font-size:12px; line-height:1.6; color:#333; padding-left:20px; font-weight:600; }
+    #bjBillArea .bjb-tclist li { margin-bottom:12px; text-align:justify; }
+    @media print {
+        @page { size: A4; margin: 5mm; }
+        body.bj-bill-printing > *:not(#bjBillArea) { display:none !important; }
+        body.bj-bill-printing #bjBillArea { display:block !important; }
+        body.bj-bill-printing { background:#fff !important; padding:0 !important; margin:0 !important; }
+    }`;
+
+    /**
+     * sale: bill ka record. cust: {name, mobile, city}. opts.isGst (true/false) - caller batata hai.
+     */
+    function buildBillHtml(sale, cust, fmt, opts) {
+        fmt = fmt || merge(DEFAULT_FMT, null);
+        opts = opts || {};
+        cust = cust || { name: 'Customer', mobile: '', city: '' };
+        const C = fmt.common;
+        const items = (sale.items || []).filter(i => !i.isOldGold);
+        const anySilver = items.some(isSilverItem), anyGold = items.some(i => !isSilverItem(i));
+        const head = (anySilver && !anyGold) ? fmt.silver : fmt.gold; // bill ka naam / column kiske hisab se
+        const isGst = opts.isGst !== undefined ? !!opts.isGst : sale.isGstBill !== false;
+        const titleText = isGst ? 'TAX INVOICE' : 'ESTIMATE';
+        const billName = (anySilver && anyGold) ? `${esc(fmt.gold.title)} / ${esc(fmt.silver.title)}` : esc(head.title);
+        const cols = head.cols || {};
+        const showCol = k => cols[k] !== false && !(k === 'purity' && head.purityMode === 'hide');
+
+        let gstPct = num((items[0] || {}).gstPct);
+        if (!gstPct && num(sale.subTotal) > 0 && num(sale.gst) > 0) gstPct = Math.round(num(sale.gst) / num(sale.subTotal) * 1000) / 10;
+        if (!gstPct) gstPct = 3;
+        const half = (gstPct / 2) + '%';
+        const cgst = (num(sale.gst) / 2).toFixed(2);
+
+        let tPcs = 0, tGross = 0, tNet = 0, tVal = 0, tMk = 0, tAmt = 0;
+        const rows = items.map(i => {
+            const silver = isSilverItem(i);
+            const F = silver ? fmt.silver : fmt.gold;
+            const dec = parseInt(F.wtDec, 10) === 2 ? 2 : 3;
+            const pcs = parseInt(i.sellQty || i.qty, 10) || 1;
+            const g = num(i.grossWt !== undefined ? i.grossWt : i.weight);
+            const n = num(i.netWt !== undefined ? i.netWt : i.weight);
+            const rate = num(i.rate);
+            const val = i.goldValue ? Math.round(num(i.goldValue)) : Math.round(n * rate);
+            const mk = Math.round(num(i.makingAmount));
+            const amt = Math.round(num(i.baseAmount) || (val + mk));
+            tPcs += pcs; tGross += g; tNet += n; tVal += val; tMk += mk; tAmt += amt;
+            let mkTxt = '-';
+            if (F.makingMode === 'hide') mkTxt = '';
+            else if (mk > 0) {
+                if (F.makingMode === 'amt') mkTxt = money(mk);
+                else if (i.makingType === 'pct' && i.makingRate) mkTxt = `${i.makingRate}%<br><span style="font-size:9px;">(${money(mk)})</span>`;
+                else if (i.makingType === 'gm' && i.makingRate) mkTxt = `₹${i.makingRate}/g<br><span style="font-size:9px;">(${money(mk)})</span>`;
+                else if (i.makingRate && !i.makingType) mkTxt = `${money(mk)}<br><span style="font-size:9px;">(${i.makingRate}%)</span>`;
+                else mkTxt = money(mk);
+            }
+            const rateTxt = F.rateUnit === 'kg' ? `₹${Math.round(rate * 1000).toLocaleString('en-IN')}/kg` : `₹${rate.toLocaleString('en-IN')}`;
+            const name = esc(i.category || i.itemName || 'Item');
+            const bc = (F.showBarcode && i.barcode && i.barcode !== 'CUSTOM') ? `<br><span style="font-size:8.5px; color:#555;">[${esc(i.barcode)}]</span>` : '';
+            const huidInName = (!showCol('huid') && i.huid && !silver) ? `<br><span style="font-size:8.5px;">HUID: ${esc(i.huid)}</span>` : '';
+            const td = [];
+            if (showCol('hsn')) td.push(`<td>${esc(i.hsn || F.hsn || '7113')}</td>`);
+            td.push(`<td style="text-align:left;"><b>${name}</b>${bc}${huidInName}</td>`);
+            if (showCol('huid')) td.push(`<td>${silver ? '-' : esc(i.huid || '-')}</td>`);
+            if (showCol('purity')) td.push(`<td>${purityText(i, F.purityMode, silver) || ''}</td>`);
+            if (showCol('pcs')) td.push(`<td>${pcs}</td>`);
+            if (showCol('gross')) td.push(`<td>${g.toFixed(dec)}</td>`);
+            if (showCol('net')) td.push(`<td>${n.toFixed(dec)}</td>`);
+            if (showCol('rate')) td.push(`<td>${rateTxt}</td>`);
+            if (showCol('value')) td.push(`<td>${money(val)}</td>`);
+            if (showCol('making') && F.makingMode !== 'hide') td.push(`<td>${mkTxt}</td>`);
+            td.push(`<td style="border-right:none; font-weight:800;">${money(amt)}</td>`);
+            return `<tr style="border-bottom:1px dashed #ddd;">${td.join('')}</tr>`;
+        });
+
+        const dec = parseInt(head.wtDec, 10) === 2 ? 2 : 3;
+        const th = [];
+        if (showCol('hsn')) th.push('<th>HSN<br>Code</th>');
+        th.push('<th>Particular</th>');
+        if (showCol('huid')) th.push('<th>HUID</th>');
+        if (showCol('purity')) th.push('<th>Purity</th>');
+        if (showCol('pcs')) th.push('<th>Pcs</th>');
+        if (showCol('gross')) th.push('<th>Gross<br>Wt (g)</th>');
+        if (showCol('net')) th.push('<th>Net<br>Wt (g)</th>');
+        if (showCol('rate')) th.push(`<th>Rate<br>${head.rateUnit === 'kg' ? 'Per Kg' : 'Per Gm'}</th>`);
+        if (showCol('value')) th.push(`<th>${anySilver && !anyGold ? 'Silver' : 'Gold / Metal'}<br>Value</th>`);
+        if (showCol('making') && head.makingMode !== 'hide') th.push('<th>Making</th>');
+        th.push('<th style="border-right:none;">Total<br>Amount</th>');
+
+        // TOTAL line: Particular tak ke column jodkar label
+        let lead = 1 + (showCol('hsn') ? 1 : 0) + (showCol('huid') ? 1 : 0) + (showCol('purity') ? 1 : 0);
+        const tot = [`<td colspan="${lead}" style="text-align:right; padding-right:8px;">TOTAL :</td>`];
+        if (showCol('pcs')) tot.push(`<td>${tPcs}</td>`);
+        if (showCol('gross')) tot.push(`<td>${tGross.toFixed(dec)}</td>`);
+        if (showCol('net')) tot.push(`<td>${tNet.toFixed(dec)}</td>`);
+        if (showCol('rate')) tot.push('<td>-</td>');
+        if (showCol('value')) tot.push(`<td>${money(tVal)}</td>`);
+        if (showCol('making') && head.makingMode !== 'hide') tot.push(`<td>${money(tMk)}</td>`);
+        tot.push(`<td style="border-right:none;">${money(tAmt)}</td>`);
+
+        let subInc = num(sale.subTotal) + (isGst ? num(sale.gst) : 0) - num(sale.discount);
+        const pays = (sale.payments && sale.payments.length) ? sale.payments : (sale.orderPayments || []);
+        const payModes = pays.length ? [...new Set(pays.map(p => p.mode))].join(', ') : 'Cash';
+        const ogWt = num(sale.totalExchWt) || (sale.items || []).filter(i => i.isOldGold).reduce((a, i) => a + num(i.weight || i.netWt), 0);
+        const ogAmt = num(sale.oldGoldDeduction);
+        const dateTxt = new Date(sale.date || Date.now()).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        const paid = num(sale.paidAmount), due = num(sale.pendingAmount);
+
+        let html = `
+        <div class="bjb-page">
+            <div class="bjb-head">
+                <div class="bjb-addr">${esc(C.address)}</div>
+                <div class="bjb-logo"><div class="bjb-logo1">${esc(C.logoTop)}</div><div class="bjb-logo2">${esc(C.logoSub)}</div></div>
+            </div>
+            <div class="bjb-bar">
+                <div style="border:1px solid #6c1122; border-left:none; padding:5px; font-size:12px; font-weight:bold;">
+                    <div style="border-bottom:1px solid #6c1122; padding-bottom:3px; margin-bottom:3px;">Invoice No. <span style="color:#D32F2F; margin-left:10px;">${esc(sale.invoiceNo || sale.id || '')}</span></div>
+                    <div>Date &nbsp; ${dateTxt}</div>
+                </div>
+                <div style="text-align:center; padding:10px 0; font-size:14px; font-weight:bold; color:#6c1122;">${titleText}<br>${billName}</div>
+                <div style="font-size:10px; font-weight:bold; text-align:right; padding-top:5px;">${C.gstin ? 'GSTN No. : ' + esc(C.gstin) + '<br>' : ''}${C.gstType ? 'GST Type : ' + esc(C.gstType) : ''}${C.mobile ? '<br>Mob : ' + esc(C.mobile) : ''}</div>
+            </div>
+            <div class="bjb-cust">
+                <div>Name</div><div>:</div><div>${esc(cust.name)}</div>
+                <div>Address</div><div>:</div><div>${esc(cust.city || cust.address || '')}</div>
+                <div>Mobile No.</div><div>:</div><div>${esc(cust.mobile || '')}</div>
+                ${C.cityPin ? `<div style="margin-top:6px;">City & Pin No.</div><div style="margin-top:6px;">:</div><div style="margin-top:6px;">${esc(C.cityPin)}</div>` : ''}
+                <div>Pan No.</div><div>:</div><div>${esc(cust.pan || '')}</div>
+                <div>GSTN No.</div><div>:</div><div>${esc(cust.gstin || 'NA')}</div>
+                ${C.state ? `<div>State & Code</div><div>:</div><div>${esc(C.state)}</div>` : ''}
+            </div>
+            <div class="bjb-itemsbox">
+                <table class="bjb-items">
+                    <thead><tr>${th.join('')}</tr></thead>
+                    <tbody>${rows.join('')}
+                        <tr style="border-top:1.5px solid #6c1122; background:#fdf2f4; font-weight:800; color:#6c1122;">${tot.join('')}</tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="bjb-foot">
+                <div class="bjb-footl">
+                    <div style="padding:5px;">
+                        <div style="border-bottom:1px solid #6c1122; padding-bottom:5px;"><strong>Invoice Value (In Words) :</strong><br><span style="font-weight:normal; margin-left:10px;">Rupees ${numberToWordsBJ(sale.grandTotal)}</span></div>
+                        <div style="border-bottom:1px solid #6c1122; padding:5px 0;"><strong>Narration :</strong> ${esc(sale.narration || '')}</div>
+                        <div style="padding:22px 0 5px 0;"><strong>Reference Person :</strong></div>
+                    </div>
+                    ${head.showUrd ? `<div style="border-top:1px solid #6c1122; display:flex;">
+                        <div style="padding:5px; border-right:1px solid #6c1122; flex:1;"><strong>URD Details:</strong></div>
+                        <table class="bjb-urd" style="flex:3;">
+                            <tr style="background:#eee;"><th>Doc No.</th><th>Old Metal Wt.</th><th>URD Amount</th></tr>
+                            <tr><td></td><td>${ogWt ? ogWt.toFixed(3) + ' g' : '-'}</td><td>${ogAmt > 0 ? money(ogAmt) : '-'}</td></tr>
+                        </table>
+                    </div>` : ''}
+                </div>
+                <div>
+                    ${showCol('value') ? `<div class="bjb-row"><span>Total ${anySilver && !anyGold ? 'Silver' : 'Gold / Metal'} Value</span><span>${money(tVal)}</span></div>` : ''}
+                    ${showCol('making') && head.makingMode !== 'hide' ? `<div class="bjb-row"><span>Total Making Charges</span><span>${money(tMk)}</span></div>` : ''}
+                    <div class="bjb-row" style="font-weight:800; border-top:1px dashed #6c1122;"><span>Gross Amount (Taxable)</span><span>${money(sale.subTotal)}</span></div>
+                    <div class="bjb-row"><span>Less Discount</span><span>${num(sale.discount) > 0 ? '-' + money(sale.discount) : '-'}</span></div>
+                    <div class="bjb-row"><span>Add CGST (${half})</span><span>${isGst && num(sale.gst) > 0 ? '₹' + cgst : '-'}</span></div>
+                    <div class="bjb-row"><span>Add SGST (${half})</span><span>${isGst && num(sale.gst) > 0 ? '₹' + cgst : '-'}</span></div>
+                    <div class="bjb-row b"><span>Sub Total (Inc. GST)</span><span>${money(subInc)}</span></div>
+                    ${ogAmt > 0 ? `<div class="bjb-row" style="color:#6c1122;"><span>Less Old Metal (URD)</span><span>-${money(ogAmt)}</span></div>` : ''}
+                    ${num(sale.bcWalletDeduction) > 0 ? `<div class="bjb-row" style="color:#6c1122;"><span>Less BC Scheme Wallet</span><span>-${money(sale.bcWalletDeduction)}</span></div>` : ''}
+                    <div class="bjb-row b" style="font-size:12px; background:#fdf2f4; color:#6c1122;"><span>Net Payable (Grand Total)</span><span>${money(sale.grandTotal)}</span></div>
+                    <div class="bjb-row" style="border-top:1px solid #6c1122;"><span>Paid Amount</span><span>${money(paid)}</span></div>
+                    <div class="bjb-row"><span>Pay Mode</span><span style="font-size:9px; text-align:right; max-width:60%;">${esc(payModes)}</span></div>
+                    <div class="bjb-row b" style="color:${due > 0 ? '#c62828' : '#333'};"><span>Balance Due</span><span>${money(due)}</span></div>
+                </div>
+            </div>
+            <div style="border-top:1px solid #6c1122; text-align:right; padding:20px 10px 5px 10px; font-weight:bold; font-size:12px; color:#6c1122;">${esc(C.signLabel)}</div>
+        </div>`;
+
+        if (head.tcPage && (C.tcList || []).length) {
+            html += `
+        <div class="bjb-page bjb-break" style="padding:0; border:none;">
+            <div class="bjb-tc">
+                <div class="bjb-tcside">${esc(C.tcSideText)}</div>
+                <div class="bjb-tcbody">
+                    <div class="bjb-tctitle">TERMS AND CONDITIONS</div>
+                    <ul class="bjb-tclist">${C.tcList.filter(t => String(t).trim()).map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+                </div>
+            </div>
+        </div>`;
+        }
+        return html;
+    }
+
+    function ensureArea() {
+        if (!document.getElementById('bjBillStyle')) {
+            const st = document.createElement('style'); st.id = 'bjBillStyle'; st.textContent = CSS; document.head.appendChild(st);
+        }
+        let a = document.getElementById('bjBillArea');
+        if (!a) { a = document.createElement('div'); a.id = 'bjBillArea'; document.body.appendChild(a); }
+        return a;
+    }
+
+    async function printBill(sale, cust, opts) {
+        const fmt = await loadBillFormat();
+        const area = ensureArea();
+        area.innerHTML = buildBillHtml(sale, cust, fmt, opts);
+        document.body.classList.add('bj-bill-printing');
+        // Print khatam hone ka pakka pata phone par nahi chalta - isliye agli baar screen chhoone par hi wapas normal
+        // (ye class sirf print me asar karti hai, screen par kuch nahi badalta)
+        const done = () => document.body.classList.remove('bj-bill-printing');
+        setTimeout(() => {
+            if (typeof AndroidInterface !== 'undefined' && AndroidInterface.printPage) AndroidInterface.printPage();
+            else window.print();
+            setTimeout(() => document.addEventListener('pointerdown', done, { once: true, capture: true }), 800);
+        }, 300);
+    }
+
+    window.BILL_COLS = COLS;
+    window.BILL_DEFAULT_FMT = DEFAULT_FMT;
+    window.loadBillFormat = loadBillFormat;
+    window.saveBillFormat = saveBillFormat;
+    window.buildBillHtml = buildBillHtml;
+    window.billPrintCss = CSS;
+    window.printBill = printBill;
+})();
