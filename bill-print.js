@@ -34,6 +34,7 @@
             gstin: '27BGYPJ5125N1ZM', gstType: 'SGST + CGST', mobile: '',
             cityPin: 'Kharghar - 410210', state: '27 - Maharashtra',
             signLabel: 'For Bharti Jewellers', tcSideText: 'BHARTI JEWELLERS',
+            reviewUrl: 'https://g.page/r/CRM2sCAbQtjyEBM/review', showReviewQr: true, reviewInWa: true,
             tcList: DEFAULT_TC
         },
         gold: {
@@ -159,11 +160,26 @@
     /**
      * sale: bill ka record. cust: {name, mobile, city}. opts.isGst (true/false) - caller batata hai.
      */
+    // Google review ka QR (SVG) - scan karte hi seedha star dene ka page. Bina internet ke bhi banta hai.
+    function reviewQrSvg(url, px) {
+        try {
+            if (typeof qrcode !== 'function' || !url) return '';
+            const q = qrcode(0, 'M'); q.addData(String(url)); q.make();
+            const n = q.getModuleCount(), m = 2; // 2 module ka safed kinara
+            let d = '';
+            for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+            const t = n + m * 2;
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+        } catch (e) { console.warn('[bill] qr', e); return ''; }
+    }
+
     function buildBillHtml(sale, cust, fmt, opts) {
         fmt = fmt || merge(DEFAULT_FMT, null);
         opts = opts || {};
         cust = cust || { name: 'Customer', mobile: '', city: '' };
         const C = fmt.common;
+        const rvSvg = (C.showReviewQr !== false && C.reviewUrl) ? reviewQrSvg(C.reviewUrl, 86) : '';
+        const reviewHtml = rvSvg ? `<span style="display:inline-block; width:22mm; height:22mm;">${rvSvg.replace(/width="86" height="86"/, 'width="100%" height="100%"')}</span><span><b>Humein Google pe rating dein ⭐</b><br>QR scan karke 5 star dein</span>` : '';
         const items = (sale.items || []).filter(i => !i.isOldGold);
         const anySilver = items.some(isSilverItem), anyGold = items.some(i => !isSilverItem(i));
         const head = (anySilver && !anyGold) ? fmt.silver : fmt.gold; // bill ka naam / column kiske hisab se
@@ -315,7 +331,10 @@
                     <div class="bjb-row b" style="color:${due > 0 ? '#c62828' : '#333'};"><span>Balance Due</span><span>${money(due)}</span></div>
                 </div>
             </div>
-            <div style="border-top:1px solid #6c1122; text-align:right; padding:20px 10px 5px 10px; font-weight:bold; font-size:12px; color:#6c1122;">${esc(C.signLabel)}</div>
+            <div style="border-top:1px solid #6c1122; display:flex; justify-content:space-between; align-items:flex-end; padding:6px 10px 5px 10px; gap:10px;">
+                <div style="display:flex; align-items:center; gap:8px; font-size:10px; color:#6c1122; line-height:1.35;">${reviewHtml}</div>
+                <div style="font-weight:bold; font-size:12px; color:#6c1122; padding-bottom:4px;">${esc(C.signLabel)}</div>
+            </div>
         </div>`;
 
         if (head.tcPage && (C.tcList || []).length) {
