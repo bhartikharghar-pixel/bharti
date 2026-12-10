@@ -466,6 +466,7 @@
                     <button id="btnDeleteLedgerLoan" class="btn-delete-loan" onclick="deleteLoan(currentLoanId)" title="Is Loan ko humesha ke liye delete karein">
                         <i class="fas fa-trash-alt"></i> Delete Loan
                     </button>
+                    <button id="btnShopSlip" style="background:#e8f5e9; border:1px solid #81c784; border-radius:6px; font-size:0.8rem; font-weight:700; padding:4px 8px; cursor:pointer; color:#1b5e20; margin-right:6px;" onclick="printShopSlip(currentLoanId)" title="Dukaan ki slip (photo ke saath)"><i class="fas fa-tag"></i> Dukaan slip</button>
                     <button id="btnLoanReceipt" style="background:#fff7e6; border:1px solid #f0c36d; border-radius:6px; font-size:0.8rem; font-weight:700; padding:4px 8px; cursor:pointer; color:#8a5a00; margin-right:6px;" onclick="printLoanReceipt(currentLoanId)" title="Girvi receipt (thermal printer)"><i class="fas fa-receipt"></i> Receipt</button>
                     <button id="btnPrintLedger" style="background:none; border:none; font-size:1.2rem; cursor:pointer; color:#555;" onclick="window.print()" title="Print Ledger"><i class="fas fa-print"></i></button>
                 </div>
@@ -597,7 +598,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=86"></script>
-    <script src="thermal-print.js?v=3"></script>
+    <script src="thermal-print.js?v=4"></script>
     <script src="crop-tool.js?v=1"></script>
     <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=3"></script>
@@ -2006,6 +2007,7 @@
                 await loadCustomers();
                 await loadCashBalance(); 
                 await loadLoans();
+                try { await printShopSlip(newLoanId); } catch (e) { console.warn('dukaan slip', e); } // dukaan ki slip apne-aap
                 if (confirm('Customer ko girvi receipt chhaapein?')) { try { await printLoanReceipt(newLoanId); } catch (e) { console.warn(e); } }
             } catch (err) {
                 console.error("Save Loan Error:", err);
@@ -2318,26 +2320,44 @@
             (l.topUps || []).forEach(t => { prin += lastClose(t.ledger, t.amount); });
             return { baaki: Math.max(0, udhar + intC - jama), prin };
         }
-        async function printLoanReceipt(loanId) {
-            const l = (allLoans || []).find(x => String(x.id) === String(loanId)) || await getItem('loans', loanId);
-            if (!l || !window.BJThermal) return;
+        // Girvi slip (Quick jaisa): baayein rakam, daayein naam / saman-wajan / tarikh - bade akshar
+        async function girviSlipBlocks(l, withPhoto) {
             const T = BJThermal;
-            const B = [
-                { t: 'row', l: 'Loan A/C No.', r: String(l.loanNo || l.id), b: true },
-                { t: 'row', l: 'Tarikh', r: T.dt(l.date) },
-                { t: 'row', l: 'Customer', r: l.custName || '' },
+            const wt = (() => { const n = parseFloat(l.weight) || 0; return n ? String(+n.toFixed(3)) : ''; })();
+            const item = String(l.description || 'Gold Item').trim();
+            const d = new Date(l.date);
+            const dt = isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getFullYear()).slice(-2)}`;
+            const nameHi = await T.hindi(l.custName || '');
+            const itemHi = await T.hindi(item);
+            const lines = [
+                { text: nameHi, s: 1.45, b: true },
+                { text: String(l.custName || '').toUpperCase(), s: 0.8, gap: 6 },
+                { text: `${itemHi}${wt ? ' ' + wt + ' ग्राम' : ''}`, s: 1.3, b: true },
+                { text: `${item.toUpperCase()}${wt ? ' ' + wt + ' GM' : ''}`, s: 0.8, gap: 6 },
+                { text: dt, s: 1.3, b: true }
             ];
-            if (l.custMobile) B.push({ t: 'row', l: 'Mobile', r: l.custMobile });
-            B.push({ t: 'line' });
-            B.push({ t: 'text', text: 'Girvi saman: ' + (l.description || 'Gold Item'), b: true });
-            B.push({ t: 'row', l: 'Wajan', r: T.wt(l.weight) + (l.purity ? ` (${l.purity}${/k|%/i.test(String(l.purity)) ? '' : 'K'})` : '') });
-            B.push({ t: 'total', l: 'Loan rakam', r: T.rs(l.amount) });
-            (l.topUps || []).forEach(t => B.push({ t: 'row', l: `Extra liya ${T.dt(t.date)}`, r: T.rs(t.amount) }));
-            B.push({ t: 'row', l: 'Byaaj', r: `${l.ratePercent || 0}% mahina` });
-            if (l.dueDate) B.push({ t: 'row', l: 'Muddat tak', r: T.dt(l.dueDate) });
-            B.push({ t: 'line' });
-            B.push({ t: 'text', text: 'Byaaj har mahine lagega. Saman chhudate waqt ye receipt laayein.', s: 0.85 });
-            await T.print({ title: 'GIRVI RECEIPT', blocks: B, footer: 'धन्यवाद!' });
+            const B = [{ t: 'gap', h: 6 }, { t: 'entry', amt: String(Math.round(parseFloat(l.amount) || 0)), lines }];
+            if (withPhoto) {
+                let ph = '';
+                try { ph = await getLoanImg(l); } catch (e) {}
+                if (!ph) ph = loanThumbSrc(l);
+                if (ph) { B.push({ t: 'gap', h: 8 }); B.push({ t: 'img', src: ph, w: 0.92, h: 0.95 }); }
+            }
+            B.push({ t: 'gap', h: 16 });
+            return B;
+        }
+        async function findLoanRec(loanId) { return (allLoans || []).find(x => String(x.id) === String(loanId)) || await getItem('loans', loanId); }
+        // Dukaan ki slip (packet / dabbe ke liye) - photo ke saath
+        async function printShopSlip(loanId) {
+            const l = await findLoanRec(loanId);
+            if (!l || !window.BJThermal) return;
+            await BJThermal.print({ raw: true, blocks: await girviSlipBlocks(l, true) });
+        }
+        // Customer ki receipt - wahi slip, bina photo
+        async function printLoanReceipt(loanId) {
+            const l = await findLoanRec(loanId);
+            if (!l || !window.BJThermal) return;
+            await BJThermal.print({ raw: true, blocks: await girviSlipBlocks(l, false) });
         }
         async function printJamaReceipt(loanId, idx) {
             const l = (allLoans || []).find(x => String(x.id) === String(loanId)) || await getItem('loans', loanId);

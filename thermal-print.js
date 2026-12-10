@@ -88,6 +88,25 @@
                 if (b.caption) { const px = font(0.8, false); const cw = g.measureText(b.caption).width; g.fillText(b.caption, Math.max(P, (W - cw) / 2), y); y += Math.round(px * 1.3); }
                 return;
             }
+            if (t === 'entry') { // baayein rakam + ______/. , daayein naam / saman / tarikh
+                const pxA = font(b.ls || 1.7, true);
+                const amt = String(b.amt == null ? '' : b.amt);
+                const leftW = Math.max(g.measureText(amt).width + 6, W * 0.3);
+                let yl = y;
+                g.fillText(amt, P, yl); yl += Math.round(pxA * 1.1);
+                const pxU = font(1, true);
+                g.fillText('______/.', P, yl); yl += Math.round(pxU * 1.3);
+                const xr = P + leftW + 10, rw = W - P - xr;
+                let yr = y;
+                (b.lines || []).forEach(L => {
+                    if (!L || !L.text) return;
+                    const px = font(L.s || 1, L.b);
+                    wrap(L.text, rw).forEach(ln => { g.fillText(ln, xr, yr); yr += Math.round(px * 1.25); });
+                    yr += L.gap || 0;
+                });
+                y = Math.max(yl, yr) + 4;
+                return;
+            }
             if (t === 'sign') {
                 y += 34;
                 const px = font(0.9, true);
@@ -273,6 +292,11 @@
     }
 
     async function buildBlocks(r) {
+        if (r.raw) { // sirf diye gaye blocks (jaise dukaan ki girvi slip)
+            const all = (r.blocks || []).slice();
+            for (const b of all) if (b && b.t === 'img' && b.src && !b._img) b._img = await loadImg(b.src);
+            return all;
+        }
         const s = await shop();
         const head = [{ t: 'center', text: s.name, b: true, s: 1.5 }];
         if (s.address) head.push({ t: 'center', text: s.address.replace(/,?\s*\n+\s*/g, ', '), s: 0.8 });
@@ -338,7 +362,67 @@
         });
     }
 
+    // ---------- English naam -> Hindi akshar ----------
+    // Pehle Google Input Tools (achhi spelling), na mile to apna saada niyam
+    const HI_KEY = 'bj_hi_cache_v1';
+    function hiCache() { try { return JSON.parse(localStorage.getItem(HI_KEY) || '{}') || {}; } catch (e) { return {}; } }
+    function ruleHindi(text) {
+        const C = [['chh', 'छ'], ['kh', 'ख'], ['gh', 'घ'], ['ch', 'च'], ['jh', 'झ'], ['th', 'थ'], ['dh', 'ध'], ['ph', 'फ'], ['bh', 'भ'], ['sh', 'श'],
+            ['k', 'क'], ['g', 'ग'], ['c', 'क'], ['j', 'ज'], ['t', 'त'], ['d', 'द'], ['n', 'न'], ['p', 'प'], ['b', 'ब'], ['m', 'म'], ['y', 'य'], ['r', 'र'],
+            ['l', 'ल'], ['v', 'व'], ['w', 'व'], ['s', 'स'], ['h', 'ह'], ['f', 'फ'], ['z', 'ज़'], ['x', 'क्स'], ['q', 'क']];
+        const V = [['aa', 'आ', 'ा'], ['ai', 'ऐ', 'ै'], ['au', 'औ', 'ौ'], ['ee', 'ई', 'ी'], ['oo', 'ऊ', 'ू'], ['a', 'अ', ''], ['i', 'इ', 'ि'], ['u', 'उ', 'ु'], ['e', 'ए', 'े'], ['o', 'ओ', 'ो']];
+        const m = (w, i, L) => { for (const x of L) if (w.startsWith(x[0], i)) return x; return null; };
+        const DICT = { earing: 'ईयरिंग', earring: 'ईयरिंग', earrings: 'ईयरिंग', ring: 'रिंग', chain: 'चेन', bali: 'बाली', tops: 'टॉप्स', mangalsutra: 'मंगलसूत्र',
+            payal: 'पायल', kada: 'कड़ा', kangan: 'कंगन', bangle: 'बैंगल', bangles: 'बैंगल', necklace: 'नेकलेस', pendant: 'पेंडेंट', locket: 'लॉकेट', nath: 'नथ',
+            jhumka: 'झुमका', bracelet: 'ब्रेसलेट', coin: 'सिक्का', sikka: 'सिक्का', gold: 'सोना', silver: 'चांदी', item: 'आइटम', set: 'सेट', patil: 'पाटिल', sharma: 'शर्मा' };
+        return String(text || '').split(/(\s+|[^a-zA-Z\s]+)/).map(w => {
+            if (!/^[a-zA-Z]+$/.test(w)) return w;
+            w = w.toLowerCase();
+            if (DICT[w]) return DICT[w];
+            let out = '', i = 0, prevV = false;
+            while (i < w.length) {
+                const v = m(w, i, V);
+                if (v) { out += v[1]; i += v[0].length; prevV = true; continue; }
+                const c = m(w, i, C);
+                if (!c) { i++; continue; }
+                i += c[0].length;
+                const nv = m(w, i, V), nc = !nv && i < w.length;
+                if (c[0] === 'n' && nc && prevV) { out += 'ं'; prevV = false; continue; }
+                out += c[1];
+                if (nv) {
+                    const last = i + nv[0].length >= w.length;
+                    out += (last && nv[0] === 'a' && w.length > 3) ? 'ा' : (last && nv[0] === 'i') ? 'ी' : (last && nv[0] === 'u') ? 'ू' : nv[2];
+                    i += nv[0].length; prevV = true;
+                } else { if (nc) out += '्'; prevV = false; }
+            }
+            return out;
+        }).join('');
+    }
+    function googleHindi(text) {
+        return new Promise(res => {
+            const url = 'https://inputtools.google.com/request?itc=hi-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8&text=' + encodeURIComponent(text);
+            const done = v => { clearTimeout(tm); res(v); };
+            const tm = setTimeout(() => res(null), 3500);
+            fetch(url).then(r => r.json()).then(j => {
+                if (j && j[0] === 'SUCCESS' && j[1] && j[1][0] && j[1][0][1] && j[1][0][1][0]) done(j[1][0][1][0]); else done(null);
+            }).catch(() => done(null));
+        });
+    }
+    async function hindi(text) {
+        text = String(text || '').trim();
+        if (!text || /[\u0900-\u097F]/.test(text)) return text; // pehle se Hindi
+        const cache = hiCache(), k = text.toLowerCase();
+        if (cache[k]) return cache[k];
+        let hi = null;
+        try { hi = await googleHindi(text); } catch (e) {}
+        if (!hi) return ruleHindi(text);
+        cache[k] = hi;
+        try { localStorage.setItem(HI_KEY, JSON.stringify(cache)); } catch (e) {}
+        return hi;
+    }
+
     window.BJThermal = {
+        hindi,
         print, testPrint, pickPrinter, render, toEscPos, inApp,
         config: cfg,
         setPaper(mm) { const c = cfg(); c.paper = Number(mm) === 80 ? 80 : 58; setCfg(c); },
