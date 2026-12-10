@@ -344,6 +344,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /**
+         * Customer ko WhatsApp: which = "business" (com.whatsapp.w4b) ya "personal" (com.whatsapp).
+         * auto = true aur Accessibility ON ho to Send khud dabta hai. Chuna hua app na mile to dusra, warna normal.
+         */
+        @JavascriptInterface
+        fun waSend(url: String, which: String, auto: Boolean) {
+            val ready = auto && isWaAutoEnabled()
+            runOnUiThread {
+                if (auto && !ready) toast("Auto send ke liye Accessibility me ON karein (Settings me bataya hai)")
+                if (ready) WaAutoSendService.arm()
+                openWhatsApp(url, which)
+            }
+        }
+
         /** wa.me link kholo aur (service ON ho to) Send khud dabao. Service band ho to normal tareeke se khulega. */
         @JavascriptInterface
         fun waAutoSend(url: String): Boolean {
@@ -573,6 +587,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- Helpers ----------------
+    /** WhatsApp link ko seedha chune hue app me kholo (Business/Personal); wo na ho to dusra; dono na hon to normal. */
+    private fun openWhatsApp(url: String, which: String) {
+        val first = if (which == "personal") "com.whatsapp" else "com.whatsapp.w4b"
+        val second = if (first == "com.whatsapp") "com.whatsapp.w4b" else "com.whatsapp"
+        for (pkg in listOf(first, second)) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: ActivityNotFoundException) {
+                // agla try
+            }
+        }
+        openExternal(url)
+    }
+
     private fun isWaAutoEnabled(): Boolean {
         return try {
             val enabled = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""

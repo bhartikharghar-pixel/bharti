@@ -25,8 +25,19 @@
     window.bjWaAutoOn = function () {
         try { return localStorage.getItem('bj_wa_auto') === '1' && !!(window.AndroidInterface && AndroidInterface.waAutoSend); } catch (e) { return false; }
     };
+    // Kaunsa WhatsApp: 'business' (default) ya 'personal' - is phone ki pasand (localStorage 'bj_wa_which')
+    window.bjWaWhich = function () {
+        try { return localStorage.getItem('bj_wa_which') === 'personal' ? 'personal' : 'business'; } catch (e) { return 'business'; }
+    };
     window.bjWaOpen = function (url) {
-        try { if (window.bjWaAutoOn()) { AndroidInterface.waAutoSend(url); return; } } catch (e) { console.warn('[wa] auto', e); }
+        const A = window.AndroidInterface;
+        try {
+            if (A && typeof A.waSend === 'function') { // app 1.6+: chuna hua WhatsApp seedha
+                let auto = false; try { auto = localStorage.getItem('bj_wa_auto') === '1'; } catch (e) {}
+                A.waSend(url, window.bjWaWhich(), auto); return;
+            }
+            if (window.bjWaAutoOn()) { A.waAutoSend(url); return; } // app 1.5
+        } catch (e) { console.warn('[wa] open', e); }
         window.open(url, '_blank');
     };
 })();
