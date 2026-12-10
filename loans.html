@@ -595,12 +595,12 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-    <script src="db.js?v=85"></script>
+    <script src="db.js?v=86"></script>
     <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=3"></script>
-    <script src="kaam-badge.js?v=2"></script>
-    <script src="voice-kharcha.js?v=2"></script>
-    <script src="voice-hub.js?v=1"></script>
+    <script src="kaam-badge.js?v=3"></script>
+    <script src="voice-kharcha.js?v=3"></script>
+    <script src="voice-hub.js?v=2"></script>
     <script>
         function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
 
@@ -1008,11 +1008,31 @@
             }
         }
 
+        // ───── Salesman: loan dekhna + sirf CASH me jama (naya loan / edit / delete / poora band nahi) ─────
+        const SM = () => !!window.BJ_SALESMAN;
+        function smLoanSetup() {
+            if (!SM()) return;
+            const bank = document.getElementById('payBank');
+            if (bank) { bank.value = ''; bank.readOnly = true; const g = bank.closest('div'); if (g) g.style.display = 'none'; }
+            const pd = document.getElementById('payDate');
+            if (pd) { pd.readOnly = true; pd.style.background = '#eee'; pd.title = 'Salesman sirf aaj ki date me jama kar sakta hai'; }
+            const ab = document.querySelector('.action-bar'); if (ab) ab.style.display = 'none';
+        }
+        function smToday() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+        ['openCreateModal', 'openBulkModal', 'deleteLoan', 'saveTopUp', 'editInterestRate', 'fillSettleAmount', 'triggerExistingLoanPhotoUpload', 'toggleLoanAuditCheck', 'toggleCustomerAuditCheck', 'clearAllAuditChecks'].forEach(fn => {
+            setTimeout(() => {
+                const orig = window[fn];
+                if (typeof orig !== 'function') return;
+                window[fn] = function () { if (SM()) { alert('Ye kaam sirf malik kar sakte hain.'); return; } return orig.apply(this, arguments); };
+            }, 0);
+        });
+
         window.onload = async function() {
+            smLoanSetup();
             // rate, cash aur customer ek saath mangwao - page jaldi khulega
             await Promise.all([
                 getSetting('gold_rates').then(r => { if (r) goldRates = r; }).catch(e => console.error("Settings load issue", e)),
-                loadCashBalance(),
+                SM() ? Promise.resolve() : loadCashBalance(),
                 loadCustomers()
             ]);
             await loadLoans();
@@ -2268,9 +2288,9 @@
 
         async function processPayment() {
             const cashAmt = parseFloat(document.getElementById('payCash').value) || 0;
-            const bankAmt = parseFloat(document.getElementById('payBank').value) || 0;
+            const bankAmt = SM() ? 0 : (parseFloat(document.getElementById('payBank').value) || 0);
             const payAmt = cashAmt + bankAmt;
-            const payDateVal = document.getElementById('payDate').value;
+            const payDateVal = SM() ? smToday() : document.getElementById('payDate').value;
 
             if(payAmt <= 0) return alert("Please enter valid Cash or Bank amount.");
             if(!payDateVal) return alert("Please select Jama (Payment) Date.");
@@ -2289,13 +2309,20 @@
                 }
 
                 if (!l.payments) l.payments = [];
+                if (SM()) { // poora hisaab (loan band / girvi wapas) sirf malik
+                    const test = JSON.parse(JSON.stringify(l));
+                    test.payments.push({ date: payDateObj.toISOString(), totalAmount: payAmt, cashAmount: cashAmt, bankAmount: 0, interestPaid: 0, principalPaid: 0 });
+                    recalculateLoanLedger(test);
+                    if (test.status === 'closed') return alert('Itne paise se loan poora band ho jayega.\n\nLoan band karna (girvi wapas dena) sirf malik kar sakte hain. Thoda kam jama karo ya malik ko bulao.');
+                }
                 l.payments.push({ 
                     date: payDateObj.toISOString(), 
                     totalAmount: payAmt, 
                     cashAmount: cashAmt, 
                     bankAmount: bankAmt,
                     interestPaid: 0,
-                    principalPaid: 0
+                    principalPaid: 0,
+                    ...(SM() ? { by: window.BJ_SALESMAN.name, byEmail: window.BJ_SALESMAN.email } : {})
                 });
 
                 recalculateLoanLedger(l);
@@ -2324,7 +2351,7 @@
                     alert(`✅ ₹${payAmt.toLocaleString()} Jama Recorded on ${formattedPayDate} & Cashbook Updated!`);
                 }
 
-                await loadCashBalance(); 
+                if (!SM()) await loadCashBalance(); 
                 await loadLoans(); 
                 if (l.status !== 'closed') {
                     openLedger(currentLoanId); 

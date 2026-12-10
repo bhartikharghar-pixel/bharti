@@ -56,7 +56,7 @@ import java.io.FileOutputStream
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        const val HOME_URL = "https://bhartikharghar-pixel.github.io/bharti/index.html"
+        val HOME_URL: String = BuildConfig.HOME_URL // owner: index.html, sales: login.html?app=sales
         const val SITE_HOST = "bhartikharghar-pixel.github.io"
         private const val OFFLINE_URL = "file:///android_asset/offline.html"
         const val KAAM_URL = "https://bhartikharghar-pixel.github.io/bharti/kaam.html"
@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
         s.setSupportMultipleWindows(false) // window.open(...) isi screen me khule
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         s.cacheMode = WebSettings.LOAD_DEFAULT
-        s.userAgentString = s.userAgentString + " BhartiJewellersApp/1.0"
+        s.userAgentString = s.userAgentString + " BhartiJewellersApp/1.0" + (if (BuildConfig.SALES_APP) " BhartiSales" else "")
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -324,7 +324,7 @@ class MainActivity : AppCompatActivity() {
         fun isApp(): Boolean = true
 
         @JavascriptInterface
-        fun appVersion(): String = "1.1"
+        fun appVersion(): String = BuildConfig.VERSION_NAME
 
         @JavascriptInterface
         fun printPage() {

@@ -11,8 +11,26 @@ android {
         applicationId = "com.bharti.jewellers"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    buildFeatures { buildConfig = true }
+
+    // Do app ek hi code se: "owner" = Bharti Jewellers (malik), "sales" = Bharti Sales (salesman: sirf bill + loan)
+    flavorDimensions += "app"
+    productFlavors {
+        create("owner") {
+            dimension = "app"
+            buildConfigField("String", "HOME_URL", "\"https://bhartikharghar-pixel.github.io/bharti/index.html\"")
+            buildConfigField("boolean", "SALES_APP", "false")
+        }
+        create("sales") {
+            dimension = "app"
+            applicationIdSuffix = ".sales"
+            buildConfigField("String", "HOME_URL", "\"https://bhartikharghar-pixel.github.io/bharti/login.html?app=sales\"")
+            buildConfigField("boolean", "SALES_APP", "true")
+        }
     }
 
     signingConfigs {

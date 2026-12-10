@@ -3,6 +3,7 @@
  * Har page par chalta hai. Data 5 minute tak yaad rakhta hai (baar-baar Firebase se na mangwaye).
  */
 (function () {
+    if (window.BJ_SALESMAN) return; // salesman ke liye nahi
     const KEY = 'bj_kaam_cnt_v1', TTL = 5 * 60 * 1000;
     const pad = n => String(n).padStart(2, '0');
     const todayS = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };

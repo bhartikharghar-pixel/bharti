@@ -300,6 +300,64 @@
             <button onclick="changeSecurityPin()" style="width:100%; padding:14px; background:#6d28d9; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> PIN Badlo</button>
         </div>
 
+        <div class="card" id="smCard" style="border-top:4px solid #1b5e20; grid-column:1/-1;">
+            <h3 style="color:#1b5e20;"><i class="fas fa-user-tag"></i> Salesman (sirf Bill + Loan)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Salesman apne mobile number aur password se login karega. Use sirf <b>Bill banana</b> aur <b>Loan</b> (dekhna + cash me jama) dikhega. Udhaar bill, discount, bhav badalna, bill cancel/edit aur baaki saare page band rahenge.</p>
+            <div id="smListBox" style="margin-bottom:14px;"></div>
+            <div class="form-grid">
+                <div class="form-group"><label>Salesman ka naam</label><input type="text" id="smName" placeholder="jaise Ramesh"></div>
+                <div class="form-group"><label>Mobile (isi se login)</label><input type="text" id="smMobileNew" maxlength="10" inputmode="numeric" placeholder="10 ank"></div>
+                <div class="form-group"><label>Password (kam se kam 6 akshar)</label><input type="text" id="smPass" autocomplete="off" placeholder="salesman ko batana hai"></div>
+            </div>
+            <button onclick="smAdd()" id="smAddBtn" style="width:100%; padding:14px; background:#1b5e20; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-user-plus"></i> Salesman Banao</button>
+            <div style="font-size:0.8rem; color:#555; margin-top:10px; background:#f1f8e9; border:1px solid #c5e1a5; border-radius:8px; padding:10px;">
+                <b>Salesman ke phone me:</b> "Bharti Sales" app daalo (link neeche), ya Chrome me <a href="login.html?app=sales" target="_blank">ye login page</a> kholo aur "Salesman" chuno.<br>
+                <a href="https://github.com/bhartikharghar-pixel/bharti/releases/download/android-latest/BhartiSales.apk" target="_blank"><i class="fas fa-download"></i> Bharti Sales app (APK) download</a>
+            </div>
+            <details style="margin-top:14px; border:1px solid #c8e6c9; border-radius:8px; padding:10px;">
+                <summary style="font-weight:800; color:#1b5e20; cursor:pointer;"><i class="fas fa-shield-alt"></i> Pakka taala: Firebase rules (ek baar lagana hai)</summary>
+                <ol style="font-size:0.85rem; color:#333; padding-left:18px; line-height:1.6;">
+                    <li>Computer/phone pe <b>console.firebase.google.com</b> kholo, apne Google account se (jisse app bana hai).</li>
+                    <li>Project <b>thegoldflow-c0826</b> chuno.</li>
+                    <li>Baayein menu: <b>Firestore Database</b> → upar <b>Rules</b> tab.</li>
+                    <li>Wahan jo likha hai sab hata ke neeche wala text paste karo → <b>Publish</b> dabao.</li>
+                    <li>Pehle kam se kam ek salesman bana lena, tabhi rules lagana.</li>
+                </ol>
+                <textarea id="smRulesTxt" readonly style="width:100%; height:220px; font-family:monospace; font-size:0.72rem; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isSalesman() {
+      return signedIn() &amp;&amp; request.auth.token.email is string
+        &amp;&amp; request.auth.token.email.matches('.*@bhartisales[.]in$');
+    }
+    function isOwner() { return signedIn() &amp;&amp; !isSalesman(); }
+    function smActive() {
+      return isSalesman()
+        &amp;&amp; exists(/databases/$(database)/documents/settings/salesmen_active)
+        &amp;&amp; request.auth.token.email in get(/databases/$(database)/documents/settings/salesmen_active).data.value;
+    }
+
+    // Malik: sab kuch
+    match /{document=**} {
+      allow read, write: if isOwner();
+    }
+
+    // Salesman: sirf bill aur loan ke liye zaroori cheezein
+    match /settings/{id}  { allow read: if smActive(); }
+    match /customers/{id} { allow read, create, update: if smActive(); }
+    match /inventory/{id} { allow read, update: if smActive(); }
+    match /sales/{id}     { allow read, create: if smActive(); }
+    match /cashflow/{id}  { allow create: if smActive(); }
+    match /old_gold/{id}  { allow create: if smActive(); }
+    match /schemes/{id}   { allow read, update: if smActive(); }
+    match /loans/{id}     { allow read, update: if smActive(); }
+    match /photos/{id}    { allow read: if smActive(); }
+  }
+}</textarea>
+                <button onclick="smCopyRules()" style="margin-top:8px; width:100%; padding:10px; background:#fff; color:#1b5e20; border:1px solid #1b5e20; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-copy"></i> Rules copy karo</button>
+            </details>
+        </div>
         <div class="card backup-zone">
             <h3 style="color:#1976d2;"><i class="fas fa-database"></i> Backup & Restore</h3>
             <p style="font-size:0.85rem; color:#555; margin-bottom:20px;">Download a secure offline copy of your entire database. This includes ALL modules (Sales, Orders, Old Gold, Cashbook, etc.).</p>
@@ -365,13 +423,13 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="db.js?v=85"></script>
+<script src="db.js?v=86"></script>
 <script src="photo-store.js?v=1"></script>
-<script src="bill-print.js?v=2"></script>
+<script src="bill-print.js?v=3"></script>
 <script src="android-bridge.js?v=3"></script>
-<script src="kaam-badge.js?v=2"></script>
-<script src="voice-kharcha.js?v=2"></script>
-<script src="voice-hub.js?v=1"></script>
+<script src="kaam-badge.js?v=3"></script>
+<script src="voice-kharcha.js?v=3"></script>
+<script src="voice-hub.js?v=2"></script>
 
 <script>
     // --- MODAL UTILITIES ---
@@ -533,8 +591,82 @@
         fr.onload = () => { try { const h = fr.contentDocument.body.scrollHeight; fr.style.height = h + 'px'; wrap.style.height = (h * k) + 'px'; } catch (e) {} };
     }
 
+    // ───────── Salesman ─────────
+    let smList = [];
+    function smEsc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+    async function smLoad() {
+        try { smList = (await getSetting('salesmen')) || []; } catch (e) { smList = []; }
+        smRender();
+    }
+    function smRender() {
+        const box = document.getElementById('smListBox');
+        if (!box) return;
+        if (!smList.length) { box.innerHTML = '<div style="color:#888; font-size:0.85rem;">Abhi koi salesman nahi bana.</div>'; return; }
+        box.innerHTML = smList.map(x => `<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px; border:1px solid #e0e0e0; border-radius:8px; margin-bottom:8px; background:${x.active === false ? '#fafafa' : '#f1f8e9'};">
+            <div><b>${smEsc(x.name)}</b> <span style="font-size:0.8rem; color:#555;">📱 ${smEsc(x.mobile)}</span><br>
+            <span style="font-size:0.75rem; font-weight:800; color:${x.active === false ? '#c62828' : '#2e7d32'};">${x.active === false ? 'BAND' : 'CHALU'}</span></div>
+            <button onclick="smToggle('${smEsc(x.email)}')" style="padding:8px 12px; border-radius:6px; border:1px solid ${x.active === false ? '#2e7d32' : '#c62828'}; background:#fff; color:${x.active === false ? '#2e7d32' : '#c62828'}; font-weight:700; cursor:pointer;">${x.active === false ? 'Chalu karo' : 'Band karo'}</button>
+        </div>`).join('');
+    }
+    async function smSaveList() {
+        await updateItem('settings', { id: 'salesmen', key: 'salesmen', value: smList });
+        await updateItem('settings', { id: 'salesmen_active', key: 'salesmen_active', value: smList.filter(x => x.active !== false).map(x => x.email) });
+    }
+    async function smAdd() {
+        const name = document.getElementById('smName').value.trim();
+        const mobile = (document.getElementById('smMobileNew').value || '').replace(/\D/g, '');
+        const pass = document.getElementById('smPass').value;
+        if (!name) return showToast('Salesman ka naam likho', 'error');
+        if (mobile.length !== 10) return showToast('Mobile 10 ank ka hona chahiye', 'error');
+        if (!pass || pass.length < 6) return showToast('Password kam se kam 6 akshar', 'error');
+        const email = bjSalesmanEmail(mobile);
+        const old = smList.find(x => x.email === email);
+        if (old && old.active !== false) return showToast('Ye mobile pehle se salesman hai', 'error');
+        const btn = document.getElementById('smAddBtn'); btn.disabled = true;
+        let app2 = null;
+        try {
+            app2 = firebase.apps.find(a => a.name === 'smCreator') || firebase.initializeApp(firebaseConfig, 'smCreator');
+            try { await app2.auth().setPersistence(firebase.auth.Auth.Persistence.NONE); } catch (e) {}
+            try {
+                await app2.auth().createUserWithEmailAndPassword(email, pass);
+            } catch (e) {
+                if (e && e.code === 'auth/email-already-in-use') {
+                    if (!confirm('Is mobile ka login pehle se bana hua hai (shayad pehle hataya tha).\n\nIse dobara CHALU kar dein? Password wahi purana rahega, naya password nahi lagega.')) { btn.disabled = false; return; }
+                } else throw e;
+            }
+            if (old) { old.active = true; old.name = name; }
+            else smList.push({ name, mobile, email, active: true, createdAt: new Date().toISOString() });
+            await smSaveList();
+            smRender();
+            document.getElementById('smName').value = ''; document.getElementById('smMobileNew').value = ''; document.getElementById('smPass').value = '';
+            alert(`✅ Salesman ban gaya: ${name}\n\nLogin: mobile ${mobile}\nPassword: jo aapne likha\n\nYe salesman ko bata do.`);
+        } catch (e) {
+            console.error(e);
+            alert('Salesman nahi bana: ' + (e && e.code === 'auth/weak-password' ? 'password kamzor hai (6+ akshar)' : (e && e.message || e)));
+        } finally {
+            if (app2) { try { await app2.auth().signOut(); } catch (e) {} }
+            btn.disabled = false;
+        }
+    }
+    async function smToggle(email) {
+        const x = smList.find(y => y.email === email);
+        if (!x) return;
+        const band = x.active !== false;
+        if (band && !confirm(`${x.name} ko BAND karein? Wo login nahi kar payega.`)) return;
+        x.active = !band;
+        await smSaveList();
+        smRender();
+        showToast(band ? 'Salesman band' : 'Salesman chalu', 'success');
+    }
+    function smCopyRules() {
+        const t = document.getElementById('smRulesTxt');
+        t.select();
+        (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(() => showToast('Rules copy ho gaye', 'success')).catch(() => { document.execCommand('copy'); showToast('Rules copy ho gaye', 'success'); });
+    }
+
     window.onload = async function() {
         try { bfInit(); } catch (e) { console.warn('bill format', e); }
+        try { smLoad(); } catch (e) { console.warn('salesman', e); }
         // Load Rates
         const rates = await getSetting('gold_rates');
         if(rates) {

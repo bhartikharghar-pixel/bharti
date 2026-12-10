@@ -1219,6 +1219,7 @@
 
     <!-- ⚠️ JAMA = NAMA CHECK: farq hone par hi dikhega -->
     <div id="balanceCheckBanner" class="milan-diff-banner milan-diff-short" style="margin:15px 0 0 0;"></div>
+    <div id="salesmanCashBox" style="display:none; margin:15px 0 0 0; background:#f1f8e9; border:2px solid #7cb342; border-radius:10px; padding:12px; font-size:0.9rem;"></div>
 
     <div class="grand-totals-bar" style="margin-bottom: 40px;">
         <div class="g-jama">Total Cash Jama: <span id="uiTotalJama">₹0</span></div>
@@ -1357,13 +1358,13 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="db.js?v=85"></script>
-<script src="bill-print.js?v=2"></script>
+<script src="db.js?v=86"></script>
+<script src="bill-print.js?v=3"></script>
 <script src="hindi.js?v=2"></script>
 <script src="android-bridge.js?v=3"></script>
-<script src="kaam-badge.js?v=2"></script>
-<script src="voice-kharcha.js?v=2"></script>
-<script src="voice-hub.js?v=1"></script>
+<script src="kaam-badge.js?v=3"></script>
+<script src="voice-kharcha.js?v=3"></script>
+<script src="voice-hub.js?v=2"></script>
     <script src="loan-engine.js?v=1"></script>
 
 <script>
@@ -4995,9 +4996,9 @@
 
                 if(jamaAmt > 0) {
                     let spl = getSplitStr(s.payments, s.mode, paid, jamaAmt);
-                    pushLog('Sale', jamaAmt, `${cName} - ${itemNameOnly}`, '', spl, true, [{val: -netWtSold, label:'Net'}], null, saleTopLbl);
+                    pushLog('Sale', jamaAmt, `${cName} - ${itemNameOnly}`, s.salesmanName ? `Salesman: ${s.salesmanName}` : '', spl, true, [{val: -netWtSold, label:'Net'}], null, saleTopLbl);
                 } else if (netWtSold > 0) {
-                    pushLog('Sale', 0, `${cName} - ${itemNameOnly}`, 'Delivered', '', true, [{val: -netWtSold, label:'Net'}], '₹0', saleTopLbl);
+                    pushLog('Sale', 0, `${cName} - ${itemNameOnly}`, s.salesmanName ? `Delivered · Salesman: ${s.salesmanName}` : 'Delivered', '', true, [{val: -netWtSold, label:'Net'}], '₹0', saleTopLbl);
                 }
                 
                 if(udhari > 0) pushLog('SaleDueGiven', udhari, cName, 'Udhari', '', false);
@@ -5206,15 +5207,16 @@
                         let isLastPayment = (p === l.payments[l.payments.length - 1]);
                         let prinLabel = (l.status === 'closed' && isLastPayment) ? 'Chhudaya' : 'Jama Pete';
 
+                        const byS = p.by ? ` · Salesman: ${p.by}` : '';
                         if (intAmt > 0) {
-                            pushLog('Byaaj Jama', intAmt, cNameWithId, 'Byaaj', splText, true);
+                            pushLog('Byaaj Jama', intAmt, cNameWithId, 'Byaaj' + byS, splText, true);
                         }
                         if (prinAmt > 0) {
-                            pushLog('Girvi Chhudaya', prinAmt, cNameWithId, prinLabel, intAmt > 0 ? '' : splText, true);
+                            pushLog('Girvi Chhudaya', prinAmt, cNameWithId, prinLabel + byS, intAmt > 0 ? '' : splText, true);
                         }
                         
                         if (intAmt === 0 && prinAmt === 0 && totalAmt > 0) {
-                             pushLog('Byaaj Jama', totalAmt, cNameWithId, 'Byaaj / Jama', splText, true);
+                             pushLog('Byaaj Jama', totalAmt, cNameWithId, 'Byaaj / Jama' + byS, splText, true);
                         }
 
                         // ✅ FIX: Match BOTH split amounts (Cash/Bank separately) OR total amount so split payments never double-count!
@@ -5579,6 +5581,28 @@
             
             document.getElementById('uiTotalJama').innerText = `₹${fmtNum(sumJama)}`;
             document.getElementById('uiTotalNama').innerText = `₹${fmtNum(sumNama)}`;
+
+            // Salesman ne aaj kitna liya (shaam ko usse hisaab lene ke liye)
+            try {
+                const smBox = document.getElementById('salesmanCashBox');
+                if (smBox) {
+                    const byName = {};
+                    cFlows.filter(c => c.salesmanName && isSameDay(c.date, today) && String(c.type || '').toUpperCase() === 'IN').forEach(c => {
+                        const k = c.salesmanName;
+                        if (!byName[k]) byName[k] = { cash: 0, other: 0, n: 0 };
+                        const amt = Math.abs(parseNum(c.amount));
+                        if (String(c.mode || '').toLowerCase() === 'cash') byName[k].cash += amt; else byName[k].other += amt;
+                        byName[k].n++;
+                    });
+                    const names = Object.keys(byName);
+                    if (names.length) {
+                        smBox.innerHTML = `<div style="font-weight:800; color:#33691e; margin-bottom:6px;"><i class="fas fa-user-tag"></i> Salesman ne aaj liya (bill + loan jama)</div>` +
+                            names.map(k => `<div style="display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed #c5e1a5;"><span><b>${String(k).replace(/</g, "&lt;")}</b> <small style="color:#666;">(${byName[k].n} entry)</small></span><span>Cash: <b>₹${fmtNum(byName[k].cash)}</b>${byName[k].other ? ` · UPI/Bank: ₹${fmtNum(byName[k].other)}` : ''}</span></div>`).join('') +
+                            `<div style="font-size:0.78rem; color:#558b2f; margin-top:6px;">Ye cash salesman ke haath me hai - shaam ko usse lekar galle me milao.</div>`;
+                        smBox.style.display = 'block';
+                    } else { smBox.style.display = 'none'; smBox.innerHTML = ''; }
+                }
+            } catch (e) { console.warn('salesman box', e); }
 
             // ✅ Jama = Nama check: asli farq dikhao, chhupao mat
             const balDiff = Math.round((sumJama - sumNama) * 100) / 100;

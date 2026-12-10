@@ -4,6 +4,7 @@
 // Phone ka apna speech system (Chrome, hi-IN) + apna hisab — koi paid AI nahi.
 // =====================================================================
 (function () {
+    if (window.BJ_SALESMAN) return; // salesman ke liye nahi
     const GHAR = 'Ghar Kharcha';
     const SHOP = 'Shop Expense';
 

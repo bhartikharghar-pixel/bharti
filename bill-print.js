@@ -262,7 +262,7 @@
             <div class="bjb-bar">
                 <div style="border:1px solid #6c1122; border-left:none; padding:5px; font-size:12px; font-weight:bold;">
                     <div style="border-bottom:1px solid #6c1122; padding-bottom:3px; margin-bottom:3px;">Invoice No. <span style="color:#D32F2F; margin-left:10px;">${esc(sale.invoiceNo || sale.id || '')}</span></div>
-                    <div>Date &nbsp; ${dateTxt}</div>
+                    <div>Date &nbsp; ${dateTxt}</div>${sale.salesmanName ? `<div style="font-size:10px; margin-top:2px;">Salesman: ${esc(sale.salesmanName)}</div>` : ''}
                 </div>
                 <div style="text-align:center; padding:10px 0; font-size:14px; font-weight:bold; color:#6c1122;">${titleText}<br>${billName}</div>
                 <div style="font-size:10px; font-weight:bold; text-align:right; padding-top:5px;">${C.gstin ? 'GSTN No. : ' + esc(C.gstin) + '<br>' : ''}${C.gstType ? 'GST Type : ' + esc(C.gstType) : ''}${C.mobile ? '<br>Mob : ' + esc(C.mobile) : ''}</div>

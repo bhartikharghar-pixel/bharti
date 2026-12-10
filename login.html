@@ -54,6 +54,10 @@
         }
         .btn:hover { background: #000; transform: scale(1.01); }
         #error-msg { color: #d32f2f; font-size: 0.85rem; margin-top: 15px; font-weight: 500; display: none; }
+        .who-tabs { display:flex; gap:6px; margin:0 0 20px; }
+        .who-tabs button { flex:1; padding:10px; border:1px solid #ddd; background:#fafafa; border-radius:8px; font-weight:700; cursor:pointer; font-family:inherit; }
+        .who-tabs button.on { background:#111; color:var(--accent-gold); border-color:#111; }
+        body.sales-app .who-tabs { display:none; }
     </style>
 </head>
 <body>
@@ -61,12 +65,23 @@
 <div class="login-card">
     <div class="logo-icon"><i class="fas fa-ring"></i></div>
     <h2>Bharti Jewellers</h2>
-    <p style="color:#666; font-size:0.85rem; margin-top:-15px; margin-bottom:25px;">Cloud Application Login</p>
-    
-    <div class="form-group">
+    <p id="loginSub" style="color:#666; font-size:0.85rem; margin-top:-15px; margin-bottom:25px;">Cloud Application Login</p>
+
+    <div class="who-tabs">
+        <button type="button" id="whoOwner" class="on" onclick="setWho('owner')">Malik</button>
+        <button type="button" id="whoSales" onclick="setWho('sales')">Salesman</button>
+    </div>
+
+    <div class="form-group" id="grpEmail">
         <label>Email ID</label>
         <i class="fas fa-envelope"></i>
         <input type="email" id="email" placeholder="admin@bharti.com">
+    </div>
+
+    <div class="form-group" id="grpMobile" style="display:none;">
+        <label>Mobile Number</label>
+        <i class="fas fa-mobile-alt"></i>
+        <input type="tel" id="smMobile" placeholder="10 ank ka mobile" maxlength="10" inputmode="numeric">
     </div>
     
     <div class="form-group">
@@ -82,17 +97,31 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="db.js?v=85"></script>
+<script src="db.js?v=86"></script>
 <script src="android-bridge.js?v=3"></script>
 
 <script>
-    // Agar pehle se login hai toh seedha dashboard par bhejo
-    firebase.auth().onAuthStateChanged((user) => {
-        if (user) { window.location.href = 'index.html'; }
-    });
+    // Pehle se login ho to db.js khud sahi page (malik: dashboard, salesman: bill) par bhejta hai
+    let who = 'owner';
+    function setWho(w) {
+        who = w;
+        document.getElementById('whoOwner').classList.toggle('on', w === 'owner');
+        document.getElementById('whoSales').classList.toggle('on', w === 'sales');
+        document.getElementById('grpEmail').style.display = w === 'owner' ? 'block' : 'none';
+        document.getElementById('grpMobile').style.display = w === 'sales' ? 'block' : 'none';
+        document.getElementById('loginSub').innerText = w === 'sales' ? 'Salesman Login (Bill + Loan)' : 'Cloud Application Login';
+    }
+    (function () {
+        const q = new URLSearchParams(location.search);
+        if (q.get('app') === 'sales') { try { localStorage.setItem('bj_sales_app', '1'); } catch (e) {} }
+        let salesApp = false; try { salesApp = localStorage.getItem('bj_sales_app') === '1' || /BhartiSales/i.test(navigator.userAgent); } catch (e) {}
+        if (salesApp) { document.body.classList.add('sales-app'); setWho('sales'); }
+    })();
 
     async function login() {
-        const email = document.getElementById('email').value.trim();
+        const email = who === 'sales'
+            ? ((document.getElementById('smMobile').value || '').replace(/\D/g, '').length === 10 ? bjSalesmanEmail(document.getElementById('smMobile').value) : '')
+            : document.getElementById('email').value.trim();
         const password = document.getElementById('password').value;
         const errorEl = document.getElementById('error-msg');
         
@@ -104,12 +133,17 @@
             return;
         }
         
+        if (who === 'owner' && bjIsSalesmanEmail(email)) {
+            errorEl.innerText = "Salesman ke liye upar 'Salesman' chunein";
+            errorEl.style.display = 'block';
+            return;
+        }
         try {
             await firebase.auth().signInWithEmailAndPassword(email, password);
-            window.location.href = 'index.html';
+            // Aage ka page db.js tay karta hai (salesman chalu hai ya nahi bhi wahi dekhta hai)
         } catch (error) {
             console.error(error);
-            errorEl.innerText = "Invalid Email ID or Password!";
+            errorEl.innerText = who === 'sales' ? "Mobile number ya password galat hai!" : "Invalid Email ID or Password!";
             errorEl.style.display = 'block';
         }
     }

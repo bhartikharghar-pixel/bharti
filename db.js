@@ -31,14 +31,112 @@ db.enablePersistence().catch((err) => {
     console.log("[DB] Offline mode info:", err.code);
 });
 
+// ─── SALESMAN: sirf Bill (sales.html) aur Loan (loans.html) ─────────────────
+// Salesman ka login: mobile@bhartisales.in (Settings > Salesman se banta hai).
+const BJ_SALES_DOMAIN = '@bhartisales.in';
+const BJ_SM_PAGES = ['sales.html', 'loans.html', 'login.html', ''];
+const BJ_SM_READ = ['settings', 'customers', 'inventory', 'sales', 'schemes', 'loans', 'photos'];
+const BJ_SM_WRITE = ['customers', 'inventory', 'sales', 'cashflow', 'old_gold', 'schemes', 'loans'];
+function bjIsSalesmanEmail(e) { return String(e || '').toLowerCase().endsWith(BJ_SALES_DOMAIN); }
+function bjSalesmanEmail(mobile) { return String(mobile || '').replace(/\D/g, '').slice(-10) + BJ_SALES_DOMAIN; }
+window.BJ_SALESMAN = null;
+try { const r = JSON.parse(localStorage.getItem('bj_salesman') || 'null'); if (r && r.email) window.BJ_SALESMAN = r; } catch (e) {}
+function bjIsSalesApp() { try { return localStorage.getItem('bj_sales_app') === '1' || /BhartiSales/i.test(navigator.userAgent); } catch (e) { return false; } }
+function bjLogout() {
+    const toSales = !!window.BJ_SALESMAN || bjIsSalesApp();
+    firebase.auth().signOut().finally(() => {
+        try { localStorage.removeItem('bj_salesman'); } catch (e) {}
+        window.location.href = 'login.html' + (toSales ? '?app=sales' : '');
+    });
+}
+function _bjApplySalesmanUi() {
+    if (!window.BJ_SALESMAN) return;
+    const pg = window.location.pathname.split('/').pop();
+    if (!BJ_SM_PAGES.includes(pg)) { window.location.replace('sales.html'); return; }
+    document.documentElement.classList.add('bj-salesman');
+    if (!document.getElementById('bjSmStyle')) {
+        const H = 'html.bj-salesman ';
+        const hide = ['.owner-only', '.sidebar-menu li:not(.bj-sm-allow)',
+            // Bill: edit / cancel / purani udhari / round-off
+            '[onclick*="editSale("]', '[onclick*="openCancelModal("]', '[onclick*="openDueModal("]', '[onclick*="applyAutoRoundOff("]',
+            // Loan: naya / bulk / delete / byaaj badalna / top-up / settle / photo / diary tick
+            '[onclick*="openCreateModal("]', '[onclick*="openBulkModal("]', '[onclick*="deleteLoan("]', '[onclick*="editInterestRate("]',
+            '[onclick*="saveTopUp("]', '[onclick*="fillSettleAmount("]', '[onclick*="triggerExistingLoanPhotoUpload("]',
+            '[onclick*="toggleLoanAuditCheck("]', '[onclick*="toggleCustomerAuditCheck("]', '[onclick*="clearAllAuditChecks("]',
+            '#btnAddTopUp', '#topUpBox', '.audit-controls', '#vjHubBtn', '.vk-fab', '#voiceKharchaBtn'];
+        const st = document.createElement('style');
+        st.id = 'bjSmStyle';
+        st.textContent = hide.map(x => H + x).join(',') + '{display:none !important;}' +
+            '.bj-sm-bar{background:#1b5e20;color:#fff;font-size:0.8rem;font-weight:700;padding:6px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;}' +
+            '.bj-sm-bar button{background:#fff;color:#1b5e20;border:none;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer;}';
+        (document.head || document.documentElement).appendChild(st);
+    }
+    const fix = () => {
+        document.querySelectorAll('.sidebar-menu li').forEach(li => {
+            const a = li.querySelector('a');
+            const href = a ? (a.getAttribute('href') || '') : '';
+            if (/^(sales|loans)\.html/.test(href)) li.classList.add('bj-sm-allow');
+        });
+        const menu = document.querySelector('.sidebar-menu');
+        if (menu && !document.getElementById('bjSmLogoutLi')) {
+            const li = document.createElement('li');
+            li.id = 'bjSmLogoutLi'; li.className = 'bj-sm-allow';
+            li.innerHTML = '<a href="#" onclick="bjLogout(); return false;"><i class="fas fa-sign-out-alt"></i> Logout</a>';
+            menu.appendChild(li);
+        }
+        if (!document.getElementById('bjSmBar') && document.body) {
+            const bar = document.createElement('div');
+            bar.id = 'bjSmBar'; bar.className = 'bj-sm-bar';
+            bar.innerHTML = `<span><i class="fas fa-user-tag"></i> Salesman: ${String(window.BJ_SALESMAN.name || '').replace(/</g, '&lt;')}</span><button onclick="bjLogout()">Logout</button>`;
+            const hdr = document.querySelector('.app-header');
+            if (hdr && hdr.parentNode) hdr.parentNode.insertBefore(bar, hdr.nextSibling); else document.body.insertBefore(bar, document.body.firstChild);
+        }
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fix); else fix();
+}
+_bjApplySalesmanUi();
+
 // 4. Authentication Security Lock
-firebase.auth().onAuthStateChanged((user) => {
+firebase.auth().onAuthStateChanged(async (user) => {
     const currentPage = window.location.pathname.split('/').pop();
     if (!user) {
+        try { localStorage.removeItem('bj_salesman'); } catch (e) {}
         if (currentPage !== 'login.html' && currentPage !== '') {
-            window.location.href = 'login.html';
+            window.location.href = 'login.html' + (bjIsSalesApp() || window.BJ_SALESMAN ? '?app=sales' : '');
         }
+        return;
+    }
+    if (bjIsSalesmanEmail(user.email)) {
+        // Salesman: Settings me chalu hai ya nahi
+        let info = null, denied = false;
+        try {
+            const doc = await db.collection('settings').doc('salesmen').get();
+            const list = doc.exists ? (doc.data().value || []) : [];
+            info = list.find(x => String(x.email || '').toLowerCase() === String(user.email).toLowerCase()) || null;
+        } catch (e) {
+            if (e && e.code === 'permission-denied') denied = true;
+            else if (window.BJ_SALESMAN && window.BJ_SALESMAN.email === user.email) info = window.BJ_SALESMAN; // net nahi - pichhla login chalne do
+        }
+        if (denied || !info || info.active === false) {
+            try { localStorage.removeItem('bj_salesman'); } catch (e) {}
+            window.BJ_SALESMAN = null;
+            await firebase.auth().signOut();
+            alert('Ye salesman login band hai. Malik se baat karein.');
+            window.location.href = 'login.html?app=sales';
+            return;
+        }
+        const was = window.BJ_SALESMAN;
+        window.BJ_SALESMAN = { email: user.email, name: info.name || 'Salesman', mobile: info.mobile || '' };
+        try { localStorage.setItem('bj_salesman', JSON.stringify(window.BJ_SALESMAN)); } catch (e) {}
+        if (currentPage === 'login.html' || currentPage === '') { window.location.href = 'sales.html'; return; }
+        if (!was) { _bjApplySalesmanUi(); if (!BJ_SM_PAGES.includes(currentPage)) return; window.location.reload(); }
     } else {
+        if (window.BJ_SALESMAN) { // pehle salesman tha, ab malik
+            try { localStorage.removeItem('bj_salesman'); } catch (e) {}
+            window.BJ_SALESMAN = null;
+            window.location.reload();
+            return;
+        }
         if (currentPage === 'login.html') {
             window.location.href = 'index.html';
         }
@@ -166,8 +264,18 @@ async function _assignShortNo(storeName, data) {
     } catch (e) { console.warn('[DB] chhota number nahi mila', e); }
 }
 
+function _bjSmBlock(storeName, kind) {
+    if (!window.BJ_SALESMAN) return false;
+    if (kind === 'read') return !BJ_SM_READ.includes(storeName);
+    if (kind === 'delete') return true;
+    return !BJ_SM_WRITE.includes(storeName);
+}
 async function addItem(storeName, data) {
     if (!data) throw new Error("No data provided to addItem");
+    if (_bjSmBlock(storeName, 'write')) throw new Error('Salesman ko ye kaam allowed nahi: ' + storeName);
+    if (window.BJ_SALESMAN && !data.salesmanEmail) { // kisne kiya
+        data.salesmanName = window.BJ_SALESMAN.name; data.salesmanEmail = window.BJ_SALESMAN.email;
+    }
     if (data.id === undefined || data.id === null || data.id === '') await _assignShortNo(storeName, data);
     if (storeName === 'customers' && (data.id === undefined || data.id === null || data.id === '')) {
         await _checkDuplicateCustomerMobile(data);
@@ -182,7 +290,7 @@ async function addItem(storeName, data) {
     data.id = id;
     await db.collection(storeName).doc(id).set(data);
     // Kanoon wali chetawani (sirf dikhati hai, kuch rokti nahi)
-    try { await _complianceWarnings(storeName, data); } catch (e) { console.warn('compliance check', e); }
+    if (!window.BJ_SALESMAN) { try { await _complianceWarnings(storeName, data); } catch (e) { console.warn('compliance check', e); } }
     return id;
 }
 
@@ -295,12 +403,14 @@ async function _complianceWarnings(storeName, data) {
 }
 
 async function getAllItems(storeName) {
+    if (_bjSmBlock(storeName, 'read')) return [];
     const snapshot = await db.collection(storeName).get();
     return snapshot.docs.map(doc => doc.data());
 }
 
 async function getItem(storeName, id) {
     if (id === undefined || id === null) return null;
+    if (_bjSmBlock(storeName, 'read')) return null;
     
     const doc = await db.collection(storeName).doc(id.toString()).get();
     return doc.exists ? doc.data() : null;
@@ -324,6 +434,7 @@ async function updateItem(storeName, param1, param2) {
     if (id === undefined || id === null) {
         throw new Error("Cannot update: Document ID is missing.");
     }
+    if (_bjSmBlock(storeName, 'write')) throw new Error('Salesman ko ye kaam allowed nahi: ' + storeName);
 
     await db.collection(storeName).doc(id.toString()).set(data, { merge: true });
     return true;
@@ -331,6 +442,7 @@ async function updateItem(storeName, param1, param2) {
 
 async function deleteItem(storeName, id) {
     if (id === undefined || id === null) throw new Error("Cannot delete: Document ID is missing.");
+    if (_bjSmBlock(storeName, 'delete')) throw new Error('Salesman delete nahi kar sakta');
     
     await db.collection(storeName).doc(id.toString()).delete();
     return true;

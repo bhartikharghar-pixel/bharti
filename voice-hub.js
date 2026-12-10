@@ -4,6 +4,7 @@
 // Kharcha har page pe wahin (voice-kharcha.js). Customer wale kaam Customers page pe (voice-customer.js).
 // =====================================================================
 (function () {
+    if (window.BJ_SALESMAN) return; // salesman ke liye nahi
     if (window.__voiceHub) return; window.__voiceHub = true;
     const ITEMS = [
         { k: 'kharcha', ic: '💸', t: 'Kharcha', s: '"500 rashan", "200 chai upi se"' },

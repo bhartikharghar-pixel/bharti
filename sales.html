@@ -504,7 +504,7 @@
                     <span id="sumBcWallet">-₹0</span>
                 </div>
                 
-                <div class="sum-row" style="margin-top:10px;">
+                <div class="sum-row owner-only" style="margin-top:10px;">
                     <span>Bill Discount</span>
                     <div style="display:flex; gap:5px;">
                         <input type="number" id="sumDiscVal" class="dark-input" value="0" oninput="calcBillSummary()">
@@ -514,7 +514,7 @@
                     </div>
                 </div>
 
-                <div class="sum-row" style="margin-top:10px; background:rgba(255,255,255,0.05); padding:10px; border-radius:8px; border:1px solid #444;">
+                <div class="sum-row owner-only" style="margin-top:10px; background:rgba(255,255,255,0.05); padding:10px; border-radius:8px; border:1px solid #444;">
                     <span style="color:#C5A059; font-weight:bold; font-size: 0.9rem;">Final Round-Off (Auto Adjust Making)</span>
                     <div style="display:flex; gap:5px;">
                         <input type="number" id="targetGrand" class="dark-input" placeholder="e.g. 51000" style="width:100px;">
@@ -636,12 +636,12 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 
-    <script src="db.js?v=85"></script>
-    <script src="bill-print.js?v=2"></script>
+    <script src="db.js?v=86"></script>
+    <script src="bill-print.js?v=3"></script>
     <script src="android-bridge.js?v=3"></script>
-    <script src="kaam-badge.js?v=2"></script>
-    <script src="voice-kharcha.js?v=2"></script>
-    <script src="voice-hub.js?v=1"></script>
+    <script src="kaam-badge.js?v=3"></script>
+    <script src="voice-kharcha.js?v=3"></script>
+    <script src="voice-hub.js?v=2"></script>
     <script>
         // --- HELPERS ---
         function formatInv(saleOrId) { 
@@ -767,6 +767,31 @@
             return 1.0;
         };
 
+        // ───── Salesman: bhav / GST fix, making kam nahi, discount / udhaar nahi ─────
+        const SM = () => !!window.BJ_SALESMAN;
+        function smSalesSetup() {
+            if (!SM()) return;
+            ['itemRate', 'itemGst', 'mItemRate', 'mItemGst', 'exItemRate'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) { el.readOnly = true; el.style.background = '#eee'; el.title = 'Bhav sirf malik badal sakte hain'; }
+            });
+            const g = document.getElementById('applyGstToggle'); if (g) { g.disabled = true; }
+            const d = document.getElementById('sumDiscVal'); if (d) d.value = 0;
+            const th = document.getElementById('tab-hist'); if (th) th.innerHTML = '<i class="fas fa-history"></i> Meri Aaj Ki Sale';
+        }
+        // Making: default (sona 12%, chandi 25%) se kam nahi. Fine (24K / 99.x) maal par chhoot.
+        function smMakingOk(netWt, rate, mkVal, mkType, purity, isSilv) {
+            if (!SM()) return true;
+            const p = String(purity || '').toUpperCase();
+            if (/24K|99\.?[0-9]|FINE|999/.test(p)) return true;
+            const minPct = isSilv ? 25 : 12;
+            const metal = netWt * rate;
+            const amt = mkType === 'pct' ? metal * mkVal / 100 : (mkType === 'gm' ? netWt * mkVal : mkVal);
+            if (amt + 1 >= metal * minPct / 100) return true;
+            alert(`Making ${minPct}% se kam nahi kar sakte (kam se kam ₹${Math.round(metal * minPct / 100).toLocaleString('en-IN')}).\nKam karni ho to malik se bill banwayein.`);
+            return false;
+        }
+
         window.onload = async () => {
             const defaults = await getSetting('billing_defaults');
             if(defaults && defaults.gst) globalGstDefault = defaults.gst;
@@ -782,6 +807,7 @@
             handleManualMetalChange(); 
             autoFillManualRate(); 
             autoFillExchangeRate();
+            smSalesSetup();
             loadHistory();
 
             const urlParams = new URLSearchParams(window.location.search);
@@ -790,7 +816,7 @@
             const cid = urlParams.get('cid');
             
             if (viewId) { setTimeout(() => printHistory(viewId), 500); } 
-            else if (editId) { setTimeout(() => editSale(editId), 500); }
+            else if (editId && !SM()) { setTimeout(() => editSale(editId), 500); }
             else if (cid) {
                 const c = await getItem('customers', cid);
                 if (c) selectCust(c);
@@ -1073,6 +1099,7 @@
             const mkVal = getSafeNum(document.getElementById('mkVal').value);
             const mkType = document.getElementById('mkType').value;
             const gstPct = getSafeNum(document.getElementById('itemGst').value);
+            if (!smMakingOk(netWt, rate, mkVal, mkType, document.getElementById('itemPurity').value, !!(currentSelectedItem && (String(currentSelectedItem.metal || '').toLowerCase() === 'silver' || String(currentSelectedItem.barcode || '').toUpperCase().startsWith('SIL'))))) return;
 
             const goldVal = Math.round(netWt * rate);
             let mkAmt = 0;
@@ -1326,6 +1353,7 @@
             const mkVal = getSafeNum(document.getElementById('mMkVal').value);
             const mkType = document.getElementById('mMkType').value;
             const gstPct = getSafeNum(document.getElementById('mItemGst').value);
+            if (!smMakingOk(netWt, rate, mkVal, mkType, purity, metal === 'Silver')) return;
             
             const goldVal = Math.round(metalVal);
             let mkAmt = 0;
@@ -1744,6 +1772,13 @@
             const paid = payments.reduce((a,b)=>a+b.amount,0);
             const pendingDue = grand - paid;
 
+            if (SM() && pendingDue > 0.5) {
+                return alert(`Abhi ₹${Math.round(pendingDue).toLocaleString('en-IN')} baaki hai.\n\nSalesman udhaar bill nahi bana sakta - pura paisa lo. Udhaar dena ho to malik se bill banwayein.`);
+            }
+            if (SM() && getSafeNum(document.getElementById('sumDiscVal').value) !== 0) {
+                return alert('Salesman discount nahi de sakta.');
+            }
+
             if (pendingDue > 0) {
                 if (!confirm(`Warning: The customer has a remaining due of ₹${pendingDue.toLocaleString()}.\n\nAre you sure you want to save this bill and add this to their due account?`)) {
                     return; 
@@ -1969,6 +2004,7 @@
 
         // ─── SIRF BAKI PAISA LENA ───
         function openDueModal(id) {
+            if (SM()) return alert('Ye kaam sirf malik kar sakte hain.');
             const sale = allSalesData.find(s => String(s.id) === String(id));
             if (!sale) return;
             const due = parseFloat(sale.pendingAmount) || 0;
@@ -2024,6 +2060,7 @@
         }
 
         async function editSale(id) {
+            if (SM()) return alert('Ye kaam sirf malik kar sakte hain.');
             if(!confirm("Edit this bill? This will load the items back into the cart. Add your new payment and click Update.")) return;
             
             const sale = await getItem('sales', id);
@@ -2061,6 +2098,7 @@
         }
 
         async function openCancelModal(id) {
+            if (SM()) return alert('Ye kaam sirf malik kar sakte hain.');
             const sale = allSalesData.find(s => String(s.id) === String(id));
             if(!sale) return;
 
@@ -2164,6 +2202,10 @@
         }
 
        async function renderHistory(list) {
+            if (SM()) { // salesman: sirf apni aaj ki sale
+                const t = new Date(); const sameDay = d => { const x = new Date(d); return x.getFullYear() === t.getFullYear() && x.getMonth() === t.getMonth() && x.getDate() === t.getDate(); };
+                list = list.filter(s => String(s.salesmanEmail || '') === window.BJ_SALESMAN.email && sameDay(s.date));
+            }
             const custs = await getAllItems('customers'); window.__histCusts = custs;
             const div = document.getElementById('histList');
             div.innerHTML = '';
