@@ -637,6 +637,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 
     <script src="db.js?v=86"></script>
+<script src="review-link.js?v=3"></script>
     <script src="qrcode-gen.js?v=1"></script>
 <script src="bill-print.js?v=5"></script>
     <script src="android-bridge.js?v=4"></script>
@@ -1922,6 +1923,7 @@
                 }
 
                 printInvoice(saleData);
+                try { bjOfferBillWa(saleData); } catch (e) {} // bill ke baad WhatsApp ka ek-tap sawal
                 
                 cart = []; payments = []; deletedPayments = []; 
                 renderCart(); renderPayments();
@@ -2617,18 +2619,14 @@
             }, 300);
         }
 
-        function waInvoice(idOrInv, mobile, name, total, due) {
-            let invText = idOrInv.startsWith('INV') || !isNaN(idOrInv) ? idOrInv : formatInv(idOrInv);
-            let msg = `Hello ${name},\n\nThank you for shopping at Bharti Jewellers! 🙏\n\nYour Invoice Details:\nInvoice No: ${invText}\nTotal Amount: ₹${total.toLocaleString()}\n`;
-            if(due > 0) msg += `Pending Due: ₹${due.toLocaleString()}\n`;
-            msg += `\nWe hope to see you again soon.\n\nRegards,\nBharti Jewellers`;
-
-            let phone = mobile.toString().replace(/\D/g, ''); 
+        async function waInvoice(idOrInv, mobile, name, total, due) {
+            const sale = { invoiceNo: (String(idOrInv).startsWith('INV') || !isNaN(idOrInv)) ? idOrInv : formatInv(idOrInv), grandTotal: total, pendingAmount: due };
+            const msg = await bjBillWaText(sale, name);
+            let phone = mobile.toString().replace(/\D/g, '');
             if(phone.length === 10) phone = '+91' + phone;
             else if(phone.length === 12 && phone.startsWith('91')) phone = '+' + phone;
             else if(!phone.startsWith('+')) phone = '+' + phone;
-            
-            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+            bjWaOpen(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`);
         }
     </script>
 </body>
