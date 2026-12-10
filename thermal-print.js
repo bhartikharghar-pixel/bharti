@@ -94,8 +94,7 @@
                 const leftW = Math.max(g.measureText(amt).width + 6, W * 0.3);
                 let yl = y;
                 g.fillText(amt, P, yl); yl += Math.round(pxA * 1.1);
-                const pxU = font(1, true);
-                g.fillText('______/.', P, yl); yl += Math.round(pxU * 1.3);
+                if (b.line) { const pxU = font(1, true); g.fillText('______/.', P, yl); yl += Math.round(pxU * 1.3); }
                 const xr = P + leftW + 10, rw = W - P - xr;
                 let yr = y;
                 (b.lines || []).forEach(L => {
@@ -156,22 +155,32 @@
         return out;
     }
 
-    // Floyd-Steinberg: photo ko sirf kaala/safed dots me (thermal printer ke liye)
+    // Photo -> sirf kaale/safed bindu (thermal printer ke liye)
+    // 1) contrast khinchao (sabse andhera = kaala, sabse ujla = safed), 2) thoda ujla, 3) Atkinson bindu (halke, saaf)
     function dither(g, x0, y0, w, h) {
-        const id = g.getImageData(x0, y0, w, h), d = id.data;
-        const L = new Float32Array(w * h);
-        for (let i = 0; i < w * h; i++) {
+        const id = g.getImageData(x0, y0, w, h), d = id.data, n = w * h;
+        const L = new Float32Array(n);
+        const hist = new Uint32Array(256);
+        for (let i = 0; i < n; i++) {
             const a = d[i * 4 + 3] / 255;
             const lum = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) * a + 255 * (1 - a);
-            L[i] = Math.min(255, lum * 1.08 + 8); // thoda ujla - thermal par photo kaali na ho
+            L[i] = lum; hist[Math.max(0, Math.min(255, lum | 0))]++;
+        }
+        const pick = q => { let c = 0; for (let v = 0; v < 256; v++) { c += hist[v]; if (c >= n * q) return v; } return 255; };
+        const lo = pick(0.03), hi = Math.max(lo + 30, pick(0.97));
+        for (let i = 0; i < n; i++) {
+            let v = (L[i] - lo) / (hi - lo); v = Math.min(1, Math.max(0, v));
+            L[i] = 255 * Math.pow(v, 0.8); // thoda ujla
         }
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-            const i = y * w + x, old = L[i], nw = old < 128 ? 0 : 255, err = old - nw;
+            const i = y * w + x, old = L[i], nw = old < 128 ? 0 : 255, e = (old - nw) / 8;
             L[i] = nw;
-            if (x + 1 < w) L[i + 1] += err * 7 / 16;
-            if (y + 1 < h) { if (x > 0) L[i + w - 1] += err * 3 / 16; L[i + w] += err * 5 / 16; if (x + 1 < w) L[i + w + 1] += err / 16; }
+            if (x + 1 < w) L[i + 1] += e;
+            if (x + 2 < w) L[i + 2] += e;
+            if (y + 1 < h) { if (x > 0) L[i + w - 1] += e; L[i + w] += e; if (x + 1 < w) L[i + w + 1] += e; }
+            if (y + 2 < h) L[i + 2 * w] += e;
         }
-        for (let i = 0; i < w * h; i++) { const v = L[i] < 128 ? 0 : 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+        for (let i = 0; i < n; i++) { const v = L[i] < 128 ? 0 : 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
         g.putImageData(id, x0, y0);
     }
     function loadImg(src) {
