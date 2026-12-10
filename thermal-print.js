@@ -112,6 +112,11 @@
                 const px = font(b.s || (big ? 1.25 : 1), b.b || big);
                 const r = String(b.r == null ? '' : b.r);
                 const rw = g.measureText(r).width;
+                if (rw > (W - 2 * P) * 0.58) { // daayan hissa lamba (jaise poora naam): label upar, value neeche daayein
+                    wrap(b.l, W - 2 * P).forEach(ln => { g.fillText(ln, P, y); y += Math.round(px * 1.3); });
+                    wrap(r, W - 2 * P - 20).forEach(ln => { const w = g.measureText(ln).width; g.fillText(ln, W - P - w, y); y += Math.round(px * 1.3); });
+                    return;
+                }
                 const lines = wrap(b.l, Math.max(60, W - 2 * P - rw - 12));
                 lines.forEach((ln, i) => {
                     g.fillText(ln, P, y);

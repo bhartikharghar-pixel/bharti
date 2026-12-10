@@ -290,6 +290,26 @@
         </div>
     </div>
 
+    <div id="returnModal" class="modal" style="z-index:2300;">
+        <div class="modal-content" style="max-width:440px;">
+            <button class="close-btn" onclick="closeModal('returnModal')">&times;</button>
+            <h3 id="rtTitle" style="margin-top:0; color:#1565c0;">💵 BC ka paisa wapas</h3>
+            <input type="hidden" id="rtKind">
+            <div id="rtInfo" style="background:#e3f2fd; border:1px solid #90caf9; border-radius:8px; padding:10px; font-size:0.88rem; margin-bottom:12px;"></div>
+            <div id="rtBonusBox" style="display:none; margin-bottom:12px;">
+                <label style="display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #ddd; border-radius:8px; margin-bottom:6px; cursor:pointer;"><input type="radio" name="rtBonus" value="yes" checked onchange="rtCalc()" style="width:18px; height:18px; flex:none; margin:0;"> <span><b>Bonus ke saath</b> <small id="rtWithTxt"></small></span></label>
+                <label style="display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #ddd; border-radius:8px; cursor:pointer;"><input type="radio" name="rtBonus" value="no" onchange="rtCalc()" style="width:18px; height:18px; flex:none; margin:0;"> <span><b>Bina bonus</b> <small id="rtWithoutTxt"></small></span></label>
+            </div>
+            <div class="form-grid">
+                <div class="form-group"><label>Wapas rakam (₹)</label><input type="number" id="rtAmount" oninput="rtCalc(true)"></div>
+                <div class="form-group"><label>Kaise diya</label><select id="rtMode"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Bank">Bank</option></select></div>
+            </div>
+            <div class="form-group"><label>Note (ichha ho to)</label><input type="text" id="rtNote" placeholder="jaise: shaadi ke liye paisa chahiye"></div>
+            <div id="rtSplit" style="font-size:0.82rem; color:#555; margin-bottom:12px;"></div>
+            <button class="btn-primary" id="rtSaveBtn" style="background:#1565c0;" onclick="saveReturn()"><i class="fas fa-check"></i> Paisa wapas diya - Save</button>
+        </div>
+    </div>
+
     <div id="viewModal" class="modal">
         <div class="modal-content">
             <button class="close-btn" onclick="closeModal('viewModal')">&times;</button>
@@ -358,6 +378,8 @@
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom: 15px;">
                 <button class="btn-primary btn-whatsapp" style="margin-top:0;" onclick="sendWhatsAppReminder()"><i class="fab fa-whatsapp"></i> Send Reminder</button>
                 <button class="btn-primary" style="background:#333; margin-top:0;" onclick="printPassbook()"><i class="fas fa-print"></i> Print Passbook</button>
+                <button class="btn-primary" id="btnCashReturn" style="background:#1565c0; margin-top:0; grid-column: span 2; display:none;" onclick="openReturnModal('scheme')">💵 Paisa wapas do (Cash / Bank)</button>
+                <button class="btn-primary" id="btnWalletReturn" style="background:#6a1b9a; margin-top:0; grid-column: span 2; display:none;" onclick="openReturnModal('wallet')">💵 Wallet se paisa wapas do</button>
                 <button class="btn-primary" id="btnCancelScheme" style="background:#d32f2f; margin-top:0; grid-column: span 2;" onclick="deleteScheme()"><i class="fas fa-trash"></i> Delete Scheme Account</button>
             </div>
 
@@ -415,6 +437,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=86"></script>
+    <script src="thermal-print.js?v=3"></script>
     <script src="android-bridge.js?v=3"></script>
     <script src="kaam-badge.js?v=3"></script>
     <script src="voice-kharcha.js?v=3"></script>
@@ -596,7 +619,7 @@
                 const cardClass = s.status === 'active' ? (s.isOverdue ? 'scheme-card overdue' : 'scheme-card') : `scheme-card ${s.status}`;
                 
                 // Add the stamp HTML if status is redeemed
-                let stampHtml = s.status === 'redeemed' ? '<div class="redeemed-stamp">CLOSED & REDEEMED</div>' : '';
+                let stampHtml = s.status === 'redeemed' ? (s.redeemType === 'cash' ? '<div class="redeemed-stamp" style="color:#1565c0; border-color:#1565c0;">PAISA WAPAS</div>' : '<div class="redeemed-stamp">CLOSED & REDEEMED</div>') : '';
                 
                 // Add Closed details if redeemed
                 let closedDetailsHtml = '';
@@ -610,6 +633,8 @@
                                 <span><strong>Date:</strong> ${rDate}</span>
                                 <span><strong>Ref/Inv:</strong> ${rRef}</span>
                             </div>
+                            ${s.cashReturn ? `<div style="margin-top:3px;"><strong>Wapas diya:</strong> ₹${getSafeNum(s.cashReturn.amount).toLocaleString('en-IN')} (${s.cashReturn.mode})${s.cashReturn.bonus ? ' · bonus sahit' : ' · bina bonus'}${s.cashReturn.kaat ? ' · kaata ₹' + getSafeNum(s.cashReturn.kaat).toLocaleString('en-IN') : ''}</div>` : ''}
+                            ${(s.walletReturns || []).map(w => `<div style="margin-top:3px;"><strong>Wallet se wapas:</strong> ₹${getSafeNum(w.amount).toLocaleString('en-IN')} (${w.mode}) ${new Date(w.date).toLocaleDateString()}</div>`).join('')}
                         </div>
                     `;
                 }
@@ -906,7 +931,137 @@
                 document.getElementById('btnCancelScheme').style.display = 'none';
             }
 
+            // Paisa wapas: chalti / poori BC par; wallet me paisa ho to wallet se
+            {
+                const jama = s.ledger.filter(m => m.status === 'paid').length;
+                document.getElementById('btnCashReturn').style.display = (s.status === 'active' || s.status === 'completed') && jama > 0 ? 'block' : 'none';
+                const c = allCustomers.find(x => String(x.id) === String(s.customerId));
+                document.getElementById('btnWalletReturn').style.display = s.status === 'redeemed' && c && getSafeNum(c.bcBalance) > 0 ? 'block' : 'none';
+            }
+
             document.getElementById('viewModal').style.display = 'flex';
+        }
+
+        // ───── BC / Wallet ka paisa wapas (Cash / UPI / Bank) ─────
+        let rtCtx = null;
+        function bcNo(s) { return s.schemeNo ? 'BC-' + s.schemeNo : s.id; }
+        function openReturnModal(kind) {
+            const id = document.getElementById('viewSchemeId').value;
+            const s = allSchemes.find(x => String(x.id) === String(id));
+            if (!s) return;
+            const amt = getSafeNum(s.amount);
+            const paidReq = parseInt(s.paidMonthsRequired) || 11, bonusReq = parseInt(s.bonusMonthsRequired) || 1;
+            const jamaM = s.ledger.filter(m => m.status === 'paid').length;
+            const paidTotal = jamaM * amt, bonus = amt * bonusReq;
+            const matured = s.status === 'completed' || jamaM >= paidReq;
+            const c = allCustomers.find(x => String(x.id) === String(s.customerId)) || {};
+            rtCtx = { s, kind, paidTotal, bonus, matured, wallet: getSafeNum(c.bcBalance), jamaM };
+            document.getElementById('rtKind').value = kind;
+            document.getElementById('rtNote').value = '';
+            document.getElementById('rtMode').value = 'Cash';
+            if (kind === 'wallet') {
+                document.getElementById('rtTitle').innerText = '💵 Wallet se paisa wapas';
+                document.getElementById('rtInfo').innerHTML = `<b>${s.custName}</b><br>BC Wallet me abhi: <b>₹${rtCtx.wallet.toLocaleString('en-IN')}</b><br><small>Jitna wapas doge utna wallet se kam ho jayega.</small>`;
+                document.getElementById('rtBonusBox').style.display = 'none';
+                document.getElementById('rtAmount').value = rtCtx.wallet;
+            } else {
+                document.getElementById('rtTitle').innerText = '💵 BC ka paisa wapas';
+                document.getElementById('rtInfo').innerHTML = `<b>${s.custName}</b> · ${bcNo(s)}<br>Jama: <b>${jamaM} mahine × ₹${amt.toLocaleString('en-IN')} = ₹${paidTotal.toLocaleString('en-IN')}</b><br>` +
+                    (matured ? `Bonus (${bonusReq} mahina): <b>₹${bonus.toLocaleString('en-IN')}</b>` : `<small style="color:#c62828;">BC abhi poori nahi hui (${jamaM}/${paidReq}) - bonus nahi banta.</small>`);
+                document.getElementById('rtBonusBox').style.display = matured ? 'block' : 'none';
+                document.getElementById('rtWithTxt').innerText = `= ₹${(paidTotal + bonus).toLocaleString('en-IN')}`;
+                document.getElementById('rtWithoutTxt').innerText = `= ₹${paidTotal.toLocaleString('en-IN')}`;
+                const yes = document.querySelector('input[name="rtBonus"][value="yes"]'); if (yes) yes.checked = true;
+                document.getElementById('rtAmount').value = matured ? paidTotal + bonus : paidTotal;
+            }
+            rtCalc();
+            document.getElementById('returnModal').style.display = 'flex';
+        }
+        function rtWithBonus() { return !!(rtCtx && rtCtx.kind === 'scheme' && rtCtx.matured && (document.querySelector('input[name="rtBonus"]:checked') || {}).value === 'yes'); }
+        function rtCalc(typed) {
+            if (!rtCtx) return;
+            const el = document.getElementById('rtAmount');
+            if (!typed && rtCtx.kind === 'scheme') el.value = rtCtx.paidTotal + (rtWithBonus() ? rtCtx.bonus : 0);
+            const a = getSafeNum(el.value);
+            const sp = document.getElementById('rtSplit');
+            if (rtCtx.kind === 'wallet') { sp.innerHTML = a > rtCtx.wallet ? '<b style="color:#c62828;">Wallet se zyada nahi de sakte</b>' : ''; return; }
+            const prin = Math.min(a, rtCtx.paidTotal), bon = rtWithBonus() ? Math.max(0, a - rtCtx.paidTotal) : 0;
+            const kaat = Math.max(0, rtCtx.paidTotal - a);
+            sp.innerHTML = `Jama ka wapas: ₹${prin.toLocaleString('en-IN')}` + (bon ? ` · Bonus: ₹${bon.toLocaleString('en-IN')}` : '') + (kaat ? ` · <b style="color:#c62828;">Kaata: ₹${kaat.toLocaleString('en-IN')}</b>` : '');
+        }
+        async function saveReturn() {
+            if (!rtCtx) return;
+            const { s, kind } = rtCtx;
+            const a = Math.round(getSafeNum(document.getElementById('rtAmount').value));
+            const mode = document.getElementById('rtMode').value;
+            const note = document.getElementById('rtNote').value.trim();
+            if (a <= 0) return alert('Wapas rakam likho');
+            const btn = document.getElementById('rtSaveBtn'); btn.disabled = true;
+            try {
+                const now = new Date().toISOString();
+                const cust = await getItem('customers', s.customerId);
+                const cName = (cust && cust.name) || s.custName || 'Customer';
+                if (kind === 'wallet') {
+                    if (!cust) throw new Error('Customer nahi mila');
+                    if (a > getSafeNum(cust.bcBalance)) { btn.disabled = false; return alert('Wallet me itna paisa nahi hai'); }
+                    if (!confirm(`${cName} ko wallet se ₹${a.toLocaleString('en-IN')} (${mode}) wapas dein?`)) { btn.disabled = false; return; }
+                    await addItem('cashflow', { date: now, type: 'OUT', mode, category: 'Scheme Wallet Cash Return', amount: a, customerId: s.customerId, schemeId: s.id,
+                        note: `BC Wallet se paisa wapas - ${cName} (${bcNo(s)})${note ? ' - ' + note : ''}` });
+                    cust.bcBalance = Math.round((getSafeNum(cust.bcBalance) - a) * 100) / 100;
+                    await updateItem('customers', cust);
+                    const sc = await getItem('schemes', s.id);
+                    if (sc) { (sc.walletReturns = sc.walletReturns || []).push({ date: now, amount: a, mode, note }); await updateItem('schemes', sc); }
+                    rtCtx.done = { amount: a, mode, prin: a, bon: 0, kind, note, walletLeft: cust.bcBalance };
+                } else {
+                    const withB = rtWithBonus();
+                    const prin = Math.min(a, rtCtx.paidTotal), bon = withB ? Math.max(0, a - rtCtx.paidTotal) : 0;
+                    if (!withB && a > rtCtx.paidTotal) { btn.disabled = false; return alert(`Bina bonus jama (₹${rtCtx.paidTotal.toLocaleString('en-IN')}) se zyada wapas nahi kar sakte`); }
+                    if (!confirm(`${cName} ko ${bcNo(s)} ka ₹${a.toLocaleString('en-IN')} (${mode}) wapas dein?\n\nBC band ho jayegi.`)) { btn.disabled = false; return; }
+                    if (prin > 0) await addItem('cashflow', { date: now, type: 'OUT', mode, category: 'Scheme Cash Return', amount: prin, customerId: s.customerId, schemeId: s.id,
+                        note: `BC ${bcNo(s)} ka jama paisa wapas - ${cName}${note ? ' - ' + note : ''}` });
+                    await new Promise(r => setTimeout(r, 15)); // alag entry number
+                    if (bon > 0) await addItem('cashflow', { date: now, type: 'OUT', mode, category: 'Scheme Bonus Expense', amount: bon, customerId: s.customerId, schemeId: s.id,
+                        note: `BC ${bcNo(s)} ka bonus (paisa wapas ke saath) - ${cName}` });
+                    const sc = await getItem('schemes', s.id);
+                    sc.status = 'redeemed';
+                    sc.redeemDate = now;
+                    sc.redeemType = 'cash';
+                    sc.redeemRef = `Paisa wapas (${mode})`;
+                    sc.cashReturn = { date: now, amount: a, principal: prin, bonus: bon, withBonus: withB, mode, note, kaat: Math.max(0, rtCtx.paidTotal - prin) };
+                    await updateItem('schemes', sc);
+                    rtCtx.done = { amount: a, mode, prin, bon, kind, note, kaat: sc.cashReturn.kaat };
+                }
+                closeModal('returnModal'); closeModal('viewModal');
+                await loadCustomers(); await loadSchemes();
+                if (confirm(`✅ ₹${a.toLocaleString('en-IN')} wapas diya (${mode}). Cash book me chadh gaya.\n\nCustomer ki receipt chhaapein?`)) printReturnReceipt(s, rtCtx.done, cName);
+            } catch (e) {
+                console.error(e);
+                alert('Paisa wapas save nahi hua: ' + (e && e.message ? e.message : e));
+            } finally { btn.disabled = false; }
+        }
+        function printReturnReceipt(s, d, cName) {
+            if (!window.BJThermal || !d) return;
+            const T = BJThermal;
+            const B = [
+                { t: 'row', l: 'BC No.', r: String(bcNo(s)), b: true },
+                { t: 'row', l: 'Tarikh', r: T.dt(new Date()) },
+                { t: 'row', l: 'Customer', r: cName },
+                { t: 'line' }
+            ];
+            if (d.kind === 'wallet') B.push({ t: 'text', text: 'BC Wallet se paisa wapas' });
+            else {
+                B.push({ t: 'row', l: 'Mahina kist', r: T.rs(s.amount) });
+                B.push({ t: 'row', l: `Jama (${(s.ledger || []).filter(m => m.status === 'paid').length} mahine)`, r: T.rs(d.prin + (d.kaat || 0)) });
+                if (d.kaat) B.push({ t: 'row', l: 'Kaata', r: '-' + T.rs(d.kaat) });
+                if (d.bon) B.push({ t: 'row', l: 'Bonus', r: '+' + T.rs(d.bon) });
+            }
+            B.push({ t: 'total', l: 'Wapas diya', r: T.rs(d.amount) });
+            B.push({ t: 'row', l: 'Kaise', r: d.mode });
+            if (d.kind === 'wallet') B.push({ t: 'row', l: 'Wallet me bacha', r: T.rs(d.walletLeft) });
+            else B.push({ t: 'center', text: 'BC band (hisaab poora)', b: true });
+            if (d.note) B.push({ t: 'text', text: 'Note: ' + d.note, s: 0.85 });
+            B.push({ t: 'sign', text: 'Customer sign' });
+            T.print({ title: 'BC PAISA WAPAS RECEIPT', blocks: B, footer: 'धन्यवाद!' });
         }
 
         // --- ENHANCED MULTIPLE INSTALLMENT PAYMENT LOGIC ---
