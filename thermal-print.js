@@ -74,6 +74,31 @@
                 y += 8; return;
             }
             if (t === 'line2') { y += 4; g.fillRect(P, y, W - 2 * P, 3); y += 9; return; }
+            if (t === 'img') { // photo: black-white (dither) me
+                const im = b._img;
+                if (!im || !im.width) return;
+                const maxW = Math.round((W - 2 * P) * (b.w || 0.8)), maxH = Math.round(W * (b.h || 0.8));
+                const k = Math.min(maxW / im.width, maxH / im.height, 1.5);
+                const dw = Math.max(8, Math.round(im.width * k)), dh = Math.max(8, Math.round(im.height * k));
+                const x0 = Math.round((W - dw) / 2);
+                g.drawImage(im, x0, y, dw, dh);
+                dither(g, x0, y, dw, dh);
+                g.fillStyle = '#000';
+                y += dh + 6;
+                if (b.caption) { const px = font(0.8, false); const cw = g.measureText(b.caption).width; g.fillText(b.caption, Math.max(P, (W - cw) / 2), y); y += Math.round(px * 1.3); }
+                return;
+            }
+            if (t === 'sign') {
+                y += 34;
+                const px = font(0.9, true);
+                const lw = Math.round((W - 2 * P) * 0.55);
+                g.fillRect(W - P - lw, y, lw, 2);
+                y += 6;
+                const tw = g.measureText(b.text || 'Sign').width;
+                g.fillText(b.text || 'Sign', W - P - lw + (lw - tw) / 2, y);
+                y += Math.round(px * 1.3);
+                return;
+            }
             if (t === 'center' || t === 'text') {
                 const px = font(b.s, b.b);
                 wrap(b.text, W - 2 * P).forEach(ln => {
@@ -105,6 +130,34 @@
         og.fillStyle = '#fff'; og.fillRect(0, 0, W, H);
         og.drawImage(c, 0, 0);
         return out;
+    }
+
+    // Floyd-Steinberg: photo ko sirf kaala/safed dots me (thermal printer ke liye)
+    function dither(g, x0, y0, w, h) {
+        const id = g.getImageData(x0, y0, w, h), d = id.data;
+        const L = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+            const a = d[i * 4 + 3] / 255;
+            const lum = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) * a + 255 * (1 - a);
+            L[i] = Math.min(255, lum * 1.08 + 8); // thoda ujla - thermal par photo kaali na ho
+        }
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const i = y * w + x, old = L[i], nw = old < 128 ? 0 : 255, err = old - nw;
+            L[i] = nw;
+            if (x + 1 < w) L[i + 1] += err * 7 / 16;
+            if (y + 1 < h) { if (x > 0) L[i + w - 1] += err * 3 / 16; L[i + w] += err * 5 / 16; if (x + 1 < w) L[i + w + 1] += err / 16; }
+        }
+        for (let i = 0; i < w * h; i++) { const v = L[i] < 128 ? 0 : 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+        g.putImageData(id, x0, y0);
+    }
+    function loadImg(src) {
+        return new Promise(res => {
+            if (!src) return res(null);
+            const im = new Image();
+            im.onload = () => res(im); im.onerror = () => res(null);
+            im.src = src;
+            setTimeout(() => res(im.complete ? im : null), 8000);
+        });
     }
 
     // ---------- canvas -> ESC/POS bytes ----------
@@ -217,12 +270,14 @@
     async function buildBlocks(r) {
         const s = await shop();
         const head = [{ t: 'center', text: s.name, b: true, s: 1.5 }];
-        if (s.address) head.push({ t: 'center', text: s.address.replace(/\n+/g, ', '), s: 0.8 });
+        if (s.address) head.push({ t: 'center', text: s.address.replace(/,?\s*\n+\s*/g, ', '), s: 0.8 });
         if (s.mobile) head.push({ t: 'center', text: 'Mob: ' + s.mobile, s: 0.85 });
         head.push({ t: 'line2' });
         if (r.title) { head.push({ t: 'center', text: r.title, b: true, s: 1.15 }); head.push({ t: 'line' }); }
         const foot = [{ t: 'line' }, { t: 'center', text: r.footer || 'धन्यवाद! Receipt sambhal ke rakhein.', s: 0.85 }, { t: 'gap', h: 6 }];
-        return head.concat(r.blocks || [], foot);
+        const all = head.concat(r.blocks || [], foot);
+        for (const b of all) if (b && b.t === 'img' && b.src && !b._img) b._img = await loadImg(b.src);
+        return all;
     }
 
     // Computer / bina printer: receipt ki photo normal print se

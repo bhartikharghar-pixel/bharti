@@ -826,7 +826,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=86"></script>
-    <script src="thermal-print.js?v=1"></script>
+    <script src="thermal-print.js?v=2"></script>
     <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=3"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -2397,6 +2397,28 @@
             const shopWorkEquiv = shopFine * (fineBase / workBase);
             const totalIssuedWork = custOldWork + shopWorkEquiv;
 
+            if (window.BJThermal) {
+                const T = BJThermal, dh = isSilver ? 'Chandi' : 'Sona';
+                const B = [
+                    { t: 'row', l: 'Repair No.', r: invoiceNo, b: true },
+                    { t: 'row', l: 'Karigar', r: m ? m.name : '-', b: true },
+                    { t: 'row', l: 'Tarikh', r: T.dt(o.repairMeta.issuedDate || new Date()) },
+                    { t: 'row', l: 'Kab tak dena', r: o.dueDate ? T.dt(o.dueDate) : '-', b: true },
+                    { t: 'line' },
+                    { t: 'text', text: `REPAIR: [${dh}] ${o.description || ''}`, b: true },
+                    { t: 'row', l: 'Kaam ka metal', r: `${workBase}${sym}` },
+                    { t: 'line' },
+                    { t: 'text', text: 'KARIGAR KO DIYA:', b: true },
+                    { t: 'row', l: 'Customer ka saman', r: T.wt(o.repairMeta.custOldWt) + ` (${custKarat}${sym})` }
+                ];
+                if (shopFine > 0) B.push({ t: 'row', l: `Dukaan ka ${dh} (fine)`, r: T.wt(shopFine) });
+                B.push({ t: 'total', l: `Kul (${workBase}${sym} me)`, r: T.wt(totalIssuedWork) });
+                B.push({ t: 'sign', text: 'Karigar sign' });
+                T.print({ title: 'KARIGAR ISSUE SLIP (REPAIR)', blocks: B, footer: 'Saman dete waqt ye slip saath laayein.' }, () => printRepairKarigarA4());
+                return;
+            }
+            printRepairKarigarA4();
+            function printRepairKarigarA4() {
             let html = `
             <div style="font-family: monospace; padding: 20px; max-width: 600px; margin: 0 auto; border: 2px solid #000;">
                 <h2 style="text-align:center; border-bottom: 2px solid #000; padding-bottom: 10px;">KARIGAR ISSUE SLIP</h2>
@@ -2424,6 +2446,7 @@
             </div>`;
             document.getElementById('challan-area').innerHTML = html;
             window.print();
+            }
         }
 
         function sendWhatsApp() {

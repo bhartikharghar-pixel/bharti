@@ -984,6 +984,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=86"></script>
+    <script src="thermal-print.js?v=2"></script>
     <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=3"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -4273,12 +4274,51 @@
             triggerAppPrint(html, 'Receipt_' + invoiceNo);
         }
 
+        // Karigar slip: thermal printer (58mm) par; computer par purana A4
         async function printKarigarSlip() {
             const o = activeJobData;
             if(!o) return;
             const designSrc = await getOrderDesign(o);
             const m = allMerchants.find(x => x.id == o.merchantId);
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
+            if (window.BJThermal) {
+                const T = BJThermal, silv = isSilverOrder(o), dh = silv ? 'Chandi' : 'Sona';
+                const B = [
+                    { t: 'row', l: 'Order No.', r: invoiceNo, b: true },
+                    { t: 'row', l: 'Karigar', r: m ? m.name : '-', b: true },
+                    { t: 'row', l: 'Tarikh', r: T.dt(o.assignedDate || new Date()) },
+                    { t: 'row', l: 'Kab tak dena', r: o.dueDate ? T.dt(o.dueDate) : '-', b: true },
+                    { t: 'line' },
+                    { t: 'text', text: 'BANANA HAI:', b: true }
+                ];
+                (o.orderItems || []).filter(i => !i.fromStock && !i.stockId).forEach((i, k) => {
+                    B.push({ t: 'text', text: `${k + 1}. ${i.category || ''}${i.description ? ' - ' + i.description : ''}`, b: true });
+                    if (i.size) B.push({ t: 'row', l: '   Size', r: String(i.size) });
+                    B.push({ t: 'row', l: '   Purity', r: String(i.purity || '-') });
+                    B.push({ t: 'row', l: '   Wajan (andaaz)', r: T.wt(i.grossWt || i.netWt) });
+                    if (i.stoneWt > 0 || i.custStonePcs) B.push({ t: 'row', l: '   Stone', r: `${i.stoneWt > 0 ? T.wt(i.stoneWt) : ''}${i.custStonePcs ? ' ' + i.custStonePcs + ' pcs' : ''}`.trim() });
+                });
+                B.push({ t: 'line' });
+                B.push({ t: 'text', text: `KARIGAR KO ${dh.toUpperCase()} DIYA:`, b: true });
+                if ((o.issuedGrossWt || 0) > 0) {
+                    B.push({ t: 'row', l: 'Wajan', r: T.wt(o.issuedGrossWt) });
+                    B.push({ t: 'row', l: 'Purity', r: (o.issuedPurityPending ? 'Baad me' + (o.issuedEstPurity ? ' (~' + o.issuedEstPurity + '%)' : '') : String(o.issuedPurity || '-')) + (o.issuedFromOldGold ? ' (purana)' : '') });
+                    B.push({ t: 'total', l: 'Fine', r: T.wt(o.issuedFineWt) });
+                } else B.push({ t: 'text', text: `${dh} nahi diya (sirf majdoori / karigar ka ${dh.toLowerCase()})` });
+                if (o.issuedStones && o.issuedStones.given) {
+                    const st = o.issuedStones;
+                    B.push({ t: 'row', l: 'Nag / Stone diye', r: `${st.pcs ? st.pcs + ' pcs ' : ''}${st.wt ? st.wt + ' ' + (st.unit || 'g') : ''}`.trim(), b: true });
+                    if (st.desc) B.push({ t: 'text', text: '   ' + st.desc, s: 0.9 });
+                }
+                if (o.karigarNote) { B.push({ t: 'line' }); B.push({ t: 'text', text: 'Note: ' + o.karigarNote }); }
+                if (designSrc) { B.push({ t: 'line' }); B.push({ t: 'img', src: designSrc, caption: 'Design' }); }
+                B.push({ t: 'sign', text: 'Karigar sign' });
+                const ok = await T.print({ title: `KARIGAR ISSUE SLIP${silv ? ' (CHANDI)' : ''}`, blocks: B, footer: 'Maal dete waqt ye slip saath laayein.' }, () => printKarigarSlipA4(o, designSrc, m, invoiceNo));
+                return ok;
+            }
+            return printKarigarSlipA4(o, designSrc, m, invoiceNo);
+        }
+        function printKarigarSlipA4(o, designSrc, m, invoiceNo) {
 
             let photoHtml = designSrc 
                 ? `<div style="text-align:center; margin:12px 0; padding:8px; border:1px dashed #000;">
