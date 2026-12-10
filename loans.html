@@ -598,6 +598,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=86"></script>
     <script src="thermal-print.js?v=3"></script>
+    <script src="crop-tool.js?v=1"></script>
     <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=3"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -624,8 +625,8 @@
         function compressImageFile(file, maxWidth = 700, quality = 0.72) {
             return new Promise((resolve, reject) => {
                 if (!file) return resolve('');
-                const reader = new FileReader();
-                reader.onload = function(e) {
+                const reader = typeof file === 'string' ? null : new FileReader();
+                const onData = function(e) {
                     const img = new Image();
                     img.onload = function() {
                         const canvas = document.createElement('canvas');
@@ -644,15 +645,29 @@
                     img.onerror = reject;
                     img.src = e.target.result;
                 };
+                if (!reader) return onData({ target: { result: file } }); // pehle se dataURL (crop ki hui)
+                reader.onload = onData;
                 reader.onerror = reject;
                 reader.readAsDataURL(file);
             });
         }
 
+        // Gahne ki photo: pehle crop (sirf gahna), phir chhoti. null = cancel / dobara photo
+        async function cropLoanPhoto(file, inputEl) {
+            if (!window.BJCrop) return file;
+            const out = await BJCrop.open(file, { onRetake: () => { if (inputEl) { inputEl.value = ''; inputEl.click(); } } });
+            return out;
+        }
+
         async function handlePreviewImage(event, previewImgId, hiddenInputId) {
-            const file = event.target.files && event.target.files[0];
+            let file = event.target.files && event.target.files[0];
             if (!file) return;
             try {
+                // Girvi gahne ki photo (naya loan / bulk) - crop
+                if (hiddenInputId === 'newLoanItemPhotoData' || String(hiddenInputId).startsWith('bulkPhotoData_')) {
+                    file = await cropLoanPhoto(file, event.target);
+                    if (!file) return;
+                }
                 const compressedBase64 = await compressImageFile(file, 720, 0.72);
                 const imgEl = document.getElementById(previewImgId);
                 const hiddenEl = document.getElementById(hiddenInputId);
@@ -702,10 +717,12 @@
         }
 
         async function handleExistingLoanPhotoSelected(event) {
-            const file = event.target.files && event.target.files[0];
+            let file = event.target.files && event.target.files[0];
             if (!file || !targetLoanIdForPhotoUpload) return;
 
             try {
+                file = await cropLoanPhoto(file, event.target);
+                if (!file) return;
                 const compressedBase64 = await compressImageFile(file, 750, 0.75);
                 let dbLoan = await getItem('loans', targetLoanIdForPhotoUpload);
                 if (!dbLoan) {
