@@ -1,0 +1,290 @@
+/**
+ * Bharti Jewellers - Thermal receipt printer (58mm / 80mm, Bluetooth)
+ *
+ * Receipt ko photo (canvas) ki tarah banata hai -> Hindi, ₹ sab saaf chhapta hai
+ * -> ESC/POS raster (GS v 0) bytes.
+ *  - Bharti app (Android) me: seedha Bluetooth printer (AndroidInterface.btPrint)
+ *  - Android Chrome me: RawBT app se
+ *  - Computer par: purana (normal) print
+ *
+ * Use:
+ *   BJThermal.print({ title: 'REPAIR RECEIPT', blocks: [...] }, fallbackFn)
+ *   blocks: { t:'row', l:'Naam', r:'Ramesh', b:true, s:1.2 } | { t:'text', text, b, s } |
+ *           { t:'center', text, b, s } | { t:'line' } | { t:'gap', h } | { t:'total', l, r }
+ */
+(function () {
+    const KEY = 'bj_thermal_v1';
+    const FONT = '"Noto Sans Devanagari","Noto Sans","Roboto","Segoe UI",Arial,sans-serif';
+
+    function cfg() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
+    function setCfg(c) { try { localStorage.setItem(KEY, JSON.stringify(c || {})); } catch (e) {} }
+    const A = () => window.AndroidInterface;
+    function inApp() { const a = A(); return !!(a && typeof a.btPrint === 'function'); }
+    function isAndroid() { return /Android/i.test(navigator.userAgent || ''); }
+    function paperPx() { return Number(cfg().paper) === 80 ? 576 : 384; }
+
+    // ---------- dukaan ka naam / pata (Settings > Bill Print Format se) ----------
+    let shopCache = null;
+    async function shop() {
+        if (shopCache) return shopCache;
+        let c = {};
+        try { if (typeof getSetting === 'function') { const f = await getSetting('bill_print_format'); c = (f && f.common) || {}; } } catch (e) {}
+        const name = `${c.logoTop || 'भारती'} ${c.logoSub || 'ज्वेलर्स'}`.trim();
+        const addr = c.address !== undefined ? c.address : 'प्लॉट नं.डी ५६, गोखले स्कुल समोर,\nसेक्टर १२, खारघर, नवी मुंबई ४१०२१०.';
+        shopCache = { name, address: String(addr || '').trim(), mobile: String(c.mobile || '').trim() };
+        return shopCache;
+    }
+
+    // ---------- canvas par receipt ----------
+    function render(blocks) {
+        const W = paperPx(), P = 6;
+        const base = W === 576 ? 26 : 22;
+        const c = document.createElement('canvas');
+        c.width = W; c.height = 6000;
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, W, c.height);
+        g.fillStyle = '#000'; g.strokeStyle = '#000'; g.textBaseline = 'top';
+        let y = 6;
+        const font = (s, b) => { const px = Math.round(base * (s || 1)); g.font = `${b ? 800 : 600} ${px}px ${FONT}`; return px; };
+        const wrap = (text, maxW) => {
+            const out = [];
+            String(text == null ? '' : text).split('\n').forEach(par => {
+                let line = '';
+                par.split(' ').forEach(w => {
+                    const test = line ? line + ' ' + w : w;
+                    if (g.measureText(test).width <= maxW) { line = test; return; }
+                    if (line) out.push(line);
+                    if (g.measureText(w).width > maxW) { // bahut lamba shabd: tod do
+                        let piece = '';
+                        for (const ch of w) { if (piece && g.measureText(piece + ch).width > maxW) { out.push(piece); piece = ch; } else piece += ch; }
+                        line = piece;
+                    } else line = w;
+                });
+                out.push(line);
+            });
+            return out;
+        };
+        (blocks || []).forEach(b => {
+            if (!b) return;
+            const t = b.t || 'text';
+            if (t === 'gap') { y += b.h || 8; return; }
+            if (t === 'line') {
+                y += 4;
+                for (let x = P; x < W - P; x += 10) g.fillRect(x, y, 6, 2);
+                y += 8; return;
+            }
+            if (t === 'line2') { y += 4; g.fillRect(P, y, W - 2 * P, 3); y += 9; return; }
+            if (t === 'center' || t === 'text') {
+                const px = font(b.s, b.b);
+                wrap(b.text, W - 2 * P).forEach(ln => {
+                    const x = t === 'center' ? Math.max(P, (W - g.measureText(ln).width) / 2) : P;
+                    g.fillText(ln, x, y); y += Math.round(px * 1.3);
+                });
+                return;
+            }
+            if (t === 'row' || t === 'total') {
+                const big = t === 'total';
+                const px = font(b.s || (big ? 1.25 : 1), b.b || big);
+                const r = String(b.r == null ? '' : b.r);
+                const rw = g.measureText(r).width;
+                const lines = wrap(b.l, Math.max(60, W - 2 * P - rw - 12));
+                lines.forEach((ln, i) => {
+                    g.fillText(ln, P, y);
+                    if (i === 0 && r) g.fillText(r, W - P - rw, y);
+                    y += Math.round(px * 1.3);
+                });
+                if (!lines.length && r) { g.fillText(r, W - P - rw, y); y += Math.round(px * 1.3); }
+                return;
+            }
+        });
+        y += 10;
+        const H = Math.ceil(y / 8) * 8;
+        const out = document.createElement('canvas');
+        out.width = W; out.height = H;
+        const og = out.getContext('2d');
+        og.fillStyle = '#fff'; og.fillRect(0, 0, W, H);
+        og.drawImage(c, 0, 0);
+        return out;
+    }
+
+    // ---------- canvas -> ESC/POS bytes ----------
+    function toEscPos(canvas) {
+        const W = canvas.width, H = canvas.height, bw = W / 8;
+        const d = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+        const BAND = 96;
+        const parts = [new Uint8Array([0x1B, 0x40])]; // printer reset
+        for (let y0 = 0; y0 < H; y0 += BAND) {
+            const h = Math.min(BAND, H - y0);
+            const band = new Uint8Array(8 + bw * h);
+            band.set([0x1D, 0x76, 0x30, 0x00, bw & 255, (bw >> 8) & 255, h & 255, (h >> 8) & 255], 0);
+            let k = 8;
+            for (let y = y0; y < y0 + h; y++) {
+                for (let xb = 0; xb < bw; xb++) {
+                    let v = 0;
+                    for (let bit = 0; bit < 8; bit++) {
+                        const i = (y * W + xb * 8 + bit) * 4;
+                        const lum = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+                        if (lum < 150) v |= (0x80 >> bit);
+                    }
+                    band[k++] = v;
+                }
+            }
+            parts.push(band);
+        }
+        parts.push(new Uint8Array([0x1B, 0x64, 0x04])); // 4 line aage - kaatne ke liye
+        let n = 0; parts.forEach(p => n += p.length);
+        const all = new Uint8Array(n); let o = 0;
+        parts.forEach(p => { all.set(p, o); o += p.length; });
+        return all;
+    }
+    function b64(u8) {
+        let s = '';
+        for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+        return btoa(s);
+    }
+
+    // ---------- Android app bridge ----------
+    let seq = 0; const waits = {}; let permWait = null;
+    window.__btPrintDone = function (id, ok, msg) { const f = waits[id]; delete waits[id]; if (f) f({ ok: !!ok, msg: msg || '' }); };
+    window.__btPerm = function (ok) { const f = permWait; permWait = null; if (f) f(!!ok); };
+    function appState() { try { return A().btState(); } catch (e) { return 'nobt'; } }
+    async function ensureBt() {
+        let st = appState();
+        if (st === 'perm') {
+            await new Promise(r => { permWait = r; try { A().btAskPerm(); } catch (e) { r(false); } setTimeout(() => { if (permWait === r) { permWait = null; r(false); } }, 60000); });
+            st = appState();
+        }
+        if (st === 'nobt') { alert('Is phone me Bluetooth nahi mila.'); return false; }
+        if (st === 'perm') { alert('Printer ke liye "Nearby devices / Bluetooth" ki permission chahiye.\nPhone Settings > Apps > Bharti > Permissions me Allow karo.'); return false; }
+        if (st === 'off') { alert('Phone ka Bluetooth band hai. Bluetooth chalu karke dobara print dabao.'); return false; }
+        return true;
+    }
+    function appSend(address, bytes) {
+        return new Promise(res => {
+            const id = 'p' + (++seq);
+            waits[id] = res;
+            try { A().btPrint(address, b64(bytes), id); } catch (e) { delete waits[id]; res({ ok: false, msg: String(e && e.message || e) }); }
+            setTimeout(() => { if (waits[id]) { delete waits[id]; res({ ok: false, msg: 'Printer ne jawab nahi diya' }); } }, 90000);
+        });
+    }
+
+    // ---------- printer chunne ka dabba ----------
+    function choose(list) {
+        return new Promise(res => {
+            const ov = document.createElement('div');
+            ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Poppins,Arial,sans-serif;';
+            const guess = x => /print|pos|pt-|b41|mtp|rpp|thermal|bt-?\d|veer/i.test(x.name || '');
+            const sorted = list.slice().sort((a, b) => (guess(b) ? 1 : 0) - (guess(a) ? 1 : 0));
+            ov.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:380px;width:100%;padding:16px;max-height:80vh;overflow:auto;">
+                <div style="font-weight:800;font-size:1.05rem;margin-bottom:4px;">🖨️ Printer chuno</div>
+                <div style="font-size:.8rem;color:#666;margin-bottom:10px;">Phone se pair kiye gaye Bluetooth device. Apna receipt printer (jaise B41) chuno.</div>
+                ${sorted.map((x, i) => `<button data-i="${i}" style="display:block;width:100%;text-align:left;padding:12px;margin-bottom:8px;border:1px solid ${guess(x) ? '#2e7d32' : '#ddd'};background:${guess(x) ? '#f1f8e9' : '#fafafa'};border-radius:8px;font-weight:700;cursor:pointer;">${String(x.name || 'Device').replace(/</g, '&lt;')}<br><small style="font-weight:400;color:#777;">${x.address}</small></button>`).join('')}
+                <button data-x="1" style="width:100%;padding:10px;border:none;background:#eee;border-radius:8px;font-weight:700;cursor:pointer;">Band karo</button></div>`;
+            ov.addEventListener('click', e => {
+                const bt = e.target.closest('button');
+                if (!bt) return;
+                ov.remove();
+                if (bt.dataset.x) return res(null);
+                res(sorted[parseInt(bt.dataset.i)]);
+            });
+            document.body.appendChild(ov);
+        });
+    }
+    async function pickPrinter() {
+        if (!inApp()) { alert('Printer chunna sirf Bharti ke Android app me hota hai. Chrome me RawBT se chhapega.'); return null; }
+        if (!(await ensureBt())) return null;
+        let list = [];
+        try { list = JSON.parse(A().btPaired() || '[]'); } catch (e) {}
+        if (!list.length) {
+            alert('Koi Bluetooth printer pair nahi hai.\n\nPhone Settings > Bluetooth kholo, printer (B41) chalu karke "Pair" karo (PIN aksar 0000 ya 1234). Phir dobara yahan aao.');
+            return null;
+        }
+        const p = await choose(list);
+        if (!p) return null;
+        const c = cfg(); c.address = p.address; c.name = p.name; setCfg(c);
+        return p;
+    }
+
+    function toast(msg) {
+        try {
+            const t = document.createElement('div');
+            t.textContent = msg;
+            t.style.cssText = 'position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;z-index:99999;font-size:.9rem;font-family:Poppins,Arial,sans-serif;';
+            document.body.appendChild(t); setTimeout(() => t.remove(), 2500);
+        } catch (e) {}
+    }
+
+    async function buildBlocks(r) {
+        const s = await shop();
+        const head = [{ t: 'center', text: s.name, b: true, s: 1.5 }];
+        if (s.address) head.push({ t: 'center', text: s.address.replace(/\n+/g, ', '), s: 0.8 });
+        if (s.mobile) head.push({ t: 'center', text: 'Mob: ' + s.mobile, s: 0.85 });
+        head.push({ t: 'line2' });
+        if (r.title) { head.push({ t: 'center', text: r.title, b: true, s: 1.15 }); head.push({ t: 'line' }); }
+        const foot = [{ t: 'line' }, { t: 'center', text: r.footer || 'धन्यवाद! Receipt sambhal ke rakhein.', s: 0.85 }, { t: 'gap', h: 6 }];
+        return head.concat(r.blocks || [], foot);
+    }
+
+    // Computer / bina printer: receipt ki photo normal print se
+    function printImage(canvas) {
+        const w = window.open('', '_blank');
+        if (!w) return alert('Print window nahi khula');
+        w.document.write(`<html><head><title>Receipt</title><style>@page{size:${Number(cfg().paper) === 80 ? 80 : 58}mm auto;margin:0}body{margin:0}img{width:100%}</style></head><body><img src="${canvas.toDataURL('image/png')}" onload="setTimeout(function(){window.print();},200)"></body></html>`);
+        w.document.close();
+    }
+
+    async function print(receipt, fallback) {
+        const blocks = await buildBlocks(receipt || {});
+        if (inApp()) {
+            let c = cfg();
+            if (!c.address) {
+                const p = await pickPrinter();
+                if (!p) { if (fallback && confirm('Printer nahi chuna. Normal print karein?')) fallback(); return false; }
+                c = cfg();
+            }
+            if (!(await ensureBt())) return false;
+            toast('🖨️ Print ho raha hai...');
+            const bytes = toEscPos(render(blocks));
+            const r = await appSend(c.address, bytes);
+            if (r.ok) { toast('✅ Receipt chhap gayi'); return true; }
+            const again = confirm(`Printer (${c.name || c.address}) se nahi juda.\n${r.msg}\n\nPrinter chalu hai aur paas hai? OK = dobara try, Cancel = doosra printer chuno`);
+            if (again) return print(receipt, fallback);
+            const p = await pickPrinter();
+            if (p) return print(receipt, fallback);
+            return false;
+        }
+        if (isAndroid()) { // Chrome: RawBT app
+            const bytes = toEscPos(render(blocks));
+            window.location.href = 'intent:base64,' + b64(bytes) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+            return true;
+        }
+        if (fallback) fallback(); else printImage(render(blocks));
+        return true;
+    }
+
+    async function testPrint() {
+        const d = new Date();
+        return print({
+            title: 'TEST PRINT',
+            blocks: [
+                { t: 'row', l: 'Tarikh', r: d.toLocaleDateString('en-IN') + ' ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) },
+                { t: 'row', l: 'Printer', r: cfg().name || '-' },
+                { t: 'row', l: 'Kagaz', r: (Number(cfg().paper) === 80 ? '80' : '58') + 'mm' },
+                { t: 'line' },
+                { t: 'text', text: 'हिंदी: सोना, चांदी, गिरवी, रिपेयर ✓' },
+                { t: 'total', l: 'Rakam', r: '₹12,345' }
+            ],
+            footer: 'Printer theek chal raha hai ✓'
+        });
+    }
+
+    window.BJThermal = {
+        print, testPrint, pickPrinter, render, toEscPos, inApp,
+        config: cfg,
+        setPaper(mm) { const c = cfg(); c.paper = Number(mm) === 80 ? 80 : 58; setCfg(c); },
+        forget() { const c = cfg(); delete c.address; delete c.name; setCfg(c); },
+        rs(v) { return '₹' + Math.round(parseFloat(v) || 0).toLocaleString('en-IN'); },
+        wt(v) { return (parseFloat(v) || 0).toFixed(3) + ' g'; },
+        dt(v) { const d = v ? new Date(v) : new Date(); return isNaN(d) ? '' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); }
+    };
+})();

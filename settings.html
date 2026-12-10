@@ -300,6 +300,24 @@
             <button onclick="changeSecurityPin()" style="width:100%; padding:14px; background:#6d28d9; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> PIN Badlo</button>
         </div>
 
+        <div class="card" id="tpCard" style="border-top:4px solid #00695c;">
+            <h3 style="color:#00695c;"><i class="fas fa-receipt"></i> Thermal Printer (Receipt)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Repair aur Girvi ki chhoti receipt Bluetooth printer (jaise VEER B41) par. Ye setting <b>isi phone</b> ke liye hai.</p>
+            <div id="tpStatus" style="background:#e0f2f1; border:1px solid #80cbc4; border-radius:8px; padding:10px; font-size:0.9rem; margin-bottom:12px;"></div>
+            <div class="form-group"><label>Kagaz (roll) ki chaudai</label>
+                <select id="tpPaper" onchange="BJThermal.setPaper(this.value); tpRender();"><option value="58">2 inch (58mm) - chhota printer</option><option value="80">3 inch (80mm)</option></select>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button onclick="tpPick()" id="tpPickBtn" style="flex:1; min-width:130px; padding:12px; background:#00695c; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fab fa-bluetooth-b"></i> Printer chuno</button>
+                <button onclick="BJThermal.testPrint()" style="flex:1; min-width:130px; padding:12px; background:#fff; color:#00695c; border:1px solid #00695c; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-print"></i> Test Print</button>
+                <button onclick="if(confirm('Is phone se printer hata dein?')){BJThermal.forget(); tpRender();}" style="padding:12px; background:#fff; color:#c62828; border:1px solid #fecaca; border-radius:8px; font-weight:700; cursor:pointer;">Hatao</button>
+            </div>
+            <div style="font-size:0.78rem; color:#555; margin-top:10px; line-height:1.5;">
+                <b>Pehli baar:</b> printer chalu karo → phone Settings &gt; Bluetooth me printer ko <b>Pair</b> karo (PIN aksar 0000 ya 1234) → yahan "Printer chuno" → "Test Print".<br>
+                Seedha print <b>Bharti app (1.3)</b> me hota hai. Chrome me RawBT app se chhapega.
+            </div>
+        </div>
+
         <div class="card" id="smCard" style="border-top:4px solid #1b5e20; grid-column:1/-1;">
             <h3 style="color:#1b5e20;"><i class="fas fa-user-tag"></i> Salesman (sirf Bill + Loan)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Salesman apne mobile number aur password se login karega. Use sirf <b>Bill banana</b> aur <b>Loan</b> (dekhna + cash me jama) dikhega. Udhaar bill, discount, bhav badalna, bill cancel/edit aur baaki saare page band rahenge.</p>
@@ -424,6 +442,7 @@ service cloud.firestore {
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=86"></script>
+<script src="thermal-print.js?v=1"></script>
 <script src="photo-store.js?v=1"></script>
 <script src="bill-print.js?v=3"></script>
 <script src="android-bridge.js?v=3"></script>
@@ -591,6 +610,19 @@ service cloud.firestore {
         fr.onload = () => { try { const h = fr.contentDocument.body.scrollHeight; fr.style.height = h + 'px'; wrap.style.height = (h * k) + 'px'; } catch (e) {} };
     }
 
+    // ───────── Thermal printer ─────────
+    function tpRender() {
+        if (!window.BJThermal) return;
+        const c = BJThermal.config();
+        document.getElementById('tpPaper').value = Number(c.paper) === 80 ? '80' : '58';
+        const st = document.getElementById('tpStatus');
+        if (!BJThermal.inApp()) {
+            st.innerHTML = /Android/i.test(navigator.userAgent) ? '📱 Aap Chrome me ho: receipt <b>RawBT</b> app se chhapegi. Seedha printer ke liye Bharti app (1.3) kholo.' : '💻 Computer par receipt normal print se chhapegi.';
+            document.getElementById('tpPickBtn').disabled = true; document.getElementById('tpPickBtn').style.opacity = 0.5;
+        } else st.innerHTML = c.address ? `✅ Printer: <b>${String(c.name || '').replace(/</g, '&lt;')}</b> <small>(${c.address})</small>` : '⚠️ Abhi koi printer nahi chuna';
+    }
+    async function tpPick() { const p = await BJThermal.pickPrinter(); tpRender(); if (p && confirm('Printer chun liya: ' + p.name + '\n\nTest print karein?')) BJThermal.testPrint(); }
+
     // ───────── Salesman ─────────
     let smList = [];
     function smEsc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
@@ -667,6 +699,7 @@ service cloud.firestore {
     window.onload = async function() {
         try { bfInit(); } catch (e) { console.warn('bill format', e); }
         try { smLoad(); } catch (e) { console.warn('salesman', e); }
+        try { tpRender(); } catch (e) { console.warn('printer', e); }
         // Load Rates
         const rates = await getSetting('gold_rates');
         if(rates) {

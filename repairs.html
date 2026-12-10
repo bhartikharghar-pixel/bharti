@@ -826,6 +826,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=86"></script>
+    <script src="thermal-print.js?v=1"></script>
     <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=3"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -1639,6 +1640,7 @@
                 closeModal('newJobModal'); 
                 await loadOrders();
                 resetButton(btn, origHTML);
+                if (confirm('Customer ko receipt chhaapein?')) printReceiptEngine(orderId);
             } catch(error) {
                 console.error("Save Job Error:", error);
                 showToast("System Error! Check Console.", "error");
@@ -2280,8 +2282,57 @@
             }
         }
 
+        // Customer receipt: thermal printer (58mm) par; computer par purana print
         function printReceiptEngine(targetId = null) {
             const o = targetId ? allOrders.find(x => String(x.id) === String(targetId)) : activeJobData;
+            if(!o) return;
+            if (!window.BJThermal) return printReceiptHtml(o);
+            const T = BJThermal;
+            const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
+            const invoiceNo = o.invoiceNo || 'ORD-INVR' + String(o.id).padStart(3, '0');
+            const meta = o.repairMeta || {};
+            const metal = meta.metal === 'Silver' ? 'Chandi' : 'Sona';
+            const B = [
+                { t: 'row', l: 'Receipt No.', r: invoiceNo, b: true },
+                { t: 'row', l: 'Tarikh', r: T.dt(isFinal ? (o.billedDate || o.completedDate || new Date()) : o.orderDate) },
+                { t: 'row', l: 'Customer', r: o.custName || o.customerName || '' },
+            ];
+            if (o.custMobile) B.push({ t: 'row', l: 'Mobile', r: o.custMobile });
+            B.push({ t: 'text', text: `Saman: [${metal}] ${o.description || ''}`, b: true });
+            B.push({ t: 'line' });
+            if (!isFinal) {
+                const estMetal = Math.round((meta.estExtraGold || 0) * (meta.estRate || 0));
+                const estTotal = estMetal + (parseFloat(meta.estLabour) || 0);
+                B.push({ t: 'row', l: 'Aapka wajan (jama)', r: T.wt(meta.custOldWt) });
+                if ((meta.estExtraGold || 0) > 0) {
+                    B.push({ t: 'row', l: `Extra ${metal} (andaaz)`, r: T.wt(meta.estExtraGold) });
+                    B.push({ t: 'row', l: `${metal} kharcha @${T.rs(meta.estRate)}`, r: T.rs(estMetal) });
+                }
+                B.push({ t: 'row', l: 'Majdoori (andaaz)', r: T.rs(meta.estLabour) });
+                B.push({ t: 'total', l: 'Kul andaaz', r: T.rs(estTotal) });
+                B.push({ t: 'row', l: 'Advance diya', r: T.rs(o.advancePaid) });
+                if (estTotal > (o.advancePaid || 0)) B.push({ t: 'row', l: 'Baaki (andaaz)', r: T.rs(estTotal - (o.advancePaid || 0)), b: true });
+                if (o.dueDate) { B.push({ t: 'line' }); B.push({ t: 'row', l: 'Milne ki tarikh', r: T.dt(o.dueDate), b: true }); }
+            } else {
+                const shopGoldUsed = Math.max(0, (meta.finishedWt || 0) - (meta.custOldWt || 0));
+                B.push({ t: 'row', l: 'Bana wajan', r: T.wt(meta.finishedWt) });
+                B.push({ t: 'row', l: 'Aapka wajan', r: '-' + T.wt(meta.custOldWt) });
+                B.push({ t: 'row', l: `Laga ${metal}`, r: T.wt(shopGoldUsed), b: true });
+                B.push({ t: 'row', l: `${metal} @${T.rs(meta.finalRate)}`, r: T.rs(shopGoldUsed * (meta.finalRate || 0)) });
+                B.push({ t: 'row', l: 'Majdoori', r: T.rs(meta.finalCustLabour) });
+                B.push({ t: 'total', l: 'Kul bill', r: T.rs(meta.finalBill) });
+                B.push({ t: 'row', l: 'Advance', r: T.rs(o.advancePaid) });
+                if ((o.advancePaid || 0) > (meta.finalBill || 0)) B.push({ t: 'row', l: 'Wapas diya', r: T.rs((o.advancePaid || 0) - (meta.finalBill || 0)), b: true });
+            }
+            T.print({
+                title: isFinal ? 'REPAIR BILL (Saman diya)' : 'REPAIR RECEIPT (Saman jama)',
+                blocks: B,
+                footer: isFinal ? 'धन्यवाद! फिर पधारें।' : 'Saman lene aate waqt ye receipt laayein.'
+            }, () => printReceiptHtml(o));
+        }
+
+        // Purana (A4 / computer) receipt
+        function printReceiptHtml(o) {
             if(!o) return;
             const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
             const invoiceNo = o.invoiceNo || 'ORD-INVR' + String(o.id).padStart(3, '0');

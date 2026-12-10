@@ -466,6 +466,7 @@
                     <button id="btnDeleteLedgerLoan" class="btn-delete-loan" onclick="deleteLoan(currentLoanId)" title="Is Loan ko humesha ke liye delete karein">
                         <i class="fas fa-trash-alt"></i> Delete Loan
                     </button>
+                    <button id="btnLoanReceipt" style="background:#fff7e6; border:1px solid #f0c36d; border-radius:6px; font-size:0.8rem; font-weight:700; padding:4px 8px; cursor:pointer; color:#8a5a00; margin-right:6px;" onclick="printLoanReceipt(currentLoanId)" title="Girvi receipt (thermal printer)"><i class="fas fa-receipt"></i> Receipt</button>
                     <button id="btnPrintLedger" style="background:none; border:none; font-size:1.2rem; cursor:pointer; color:#555;" onclick="window.print()" title="Print Ledger"><i class="fas fa-print"></i></button>
                 </div>
             </h3>
@@ -596,6 +597,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=86"></script>
+    <script src="thermal-print.js?v=1"></script>
     <script src="photo-store.js?v=1"></script>
     <script src="android-bridge.js?v=3"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -1987,6 +1989,7 @@
                 await loadCustomers();
                 await loadCashBalance(); 
                 await loadLoans();
+                if (confirm('Customer ko girvi receipt chhaapein?')) { try { await printLoanReceipt(newLoanId); } catch (e) { console.warn(e); } }
             } catch (err) {
                 console.error("Save Loan Error:", err);
                 alert("Loan save karne me error aayi!");
@@ -2151,6 +2154,7 @@
                 } else {
                     paymentsList.forEach(p => {
                         const pDateStr = p.date ? new Date(p.date).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year: 'numeric' }) : 'N/A';
+                        const pIdx = (l.payments || []).indexOf(p);
                         
                         let modes = [];
                         if(p.cashAmount > 0) modes.push(`Cash: ₹${p.cashAmount.toLocaleString()}`);
@@ -2160,7 +2164,7 @@
                             <li class="ledger-row" style="flex-direction:column; align-items:flex-start; background:#f1f8e9;">
                                 <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
                                     <span style="font-weight:600; color:#2e7d32;"><i class="far fa-calendar-check"></i> ${pDateStr}</span>
-                                    <span style="color:#2e7d32; font-size:0.95rem;">₹${(p.totalAmount || 0).toLocaleString()}</span>
+                                    <span style="color:#2e7d32; font-size:0.95rem;">₹${(p.totalAmount || 0).toLocaleString()} <button class="no-print" onclick="printJamaReceipt('${l.id}', ${pIdx})" title="Jama receipt" style="background:none; border:1px solid #a5d6a7; border-radius:4px; color:#2e7d32; cursor:pointer; padding:1px 5px; margin-left:4px;"><i class="fas fa-receipt"></i></button></span>
                                 </div>
                                 <div style="font-size:0.7rem; color:#555; margin-top:3px; display:flex; justify-content:space-between; width:100%;">
                                     <span>${modes.join(' | ')}</span>
@@ -2286,6 +2290,67 @@
             alert("Settle amount auto-filled in 'Cash' box.\nYou can adjust Cash/Bank values or Jama Date if needed, then click 'Record Jama' to close the account.");
         }
 
+        // ───── Girvi receipt (thermal printer 58mm) ─────
+        function loanBaakiNow(l) {
+            let udhar = parseFloat(l.amount) || 0, jama = 0, intC = 0;
+            (l.ledger || []).forEach(r => { intC += parseFloat(r.interestCharged) || 0; });
+            (l.topUps || []).forEach(t => { udhar += parseFloat(t.amount) || 0; (t.ledger || []).forEach(r => { intC += parseFloat(r.interestCharged) || 0; }); });
+            (l.payments || []).forEach(p => { jama += parseFloat(p.totalAmount) || 0; });
+            const lastClose = (led, dflt) => (led && led.length) ? (parseFloat(led[led.length - 1].closingPrincipal) || 0) : (parseFloat(dflt) || 0);
+            let prin = lastClose(l.ledger, l.amount);
+            (l.topUps || []).forEach(t => { prin += lastClose(t.ledger, t.amount); });
+            return { baaki: Math.max(0, udhar + intC - jama), prin };
+        }
+        async function printLoanReceipt(loanId) {
+            const l = (allLoans || []).find(x => String(x.id) === String(loanId)) || await getItem('loans', loanId);
+            if (!l || !window.BJThermal) return;
+            const T = BJThermal;
+            const B = [
+                { t: 'row', l: 'Loan A/C No.', r: String(l.loanNo || l.id), b: true },
+                { t: 'row', l: 'Tarikh', r: T.dt(l.date) },
+                { t: 'row', l: 'Customer', r: l.custName || '' },
+            ];
+            if (l.custMobile) B.push({ t: 'row', l: 'Mobile', r: l.custMobile });
+            B.push({ t: 'line' });
+            B.push({ t: 'text', text: 'Girvi saman: ' + (l.description || 'Gold Item'), b: true });
+            B.push({ t: 'row', l: 'Wajan', r: T.wt(l.weight) + (l.purity ? ` (${l.purity}${/k|%/i.test(String(l.purity)) ? '' : 'K'})` : '') });
+            B.push({ t: 'total', l: 'Loan rakam', r: T.rs(l.amount) });
+            (l.topUps || []).forEach(t => B.push({ t: 'row', l: `Extra liya ${T.dt(t.date)}`, r: T.rs(t.amount) }));
+            B.push({ t: 'row', l: 'Byaaj', r: `${l.ratePercent || 0}% mahina` });
+            if (l.dueDate) B.push({ t: 'row', l: 'Muddat tak', r: T.dt(l.dueDate) });
+            B.push({ t: 'line' });
+            B.push({ t: 'text', text: 'Byaaj har mahine lagega. Saman chhudate waqt ye receipt laayein.', s: 0.85 });
+            await T.print({ title: 'GIRVI RECEIPT', blocks: B, footer: 'धन्यवाद!' });
+        }
+        async function printJamaReceipt(loanId, idx) {
+            const l = (allLoans || []).find(x => String(x.id) === String(loanId)) || await getItem('loans', loanId);
+            if (!l || !window.BJThermal) return;
+            const p = (l.payments || [])[idx];
+            if (!p) return alert('Jama entry nahi mili');
+            const T = BJThermal;
+            const now = loanBaakiNow(l);
+            const B = [
+                { t: 'row', l: 'Loan A/C No.', r: String(l.loanNo || l.id), b: true },
+                { t: 'row', l: 'Jama tarikh', r: T.dt(p.date) },
+                { t: 'row', l: 'Customer', r: l.custName || '' },
+                { t: 'text', text: 'Girvi: ' + (l.description || 'Gold Item') + ` (${T.wt(l.weight)})`, s: 0.9 },
+                { t: 'line' },
+                { t: 'total', l: 'Jama rakam', r: T.rs(p.totalAmount) },
+            ];
+            if (p.cashAmount > 0 && p.bankAmount > 0) { B.push({ t: 'row', l: 'Cash', r: T.rs(p.cashAmount) }); B.push({ t: 'row', l: 'UPI / Bank', r: T.rs(p.bankAmount) }); }
+            else B.push({ t: 'row', l: 'Kaise', r: p.bankAmount > 0 ? 'UPI / Bank' : 'Cash' });
+            B.push({ t: 'row', l: 'Byaaj me gaya', r: T.rs(p.interestPaid) });
+            B.push({ t: 'row', l: 'Mool (rakam) me gaya', r: T.rs(p.principalPaid) });
+            B.push({ t: 'line' });
+            if (l.status === 'closed') B.push({ t: 'center', text: '✓ Loan poora chuk gaya (band)', b: true });
+            else {
+                B.push({ t: 'row', l: 'Bacha mool', r: T.rs(now.prin), b: true });
+                B.push({ t: 'row', l: 'Aaj tak kul baaki', r: T.rs(now.baaki), b: true });
+            }
+            if (p.by) B.push({ t: 'row', l: 'Liya', r: p.by, s: 0.85 });
+            await T.print({ title: 'GIRVI JAMA RECEIPT', blocks: B, footer: 'धन्यवाद!' });
+        }
+
         async function processPayment() {
             const cashAmt = parseFloat(document.getElementById('payCash').value) || 0;
             const bankAmt = SM() ? 0 : (parseFloat(document.getElementById('payBank').value) || 0);
@@ -2353,6 +2418,7 @@
 
                 if (!SM()) await loadCashBalance(); 
                 await loadLoans(); 
+                if (confirm('Customer ko jama receipt chhaapein?')) { try { await printJamaReceipt(l.id, l.payments.length - 1); } catch (e) { console.warn(e); } }
                 if (l.status !== 'closed') {
                     openLedger(currentLoanId); 
                 }

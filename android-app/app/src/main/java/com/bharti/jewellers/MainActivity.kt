@@ -119,6 +119,11 @@ class MainActivity : AppCompatActivity() {
         notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    // Bluetooth printer ki ijazat (Android 12+: Nearby devices)
+    private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        webView.evaluateJavascript("window.__btPerm && window.__btPerm($ok);", null)
+    }
+
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
         launchChooser(lastAcceptTypes, lastCapture)
     }
@@ -392,6 +397,32 @@ class MainActivity : AppCompatActivity() {
             KaamReminder.save(this@MainActivity, json)
             KaamReminder.scheduleAll(this@MainActivity)
             runOnUiThread { askNotifPermissionOnce() }
+        }
+
+        // ---- Bluetooth receipt printer ----
+        @JavascriptInterface
+        fun btState(): String = BtPrinter.state(this@MainActivity)
+
+        @JavascriptInterface
+        fun btAskPerm() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= 31) btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                else webView.evaluateJavascript("window.__btPerm && window.__btPerm(true);", null)
+            }
+        }
+
+        @JavascriptInterface
+        fun btPaired(): String = BtPrinter.paired(this@MainActivity)
+
+        @JavascriptInterface
+        fun btPrint(address: String, base64: String, cbId: String) {
+            Thread {
+                val err = try {
+                    BtPrinter.print(this@MainActivity, address, Base64.decode(base64, Base64.DEFAULT))
+                } catch (e: Exception) { e.message ?: "error" }
+                val js = "window.__btPrintDone && window.__btPrintDone(${JSONObject.quote(cbId)}, ${err == null}, ${JSONObject.quote(err ?: "")});"
+                runOnUiThread { webView.evaluateJavascript(js, null) }
+            }.start()
         }
 
         @JavascriptInterface

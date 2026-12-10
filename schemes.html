@@ -221,6 +221,9 @@
             </div>
         </div>
 
+        <div style="margin:0 0 12px;">
+            <button onclick="openCreateModal(true)" style="background:#6d4c41; color:#fff; border:none; padding:10px 16px; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-book"></i> Purani BC chadhao (diary se)</button>
+        </div>
         <div id="schemes-list" class="scheme-grid"></div>
 
         <div class="fab" onclick="openCreateModal()"><i class="fas fa-plus"></i></div>
@@ -229,7 +232,11 @@
     <div id="createModal" class="modal">
         <div class="modal-content">
             <button class="close-btn" onclick="closeModal('createModal')">&times;</button>
-            <h3 style="margin-top:0; color: var(--active-red);"><i class="fas fa-hand-holding-heart"></i> Start Custom Scheme</h3>
+            <h3 id="createTitle" style="margin-top:0; color: var(--active-red);"><i class="fas fa-hand-holding-heart"></i> Start Custom Scheme</h3>
+            <input type="hidden" id="legacyMode" value="">
+            <div id="legacyNote" style="display:none; background:#efebe9; border:1px solid #bcaaa4; color:#4e342e; padding:10px; border-radius:8px; font-size:0.85rem; margin-bottom:12px;">
+                <b>Purani BC (diary se):</b> BC jis din shuru hui thi wo tarikh daalo. Neeche jo mahine diary me jama hain unpe tick rakho. Ye purana paisa aaj ki cash book / Quick me <b>nahi</b> judega (wo pehle hi aa chuka hai).
+            </div>
 
             <div class="form-group">
                 <label>Select Customer</label>
@@ -246,7 +253,7 @@
                 </div>
                 <div class="form-group">
                     <label>Start Date</label>
-                    <input type="date" id="sDate">
+                    <input type="date" id="sDate" onchange="legacyTicks = null; calcSchemePreview()">
                 </div>
             </div>
 
@@ -273,7 +280,13 @@
                 </div>
             </div>
 
-            <button class="btn-primary" onclick="saveScheme()"><i class="fas fa-check"></i> Open Scheme Account</button>
+            <div id="legacyMonthsBox" style="display:none; margin-bottom:15px;">
+                <label style="font-weight:700;">Diary me kaun se mahine jama hain?</label>
+                <div id="legacyMonthsList" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:6px; margin-top:6px;"></div>
+                <div id="legacySummary" style="margin-top:8px; font-weight:700; color:#4e342e;"></div>
+            </div>
+
+            <button class="btn-primary" id="btnSaveScheme" onclick="saveScheme()"><i class="fas fa-check"></i> Open Scheme Account</button>
         </div>
     </div>
 
@@ -607,7 +620,7 @@
                         <div class="s-header">
                             <div>
                                 <span class="s-cust">${s.custName}</span>
-                                <span style="font-size:0.8rem; color:#888;">Started: ${new Date(s.startDate).toLocaleDateString()} | Plan: ${paidReq}+${bonusReq}</span>
+                                <span style="font-size:0.8rem; color:#888;">Started: ${new Date(s.startDate).toLocaleDateString()} | Plan: ${paidReq}+${bonusReq}</span>${s.isLegacyImport ? ' <span style="background:#6d4c41; color:#fff; font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:8px;">PURANI</span>' : ''}
                             </div>
                             ${statusBadge}
                         </div>
@@ -667,7 +680,15 @@
         }
 
         // --- CREATE SCHEME ---
-        function openCreateModal() { 
+        function openCreateModal(legacy) { 
+            const L = legacy === true;
+            document.getElementById('legacyMode').value = L ? '1' : '';
+            document.getElementById('legacyNote').style.display = L ? 'block' : 'none';
+            document.getElementById('legacyMonthsBox').style.display = L ? 'block' : 'none';
+            document.getElementById('createTitle').innerHTML = L ? '<i class="fas fa-book"></i> Purani BC chadhao (diary se)' : '<i class="fas fa-hand-holding-heart"></i> Start Custom Scheme';
+            document.getElementById('btnSaveScheme').innerHTML = L ? '<i class="fas fa-check"></i> Purani BC Save karo' : '<i class="fas fa-check"></i> Open Scheme Account';
+            legacyTicks = null;
+            if (!L) document.getElementById('sDate').valueAsDate = new Date();
             document.getElementById('createModal').style.display = 'flex'; 
             document.getElementById('selectedCustomerId').value = '';
             document.getElementById('customerSearchInput').value = '';
@@ -689,6 +710,36 @@
             document.getElementById('pCustPays').innerText = "₹" + (amt * paidReq).toLocaleString();
             document.getElementById('pBonus').innerText = "+₹" + (amt * bonusReq).toLocaleString();
             document.getElementById('pTotal').innerText = "₹" + (amt * (paidReq + bonusReq)).toLocaleString();
+            renderLegacyMonths();
+        }
+
+        // ── Purani BC: mahine tick karo (jo diary me jama hain) ──
+        let legacyTicks = null; // { monthNumber: true/false } - user ne badla to yaad rahe
+        function legacyMonthDates() {
+            const sDate = document.getElementById('sDate').value;
+            const paidReq = parseInt(document.getElementById('sPaidReq').value) || 11;
+            if (!sDate) return [];
+            const start = new Date(sDate);
+            const out = [];
+            for (let i = 1; i <= paidReq; i++) { const d = new Date(start); d.setMonth(d.getMonth() + (i - 1)); out.push({ n: i, d }); }
+            return out;
+        }
+        function renderLegacyMonths() {
+            if (document.getElementById('legacyMode').value !== '1') return;
+            const box = document.getElementById('legacyMonthsList');
+            const amt = parseFloat(document.getElementById('sAmount').value) || 0;
+            const today = new Date(); today.setHours(23, 59, 59, 999);
+            const ms = legacyMonthDates();
+            if (!legacyTicks) legacyTicks = {};
+            box.innerHTML = ms.map(m => {
+                const def = m.d <= today;
+                const on = legacyTicks[m.n] !== undefined ? legacyTicks[m.n] : def;
+                return `<label style="display:flex; align-items:center; gap:6px; padding:6px 8px; border:1px solid ${on ? '#8d6e63' : '#ddd'}; background:${on ? '#efebe9' : '#fff'}; border-radius:6px; cursor:pointer; font-size:0.85rem;">
+                    <input type="checkbox" data-n="${m.n}" ${on ? 'checked' : ''} onchange="legacyTicks[${m.n}]=this.checked; renderLegacyMonths();" style="width:16px; height:16px;">
+                    <span><b>Mahina ${m.n}</b><br><small>${m.d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</small></span></label>`;
+            }).join('');
+            const n = [...box.querySelectorAll('input:checked')].length;
+            document.getElementById('legacySummary').innerText = `Jama: ${n} mahine = ₹${(n * amt).toLocaleString('en-IN')}`;
         }
 
         async function saveScheme() {
@@ -702,6 +753,9 @@
             if(!custId) return alert("Select Customer");
             if(!amt || amt <= 0) return alert("Enter valid monthly installment");
             if(paidReq < 1) return alert("Paid months must be at least 1");
+            const isLegacy = document.getElementById('legacyMode').value === '1';
+            if (isLegacy && (!sDate || new Date(sDate) > new Date())) return alert("Purani BC ki shuru hone ki tarikh aaj se pehle ki honi chahiye");
+            const legacyPaid = isLegacy ? [...document.querySelectorAll('#legacyMonthsList input:checked')].map(c => parseInt(c.dataset.n)) : [];
 
             const start = new Date(sDate);
             let ledger = [];
@@ -729,8 +783,24 @@
                 ledger: ledger
             };
 
+            if (isLegacy) {
+                // Diary wale mahine: jama, apni purani tarikh par - cash book me entry NAHI (paisa pehle aa chuka)
+                ledger.forEach(m => {
+                    if (legacyPaid.includes(m.monthNumber)) { m.status = 'paid'; m.mode = 'Purana (Diary)'; m.paidDate = m.expectedDate; m.legacy = true; }
+                });
+                const paidCount = ledger.filter(m => m.status === 'paid').length;
+                if (paidCount >= paidReq) {
+                    const lastPaid = ledger.filter(m => m.status === 'paid').map(m => m.paidDate).sort().pop();
+                    ledger.forEach(m => { if (m.monthNumber > paidReq) { m.status = 'bonus_applied'; m.mode = 'System'; m.paidDate = lastPaid; m.legacy = true; } });
+                    scheme.status = 'completed';
+                }
+                scheme.isLegacyImport = true;
+                scheme.importedOn = new Date().toISOString();
+            }
+
             await addItem('schemes', scheme);
-            alert(`Custom Scheme (${paidReq}+${bonusReq}) Opened Successfully!`);
+            if (isLegacy) alert(`✅ Purani BC chadh gayi (${paidReq}+${bonusReq}).\nDiary se jama: ${legacyPaid.length} mahine = ₹${(legacyPaid.length * amt).toLocaleString('en-IN')}\n(Ye paisa aaj ki cash book me nahi juda.)${scheme.status === 'completed' ? '\n\n🎉 Saare mahine jama hain - BC Matured (Ready).' : ''}`);
+            else alert(`Custom Scheme (${paidReq}+${bonusReq}) Opened Successfully!`);
             closeModal('createModal');
             loadSchemes();
         }
@@ -943,17 +1013,24 @@
             }
 
             if (lastPaidIndex === -1) return alert("No payments found to undo.");
+            // Beech ka koi mahina baad me bhara ho (purani BC me chhoota mahina) to sabse aakhri bhari tarikh wala hatao
+            {
+                let best = lastPaidIndex;
+                s.ledger.forEach((m, i) => { if (m.status === 'paid' && String(m.paidDate || '') > String(s.ledger[best].paidDate || '')) best = i; });
+                lastPaidIndex = best;
+            }
 
             const reversedAmount = getSafeNum(s.ledger[lastPaidIndex].amount);
             const oldMode = s.ledger[lastPaidIndex].mode || 'Cash';
+            const wasLegacy = !!s.ledger[lastPaidIndex].legacy;
 
             s.ledger[lastPaidIndex].status = 'pending';
             s.ledger[lastPaidIndex].paidDate = null;
             s.ledger[lastPaidIndex].mode = '-';
             s.status = 'active'; // Guarantee it's active
 
-            // Log Reversal in Cashbook to fix drawer math
-            await addItem('cashflow', {
+            // Log Reversal in Cashbook to fix drawer math (diary wala purana mahina ho to cash book me kuch nahi tha)
+            if (!wasLegacy) await addItem('cashflow', {
                 date: new Date().toISOString(), type: 'OUT', mode: oldMode,
                 category: 'Scheme Installment Reversal', amount: reversedAmount, 
                 note: `Reverted Month ${s.ledger[lastPaidIndex].monthNumber} payment for Scheme #${s.schemeNo ? 'BC-' + s.schemeNo : s.id}`, schemeId: s.id
@@ -961,7 +1038,8 @@
 
             await updateItem('schemes', s);
             
-            let msg = `Payment for Month ${s.ledger[lastPaidIndex].monthNumber} (₹${reversedAmount}) successfully reverted.\nA reversal has been logged in the Cashbook.`;
+            let msg = wasLegacy ? `Mahina ${s.ledger[lastPaidIndex].monthNumber} (₹${reversedAmount}) ka diary wala tick hata diya.\n(Purana mahina tha - cash book me kuch nahi badla.)`
+                : `Payment for Month ${s.ledger[lastPaidIndex].monthNumber} (₹${reversedAmount}) successfully reverted.\nA reversal has been logged in the Cashbook.`;
             if(reversedBonus) msg += "\n\nThe Bonus month(s) was also removed because the account is no longer fully paid.";
             alert(msg);
 
