@@ -289,6 +289,15 @@
             </div>
         </div>
 
+        <div class="card" id="waAutoCard" style="border-top:4px solid #25D366; display:none;">
+            <h3 style="color:#1b8a3f;"><i class="fab fa-whatsapp"></i> WhatsApp auto send (sirf Android app)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Customer ko message bhejte waqt WhatsApp khulega aur <b>Send khud dab jayega</b>, phir app wapas aa jayega. Band rakhoge to pehle jaisa: WhatsApp khulega, Send aap dabate ho.</p>
+            <label class="bf-chip" style="display:inline-flex; margin:6px 0;"><input type="checkbox" id="waAutoChk" onchange="waAutoToggle()"> Message apne aap bhejo</label>
+            <div id="waAutoState" style="font-size:0.85rem; margin:6px 0;"></div>
+            <button type="button" class="btn" onclick="AndroidInterface.openAccessibilitySettings()" style="padding:11px 14px; background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-universal-access"></i> Accessibility kholo</button>
+            <p style="font-size:0.78rem; color:#777; margin-top:8px;">Accessibility me "Bharti Jewellers (WhatsApp auto send)" ko ON karna hoga. Ye sirf WhatsApp me Send dabata hai. Dhyan rahe: WhatsApp ke niyam se bahut zyada message bhejne par number band ho sakta hai.</p>
+        </div>
+
         <div class="card" style="border-top:4px solid #6d28d9;">
             <h3 style="color:#6d28d9;"><i class="fas fa-key"></i> Security PIN (Din Unlock / Uchina)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Quick page par lock din kholne aur uchina wapas lene ke liye ye PIN lagta hai. Pehli baar purana PIN <b>1234</b> hai.</p>
@@ -505,6 +514,29 @@ service cloud.firestore {
     let customSilverPurities = [];
 
     // --- Init Logic ---
+    // ───────── WhatsApp auto send (sirf Android app) ─────────
+    function waAutoInit() {
+        if (!(window.AndroidInterface && AndroidInterface.waAutoSend)) return; // browser me ye card dikhta hi nahi
+        document.getElementById('waAutoCard').style.display = '';
+        let on = false; try { on = localStorage.getItem('bj_wa_auto') === '1'; } catch (e) {}
+        document.getElementById('waAutoChk').checked = on;
+        waAutoState();
+    }
+    function waAutoToggle() {
+        const on = document.getElementById('waAutoChk').checked;
+        try { localStorage.setItem('bj_wa_auto', on ? '1' : '0'); } catch (e) {}
+        waAutoState();
+    }
+    function waAutoState() {
+        let ready = false; try { ready = !!AndroidInterface.waAutoReady(); } catch (e) {}
+        const on = document.getElementById('waAutoChk').checked;
+        document.getElementById('waAutoState').innerHTML = ready
+            ? '<span style="color:#2e7d32;">✅ Accessibility ON hai' + (on ? ' - auto send chalu' : ' - tick lagao to auto send chalu hoga') + '</span>'
+            : '<span style="color:#c62828;">⚠️ Accessibility abhi ON nahi hai - neeche button se kholkar ON karo</span>';
+    }
+    window.addEventListener('DOMContentLoaded', waAutoInit);
+    window.addEventListener('focus', () => { if (document.getElementById('waAutoCard') && document.getElementById('waAutoCard').style.display !== 'none') waAutoState(); });
+
     // ───────── Bill Print Format ─────────
     let bfFmt = null, bfCur = 'gold';
     const bfEsc = v => String(v === undefined || v === null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');

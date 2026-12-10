@@ -20,4 +20,13 @@
         if (!on || !url) return '';
         return '\n\n⭐ Humein Google pe rating dein:\n' + url;
     };
+
+    // Customer ko WhatsApp: Android app me + Settings me "auto send" ON ho to Send khud dabta hai, warna pehle jaisa (WhatsApp khulta hai, Send aap dabate ho)
+    window.bjWaAutoOn = function () {
+        try { return localStorage.getItem('bj_wa_auto') === '1' && !!(window.AndroidInterface && AndroidInterface.waAutoSend); } catch (e) { return false; }
+    };
+    window.bjWaOpen = function (url) {
+        try { if (window.bjWaAutoOn()) { AndroidInterface.waAutoSend(url); return; } } catch (e) { console.warn('[wa] auto', e); }
+        window.open(url, '_blank');
+    };
 })();

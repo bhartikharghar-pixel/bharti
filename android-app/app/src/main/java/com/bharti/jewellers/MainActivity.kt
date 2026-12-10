@@ -328,6 +328,34 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun isApp(): Boolean = true
 
+        /** WhatsApp auto-send service phone me ON hai ya nahi */
+        @JavascriptInterface
+        fun waAutoReady(): Boolean = isWaAutoEnabled()
+
+        /** Accessibility settings kholo (wahan "Bharti Jewellers (WhatsApp auto send)" ON karna hai) */
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    toast("Settings nahi khuli")
+                }
+            }
+        }
+
+        /** wa.me link kholo aur (service ON ho to) Send khud dabao. Service band ho to normal tareeke se khulega. */
+        @JavascriptInterface
+        fun waAutoSend(url: String): Boolean {
+            val ready = isWaAutoEnabled()
+            runOnUiThread {
+                if (ready) WaAutoSendService.arm()
+                else toast("Auto send ke liye Accessibility me ON karein (Settings me bataya hai)")
+                openExternal(url)
+            }
+            return ready
+        }
+
         @JavascriptInterface
         fun appVersion(): String = BuildConfig.VERSION_NAME
 
@@ -545,6 +573,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- Helpers ----------------
+    private fun isWaAutoEnabled(): Boolean {
+        return try {
+            val enabled = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+            enabled.split(':').any { it.contains(packageName) && it.contains("WaAutoSendService") }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun openExternal(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
