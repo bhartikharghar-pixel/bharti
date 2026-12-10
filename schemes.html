@@ -11,7 +11,7 @@
         :root {
             --header-bg: #000000; --sidebar-bg: #111111; --accent-gold: #C5A059;
             --active-red: #D32F2F; --bg-light: #f4f6f9; --border-color: #2a2a2a;
-            --whatsapp: #25D366; --test-mode: #9c27b0; --overdue-orange: #ff9800;
+            --whatsapp: #25D366; --overdue-orange: #ff9800;
         }
 
         /* --- GLOBAL STYLES --- */
@@ -33,9 +33,6 @@
         .sidebar-overlay { position: fixed; top: 60px; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1500; display: none; }
         .sidebar-overlay.show { display: block; }
 
-        /* Test Mode Toggle */
-        .test-toggle { display: flex; align-items: center; gap: 8px; color: white; font-size: 0.85rem; font-weight: 600; background: rgba(255,255,255,0.1); padding: 5px 12px; border-radius: 20px; cursor: pointer; border: 1px solid transparent; transition: 0.2s; }
-        .test-toggle.active { border-color: var(--test-mode); color: #e1bee7; background: rgba(156, 39, 176, 0.2); }
 
         /* --- DASHBOARD --- */
         .app-container { padding: 20px; max-width: 1100px; margin: 0 auto; }
@@ -135,7 +132,6 @@
         .badge-wallet { background: #f3e5f5; color: #7b1fa2; border: 1px solid #ce93d8; }
         .badge-overdue { background: #ffe0b2; color: #e65100; border: 1px solid #ff9800; }
         
-        .test-banner { display:none; background: var(--test-mode); color: white; padding: 10px; border-radius: 8px; margin-bottom: 15px; font-size: 0.85rem; text-align: center; font-weight: bold; }
 
         /* --- PRINT PASSBOOK STYLES --- */
         #print-area { display: none; background: white; padding: 30px; color: #000; font-family: sans-serif; }
@@ -158,10 +154,6 @@
         <div class="header-title">
             <button class="menu-toggle" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
             <span style="margin-left:10px;">BHARTI JEWELLERS</span>
-        </div>
-        
-        <div class="test-toggle" id="testToggleBtn" onclick="toggleTestMode()">
-            <i class="fas fa-bug"></i> Test Mode: OFF
         </div>
     </header>
     
@@ -318,13 +310,6 @@
             <input type="hidden" id="vCustPhone">
             <input type="hidden" id="vCustId">
 
-            <div id="testBanner" class="test-banner">
-                <i class="fas fa-bug"></i> Test Mode is ON. Fast-forwards do not log to Cashbook.
-                <button onclick="quickFillTenMonths()" style="background:white; color:var(--test-mode); border:none; padding:5px 10px; border-radius:4px; font-weight:bold; cursor:pointer; margin-top:8px; display:block; width:100%;">
-                    <i class="fas fa-forward"></i> Fast-Forward Paid Months (Test)
-                </button>
-            </div>
-
             <div style="background:#f9f9f9; padding:15px; border-radius:8px; margin-bottom:15px; border-left: 4px solid #333;">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                     <h4 style="margin:0 0 5px 0; font-size:1.2rem;" id="vCustName"></h4>
@@ -468,7 +453,6 @@
         let allCustomers = [];
         let currentTab = 'active';
         
-        let isTestMode = false;
         let overdueCount = 0;
 
         window.onload = async function() {
@@ -479,19 +463,6 @@
             const openId = new URLSearchParams(location.search).get('open');
             if (openId && allSchemes.some(s => String(s.id) === String(openId))) { try { await openManageModal(openId); } catch (e) { console.error(e); } }
         };
-
-        // --- TEST MODE LOGIC ---
-        function toggleTestMode() {
-            isTestMode = !isTestMode;
-            const btn = document.getElementById('testToggleBtn');
-            if(isTestMode) {
-                btn.classList.add('active');
-                btn.innerHTML = '<i class="fas fa-bug"></i> Test Mode: ON';
-            } else {
-                btn.classList.remove('active');
-                btn.innerHTML = '<i class="fas fa-bug"></i> Test Mode: OFF';
-            }
-        }
 
         // --- DATA LOADING ---
         async function loadCustomers() {
@@ -869,7 +840,6 @@
             document.getElementById('payAmountInput').value = s.amount;
             document.getElementById('payModeInput').value = 'Cash';
 
-            document.getElementById('testBanner').style.display = isTestMode && s.status === 'active' ? 'block' : 'none';
 
             let blocksHtml = '';
             for(let i=1; i<=totalReq; i++) {
@@ -1247,35 +1217,6 @@
             } catch (e) {
                 console.error(e);
                 alert("Redeem me dikkat aayi: " + (e && e.message ? e.message : e));
-            }
-        }
-
-        // --- TEST MODE: FAST FORWARD ---
-        async function quickFillTenMonths() {
-            if(!isTestMode) return;
-            const id = document.getElementById('viewSchemeId').value;
-            
-            const s = await getItem('schemes', id);
-            const paidReq = parseInt(s.paidMonthsRequired) || 11;
-            
-            let modified = 0;
-            
-            for(let i=0; i< (paidReq - 1); i++) { 
-                if(s.ledger[i] && s.ledger[i].status === 'pending') {
-                    s.ledger[i].status = 'paid';
-                    s.ledger[i].mode = 'Test';
-                    s.ledger[i].paidDate = new Date().toISOString();
-                    modified++;
-                }
-            }
-            
-            if(modified > 0) {
-                await updateItem('schemes', s);
-                alert(`TEST MODE: Fast-forwarded ${modified} months! (No cashflow logs created). Open ledger again to pay the final month and trigger bonus.`);
-                closeModal('viewModal');
-                loadSchemes();
-            } else {
-                alert("Already fast-forwarded.");
             }
         }
 
