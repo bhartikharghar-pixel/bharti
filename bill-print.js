@@ -350,8 +350,12 @@
         // Print khatam hone ka pakka pata phone par nahi chalta - isliye agli baar screen chhoone par hi wapas normal
         // (ye class sirf print me asar karti hai, screen par kuch nahi badalta)
         const done = () => document.body.classList.remove('bj-bill-printing');
-        setTimeout(() => {
-            if (typeof AndroidInterface !== 'undefined' && AndroidInterface.printPage) AndroidInterface.printPage();
+        setTimeout(async () => {
+            // App me A4 WiFi printer (Brother) chuna ho to bina print screen ke seedha
+            if (typeof window.bjPrintA4 === 'function') {
+                const how = await window.bjPrintA4('Bill ' + ((sale && (sale.invoiceNo || sale.billNo)) || ''));
+                if (how === 'direct') { done(); return; }
+            } else if (typeof AndroidInterface !== 'undefined' && AndroidInterface.printPage) AndroidInterface.printPage();
             else window.print();
             setTimeout(() => document.addEventListener('pointerdown', done, { once: true, capture: true }), 800);
         }, 300);

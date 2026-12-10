@@ -425,6 +425,45 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
 
+        // ───────── A4 WiFi printer (Brother) - bina print screen ke ─────────
+        @JavascriptInterface
+        fun a4Supported(): Boolean = true
+
+        @JavascriptInterface
+        fun a4Discover(cbId: String) {
+            Thread {
+                val arr = org.json.JSONArray()
+                try { A4Printer.discover(this@MainActivity, 7000).forEach { arr.put(it) } } catch (_: Exception) { }
+                a4Cb(cbId, true, arr.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun a4Check(cfgJson: String, cbId: String) {
+            Thread {
+                try {
+                    val (c, i) = A4Printer.connect(this@MainActivity, A4Printer.Cfg.from(cfgJson))
+                    val o = c.json().put("model", i.model).put("mode", i.mode() ?: "").put("state", i.state)
+                    a4Cb(cbId, i.mode() != null, o.toString())
+                } catch (e: Exception) {
+                    a4Cb(cbId, false, JSONObject.quote(e.message ?: e.javaClass.simpleName))
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun a4Print(cfgJson: String, jobName: String, cbId: String) {
+            runOnUiThread {
+                try {
+                    A4Printer.printWebView(this@MainActivity, webView, A4Printer.Cfg.from(cfgJson), jobName) { err, changed ->
+                        a4Cb(cbId, err == null, if (err == null) (changed?.toString() ?: "null") else JSONObject.quote(err))
+                    }
+                } catch (t: Throwable) {
+                    a4Cb(cbId, false, JSONObject.quote(t.message ?: "error"))
+                }
+            }
+        }
+
         @JavascriptInterface
         fun shareText(text: String) {
             runOnUiThread {
@@ -432,6 +471,12 @@ class MainActivity : AppCompatActivity() {
                 try { startActivity(Intent.createChooser(i, "Bhejo")) } catch (_: Exception) { }
             }
         }
+    }
+
+    /** data = JS me seedha chalne wala JSON (object / string / null) */
+    private fun a4Cb(id: String, ok: Boolean, data: String) {
+        val js = "window.__a4Cb && window.__a4Cb(${JSONObject.quote(id)}, $ok, $data);"
+        runOnUiThread { webView.evaluateJavascript(js, null) }
     }
 
     private fun offerOpen(uri: Uri, mime: String) {

@@ -318,6 +318,20 @@
             </div>
         </div>
 
+        <div class="card" id="a4Card" style="border-top:4px solid #1565c0;">
+            <h3 style="color:#1565c0;"><i class="fas fa-print"></i> A4 Printer (WiFi - Brother)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Bill, Order receipt aur Quick ki Day Book <b>bina print screen ke</b> seedha WiFi printer (jaise Brother HL-B2080DW) se. Ye setting <b>isi phone</b> ke liye hai.</p>
+            <div id="a4Status" style="background:#e3f2fd; border:1px solid #90caf9; border-radius:8px; padding:10px; font-size:0.9rem; margin-bottom:12px;"></div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button onclick="a4Setup()" id="a4SetBtn" style="flex:1; min-width:130px; padding:12px; background:#1565c0; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-wifi"></i> Printer chuno</button>
+                <button onclick="a4Test()" id="a4TestBtn" style="flex:1; min-width:130px; padding:12px; background:#fff; color:#1565c0; border:1px solid #1565c0; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-print"></i> Test Print</button>
+            </div>
+            <div style="font-size:0.78rem; color:#555; margin-top:10px; line-height:1.5;">
+                <b>Pehli baar:</b> printer chalu karo, phone aur printer <b>ek hi WiFi</b> par → "Printer chuno" → "Printer dhundo" → apna printer chuno → "Test Print".<br>
+                Seedha print <b>Bharti app (1.4)</b> me hota hai. Printer na mile ya band ho to apne-aap purani print screen khulegi.
+            </div>
+        </div>
+
         <div class="card" id="smCard" style="border-top:4px solid #1b5e20; grid-column:1/-1;">
             <h3 style="color:#1b5e20;"><i class="fas fa-user-tag"></i> Salesman (sirf Bill + Loan)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Salesman apne mobile number aur password se login karega. Use sirf <b>Bill banana</b> aur <b>Loan</b> (dekhna + cash me jama) dikhega. Udhaar bill, discount, bhav badalna, bill cancel/edit aur baaki saare page band rahenge.</p>
@@ -444,8 +458,8 @@ service cloud.firestore {
 <script src="db.js?v=86"></script>
 <script src="thermal-print.js?v=5"></script>
 <script src="photo-store.js?v=1"></script>
-<script src="bill-print.js?v=3"></script>
-<script src="android-bridge.js?v=3"></script>
+<script src="bill-print.js?v=4"></script>
+<script src="android-bridge.js?v=4"></script>
 <script src="kaam-badge.js?v=3"></script>
 <script src="voice-kharcha.js?v=3"></script>
 <script src="voice-hub.js?v=2"></script>
@@ -623,6 +637,29 @@ service cloud.firestore {
     }
     async function tpPick() { const p = await BJThermal.pickPrinter(); tpRender(); if (p && confirm('Printer chun liya: ' + p.name + '\n\nTest print karein?')) BJThermal.testPrint(); }
 
+    // ───────── A4 WiFi printer (Brother) ─────────
+    function a4Render() {
+        const st = document.getElementById('a4Status');
+        if (!st) return;
+        const ok = !!(window.BJA4 && BJA4.supported);
+        ['a4SetBtn', 'a4TestBtn'].forEach(id => { const b = document.getElementById(id); if (b) { b.disabled = !ok; b.style.opacity = ok ? 1 : 0.5; } });
+        if (!ok) {
+            st.innerHTML = window.IS_ANDROID_APP ? '⚠️ Iske liye <b>naya Bharti app (1.4)</b> install karo. Tab tak print screen se hi chhapega.' : '💻 Ye seedha print sirf phone ke <b>Bharti app (1.4)</b> me chalta hai. Yahan normal print screen khulegi.';
+            return;
+        }
+        const c = BJA4.config();
+        const e = t => String(t || '').replace(/</g, '&lt;');
+        st.innerHTML = c ? `✅ Printer: <b>${e(c.name || c.model || 'Printer')}</b> <small>(${e(c.host)})</small>` : '⚠️ Abhi koi A4 printer nahi chuna (print screen khulegi)';
+    }
+    function a4Test() {
+        if (!window.BJA4) return;
+        if (!BJA4.config()) return a4Setup();
+        if (typeof printBill !== 'function') return alert('Test print abhi nahi ho paya');
+        try { bfCollect(); } catch (e) {}
+        printBill(bfSample('gold'), { name: 'Namuna Grahak (Test)', mobile: '9999999999', city: 'Kharghar' }, { isGst: true });
+    }
+    function a4Setup() { if (window.BJA4) BJA4.openSetup({ onChange: a4Render, onTest: a4Test }); }
+
     // ───────── Salesman ─────────
     let smList = [];
     function smEsc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
@@ -700,6 +737,7 @@ service cloud.firestore {
         try { bfInit(); } catch (e) { console.warn('bill format', e); }
         try { smLoad(); } catch (e) { console.warn('salesman', e); }
         try { tpRender(); } catch (e) { console.warn('printer', e); }
+        try { a4Render(); } catch (e) { console.warn('a4 printer', e); }
         // Load Rates
         const rates = await getSetting('gold_rates');
         if(rates) {
