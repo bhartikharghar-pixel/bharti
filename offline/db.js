@@ -139,6 +139,17 @@ var firebase = {
 
 // ─── DUKAAN KI JAANKARI (Settings se) - naam, logo, address, GST sab pages aur bill par ───
 function bjShop() { try { return JSON.parse(localStorage.getItem('bj_shop_profile') || 'null'); } catch (e) { return null; } }
+// Dukaan ka naam - WhatsApp message, file ke naam, email subject sab me yahin se jaata hai
+function bjName() { var p = bjShop(); return (p && p.name && String(p.name).trim()) || 'Meri Dukaan'; }
+// File ke naam ke liye (sirf akshar-ank, jaise "Sagar_Jewellers")
+function bjFileName() { return bjName().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Dukaan'; }
+// Dukaan ka shahar (pate ki aakhri line ka aakhri tukda)
+function bjCity() {
+    var p = bjShop() || {}, L = String(p.address || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!L.length) return '';
+    return L[L.length - 1].replace(/[-,]?\s*\d{6}\s*$/, '').replace(/[-,]\s*$/, '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).pop() || '';
+}
+window.bjName = bjName; window.bjFileName = bjFileName; window.bjCity = bjCity;
 (function () {
     // Naam na bhara ho to kisi aur dukaan ka naam/GST/pata nahi, "Meri Dukaan" dikhe
     const P0 = bjShop();

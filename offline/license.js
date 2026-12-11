@@ -234,10 +234,19 @@
         document.body.appendChild(a); a.click(); document.body.removeChild(a);
         setTimeout(function () { URL.revokeObjectURL(url); }, 20000);
     }
+    // Backup file ka naam dukaan ke naam se. (license.html par db.js nahi hota, isliye seedha localStorage se)
+    function shopFileName() {
+        try {
+            var p = JSON.parse(localStorage.getItem('bj_shop_profile') || 'null');
+            var n = (p && p.name && String(p.name).trim()) || '';
+            if (n) return n.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Dukaan';
+        } catch (e) {}
+        return 'Dukaan';
+    }
     function backupName(tag) {
         var s = state();
         var who = (s && s.user) ? '_' + String(s.user).replace(/[^A-Za-z0-9_-]/g, '') : '';
-        return 'BhartiJewellers_Backup' + who + (tag ? '_' + tag : '') + '_' + new Date().toISOString().slice(0, 10) + '.json';
+        return shopFileName() + '_Backup' + who + (tag ? '_' + tag : '') + '_' + new Date().toISOString().slice(0, 10) + '.json';
     }
 
     // ---------- 5. Login ----------

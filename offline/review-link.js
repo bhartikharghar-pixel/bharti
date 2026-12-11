@@ -51,9 +51,9 @@
     window.bjBillWaText = async function (sale, name) {
         const inv = sale.invoiceNo || ('INV-' + String(sale.id || '').slice(-4).toUpperCase());
         const total = Math.round(Number(sale.grandTotal) || 0), due = Math.round(Number(sale.pendingAmount) || 0);
-        let msg = 'Hello ' + (name || '') + ',\n\nThank you for shopping at Bharti Jewellers! 🙏\n\nYour Invoice Details:\nInvoice No: ' + inv + '\nTotal Amount: ₹' + total.toLocaleString('en-IN') + '\n';
+        let msg = 'Hello ' + (name || '') + ',\n\nThank you for shopping at ' + bjName() + '! 🙏\n\nYour Invoice Details:\nInvoice No: ' + inv + '\nTotal Amount: ₹' + total.toLocaleString('en-IN') + '\n';
         if (due > 0) msg += 'Pending Due: ₹' + due.toLocaleString('en-IN') + '\n';
-        msg += '\nWe hope to see you again soon.\n\nRegards,\nBharti Jewellers';
+        msg += '\nWe hope to see you again soon.\n\nRegards,\n' + bjName();
         try { msg += await window.bjReviewLine(); } catch (e) {}
         return msg;
     };
