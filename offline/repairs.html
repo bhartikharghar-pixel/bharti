@@ -831,6 +831,9 @@
 
     <script src="db.js"></script>
     <script src="android-bridge.js?v=1"></script>
+    <script src="review-link.js?v=3"></script>
+    <script src="thermal-print.js?v=5"></script>
+    <script src="photo-store.js?v=1"></script>
     <script src="kaam-badge.js?v=3"></script>
     <script src="voice-kharcha.js?v=3"></script>
     <script src="voice-hub.js?v=2"></script>
@@ -925,7 +928,7 @@
             if (!file || !activeJobData) return;
             compressImageFile(file, async (compressed) => {
                 try {
-                    activeJobData.image = compressed;
+                    await setRepairImg(activeJobData, compressed);
                     await updateItem('orders', activeJobData);
                     const thumb = document.getElementById('vJobPhotoThumb');
                     thumb.src = compressed;
@@ -944,6 +947,21 @@
             if (!src) return;
             document.getElementById('viewerImgSrc').src = src;
             openModal('imageViewerModal');
+        }
+
+        // Repair ki photo: badi photo 'photos' khaane me, record me sirf chhoti jhalak (imageThumb)
+        async function getRepairImg(o) { if (!o) return ''; if (o.image) return o.image; if (o.imageRef) return await loadPhotoDoc('repair', o.id); return ''; }
+        function repairThumbSrc(o) { return (o && (o.imageThumb || o.image)) || ''; }
+        async function openRepairPhoto(id) {
+            const o = allOrders.find(x => String(x.id) === String(id));
+            if (!o) return;
+            viewLargeImage(repairThumbSrc(o));
+            const full = await getRepairImg(o);
+            if (full) document.getElementById('viewerImgSrc').src = full;
+        }
+        async function setRepairImg(o, dataUrl) {
+            if (await savePhotoDoc('repair', o.id, dataUrl)) { o.image = ''; o.imageRef = true; o.imageThumb = await makePhotoThumb(dataUrl); }
+            else { o.image = dataUrl; o.imageRef = false; o.imageThumb = ''; }
         }
 
         // --- FAST 1-TAP METAL & PURITY PILLS ---
@@ -1225,7 +1243,7 @@
                 const icon = '<i class="fas fa-tools" style="color:var(--repair-purple);"></i>';
                 const metalLabel = meta.metal === 'Silver' ? '[SILVER]' : '[GOLD]';
                 let displayWt = `${(meta.custOldWt||0).toFixed(3)}g (In) / ${(meta.estExtraGold||0).toFixed(3)}g (Est.Ex)`;
-                const photoThumb = o.image ? `<img src="${o.image}" class="repair-card-thumb" onclick="event.stopPropagation(); viewLargeImage('${o.image}')" title="Tap to view item photo">` : '';
+                const photoThumb = repairThumbSrc(o) ? `<img src="${repairThumbSrc(o)}" class="repair-card-thumb" onclick="event.stopPropagation(); openRepairPhoto('${o.id}')" title="Tap to view item photo">` : '';
 
                 container.innerHTML += `
                     <div class="order-card ${cardClass}">
@@ -1434,8 +1452,8 @@
                     ? `<span style="color:#475569; font-weight:700;">[Silver]</span>`
                     : `<span style="color:#b45309; font-weight:700;">[Gold]</span>`;
                 const dStr = new Date(o.repairMeta?.issuedDate || o.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-                const miniPhoto = o.image
-                    ? `<img src="${o.image}" onclick="event.stopPropagation(); viewLargeImage('${o.image}')" style="width:28px; height:28px; border-radius:5px; object-fit:cover; border:1px solid #cbd5e1; flex-shrink:0;">`
+                const miniPhoto = repairThumbSrc(o)
+                    ? `<img src="${repairThumbSrc(o)}" onclick="event.stopPropagation(); openRepairPhoto('${o.id}')" style="width:28px; height:28px; border-radius:5px; object-fit:cover; border:1px solid #cbd5e1; flex-shrink:0;">`
                     : '';
 
                 const wapasCell = calc.isReturned
@@ -1610,22 +1628,24 @@
                 };
 
                 const orderId = await addItem('orders', jobObj);
-                const invoiceNo = 'ORD-INVR' + String(orderId).padStart(3, '0');
+                const invoiceNo = jobObj.invoiceNo || ('ORD-INVR' + String(orderId).padStart(3, '0')); // naya repair: chhota number
                 
                 let savedOrder = await getItem('orders', orderId);
                 if(savedOrder) {
                     savedOrder.invoiceNo = invoiceNo;
+                    if (savedOrder.image) { try { await setRepairImg(savedOrder, savedOrder.image); } catch (e) { console.warn(e); } }
                     await updateItem('orders', savedOrder);
                 }
                 
                 if(advPaid > 0) {
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: payMode, category: 'Repair Advance', amount: advPaid, note: `Adv for ${invoiceNo} (Job #${orderId})` });
+                    await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: payMode, category: 'Repair Advance', amount: advPaid, note: `Adv for ${invoiceNo}`, orderId: orderId });
                 }
                 
                 showToast(`Repair Logged Successfully!`, "success"); 
                 closeModal('newJobModal'); 
                 await loadOrders();
                 resetButton(btn, origHTML);
+                if (confirm('Customer ko receipt chhaapein?')) printReceiptEngine(orderId);
             } catch(error) {
                 console.error("Save Job Error:", error);
                 showToast("System Error! Check Console.", "error");
@@ -1654,8 +1674,10 @@
             const vPhoto = document.getElementById('vJobPhotoThumb');
             const vPhotoLbl = document.getElementById('vPhotoBtnLbl');
             document.getElementById('vAddPhotoInput').value = '';
-            if (o.image) {
-                vPhoto.src = o.image;
+            if (o.image || o.imageRef) {
+                vPhoto.src = repairThumbSrc(o);
+                const want = String(o.id);
+                getRepairImg(o).then(full => { if (full && activeJobData && String(activeJobData.id) === want) vPhoto.src = full; });
                 vPhoto.style.display = 'block';
                 vPhotoLbl.innerText = 'Change Photo';
             } else {
@@ -2041,19 +2063,19 @@
                 if (retW > 0) {
                     const barcode = typeof generateBarcode === 'function' ? await generateBarcode('RAW-RET') : ('RAW-' + Date.now());
                     await addItem('inventory', {
-                        barcode: barcode, category: 'Raw Metal Returned', name: `From Repair #${o.id}`, purity: `${workBase}${sym}`,
+                        barcode: barcode, category: 'Raw Metal Returned', name: `From Repair ${o.invoiceNo || '#' + o.id}`, purity: `${workBase}${sym}`,
                         grossWt: retW, stoneWt: 0, netWt: retW, weight: retW, pieces: 1, status: 'stock', source: `order_${o.id}`, addedDate: new Date().toISOString()
                     });
                 }
 
                 await addItem('merchant_payments', {
                     merchantId: o.repairMeta.merchantId, amount: lab, gold: -(finWFine + retWFine + allowedLossFine), goldType: 'unfixed', metal: isSilver ? 'Silver' : 'Gold', paymentType: 'OUT',
-                    date: new Date().toISOString(), mode: 'System Audit', note: `Audit Settled Rep #${o.id} (Total Lab: ${lab})`
+                    date: new Date().toISOString(), mode: 'System Audit', note: `Audit Settled ${o.invoiceNo || 'Rep #' + o.id} (Total Lab: ${lab})`
                 });
 
                 if (paidNow > 0) {
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: payMode, category: 'Karigar Repair Payment', amount: paidNow, note: `Paid to Karigar for Rep #${o.id}` });
-                    await addItem('merchant_payments', { merchantId: o.repairMeta.merchantId, amount: paidNow, gold: 0, goldType: 'fixed', metal: 'Cash', paymentType: 'IN', date: new Date().toISOString(), mode: payMode, note: `Cash/UPI Paid for Rep #${o.id}` });
+                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: payMode, category: 'Karigar Repair Payment', amount: paidNow, note: `Paid to Karigar for ${o.invoiceNo || 'Rep #' + o.id}` });
+                    await addItem('merchant_payments', { merchantId: o.repairMeta.merchantId, amount: paidNow, gold: 0, goldType: 'fixed', metal: 'Cash', paymentType: 'IN', date: new Date().toISOString(), mode: payMode, note: `Cash/UPI Paid for ${o.invoiceNo || 'Rep #' + o.id}` });
                 }
 
                 showToast("Audit Complete!", "success"); closeModal('receiveModal'); await loadOrders(); resetButton(btn, origHTML);
@@ -2265,8 +2287,57 @@
             }
         }
 
+        // Customer receipt: thermal printer (58mm) par; computer par purana print
         function printReceiptEngine(targetId = null) {
             const o = targetId ? allOrders.find(x => String(x.id) === String(targetId)) : activeJobData;
+            if(!o) return;
+            if (!window.BJThermal) return printReceiptHtml(o);
+            const T = BJThermal;
+            const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
+            const invoiceNo = o.invoiceNo || 'ORD-INVR' + String(o.id).padStart(3, '0');
+            const meta = o.repairMeta || {};
+            const metal = meta.metal === 'Silver' ? 'Chandi' : 'Sona';
+            const B = [
+                { t: 'row', l: 'Receipt No.', r: invoiceNo, b: true },
+                { t: 'row', l: 'Tarikh', r: T.dt(isFinal ? (o.billedDate || o.completedDate || new Date()) : o.orderDate) },
+                { t: 'row', l: 'Customer', r: o.custName || o.customerName || '' },
+            ];
+            if (o.custMobile) B.push({ t: 'row', l: 'Mobile', r: o.custMobile });
+            B.push({ t: 'text', text: `Saman: [${metal}] ${o.description || ''}`, b: true });
+            B.push({ t: 'line' });
+            if (!isFinal) {
+                const estMetal = Math.round((meta.estExtraGold || 0) * (meta.estRate || 0));
+                const estTotal = estMetal + (parseFloat(meta.estLabour) || 0);
+                B.push({ t: 'row', l: 'Aapka wajan (jama)', r: T.wt(meta.custOldWt) });
+                if ((meta.estExtraGold || 0) > 0) {
+                    B.push({ t: 'row', l: `Extra ${metal} (andaaz)`, r: T.wt(meta.estExtraGold) });
+                    B.push({ t: 'row', l: `${metal} kharcha @${T.rs(meta.estRate)}`, r: T.rs(estMetal) });
+                }
+                B.push({ t: 'row', l: 'Majdoori (andaaz)', r: T.rs(meta.estLabour) });
+                B.push({ t: 'total', l: 'Kul andaaz', r: T.rs(estTotal) });
+                B.push({ t: 'row', l: 'Advance diya', r: T.rs(o.advancePaid) });
+                if (estTotal > (o.advancePaid || 0)) B.push({ t: 'row', l: 'Baaki (andaaz)', r: T.rs(estTotal - (o.advancePaid || 0)), b: true });
+                if (o.dueDate) { B.push({ t: 'line' }); B.push({ t: 'row', l: 'Milne ki tarikh', r: T.dt(o.dueDate), b: true }); }
+            } else {
+                const shopGoldUsed = Math.max(0, (meta.finishedWt || 0) - (meta.custOldWt || 0));
+                B.push({ t: 'row', l: 'Bana wajan', r: T.wt(meta.finishedWt) });
+                B.push({ t: 'row', l: 'Aapka wajan', r: '-' + T.wt(meta.custOldWt) });
+                B.push({ t: 'row', l: `Laga ${metal}`, r: T.wt(shopGoldUsed), b: true });
+                B.push({ t: 'row', l: `${metal} @${T.rs(meta.finalRate)}`, r: T.rs(shopGoldUsed * (meta.finalRate || 0)) });
+                B.push({ t: 'row', l: 'Majdoori', r: T.rs(meta.finalCustLabour) });
+                B.push({ t: 'total', l: 'Kul bill', r: T.rs(meta.finalBill) });
+                B.push({ t: 'row', l: 'Advance', r: T.rs(o.advancePaid) });
+                if ((o.advancePaid || 0) > (meta.finalBill || 0)) B.push({ t: 'row', l: 'Wapas diya', r: T.rs((o.advancePaid || 0) - (meta.finalBill || 0)), b: true });
+            }
+            T.print({
+                title: isFinal ? 'REPAIR BILL (Saman diya)' : 'REPAIR RECEIPT (Saman jama)',
+                blocks: B,
+                footer: isFinal ? 'धन्यवाद! फिर पधारें।' : 'Saman lene aate waqt ye receipt laayein.'
+            }, () => printReceiptHtml(o));
+        }
+
+        // Purana (A4 / computer) receipt
+        function printReceiptHtml(o) {
             if(!o) return;
             const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
             const invoiceNo = o.invoiceNo || 'ORD-INVR' + String(o.id).padStart(3, '0');
@@ -2331,6 +2402,28 @@
             const shopWorkEquiv = shopFine * (fineBase / workBase);
             const totalIssuedWork = custOldWork + shopWorkEquiv;
 
+            if (window.BJThermal) {
+                const T = BJThermal, dh = isSilver ? 'Chandi' : 'Sona';
+                const B = [
+                    { t: 'row', l: 'Repair No.', r: invoiceNo, b: true },
+                    { t: 'row', l: 'Karigar', r: m ? m.name : '-', b: true },
+                    { t: 'row', l: 'Tarikh', r: T.dt(o.repairMeta.issuedDate || new Date()) },
+                    { t: 'row', l: 'Kab tak dena', r: o.dueDate ? T.dt(o.dueDate) : '-', b: true },
+                    { t: 'line' },
+                    { t: 'text', text: `REPAIR: [${dh}] ${o.description || ''}`, b: true },
+                    { t: 'row', l: 'Kaam ka metal', r: `${workBase}${sym}` },
+                    { t: 'line' },
+                    { t: 'text', text: 'KARIGAR KO DIYA:', b: true },
+                    { t: 'row', l: 'Customer ka saman', r: T.wt(o.repairMeta.custOldWt) + ` (${custKarat}${sym})` }
+                ];
+                if (shopFine > 0) B.push({ t: 'row', l: `Dukaan ka ${dh} (fine)`, r: T.wt(shopFine) });
+                B.push({ t: 'total', l: `Kul (${workBase}${sym} me)`, r: T.wt(totalIssuedWork) });
+                B.push({ t: 'sign', text: 'Karigar sign' });
+                T.print({ title: 'KARIGAR ISSUE SLIP (REPAIR)', blocks: B, footer: 'Saman dete waqt ye slip saath laayein.' }, () => printRepairKarigarA4());
+                return;
+            }
+            printRepairKarigarA4();
+            function printRepairKarigarA4() {
             let html = `
             <div style="font-family: monospace; padding: 20px; max-width: 600px; margin: 0 auto; border: 2px solid #000;">
                 <h2 style="text-align:center; border-bottom: 2px solid #000; padding-bottom: 10px;">KARIGAR ISSUE SLIP</h2>
@@ -2358,9 +2451,10 @@
             </div>`;
             document.getElementById('challan-area').innerHTML = html;
             window.print();
+            }
         }
 
-        function sendWhatsApp() {
+        async function sendWhatsApp() {
             const o = activeJobData;
             if(!o || !o.custMobile) return showToast("No mobile number found for this customer.", "error");
             
@@ -2377,12 +2471,13 @@
             else if (netDue === 0 && (o.status === 'billed' || o.status === 'delivered')) msg += `*Bill fully paid.*\n\n`;
             else msg += `*Pending Balance: Rs. ${Math.round(netDue).toLocaleString()}*\n\n`;
             msg += `Thank you,\n*Bharti Jewellers*`;
+            if (o.status === 'billed' || o.status === 'delivered') { try { msg += await bjReviewLine(); } catch (e) {} } // rating link sirf kaam poora hone par
             
             let phone = o.custMobile.toString().replace(/\D/g, ''); 
             if(phone.length === 10) phone = '+91' + phone;
             else if(phone.length === 12 && phone.startsWith('91')) phone = '+' + phone;
             else if(!phone.startsWith('+')) phone = '+' + phone;
-            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+            bjWaOpen(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`);
         }
     </script>
 <script src="ui.js?v=3"></script>
