@@ -39,6 +39,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -131,6 +135,34 @@ class MainActivity : AppCompatActivity() {
     private var lastCapture = false
 
     @SuppressLint("SetJavaScriptEnabled")
+    // ---- Google Drive Auto Backup: Google login ----
+    private val driveSignIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        try {
+            val acc = GoogleSignIn.getSignedInAccountFromIntent(res.data).getResult(ApiException::class.java)
+            val mail = acc?.email ?: ""
+            if (mail.isBlank()) throw Exception("email nahi mila")
+            DriveBackup.setAccount(this, mail)
+            DriveBackup.schedule(this)
+            toast("Google jud gaya: $mail. Pehla backup abhi ho raha hai.")
+            DriveBackup.start(this, true)
+        } catch (e: ApiException) {
+            toast("Google login nahi hua (code ${e.statusCode})")
+        } catch (e: Exception) {
+            toast("Google login nahi hua: ${e.message}")
+        }
+        webView.evaluateJavascript("window.driveRefresh && driveRefresh()", null)
+    }
+
+    private fun startDriveSignIn() {
+        val opts = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(Scope(DriveBackup.SCOPE))
+            .build()
+        val client = GoogleSignIn.getClient(this, opts)
+        // pehle purana account hatao taaki account chunne ka screen aaye
+        client.signOut().addOnCompleteListener { driveSignIn.launch(client.signInIntent) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
@@ -189,6 +221,7 @@ class MainActivity : AppCompatActivity() {
         else webView.loadUrl(if (isOnline()) (openUrl ?: HOME_URL) else OFFLINE_URL)
 
         KaamReminder.scheduleAll(this) // roz 11 aur 5 baje ki yaad (pehle se ho to bhi theek)
+        if (!BuildConfig.SALES_APP) DriveBackup.schedule(this) // roz raat 2 baje Drive backup (agar chalu hai)
     }
 
     // Notification dabane par app pehle se khula ho to yahan aata hai
@@ -212,6 +245,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        // raat 2 baje ka backup chhoot gaya ho (phone band tha) to ab kar lo
+        if (!BuildConfig.SALES_APP && DriveBackup.isOverdue(this)) DriveBackup.start(this, false)
     }
 
     override fun onDestroy() {
@@ -439,6 +474,32 @@ class MainActivity : AppCompatActivity() {
             KaamReminder.save(this@MainActivity, json)
             KaamReminder.scheduleAll(this@MainActivity)
             runOnUiThread { askNotifPermissionOnce() }
+        }
+
+        // ---- Google Drive Auto Backup (Settings page ka box) ----
+        @JavascriptInterface
+        fun driveSupported(): Boolean = !BuildConfig.SALES_APP
+
+        @JavascriptInterface
+        fun driveStatus(): String = DriveBackup.statusJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun driveConnect() { runOnUiThread { startDriveSignIn() } }
+
+        @JavascriptInterface
+        fun driveSetEnabled(on: Boolean) { DriveBackup.setEnabled(this@MainActivity, on) }
+
+        @JavascriptInterface
+        fun driveBackupNow() { DriveBackup.start(this@MainActivity, true) }
+
+        @JavascriptInterface
+        fun driveDisconnect() {
+            DriveBackup.disconnect(this@MainActivity)
+            runOnUiThread {
+                try {
+                    GoogleSignIn.getClient(this@MainActivity, GoogleSignInOptions.DEFAULT_SIGN_IN).signOut()
+                } catch (_: Exception) { }
+            }
         }
 
         // ---- Bluetooth receipt printer ----
