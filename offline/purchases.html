@@ -841,6 +841,7 @@
 
             if (savedGoldCats && Array.isArray(savedGoldCats)) goldCategories = savedGoldCats;
             if (savedSilvCats && Array.isArray(savedSilvCats)) silverCategories = savedSilvCats;
+            if (!goldCategories.some(c => String(c).toLowerCase() === 'fine')) goldCategories.push('Fine'); // default category (Langadi khaana)
             if (savedModes) {
                 categoryModes = savedModes;
             } else {
@@ -892,7 +893,7 @@
             catSelect.innerHTML = '';
             const catsToUse = metal === 'Silver' ? silverCategories : goldCategories;
             catsToUse.forEach(cat => catSelect.innerHTML += `<option value="${cat}">${cat}</option>`);
-            catSelect.innerHTML += `<option value="MIX">Mixed ${metal} / Untagged</option>`;
+            catSelect.innerHTML += `<option value="MIX" style="color:#1565c0; font-weight:700;">Mixed ${metal} / Untagged (MIX maal)</option>`;
             catSelect.innerHTML += `<option value="Other">Other</option>`;
         }
 
@@ -1282,14 +1283,14 @@
                     await addItem('cashflow', {
                         date: fullDateIso, type: 'OUT', mode: 'Cash', category: cfCat,
                         amount: paidCash, merchantId: mId, merchantName: mName,
-                        note: `Payment for PUR-${actualId} to ${mName}`
+                        note: `Payment for PUR-${purchaseData.purchaseNo || actualId} to ${mName}`, purchaseId: actualId
                     });
                 }
                 if (paidBank > 0) {
                     await addItem('cashflow', {
                         date: fullDateIso, type: 'OUT', mode: 'Bank Transfer', category: cfCat,
                         amount: paidBank, merchantId: mId, merchantName: mName,
-                        note: `Payment for PUR-${actualId} to ${mName}`
+                        note: `Payment for PUR-${purchaseData.purchaseNo || actualId} to ${mName}`, purchaseId: actualId
                     });
                 }
 
@@ -1459,7 +1460,7 @@
                 // DESKTOP ROW
                 tbody.innerHTML += `
                     <tr>
-                        <td style="color:#64748b; font-size:0.78rem;">${timeStr}<br>#${p.id}${billTag}</td>
+                        <td style="color:#64748b; font-size:0.78rem;">${timeStr}<br>${p.purchaseNo ? 'PUR-' + p.purchaseNo : '#' + p.id}${billTag}</td>
                         <td><span class="badge ${badge}">${p.type}</span> ${gstBadge}</td>
                         <td>
                             <div style="display:flex; align-items:center; gap:8px;">
@@ -1536,7 +1537,7 @@
             }
 
             openModal();
-            document.getElementById('modalTitle').innerHTML = `<i class="fas fa-pen"></i> Edit Purchase #${p.id}`;
+            document.getElementById('modalTitle').innerHTML = `<i class="fas fa-pen"></i> Edit Purchase ${p.purchaseNo ? 'PUR-' + p.purchaseNo : '#' + p.id}`;
             document.getElementById('editPurchaseId').value = p.id;
             document.getElementById('merchantSelect').value = p.merchantId;
             displayMerchantBalance();
@@ -1653,7 +1654,7 @@
             const isSilv = p.metal === 'Silver' || checkIsSilver(p.purity);
 
             const allFlows = (await getAllItems('cashflow')) || [];
-            const relatedFlows = allFlows.filter(f => f.note && (f.note.includes(`PUR-${p.id}`) || f.note.includes(`Purchase #${p.id}`)));
+            const relatedFlows = allFlows.filter(f => f.purchaseId ? String(f.purchaseId) === String(p.id) : (f.note && (f.note.includes(`PUR-${p.id}`) || f.note.includes(`Purchase #${p.id}`))));
             for (let rf of relatedFlows) {
                 await deleteItem('cashflow', rf.id);
             }
@@ -1774,7 +1775,7 @@
                 const mName = (findMerchantById(p.merchantId)?.name || 'Unknown').replace(/,/g, ' ');
                 const row = [
                     String(p.date || '').split('T')[0],
-                    (p.billNo || `#${p.id}`).replace(/,/g, ''),
+                    (p.billNo || (p.purchaseNo ? 'PUR-' + p.purchaseNo : `#${p.id}`)).replace(/,/g, ''),
                     mName,
                     p.type || '',
                     p.metal || (checkIsSilver(p.purity) ? 'Silver' : 'Gold'),

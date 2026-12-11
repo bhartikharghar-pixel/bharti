@@ -1742,7 +1742,7 @@
                 if (String(p.category || '').includes('Jobwork Liability')) return;
 
                 const billCreatedToday = (getSafeDate(p.date) === selectedDateStr);
-                const ref = `PUR-${p.id}`;
+                const ref = `PUR-${p.purchaseNo || p.id}`;
                 const party = getMerchName(p.merchantId);
                 let txBase = { party, partyType: 'Merchant', raw: p };
 
@@ -1788,7 +1788,7 @@
                         }
                     }
                 } else {
-                    const relatedFlows = cFlows.filter(f => getSafeDate(f.date) === selectedDateStr && f.note && (String(f.note).toUpperCase().includes(ref) || String(f.note).toUpperCase().includes(`PUR-${p.id}`)));
+                    const relatedFlows = cFlows.filter(f => getSafeDate(f.date) === selectedDateStr && (f.purchaseId ? String(f.purchaseId) === String(p.id) : (f.note && (String(f.note).toUpperCase().includes(`PUR-${p.id}`) || (p.purchaseNo && new RegExp('PUR-' + p.purchaseNo + '(?!\\d)', 'i').test(f.note))))));
                     relatedFlows.forEach(f => {
                         let fAmt = Math.abs(getSafeNum(f.amount));
                         let fType = f.type || 'OUT';
@@ -1919,14 +1919,14 @@
                         }
                     }
                     else if (cat.includes('scheme') || note.includes('sch-')) {
-                        let m = note.match(/sch-(\d+)/i) || note.match(/#(\d+)/i);
+                        let m = note.match(/sch-(\d+)/i) || note.match(/#(\d+)/i) || (f.schemeId ? [null, String(f.schemeId)] : null);
                         if(m) {
-                            let s = schemes.find(x => String(x.id) === m[1]);
+                            let s = (f.schemeId && schemes.find(x => String(x.id) === String(f.schemeId))) || schemes.find(x => String(x.id) === m[1]);
                             if(s) {
                                 party = getCustName(s.customerId);
                                 extraItemDesc = `BC Scheme Installment (${s.schemeName || '11+1'})`;
                             }
-                            ref = `SCH-${m[1]}`;
+                            ref = (s && s.schemeNo) ? 'BC-' + s.schemeNo : `SCH-${m[1]}`;
                         }
                         if (fType === 'IN') { bucketId = 'scheme_in'; bucketTitle = 'BC Scheme Installments'; icon = 'fas fa-gift'; }
                         else { bucketId = 'scheme_out'; bucketTitle = 'BC Scheme Payouts'; icon = 'fas fa-hand-holding-heart'; color = 'var(--out-red)'; }

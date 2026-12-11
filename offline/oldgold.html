@@ -546,7 +546,7 @@
                     if(d.status === 'COMPLETED') textDesc = `Completed Bar • Lab Cut (${(d.cutWt || 0)}g) • Loss (${(d.lossWt || 0).toFixed(3)}g)`;
 
                     combinedLedger.push({
-                        rawId: d.id, source: 'MELT', date: d.date,
+                        rawId: d.id, batchNo: d.batchNo, source: 'MELT', date: d.date,
                         customerName: 'REFINERY', customerPhone: '-',
                         description: textDesc, purity: d.purity || 'Pending',
                         netWt: -parseFloat(d.sentWt), 
@@ -669,7 +669,7 @@
                 if(t.source === 'POS') formattedRef = 'INV-' + String(t.rawId).padStart(4, '0');
                 if(t.source === 'ORDER') formattedRef = 'ORD-' + String(t.rawId).padStart(4, '0');
                 if(t.source === 'DIRECT') formattedRef = 'DIR-' + String(t.rawId).padStart(4, '0');
-                if(t.source === 'MELT') formattedRef = 'MLT-' + String(t.rawId).padStart(4, '0');
+                if(t.source === 'MELT') formattedRef = t.batchNo ? 'MLT-' + String(t.batchNo).padStart(3, '0') : 'MLT-' + String(t.rawId).padStart(4, '0');
                 if(t.source === 'KARIGAR') formattedRef = 'ORD-' + String(t.rawId).padStart(4, '0');
                 
                 let badgeClass = '', badgeText = '', linkUrl = '';
@@ -870,7 +870,7 @@
                 listDiv.innerHTML += `
                     <div class="job-item">
                         <div>
-                            <strong>Batch #${job.id} (${dateLabel})</strong><br>
+                            <strong>Batch #${job.batchNo || job.id} (${dateLabel})</strong><br>
                             <small>Sent Wt: ${job.sentWt}g | Stage: <b style="color:${badgeColor}">${job.status}</b></small>
                         </div>
                         <button class="job-status-btn" style="background:${badgeColor};" onclick="loadMeltJobAction('${job.id}', '${job.status}', ${job.sentWt})">${btnLabel}</button>
@@ -908,7 +908,7 @@
             if(status === 'SENT') {
                 // STAGE 2 FORM: RECEIVE BAR FROM REFINERY
                 formDiv.innerHTML = `
-                    <h4 style="margin:0 0 10px 0; color:#ef6c00;"><i class="fas fa-balance-scale"></i> Receive Bar: Batch #${jobIdStr}</h4>
+                    <h4 style="margin:0 0 10px 0; color:#ef6c00;"><i class="fas fa-balance-scale"></i> Receive Bar: Batch #${job.batchNo || jobIdStr}</h4>
                     <div class="form-grid">
                         <div class="form-group">
                             <label>Total Bar Wt Received (g)</label>
@@ -949,7 +949,7 @@
                 // STAGE 3 FORM: DELAYED LAB REPORT ENTRY
                 const remainingBarWt = job.returnWt - job.cutWt;
                 formDiv.innerHTML = `
-                    <h4 style="margin:0 0 10px 0; color:#0288d1;"><i class="fas fa-flask"></i> Enter Lab Tounch Report: Batch #${jobIdStr}</h4>
+                    <h4 style="margin:0 0 10px 0; color:#0288d1;"><i class="fas fa-flask"></i> Enter Lab Tounch Report: Batch #${job.batchNo || jobIdStr}</h4>
                     <p style="font-size:0.8rem; color:#666; margin-top:-5px;">Bar Weight: ${remainingBarWt.toFixed(3)}g stock me add ho chuka hai. Lab report fill karein.</p>
                     <div class="form-group">
                         <label>Final Touch / Purity (%)</label>
@@ -1027,7 +1027,7 @@
                 await addItem('inventory', {
                     barcode: nextBarcode,
                     category: `Mixed ${currentMetal}`,
-                    name: `Refined Bar Batch #${numericJobId} (${purityStr})`,
+                    name: `Refined Bar Batch #${(jobData && jobData.batchNo) || numericJobId} (${purityStr})`,
                     purity: purityStr,
                     grossWt: invWt, 
                     netWt: invWt, 
@@ -1046,7 +1046,7 @@
                     await addItem('cashflow', {
                         date: now, type: 'OUT', mode: 'Cash',
                         category: 'Refinery Charges (Tighal)', amount: charges,
-                        note: `Melting cost for batch #${numericJobId}`
+                        note: `Melting cost for batch #${(jobData && jobData.batchNo) || numericJobId}`
                     });
                 }
 
@@ -1085,7 +1085,7 @@
 
                 if(targetItem) {
                     targetItem.purity = purityText;
-                    targetItem.name = `Refined Bar Batch #${job.id} (${purityText})`;
+                    targetItem.name = `Refined Bar Batch #${job.batchNo || job.id} (${purityText})`;
                     targetItem.fineWt = calculatedFineWt;
                     await updateItem('inventory', targetItem.id, targetItem);
                 }
