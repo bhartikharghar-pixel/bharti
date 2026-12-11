@@ -11,29 +11,32 @@
         ['gross', 'Gross Wt'], ['net', 'Net Wt'], ['rate', 'Rate'], ['value', 'Dhatu ki keemat'], ['making', 'Making']
     ];
 
+    // Default sharatein: {dukaan} aur {shahar} apne-aap Settings > Dukaan ki Jaankari se bharte hain.
+    // Dukaandar inko Settings > Bill Print Format me poora badal sakta hai.
     const DEFAULT_TC = [
-        'Jewellery once sold can be exchanged to full value only if returned by the customer in same condition in which it was sold, within seven (7) days from date of invoice/sale. No cash refund is admissible.',
-        'Only the jewellery purchased from Bharti Jewellery is applicable for buyback/refund. 5% of current gold value will be deducted while granting the refund. (Stone and wax weight will be deducted).',
-        'Hallmark jewellery will be eligible for weight to weight exchange, only making charges and GST will have to be paid. (Stone and wax weight will be deducted)',
+        'Jewellery once sold can be exchanged to full value only if returned by the customer in same condition in which it was sold, within 7 days from the date of sale.',
+        'Only the jewellery purchased from {dukaan} is applicable for buyback/refund. 5% of current gold value will be deducted on buyback.',
+        'Hallmark jewellery will be eligible for weight to weight exchange, only making charges and GST will have to be paid. (Stone and other charges extra)',
         'Payment of amount greater than Rs 10,000 to customers will be done only through Cheque/RTGS/IMPS/NEFT',
         'We are not responsible for any loss due to mishandle of ornaments which may cause breakage, chipping of enamel and falling of stones.',
         'The original Sales bill has to be submitted at the time of above sales return / exchange.',
-        'If the payment is made by Cheque/IMPS/RTGS/NEFT, delivery of items purchased will be made only after realization of the amount to company.',
+        'If the payment is made by Cheque/IMPS/RTGS/NEFT, delivery of items purchased will be made only after realization of the amount.',
         'The daily rates of sale, exchange and purchase (buyback) displayed in showroom will be applicable for all transactions.',
-        'Only the diamond and platinum jewellery purchased from Bharti Jewellers is applicable for buyback/refund. 25% of the total invoice value and G.S.T. will be deducted while granting the refund.',
+        'Only the diamond and platinum jewellery purchased from {dukaan} is applicable for buyback/refund. 25% of the total invoice value will be deducted.',
         'While exchanging diamond jewellery 10% of the total invoice value and G.S.T. will be deducted.',
         'While exchanging platinum jewellery 10% of the total invoice value and G.S.T. will be deducted.',
-        'In case of any dispute, only the courts in Mumbai will have jurisdiction.',
+        'In case of any dispute, only the courts in {shahar} will have jurisdiction.',
         'We reserve the right to modify these terms and condition from to time.'
     ];
 
     const DEFAULT_FMT = {
         common: {
-            logoTop: 'भारती', logoSub: 'ज्वेलर्स',
-            address: 'प्लॉट नं.डी ५६, गोखले स्कुल समोर,\nसेक्टर १२, खारघर, नवी मुंबई ४१०२१०.',
-            gstin: '27BGYPJ5125N1ZM', gstType: 'SGST + CGST', mobile: '',
-            cityPin: 'Kharghar - 410210', state: '27 - Maharashtra',
-            signLabel: 'For Bharti Jewellers', tcSideText: 'BHARTI JEWELLERS',
+            // Sab khaali: ye Settings > Dukaan ki Jaankari se bharte hain (shopDefaults() dekho)
+            logoTop: '', logoSub: '',
+            address: '',
+            gstin: '', gstType: 'SGST + CGST', mobile: '',
+            cityPin: '', state: '',
+            signLabel: '', tcSideText: '',
             reviewUrl: '', showReviewQr: false, reviewInWa: false,
             tcList: DEFAULT_TC
         },
@@ -64,15 +67,53 @@
     }
 
     let cached = null;
+    // Settings > Dukaan ki Jaankari se bill ke default banao.
+    // Dukaandar ne Bill Print Format me khud kuch bhara ho to wahi chalta hai (ye sirf khaali jagah bharta hai).
+    function shopDefaults() {
+        const P = (typeof bjShop === 'function' ? bjShop() : null) || {};
+        const naam = (P.name || '').trim();
+        const local = (P.nameLocal || '').trim();
+        const pata = (P.address || '').trim();
+        // shahar = pate ki aakhri line (pin/number hata ke), warna state, warna dukaan ka naam
+        let shahar = '';
+        const lines = pata.split('\n').map(x => x.trim()).filter(Boolean);
+        if (lines.length) {
+            // aakhri line ka aakhri tukda = shahar ("Sector 12, Kharghar - 410210" -> "Kharghar")
+            shahar = lines[lines.length - 1].replace(/[-,]?\s*\d{6}\s*$/, '').replace(/[-,]\s*$/, '')
+                .split(',').map(x => x.trim()).filter(Boolean).pop() || '';
+        }
+        if (!shahar) shahar = (P.state || '').replace(/^\d+\s*-\s*/, '').trim();
+        return {
+            logoTop: local || naam, logoSub: '',
+            address: pata, gstin: (P.gst || '').trim(), mobile: (P.phone || '').trim(),
+            cityPin: '', state: (P.state || '').trim(),
+            signLabel: naam ? ('For ' + naam) : '', tcSideText: naam.toUpperCase(),
+            _naam: naam || 'hamari dukaan', _shahar: shahar || (naam || 'hamare shahar')
+        };
+    }
+
+    // Khaali default ko dukaan ki jaankari se bharo aur sharato me {dukaan}/{shahar} badlo
+    function fillFromShop(fmt) {
+        const d = shopDefaults();
+        const c = fmt.common = fmt.common || {};
+        ['logoTop', 'logoSub', 'address', 'gstin', 'mobile', 'cityPin', 'state', 'signLabel', 'tcSideText'].forEach(k => {
+            if (!String(c[k] || '').trim() && d[k]) c[k] = d[k];
+        });
+        if (Array.isArray(c.tcList)) {
+            c.tcList = c.tcList.map(t => String(t).replace(/\{dukaan\}/g, d._naam).replace(/\{shahar\}/g, d._shahar));
+        }
+        return fmt;
+    }
+
     async function loadBillFormat(force) {
         if (cached && !force) return cached;
         let saved = null;
         try { saved = await getSetting(KEY); } catch (e) { console.warn('[bill] format load', e); }
-        cached = merge(DEFAULT_FMT, saved);
+        cached = fillFromShop(merge(DEFAULT_FMT, saved));
         return cached;
     }
     async function saveBillFormat(fmt) {
-        cached = merge(DEFAULT_FMT, fmt);
+        cached = fillFromShop(merge(DEFAULT_FMT, fmt));
         await updateItem('settings', { id: KEY, key: KEY, value: cached });
         return cached;
     }
