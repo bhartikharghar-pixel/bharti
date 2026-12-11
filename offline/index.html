@@ -989,6 +989,9 @@
 
     <script src="db.js"></script>
     <script src="android-bridge.js?v=1"></script>
+<script src="review-link.js?v=3"></script>
+    <script src="qrcode-gen.js?v=1"></script>
+<script src="bill-print.js?v=5"></script>
     <script src="kaam-badge.js?v=3"></script>
     <script src="voice-kharcha.js?v=3"></script>
     <script src="voice-hub.js?v=2"></script>
@@ -2607,6 +2610,7 @@
                     id: invItem.id || `qs_item_${Date.now()}`, isOldGold: false,
                     metal: isSilvInv ? 'Silver' : 'Gold',
                     barcode: invItem.barcode || 'UNKNOWN', category: invItem.category || displayItemLabel, purity: invItem.purity || (isSilvInv ? 'Silver' : '22K'),
+                    huid: invItem.huid || '',
                     weight: sellWt || 0, grossWt: sellWt || 0, stoneWt: 0, netWt: sellWt || 0, fineWt: sellWt || 0,
                     sellQty: 1, rate: appliedRate || baseAmount || 0, makingType: 'pct', makingRate: makingPct, makingAmount: makingAmt,
                     baseAmount: baseAmount || 0, gstPct: applyGst ? gstPct : 0, gstAmount: gstAmount, total: grossGrandTotal || 0
@@ -2637,6 +2641,7 @@
                 passbookItemDesc = `${manualMetal} (${manualPurity}) - ${manualItemName || note || 'Item'}`;
             }
 
+            if (typeof askMissingHuid === 'function') await askMissingHuid([finalItem]); // HUID nahi to yahin bharo (Settings me HUID chalu ho tab)
             const saleItemsList = [finalItem];
             if (urd.active && (urd.amount > 0 || urd.weight > 0)) {
                 const urdPurityLabel = urd.metal === 'Silver' ? `Silver ${urd.purityPct}%` : `${urd.purityPct}%`;
@@ -2720,6 +2725,7 @@
             closeModal('universalModal');
             await loadPassbookData();
             printInvoice(saleData, customerObj);
+            try { bjOfferBillWa(saleData, customerObj); } catch (e) {}
         }
 
         // --- SMART DELETE PASSBOOK ENTRY (WITH FULL ACCOUNT REVERSE LOGIC + SPLIT QS + URD CLEANUP) ---
@@ -2861,7 +2867,7 @@
         const KARIGAR_LATE_DAYS = 10;
         async function loadOrderAlerts() {
             try {
-                const [orders, custs, merchs, jangads] = await Promise.all([safeFetch('orders'), safeFetch('customers'), safeFetch('merchants'), safeFetch('jangads')]);
+                const [orders, custs, merchs, jangads, shopKaam] = await Promise.all([safeFetch('orders'), safeFetch('customers'), safeFetch('merchants'), safeFetch('jangads'), safeFetch('kaam')]);
                 const pad = n => String(n).padStart(2, '0');
                 const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
                 const now = new Date();
@@ -2914,8 +2920,9 @@
                     if (!d || q.status === 'Done' || d > tomorrow) return;
                     kaam.push({ c, q, d, days: Math.round((new Date(today) - new Date(d)) / 86400000) });
                 }));
+                (shopKaam || []).forEach(k => { const d = k.dueDate; if (!d || k.status === 'Done' || d > tomorrow) return; kaam.push({ c: { name: k.party || 'Dukaan' }, q: { item: k.title }, d, days: Math.round((new Date(today) - new Date(d)) / 86400000) }); });
                 kaam.sort((a, b) => b.days - a.days);
-                html += sec('📝 CUSTOMER KA KAAM', '#e0f2fe', '#075985', kaam, x => `<a href="customers.html" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
+                html += sec('📝 KAAM & YAAD', '#e0f2fe', '#075985', kaam, x => `<a href="kaam.html" style="display:flex; justify-content:space-between; gap:6px; padding:5px 6px; border-bottom:1px dashed #e2e8f0; font-size:0.82rem; color:#1e293b;">
                     <span><b>${esc(x.c.name)}</b> <small style="color:#64748b;">${esc(x.q.item || x.q.task || '')}</small></span><span style="color:${x.days > 0 ? '#b91c1c' : x.days === 0 ? '#c2410c' : '#075985'}; font-weight:700; white-space:nowrap;">${x.days > 0 ? x.days + ' din late' : x.days === 0 ? 'Aaj' : 'Kal'}</span></a>`);
                 if (groups.karigar.some(x => x.approx)) html += `<div style="font-size:0.7rem; color:#94a3b8; padding:3px 6px;">* order ki date se gina (karigar ko dene ki date save nahi thi)</div>`;
                 const card = document.getElementById('ordAlertCard');
@@ -3314,6 +3321,7 @@
 
         function printInvoice(sale, cust) {
             if(!cust) cust = { name: 'Customer', mobile: '', city: '' };
+            if (typeof printBill === 'function') { printBill(sale, cust, { isGst: sale.isGstBill === true }).catch(e => console.warn('bill-print', e)); return; } // Settings ka bill format
             const isGst = sale.isGstBill === true; 
             const titleText = isGst ? 'TAX INVOICE' : 'ESTIMATE';
             const totalGstAmt = getSafeNum(sale.gst);
