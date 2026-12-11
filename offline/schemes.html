@@ -16,7 +16,7 @@
         :root {
             --header-bg: #000000; --sidebar-bg: #111111; --accent-gold: #C5A059;
             --active-red: #D32F2F; --bg-light: #f4f6f9; --border-color: #2a2a2a;
-            --whatsapp: #25D366; --test-mode: #9c27b0; --overdue-orange: #ff9800;
+            --whatsapp: #25D366; --overdue-orange: #ff9800;
         }
 
         /* --- GLOBAL STYLES --- */
@@ -37,6 +37,7 @@
         .sidebar-menu li a.active { background: linear-gradient(90deg, var(--active-red), transparent); color: white; border-left: 5px solid #fff; }
         .sidebar-overlay { position: fixed; top: 60px; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1500; display: none; }
         .sidebar-overlay.show { display: block; }
+
 
         /* --- DASHBOARD --- */
         .app-container { padding: 20px; max-width: 1100px; margin: 0 auto; }
@@ -219,6 +220,9 @@
             </div>
         </div>
 
+        <div style="margin:0 0 12px;">
+            <button onclick="openCreateModal(true)" style="background:#6d4c41; color:#fff; border:none; padding:10px 16px; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-book"></i> Purani BC chadhao (diary se)</button>
+        </div>
         <div id="schemes-list" class="scheme-grid"></div>
 
         <div class="fab" onclick="openCreateModal()"><i class="fas fa-plus"></i></div>
@@ -227,7 +231,11 @@
     <div id="createModal" class="modal">
         <div class="modal-content">
             <button class="close-btn" onclick="closeModal('createModal')">&times;</button>
-            <h3 style="margin-top:0; color: var(--active-red);"><i class="fas fa-hand-holding-heart"></i> Start Custom Scheme</h3>
+            <h3 id="createTitle" style="margin-top:0; color: var(--active-red);"><i class="fas fa-hand-holding-heart"></i> Start Custom Scheme</h3>
+            <input type="hidden" id="legacyMode" value="">
+            <div id="legacyNote" style="display:none; background:#efebe9; border:1px solid #bcaaa4; color:#4e342e; padding:10px; border-radius:8px; font-size:0.85rem; margin-bottom:12px;">
+                <b>Purani BC (diary se):</b> BC jis din shuru hui thi wo tarikh daalo. Neeche jo mahine diary me jama hain unpe tick rakho. Ye purana paisa aaj ki cash book / Quick me <b>nahi</b> judega (wo pehle hi aa chuka hai).
+            </div>
 
             <div class="form-group">
                 <label>Select Customer</label>
@@ -244,7 +252,7 @@
                 </div>
                 <div class="form-group">
                     <label>Start Date</label>
-                    <input type="date" id="sDate">
+                    <input type="date" id="sDate" onchange="legacyTicks = null; calcSchemePreview()">
                 </div>
             </div>
 
@@ -271,7 +279,33 @@
                 </div>
             </div>
 
-            <button class="btn-primary" onclick="saveScheme()"><i class="fas fa-check"></i> Open Scheme Account</button>
+            <div id="legacyMonthsBox" style="display:none; margin-bottom:15px;">
+                <label style="font-weight:700;">Diary me kaun se mahine jama hain?</label>
+                <div id="legacyMonthsList" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:6px; margin-top:6px;"></div>
+                <div id="legacySummary" style="margin-top:8px; font-weight:700; color:#4e342e;"></div>
+            </div>
+
+            <button class="btn-primary" id="btnSaveScheme" onclick="saveScheme()"><i class="fas fa-check"></i> Open Scheme Account</button>
+        </div>
+    </div>
+
+    <div id="returnModal" class="modal" style="z-index:2300;">
+        <div class="modal-content" style="max-width:440px;">
+            <button class="close-btn" onclick="closeModal('returnModal')">&times;</button>
+            <h3 id="rtTitle" style="margin-top:0; color:#1565c0;">💵 BC ka paisa wapas</h3>
+            <input type="hidden" id="rtKind">
+            <div id="rtInfo" style="background:#e3f2fd; border:1px solid #90caf9; border-radius:8px; padding:10px; font-size:0.88rem; margin-bottom:12px;"></div>
+            <div id="rtBonusBox" style="display:none; margin-bottom:12px;">
+                <label style="display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #ddd; border-radius:8px; margin-bottom:6px; cursor:pointer;"><input type="radio" name="rtBonus" value="yes" checked onchange="rtCalc()" style="width:18px; height:18px; flex:none; margin:0;"> <span><b>Bonus ke saath</b> <small id="rtWithTxt"></small></span></label>
+                <label style="display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #ddd; border-radius:8px; cursor:pointer;"><input type="radio" name="rtBonus" value="no" onchange="rtCalc()" style="width:18px; height:18px; flex:none; margin:0;"> <span><b>Bina bonus</b> <small id="rtWithoutTxt"></small></span></label>
+            </div>
+            <div class="form-grid">
+                <div class="form-group"><label>Wapas rakam (₹)</label><input type="number" id="rtAmount" oninput="rtCalc(true)"></div>
+                <div class="form-group"><label>Kaise diya</label><select id="rtMode"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Bank">Bank</option></select></div>
+            </div>
+            <div class="form-group"><label>Note (ichha ho to)</label><input type="text" id="rtNote" placeholder="jaise: shaadi ke liye paisa chahiye"></div>
+            <div id="rtSplit" style="font-size:0.82rem; color:#555; margin-bottom:12px;"></div>
+            <button class="btn-primary" id="rtSaveBtn" style="background:#1565c0;" onclick="saveReturn()"><i class="fas fa-check"></i> Paisa wapas diya - Save</button>
         </div>
     </div>
 
@@ -336,6 +370,8 @@
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom: 15px;">
                 <button class="btn-primary btn-whatsapp" style="margin-top:0;" onclick="sendWhatsAppReminder()"><i class="fab fa-whatsapp"></i> Send Reminder</button>
                 <button class="btn-primary" style="background:#333; margin-top:0;" onclick="printPassbook()"><i class="fas fa-print"></i> Print Passbook</button>
+                <button class="btn-primary" id="btnCashReturn" style="background:#1565c0; margin-top:0; grid-column: span 2; display:none;" onclick="openReturnModal('scheme')">💵 Paisa wapas do (Cash / Bank)</button>
+                <button class="btn-primary" id="btnWalletReturn" style="background:#6a1b9a; margin-top:0; grid-column: span 2; display:none;" onclick="openReturnModal('wallet')">💵 Wallet se paisa wapas do</button>
                 <button class="btn-primary" id="btnCancelScheme" style="background:#d32f2f; margin-top:0; grid-column: span 2;" onclick="deleteScheme()"><i class="fas fa-trash"></i> Delete Scheme Account</button>
             </div>
 
@@ -391,6 +427,8 @@
 
     <script src="db.js"></script>
     <script src="android-bridge.js?v=1"></script>
+    <script src="review-link.js?v=3"></script>
+    <script src="thermal-print.js?v=5"></script>
     <script src="kaam-badge.js?v=3"></script>
     <script src="voice-kharcha.js?v=3"></script>
     <script src="voice-hub.js?v=2"></script>
@@ -557,7 +595,7 @@
                 const cardClass = s.status === 'active' ? (s.isOverdue ? 'scheme-card overdue' : 'scheme-card') : `scheme-card ${s.status}`;
                 
                 // Add the stamp HTML if status is redeemed
-                let stampHtml = s.status === 'redeemed' ? '<div class="redeemed-stamp">CLOSED & REDEEMED</div>' : '';
+                let stampHtml = s.status === 'redeemed' ? (s.redeemType === 'cash' ? '<div class="redeemed-stamp" style="color:#1565c0; border-color:#1565c0;">PAISA WAPAS</div>' : '<div class="redeemed-stamp">CLOSED & REDEEMED</div>') : '';
                 
                 // Add Closed details if redeemed
                 let closedDetailsHtml = '';
@@ -571,6 +609,8 @@
                                 <span><strong>Date:</strong> ${rDate}</span>
                                 <span><strong>Ref/Inv:</strong> ${rRef}</span>
                             </div>
+                            ${s.cashReturn ? `<div style="margin-top:3px;"><strong>Wapas diya:</strong> ₹${getSafeNum(s.cashReturn.amount).toLocaleString('en-IN')} (${s.cashReturn.mode})${s.cashReturn.bonus ? ' · bonus sahit' : ' · bina bonus'}${s.cashReturn.kaat ? ' · kaata ₹' + getSafeNum(s.cashReturn.kaat).toLocaleString('en-IN') : ''}</div>` : ''}
+                            ${(s.walletReturns || []).map(w => `<div style="margin-top:3px;"><strong>Wallet se wapas:</strong> ₹${getSafeNum(w.amount).toLocaleString('en-IN')} (${w.mode}) ${new Date(w.date).toLocaleDateString()}</div>`).join('')}
                         </div>
                     `;
                 }
@@ -581,7 +621,7 @@
                         <div class="s-header">
                             <div>
                                 <span class="s-cust">${s.custName}</span>
-                                <span style="font-size:0.8rem; color:#888;">Started: ${new Date(s.startDate).toLocaleDateString()} | Plan: ${paidReq}+${bonusReq}</span>
+                                <span style="font-size:0.8rem; color:#888;">Started: ${new Date(s.startDate).toLocaleDateString()} | Plan: ${paidReq}+${bonusReq}</span>${s.isLegacyImport ? ' <span style="background:#6d4c41; color:#fff; font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:8px;">PURANI</span>' : ''}
                             </div>
                             ${statusBadge}
                         </div>
@@ -596,7 +636,7 @@
                         ${closedDetailsHtml}
 
                         <div class="s-footer" style="margin-top: ${s.status === 'redeemed' ? '10px' : 'auto'};">
-                            <span style="font-size:0.75rem; color:#666;">Scheme #${s.id}</span>
+                            <span style="font-size:0.75rem; color:#666;">Scheme #${s.schemeNo ? 'BC-' + s.schemeNo : s.id}</span>
                             <button class="btn-view" onclick="openManageModal('${s.id}')">Manage Ledger</button>
                         </div>
                     </div>
@@ -641,7 +681,15 @@
         }
 
         // --- CREATE SCHEME ---
-        function openCreateModal() { 
+        function openCreateModal(legacy) { 
+            const L = legacy === true;
+            document.getElementById('legacyMode').value = L ? '1' : '';
+            document.getElementById('legacyNote').style.display = L ? 'block' : 'none';
+            document.getElementById('legacyMonthsBox').style.display = L ? 'block' : 'none';
+            document.getElementById('createTitle').innerHTML = L ? '<i class="fas fa-book"></i> Purani BC chadhao (diary se)' : '<i class="fas fa-hand-holding-heart"></i> Start Custom Scheme';
+            document.getElementById('btnSaveScheme').innerHTML = L ? '<i class="fas fa-check"></i> Purani BC Save karo' : '<i class="fas fa-check"></i> Open Scheme Account';
+            legacyTicks = null;
+            if (!L) document.getElementById('sDate').valueAsDate = new Date();
             document.getElementById('createModal').style.display = 'flex'; 
             document.getElementById('selectedCustomerId').value = '';
             document.getElementById('customerSearchInput').value = '';
@@ -663,6 +711,36 @@
             document.getElementById('pCustPays').innerText = "₹" + (amt * paidReq).toLocaleString();
             document.getElementById('pBonus').innerText = "+₹" + (amt * bonusReq).toLocaleString();
             document.getElementById('pTotal').innerText = "₹" + (amt * (paidReq + bonusReq)).toLocaleString();
+            renderLegacyMonths();
+        }
+
+        // ── Purani BC: mahine tick karo (jo diary me jama hain) ──
+        let legacyTicks = null; // { monthNumber: true/false } - user ne badla to yaad rahe
+        function legacyMonthDates() {
+            const sDate = document.getElementById('sDate').value;
+            const paidReq = parseInt(document.getElementById('sPaidReq').value) || 11;
+            if (!sDate) return [];
+            const start = new Date(sDate);
+            const out = [];
+            for (let i = 1; i <= paidReq; i++) { const d = new Date(start); d.setMonth(d.getMonth() + (i - 1)); out.push({ n: i, d }); }
+            return out;
+        }
+        function renderLegacyMonths() {
+            if (document.getElementById('legacyMode').value !== '1') return;
+            const box = document.getElementById('legacyMonthsList');
+            const amt = parseFloat(document.getElementById('sAmount').value) || 0;
+            const today = new Date(); today.setHours(23, 59, 59, 999);
+            const ms = legacyMonthDates();
+            if (!legacyTicks) legacyTicks = {};
+            box.innerHTML = ms.map(m => {
+                const def = m.d <= today;
+                const on = legacyTicks[m.n] !== undefined ? legacyTicks[m.n] : def;
+                return `<label style="display:flex; align-items:center; gap:6px; padding:6px 8px; border:1px solid ${on ? '#8d6e63' : '#ddd'}; background:${on ? '#efebe9' : '#fff'}; border-radius:6px; cursor:pointer; font-size:0.85rem;">
+                    <input type="checkbox" data-n="${m.n}" ${on ? 'checked' : ''} onchange="legacyTicks[${m.n}]=this.checked; renderLegacyMonths();" style="width:16px; height:16px;">
+                    <span><b>Mahina ${m.n}</b><br><small>${m.d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</small></span></label>`;
+            }).join('');
+            const n = [...box.querySelectorAll('input:checked')].length;
+            document.getElementById('legacySummary').innerText = `Jama: ${n} mahine = ₹${(n * amt).toLocaleString('en-IN')}`;
         }
 
         async function saveScheme() {
@@ -676,6 +754,9 @@
             if(!custId) return alert("Select Customer");
             if(!amt || amt <= 0) return alert("Enter valid monthly installment");
             if(paidReq < 1) return alert("Paid months must be at least 1");
+            const isLegacy = document.getElementById('legacyMode').value === '1';
+            if (isLegacy && (!sDate || new Date(sDate) > new Date())) return alert("Purani BC ki shuru hone ki tarikh aaj se pehle ki honi chahiye");
+            const legacyPaid = isLegacy ? [...document.querySelectorAll('#legacyMonthsList input:checked')].map(c => parseInt(c.dataset.n)) : [];
 
             const start = new Date(sDate);
             let ledger = [];
@@ -703,8 +784,24 @@
                 ledger: ledger
             };
 
+            if (isLegacy) {
+                // Diary wale mahine: jama, apni purani tarikh par - cash book me entry NAHI (paisa pehle aa chuka)
+                ledger.forEach(m => {
+                    if (legacyPaid.includes(m.monthNumber)) { m.status = 'paid'; m.mode = 'Purana (Diary)'; m.paidDate = m.expectedDate; m.legacy = true; }
+                });
+                const paidCount = ledger.filter(m => m.status === 'paid').length;
+                if (paidCount >= paidReq) {
+                    const lastPaid = ledger.filter(m => m.status === 'paid').map(m => m.paidDate).sort().pop();
+                    ledger.forEach(m => { if (m.monthNumber > paidReq) { m.status = 'bonus_applied'; m.mode = 'System'; m.paidDate = lastPaid; m.legacy = true; } });
+                    scheme.status = 'completed';
+                }
+                scheme.isLegacyImport = true;
+                scheme.importedOn = new Date().toISOString();
+            }
+
             await addItem('schemes', scheme);
-            alert(`Custom Scheme (${paidReq}+${bonusReq}) Opened Successfully!`);
+            if (isLegacy) alert(`✅ Purani BC chadh gayi (${paidReq}+${bonusReq}).\nDiary se jama: ${legacyPaid.length} mahine = ₹${(legacyPaid.length * amt).toLocaleString('en-IN')}\n(Ye paisa aaj ki cash book me nahi juda.)${scheme.status === 'completed' ? '\n\n🎉 Saare mahine jama hain - BC Matured (Ready).' : ''}`);
+            else alert(`Custom Scheme (${paidReq}+${bonusReq}) Opened Successfully!`);
             closeModal('createModal');
             loadSchemes();
         }
@@ -746,6 +843,7 @@
 
             document.getElementById('payAmountInput').value = s.amount;
             document.getElementById('payModeInput').value = 'Cash';
+
 
             let blocksHtml = '';
             for(let i=1; i<=totalReq; i++) {
@@ -808,7 +906,137 @@
                 document.getElementById('btnCancelScheme').style.display = 'none';
             }
 
+            // Paisa wapas: chalti / poori BC par; wallet me paisa ho to wallet se
+            {
+                const jama = s.ledger.filter(m => m.status === 'paid').length;
+                document.getElementById('btnCashReturn').style.display = (s.status === 'active' || s.status === 'completed') && jama > 0 ? 'block' : 'none';
+                const c = allCustomers.find(x => String(x.id) === String(s.customerId));
+                document.getElementById('btnWalletReturn').style.display = s.status === 'redeemed' && c && getSafeNum(c.bcBalance) > 0 ? 'block' : 'none';
+            }
+
             document.getElementById('viewModal').style.display = 'flex';
+        }
+
+        // ───── BC / Wallet ka paisa wapas (Cash / UPI / Bank) ─────
+        let rtCtx = null;
+        function bcNo(s) { return s.schemeNo ? 'BC-' + s.schemeNo : s.id; }
+        function openReturnModal(kind) {
+            const id = document.getElementById('viewSchemeId').value;
+            const s = allSchemes.find(x => String(x.id) === String(id));
+            if (!s) return;
+            const amt = getSafeNum(s.amount);
+            const paidReq = parseInt(s.paidMonthsRequired) || 11, bonusReq = parseInt(s.bonusMonthsRequired) || 1;
+            const jamaM = s.ledger.filter(m => m.status === 'paid').length;
+            const paidTotal = jamaM * amt, bonus = amt * bonusReq;
+            const matured = s.status === 'completed' || jamaM >= paidReq;
+            const c = allCustomers.find(x => String(x.id) === String(s.customerId)) || {};
+            rtCtx = { s, kind, paidTotal, bonus, matured, wallet: getSafeNum(c.bcBalance), jamaM };
+            document.getElementById('rtKind').value = kind;
+            document.getElementById('rtNote').value = '';
+            document.getElementById('rtMode').value = 'Cash';
+            if (kind === 'wallet') {
+                document.getElementById('rtTitle').innerText = '💵 Wallet se paisa wapas';
+                document.getElementById('rtInfo').innerHTML = `<b>${s.custName}</b><br>BC Wallet me abhi: <b>₹${rtCtx.wallet.toLocaleString('en-IN')}</b><br><small>Jitna wapas doge utna wallet se kam ho jayega.</small>`;
+                document.getElementById('rtBonusBox').style.display = 'none';
+                document.getElementById('rtAmount').value = rtCtx.wallet;
+            } else {
+                document.getElementById('rtTitle').innerText = '💵 BC ka paisa wapas';
+                document.getElementById('rtInfo').innerHTML = `<b>${s.custName}</b> · ${bcNo(s)}<br>Jama: <b>${jamaM} mahine × ₹${amt.toLocaleString('en-IN')} = ₹${paidTotal.toLocaleString('en-IN')}</b><br>` +
+                    (matured ? `Bonus (${bonusReq} mahina): <b>₹${bonus.toLocaleString('en-IN')}</b>` : `<small style="color:#c62828;">BC abhi poori nahi hui (${jamaM}/${paidReq}) - bonus nahi banta.</small>`);
+                document.getElementById('rtBonusBox').style.display = matured ? 'block' : 'none';
+                document.getElementById('rtWithTxt').innerText = `= ₹${(paidTotal + bonus).toLocaleString('en-IN')}`;
+                document.getElementById('rtWithoutTxt').innerText = `= ₹${paidTotal.toLocaleString('en-IN')}`;
+                const yes = document.querySelector('input[name="rtBonus"][value="yes"]'); if (yes) yes.checked = true;
+                document.getElementById('rtAmount').value = matured ? paidTotal + bonus : paidTotal;
+            }
+            rtCalc();
+            document.getElementById('returnModal').style.display = 'flex';
+        }
+        function rtWithBonus() { return !!(rtCtx && rtCtx.kind === 'scheme' && rtCtx.matured && (document.querySelector('input[name="rtBonus"]:checked') || {}).value === 'yes'); }
+        function rtCalc(typed) {
+            if (!rtCtx) return;
+            const el = document.getElementById('rtAmount');
+            if (!typed && rtCtx.kind === 'scheme') el.value = rtCtx.paidTotal + (rtWithBonus() ? rtCtx.bonus : 0);
+            const a = getSafeNum(el.value);
+            const sp = document.getElementById('rtSplit');
+            if (rtCtx.kind === 'wallet') { sp.innerHTML = a > rtCtx.wallet ? '<b style="color:#c62828;">Wallet se zyada nahi de sakte</b>' : ''; return; }
+            const prin = Math.min(a, rtCtx.paidTotal), bon = rtWithBonus() ? Math.max(0, a - rtCtx.paidTotal) : 0;
+            const kaat = Math.max(0, rtCtx.paidTotal - a);
+            sp.innerHTML = `Jama ka wapas: ₹${prin.toLocaleString('en-IN')}` + (bon ? ` · Bonus: ₹${bon.toLocaleString('en-IN')}` : '') + (kaat ? ` · <b style="color:#c62828;">Kaata: ₹${kaat.toLocaleString('en-IN')}</b>` : '');
+        }
+        async function saveReturn() {
+            if (!rtCtx) return;
+            const { s, kind } = rtCtx;
+            const a = Math.round(getSafeNum(document.getElementById('rtAmount').value));
+            const mode = document.getElementById('rtMode').value;
+            const note = document.getElementById('rtNote').value.trim();
+            if (a <= 0) return alert('Wapas rakam likho');
+            const btn = document.getElementById('rtSaveBtn'); btn.disabled = true;
+            try {
+                const now = new Date().toISOString();
+                const cust = await getItem('customers', s.customerId);
+                const cName = (cust && cust.name) || s.custName || 'Customer';
+                if (kind === 'wallet') {
+                    if (!cust) throw new Error('Customer nahi mila');
+                    if (a > getSafeNum(cust.bcBalance)) { btn.disabled = false; return alert('Wallet me itna paisa nahi hai'); }
+                    if (!confirm(`${cName} ko wallet se ₹${a.toLocaleString('en-IN')} (${mode}) wapas dein?`)) { btn.disabled = false; return; }
+                    await addItem('cashflow', { date: now, type: 'OUT', mode, category: 'Scheme Wallet Cash Return', amount: a, customerId: s.customerId, schemeId: s.id,
+                        note: `BC Wallet se paisa wapas - ${cName} (${bcNo(s)})${note ? ' - ' + note : ''}` });
+                    cust.bcBalance = Math.round((getSafeNum(cust.bcBalance) - a) * 100) / 100;
+                    await updateItem('customers', cust);
+                    const sc = await getItem('schemes', s.id);
+                    if (sc) { (sc.walletReturns = sc.walletReturns || []).push({ date: now, amount: a, mode, note }); await updateItem('schemes', sc); }
+                    rtCtx.done = { amount: a, mode, prin: a, bon: 0, kind, note, walletLeft: cust.bcBalance };
+                } else {
+                    const withB = rtWithBonus();
+                    const prin = Math.min(a, rtCtx.paidTotal), bon = withB ? Math.max(0, a - rtCtx.paidTotal) : 0;
+                    if (!withB && a > rtCtx.paidTotal) { btn.disabled = false; return alert(`Bina bonus jama (₹${rtCtx.paidTotal.toLocaleString('en-IN')}) se zyada wapas nahi kar sakte`); }
+                    if (!confirm(`${cName} ko ${bcNo(s)} ka ₹${a.toLocaleString('en-IN')} (${mode}) wapas dein?\n\nBC band ho jayegi.`)) { btn.disabled = false; return; }
+                    if (prin > 0) await addItem('cashflow', { date: now, type: 'OUT', mode, category: 'Scheme Cash Return', amount: prin, customerId: s.customerId, schemeId: s.id,
+                        note: `BC ${bcNo(s)} ka jama paisa wapas - ${cName}${note ? ' - ' + note : ''}` });
+                    await new Promise(r => setTimeout(r, 15)); // alag entry number
+                    if (bon > 0) await addItem('cashflow', { date: now, type: 'OUT', mode, category: 'Scheme Bonus Expense', amount: bon, customerId: s.customerId, schemeId: s.id,
+                        note: `BC ${bcNo(s)} ka bonus (paisa wapas ke saath) - ${cName}` });
+                    const sc = await getItem('schemes', s.id);
+                    sc.status = 'redeemed';
+                    sc.redeemDate = now;
+                    sc.redeemType = 'cash';
+                    sc.redeemRef = `Paisa wapas (${mode})`;
+                    sc.cashReturn = { date: now, amount: a, principal: prin, bonus: bon, withBonus: withB, mode, note, kaat: Math.max(0, rtCtx.paidTotal - prin) };
+                    await updateItem('schemes', sc);
+                    rtCtx.done = { amount: a, mode, prin, bon, kind, note, kaat: sc.cashReturn.kaat };
+                }
+                closeModal('returnModal'); closeModal('viewModal');
+                await loadCustomers(); await loadSchemes();
+                if (confirm(`✅ ₹${a.toLocaleString('en-IN')} wapas diya (${mode}). Cash book me chadh gaya.\n\nCustomer ki receipt chhaapein?`)) printReturnReceipt(s, rtCtx.done, cName);
+            } catch (e) {
+                console.error(e);
+                alert('Paisa wapas save nahi hua: ' + (e && e.message ? e.message : e));
+            } finally { btn.disabled = false; }
+        }
+        function printReturnReceipt(s, d, cName) {
+            if (!window.BJThermal || !d) return;
+            const T = BJThermal;
+            const B = [
+                { t: 'row', l: 'BC No.', r: String(bcNo(s)), b: true },
+                { t: 'row', l: 'Tarikh', r: T.dt(new Date()) },
+                { t: 'row', l: 'Customer', r: cName },
+                { t: 'line' }
+            ];
+            if (d.kind === 'wallet') B.push({ t: 'text', text: 'BC Wallet se paisa wapas' });
+            else {
+                B.push({ t: 'row', l: 'Mahina kist', r: T.rs(s.amount) });
+                B.push({ t: 'row', l: `Jama (${(s.ledger || []).filter(m => m.status === 'paid').length} mahine)`, r: T.rs(d.prin + (d.kaat || 0)) });
+                if (d.kaat) B.push({ t: 'row', l: 'Kaata', r: '-' + T.rs(d.kaat) });
+                if (d.bon) B.push({ t: 'row', l: 'Bonus', r: '+' + T.rs(d.bon) });
+            }
+            B.push({ t: 'total', l: 'Wapas diya', r: T.rs(d.amount) });
+            B.push({ t: 'row', l: 'Kaise', r: d.mode });
+            if (d.kind === 'wallet') B.push({ t: 'row', l: 'Wallet me bacha', r: T.rs(d.walletLeft) });
+            else B.push({ t: 'center', text: 'BC band (hisaab poora)', b: true });
+            if (d.note) B.push({ t: 'text', text: 'Note: ' + d.note, s: 0.85 });
+            B.push({ t: 'sign', text: 'Customer sign' });
+            T.print({ title: 'BC PAISA WAPAS RECEIPT', blocks: B, footer: 'धन्यवाद!' });
         }
 
         // --- ENHANCED MULTIPLE INSTALLMENT PAYMENT LOGIC ---
@@ -855,7 +1083,7 @@
             // Log to cashflow using the selected Mode
             await addItem('cashflow', {
                 date: new Date().toISOString(), type: 'IN', mode: payMode,
-                category: 'Scheme Installment', amount: appliedAmount, note: `Paid ${monthsMarked} month(s) for Scheme #${s.id}`
+                category: 'Scheme Installment', amount: appliedAmount, note: `Paid ${monthsMarked} month(s) for Scheme #${s.schemeNo ? 'BC-' + s.schemeNo : s.id}`, schemeId: s.id
             });
 
             // DYNAMIC BONUS LOGIC
@@ -915,25 +1143,33 @@
             }
 
             if (lastPaidIndex === -1) return alert("No payments found to undo.");
+            // Beech ka koi mahina baad me bhara ho (purani BC me chhoota mahina) to sabse aakhri bhari tarikh wala hatao
+            {
+                let best = lastPaidIndex;
+                s.ledger.forEach((m, i) => { if (m.status === 'paid' && String(m.paidDate || '') > String(s.ledger[best].paidDate || '')) best = i; });
+                lastPaidIndex = best;
+            }
 
             const reversedAmount = getSafeNum(s.ledger[lastPaidIndex].amount);
             const oldMode = s.ledger[lastPaidIndex].mode || 'Cash';
+            const wasLegacy = !!s.ledger[lastPaidIndex].legacy;
 
             s.ledger[lastPaidIndex].status = 'pending';
             s.ledger[lastPaidIndex].paidDate = null;
             s.ledger[lastPaidIndex].mode = '-';
             s.status = 'active'; // Guarantee it's active
 
-            // Log Reversal in Cashbook to fix drawer math
-            await addItem('cashflow', {
+            // Log Reversal in Cashbook to fix drawer math (diary wala purana mahina ho to cash book me kuch nahi tha)
+            if (!wasLegacy) await addItem('cashflow', {
                 date: new Date().toISOString(), type: 'OUT', mode: oldMode,
                 category: 'Scheme Installment Reversal', amount: reversedAmount, 
-                note: `Reverted Month ${s.ledger[lastPaidIndex].monthNumber} payment for Scheme #${s.id}`
+                note: `Reverted Month ${s.ledger[lastPaidIndex].monthNumber} payment for Scheme #${s.schemeNo ? 'BC-' + s.schemeNo : s.id}`, schemeId: s.id
             });
 
             await updateItem('schemes', s);
             
-            let msg = `Payment for Month ${s.ledger[lastPaidIndex].monthNumber} (₹${reversedAmount}) successfully reverted.\nA reversal has been logged in the Cashbook.`;
+            let msg = wasLegacy ? `Mahina ${s.ledger[lastPaidIndex].monthNumber} (₹${reversedAmount}) ka diary wala tick hata diya.\n(Purana mahina tha - cash book me kuch nahi badla.)`
+                : `Payment for Month ${s.ledger[lastPaidIndex].monthNumber} (₹${reversedAmount}) successfully reverted.\nA reversal has been logged in the Cashbook.`;
             if(reversedBonus) msg += "\n\nThe Bonus month(s) was also removed because the account is no longer fully paid.";
             alert(msg);
 
@@ -975,7 +1211,7 @@
                     await addItem('cashflow', {
                         date: new Date().toISOString(), type: 'OUT', mode: 'System',
                         category: 'Scheme Bonus Expense', amount: bonusValue, customerId: s.customerId,
-                        note: `Bonus given for Matured Scheme #${s.id} (Added to Wallet)`
+                        note: `Bonus given for Matured Scheme #${s.schemeNo ? 'BC-' + s.schemeNo : s.id} (Added to Wallet)`, schemeId: s.id
                     });
                 }
 
@@ -989,7 +1225,7 @@
         }
 
         // --- WHATSAPP REMINDER ---
-        function sendWhatsAppReminder() {
+        async function sendWhatsAppReminder() {
             const id = document.getElementById('viewSchemeId').value;
             const s = allSchemes.find(x => String(x.id) === String(id));
             const phoneStr = document.getElementById('vCustPhone').value;
@@ -1004,12 +1240,13 @@
             let msg = `Hello ${s.custName},\n\nThis is a friendly reminder from *Bharti Jewellers* regarding your Gold Scheme.\n\n`;
             msg += `Your installment of *Rs. ${s.amount}* for the month of *${expectedMonth}* is currently due.\n`;
             msg += `Please pay at your earliest convenience to stay eligible for your bonus!\n\nThank you.`;
+            try { msg += await bjReviewLine(); } catch (e) {}
 
             let phone = phoneStr.toString().replace(/\D/g, '');
             if(phone.length === 10) phone = '91' + phone;
 
             const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
-            window.open(url, '_blank');
+            bjWaOpen(url);
         }
 
         // --- DELETE SCHEME ---
