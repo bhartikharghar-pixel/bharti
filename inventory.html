@@ -1668,12 +1668,44 @@
         return Math.max(0, tot);
     }
 
+    // Purani galti ka sudhar: cancel hue bill ka tag wala single piece stock me double (qty/wajan) ho gaya tha
+    async function fixCancelDoubledStock() {
+        if (window.BJ_SALESMAN) return;
+        const fixed = [];
+        for (const sale of (allSalesData || [])) {
+            if (sale.status !== 'cancelled' || !Array.isArray(sale.items)) continue;
+            for (const si of sale.items) {
+                if (!si || si.isOldGold || (typeof si.id === 'string' && si.id.startsWith('manual_'))) continue;
+                if ((parseInt(si.sellQty) || 1) !== 1) continue;
+                const inv = allInventory.find(x => String(x.id) === String(si.id));
+                if (!inv) continue;
+                const pcs = parseInt(inv.pieces) || 1;
+                if (pcs <= 1) continue;
+                if (checkIsSilver(inv) || getCategoryMode(inv.category) === 'bulk' || String(inv.barcode || '').toUpperCase().startsWith('LOOSE')) continue;
+                const sGross = parseFloat(si.grossWt !== undefined ? si.grossWt : (si.weight || 0)) || 0;
+                const sNet = parseFloat(si.netWt !== undefined ? si.netWt : sGross) || 0;
+                const iGross = parseFloat(inv.grossWt) || 0, iNet = parseFloat(inv.netWt) || 0;
+                if (sGross <= 0 || Math.abs(iGross - pcs * sGross) > 0.01) continue; // sirf pakka double/triple
+                const oldNet = iNet, oldFine = parseFloat(inv.fineWt) || 0;
+                inv.pieces = 1;
+                inv.grossWt = sGross; inv.weight = sGross;
+                inv.stoneWt = parseFloat(si.stoneWt) || 0;
+                inv.netWt = sNet;
+                inv.fineWt = oldNet > 0 ? +(oldFine * sNet / oldNet).toFixed(3) : inv.fineWt;
+                await updateItem('inventory', inv);
+                fixed.push(`${inv.barcode || inv.id} → 1 pc, ${sGross.toFixed(3)}g`);
+            }
+        }
+        if (fixed.length) alert('Cancel hue bill se double hue ye items theek kiye:\n\n' + fixed.join('\n'));
+    }
+
     async function loadInventory() {
         allInventory = await getAllItems('inventory');
         allSalesData = await getAllItems('sales').catch(()=>[]);
         allMerchantsData = await getAllItems('merchants').catch(()=>[]);
         allOrdersData = await getAllItems('orders').catch(()=>[]);
         try { oldGoldBoxWt = calcOldGoldBoxWt(await getAllItems('old_gold').catch(()=>[])); } catch (e) { oldGoldBoxWt = null; }
+        try { await fixCancelDoubledStock(); } catch (e) { console.warn('double fix', e); }
         allInventory.sort((a,b) => new Date(b.addedDate || 0) - new Date(a.addedDate || 0));
         applyFilters();
         updateSubCatFilter();
