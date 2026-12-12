@@ -1023,7 +1023,7 @@
                 <div id="cKReturnRow" style="display:none;" class="form-group"><label>Kitna wapas aaya (g)</label><input type="number" id="cKReturnWt" step="0.001" oninput="cKarigarModeChanged()"></div>
                 <div id="cKPurityRow" style="display:none;" class="form-group"><label style="color:#d32f2f;">Purity % (abhi baaki hai, khaate ke liye zaroori)</label><input type="number" id="cKPurity" step="0.01" placeholder="report ya andaaz" oninput="cKarigarModeChanged()"></div>
                 <div id="cKSummary" style="font-size:0.85rem; font-weight:bold; color:#6a1b9a;"></div>
-            </div><div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff3e0; padding:10px; border-radius:6px; border:1px solid #ffe0b2;"><input type="checkbox" id="cReturnOldGold" checked style="width:20px; height:20px; accent-color:#ef6c00;"> <label for="cReturnOldGold" style="margin:0; color:#ef6c00; font-weight:bold; cursor:pointer;">Return Old Gold to Customer?</label></div><button type="button" class="btn btn-danger" style="width:100%; padding:12px; background:#d32f2f; color:white; border:none; border-radius:8px; font-weight:bold; cursor:pointer;" onclick="confirmCancelOrder()"><i class="fas fa-ban"></i> Confirm Cancellation</button></div></div>
+            </div><div id="cRecvBox" style="display:none; background:#e8f5e9; border:1px solid #a5d6a7; border-radius:8px; padding:10px; margin-bottom:12px;"><div style="font-weight:800; color:#1b5e20; font-size:0.9rem; margin-bottom:6px;">📦 Order ka maal (dukaan me pada hai)</div><div id="cRecvList"></div><small style="display:block; color:#33691e; margin-top:6px;">☑️ tick wala karigar ka maal <b>dukaan ke Tagged stock</b> me naye tag (jaise RIN088) ke saath jayega. Cancel ke baad barcode print kar sakoge.</small></div><div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff3e0; padding:10px; border-radius:6px; border:1px solid #ffe0b2;"><input type="checkbox" id="cReturnOldGold" checked style="width:20px; height:20px; accent-color:#ef6c00;"> <label for="cReturnOldGold" style="margin:0; color:#ef6c00; font-weight:bold; cursor:pointer;">Return Old Gold to Customer?</label></div><button type="button" class="btn btn-danger" style="width:100%; padding:12px; background:#d32f2f; color:white; border:none; border-radius:8px; font-weight:bold; cursor:pointer;" onclick="confirmCancelOrder()"><i class="fas fa-ban"></i> Confirm Cancellation</button></div></div>
 
     <div id="invoice-area"></div>
     <div id="challan-area"></div>
@@ -4103,6 +4103,60 @@
                 cKarigarModeChanged();
             }
             closeModal('viewJobModal'); openModal('cancelModal');
+            fillCancelRecvList(o);
+        }
+
+        // ===== Order cancel / delete: karigar se aaya maal dukaan stock me naye tag ke saath =====
+        let cRecvItems = [];
+        function isSilvInvRec(inv) { return String(inv.barcode || '').toUpperCase().startsWith('SIL') || String(inv.metal || '').toLowerCase() === 'silver' || isSilverPurity(inv.purity); }
+        async function orderRecvItems(o) {
+            const all = await getAllItems('inventory');
+            return all.filter(i => i.status === 'stock' && String(i.source || '') === `order_${o.id}`);
+        }
+        async function orderStockBackItems(o) {
+            const ids = (o.orderItems || []).filter(i => i.fromStock && i.stockId).map(i => String(i.stockId));
+            if (!ids.length) return [];
+            const all = await getAllItems('inventory');
+            return all.filter(i => ids.includes(String(i.id)) && i.status === 'order_reserved');
+        }
+        async function fillCancelRecvList(o) {
+            const box = document.getElementById('cRecvBox'), list = document.getElementById('cRecvList');
+            box.style.display = 'none'; list.innerHTML = ''; cRecvItems = [];
+            try {
+                const [recv, back] = await Promise.all([orderRecvItems(o), orderStockBackItems(o)]);
+                cRecvItems = recv;
+                if (!recv.length && !back.length) return;
+                const w = i => (parseFloat(i.netWt || i.grossWt || i.weight) || 0).toFixed(3);
+                list.innerHTML = recv.map((i, k) => `<label style="display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px dashed #c8e6c9; font-size:0.85rem; cursor:pointer; min-width:0;"><input type="checkbox" class="cRecvChk" data-k="${k}" checked style="width:18px; height:18px; flex:0 0 auto;"><span style="min-width:0; overflow-wrap:anywhere;"><b>${escHtmlV(i.category || 'Item')}</b> ${w(i)} g ${escHtmlV(i.purity || '')} <small style="color:#666;">(${escHtmlV(i.barcode || '')}) — karigar se aaya</small></span></label>`).join('')
+                    + back.map(i => `<div style="padding:6px 0; border-bottom:1px dashed #c8e6c9; font-size:0.85rem; overflow-wrap:anywhere;">↩️ <b>${escHtmlV(i.category || 'Item')}</b> ${w(i)} g ${escHtmlV(i.purity || '')} <small style="color:#666;">(${escHtmlV(i.barcode || '')}) — ready stock se liya tha, purane tag ke saath wapas</small></div>`).join('');
+                box.style.display = 'block';
+            } catch (e) { console.warn('recv list', e); }
+        }
+        // Karigar ka maal: naya tag (category ki series me agla number), Tagged stock me
+        async function moveRecvToShopStock(items, o) {
+            const moved = [];
+            for (const inv of items) {
+                const cat = String(inv.category || 'Other');
+                const prefix = cat.toUpperCase() === 'MIX' ? 'MIX' : (cat.length >= 3 ? cat.substring(0, 3).toUpperCase() : cat.toUpperCase());
+                const newBc = isSilvInvRec(inv) ? `SIL-${prefix}-${Date.now().toString().slice(-4)}${moved.length}` : await generateBarcode(prefix);
+                const upd = { id: inv.id, barcode: newBc, oldBarcode: inv.barcode || '', source: 'cancel_order', cancelledOrderId: String(o.id),
+                    cancelledOrderNo: o.invoiceNo || '', status: 'stock', name: String(inv.name || '').replace(/^Custom:\s*/, '') || cat };
+                await updateItem('inventory', upd);
+                moved.push({ id: String(inv.id), from: inv.barcode || '', to: newBc });
+            }
+            return moved;
+        }
+        let tagPrintIds = [];
+        function showTagPrintBar(moved) {
+            if (!moved || !moved.length) return;
+            tagPrintIds.push(...moved.map(m => m.id));
+            let bar = document.getElementById('tagPrintBar');
+            if (!bar) {
+                bar = document.createElement('div'); bar.id = 'tagPrintBar';
+                bar.style.cssText = 'position:fixed; left:12px; right:12px; bottom:84px; z-index:6000; background:#1b5e20; color:#fff; border-radius:12px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,.3); display:flex; gap:8px; align-items:center; font-weight:600; font-size:0.85rem;';
+                document.body.appendChild(bar);
+            }
+            bar.innerHTML = `<span style="flex:1; min-width:0;">✅ ${tagPrintIds.length} item naye tag ke saath stock me aaye</span><button type="button" style="flex:0 0 auto; border:none; background:#C5A059; color:#111; font-weight:800; border-radius:8px; padding:8px 10px; cursor:pointer;" onclick="location.href='inventory.html?print='+encodeURIComponent(tagPrintIds.join(','))">🖨️ Barcode print</button><button type="button" style="flex:0 0 auto; border:none; background:transparent; color:#fff; font-size:1.1rem; cursor:pointer;" onclick="this.parentNode.remove(); tagPrintIds = [];">✕</button>`;
         }
 
         function cKarigarCalc() {
@@ -4186,11 +4240,17 @@
             await updateItem('orders', o);
 
             await releaseReservedStockToMainInventory(o);
+            let movedTags = [];
+            try {
+                const pick = [...document.querySelectorAll('.cRecvChk')].filter(c => c.checked).map(c => cRecvItems[parseInt(c.dataset.k)]).filter(Boolean);
+                if (pick.length) movedTags = await moveRecvToShopStock(pick, o);
+            } catch (e) { console.error('naya tag', e); alert('Karigar ka maal stock me daalte waqt dikkat aayi. Inventory me dekh lo.'); }
 
             if(refundCash > 0) await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: 'Cash', category: 'Job Cancel Refund', amount: refundCash, note: `Cash Refund for ${invoiceNo}`, orderId: o.id });
             if(refundUPI > 0) await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: 'UPI', category: 'Job Cancel Refund', amount: refundUPI, note: `UPI/GPay Refund for ${invoiceNo}`, orderId: o.id });
 
             showToast("Order Cancelled & Stock Restored!", "success"); closeModal('cancelModal'); await loadOrders(); await loadInventoryForDropdowns();
+            showTagPrintBar(movedTags);
             // Main order cancel hua to baaki hisse? (har hisse ka karigar hisaab alag, isliye ek-ek karke)
             if (!o.parentOrderId) {
                 const live = activePartsOf(o);
@@ -4242,6 +4302,13 @@
             await updateItem('orders', o);
 
             await releaseReservedStockToMainInventory(o);
+            try {
+                const recv = await orderRecvItems(o);
+                if (recv.length) {
+                    const lines = recv.map(i => `• ${i.category || 'Item'} ${(parseFloat(i.netWt || i.grossWt) || 0).toFixed(3)} g ${i.purity || ''} (${i.barcode || ''})`).join('\n');
+                    if (confirm(`Is order ka karigar se aaya maal dukaan me pada hai:\n${lines}\n\nIse dukaan ke Tagged stock me NAYE TAG ke saath daalna hai?\n(Cancel dabao to Order tab me hi rahega)`)) showTagPrintBar(await moveRecvToShopStock(recv, o));
+                }
+            } catch (e) { console.error('naya tag', e); }
 
             showToast("Order Deleted & Stock Restored!", "success"); closeModal('viewJobModal'); await loadOrders(); await loadInventoryForDropdowns();
             if (!o.parentOrderId) {

@@ -2531,8 +2531,8 @@
 
             const dObj = new Date(dateIso);
             const prefix = String(dObj.getMonth() + 1).padStart(2, '0') + String(dObj.getFullYear()).slice(-2);
-            const monthSales = salesCache.filter(s => s.invoiceNo && s.invoiceNo.startsWith(prefix));
-            const invoiceNo = `${prefix}${monthSales.length + 1}-QS`;
+            const __invSeq = (list, prefix) => { let mx = 0; (list || []).forEach(x => { const inv = String(x.invoiceNo || ''); if (!inv.startsWith(prefix)) return; const m = inv.slice(prefix.length).match(/^(\d+)/); if (m) mx = Math.max(mx, parseInt(m[1], 10)); }); return mx + 1; }; // sabse bada + 1
+            const invoiceNo = `${prefix}${__invSeq(salesCache, prefix)}-QS`;
 
             let custId = document.getElementById('uniCustId').value;
             let custStr = document.getElementById('uniCustSearch').value.trim();
@@ -2583,12 +2583,24 @@
 
                 const isBulk = isSilvInv || (invItem.category && (invItem.category.toUpperCase().includes('LOOSE') || invItem.category.toUpperCase().includes('MIX'))) || (invItem.barcode && invItem.barcode.toUpperCase().startsWith('LOOSE')) || availPcs > 1;
                 if (isBulk) {
+
+                    // Wajan ke hisaab se nag bhi ghatao (loose me nag ki ginti sahi rahe)
+
+                    const soldPcs = availPcs > 1 ? Math.min(availPcs, Math.max(1, Math.round(availPcs * sellWt / (availWt || sellWt)))) : 1;
+
+                    finalItem.sellQty = soldPcs;
+
                     invItem.grossWt = Math.max(0, (parseFloat(invItem.grossWt) || 0) - sellWt);
+
                     invItem.netWt = Math.max(0, (parseFloat(invItem.netWt) || 0) - sellWt);
+
                     invItem.weight = invItem.grossWt;
+
                     if (invItem.netWt <= 0.01) { invItem.status = 'sold'; invItem.soldDate = dateIso; invItem.pieces = 0; }
-                    else { invItem.status = 'stock'; if (invItem.pieces <= 0) invItem.pieces = 1; }
-                } else { invItem.status = 'sold'; invItem.soldDate = dateIso; invItem.pieces = 0; }
+
+                    else { invItem.status = 'stock'; invItem.pieces = Math.max(1, availPcs - soldPcs); }
+
+                } else { invItem.status = 'sold'; invItem.soldDate = dateIso; }
                 await updateItem('inventory', invItem);
             } else {
                 const isManualSilver = (manualMetal === 'Silver') || checkIsSilver(manualPurity);
@@ -2762,25 +2774,26 @@
                 if (!tx.isManual && tx.refId) {
                     const saleDoc = await getItem('sales', tx.refId);
                     if (saleDoc && saleDoc.isQuickSale) {
-                        if (saleDoc.items && saleDoc.items.length > 0) {
-                            const itemToRestore = saleDoc.items.find(it => !it.isOldGold) || saleDoc.items[0];
-                            const bc = String(itemToRestore.barcode || '');
-                            if (bc && !bc.startsWith('QS-')) {
-                                const stockItem = await getItem('inventory', itemToRestore.id);
-                                if (stockItem) {
-                                    const soldWt = getSafeNum(itemToRestore.weight);
-                                    const isBulk = checkIsSilver(stockItem.purity) || (stockItem.category && (stockItem.category.toUpperCase().includes('LOOSE') || stockItem.category.toUpperCase().includes('MIX')));
-                                    if (isBulk) {
-                                        stockItem.grossWt = (parseFloat(stockItem.grossWt) || 0) + soldWt;
-                                        stockItem.netWt = (parseFloat(stockItem.netWt) || 0) + soldWt;
-                                        stockItem.weight = stockItem.grossWt;
-                                    }
-                                    stockItem.status = 'stock';
-                                    stockItem.pieces = 1;
-                                    stockItem.soldDate = null;
-                                    await updateItem('inventory', stockItem);
-                                }
-                            }
+                        // Bill ke SAARE item stock me wapas (loose: wajan + nag jodo; tag wala: bas stock)
+                        for (const it of (saleDoc.status === 'cancelled' ? [] : (saleDoc.items || []))) { // Sales page se cancel ho chuka to maal pehle hi wapas
+                            if (it.isOldGold || !it.id || /^qs_item_/.test(String(it.id))) continue;
+                            const bc = String(it.barcode || '');
+                            if (!bc || bc.startsWith('QS-')) continue;
+                            const stockItem = await getItem('inventory', it.id);
+                            if (!stockItem) continue;
+                            const bU = String(stockItem.barcode || '').toUpperCase(), cU = String(stockItem.category || '').toUpperCase();
+                            const isBulk = checkIsSilver(stockItem.purity) || bU.startsWith('LOOSE') || cU.includes('LOOSE') || cU.includes('MIX') || cU.includes('BULK') || (parseInt(stockItem.pieces) || 0) > 1 || stockItem.status === 'stock' || (parseFloat(stockItem.netWt) || 0) < 0.01; // wajan khatam = loose tha
+                            if (isBulk) {
+                                const w = getSafeNum(it.netWt !== undefined ? it.netWt : it.weight);
+                                const gw = getSafeNum(it.grossWt !== undefined ? it.grossWt : it.weight);
+                                stockItem.grossWt = +((parseFloat(stockItem.grossWt) || 0) + gw).toFixed(3);
+                                stockItem.netWt = +((parseFloat(stockItem.netWt) || 0) + w).toFixed(3);
+                                stockItem.weight = stockItem.grossWt;
+                                stockItem.pieces = (parseInt(stockItem.pieces) || 0) + (parseInt(it.sellQty) || 1);
+                            } else if ((parseInt(stockItem.pieces) || 0) < 1) stockItem.pieces = 1;
+                            stockItem.status = 'stock';
+                            stockItem.soldDate = null;
+                            await updateItem('inventory', stockItem);
                         }
                         // Delete linked URD entry in old_gold if present
                         try {

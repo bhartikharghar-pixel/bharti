@@ -700,6 +700,10 @@
             </div>
             <small style="color:#666; display:block; margin-bottom:15px;">This will strictly deduct money from the selected Cashbook bucket.</small>
             
+            <div id="cOrderBillNote" style="display:none; background:#ede7f6; color:#4527a0; border:1px solid #b39ddb; border-radius:8px; padding:10px; margin-bottom:12px; font-size:0.85rem; font-weight:600;">
+                🔨 Ye <b>Order ka bill</b> hai. Cancel karne par order wapas <b>Ready</b> ho jayega aur maal Order tab me aa jayega. Customer ka diya paisa order me jama rahega.<br>
+                Paisa lautana ho to Refund 0 rehne do aur baad me <b>Order page se order Cancel</b> karo (wahan refund aur naya tag dono hote hain).
+            </div>
             <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff3e0; padding:10px; border-radius:6px; border:1px solid #ffe0b2;">
                 <input type="checkbox" id="cRevertStock" checked disabled style="width:20px; height:20px; accent-color:#ef6c00;"> 
                 <label for="cRevertStock" style="margin:0; color:#ef6c00;">Items will be forcefully restored to Inventory Stock.</label>
@@ -823,7 +827,8 @@
         let availableBcBalance = 0;
         let useBcWallet = false;
         let appliedBcAmount = 0;
-        let lockedEditBcAmount = 0; 
+        let lockedEditBcAmount = 0;
+        let editOriginalItems = null; // Edit me purane bill ka maal: stock me wapas sirf Update dabane par 
         let pendingMaturedSchemes = [];
         let maturedSchemesTotal = 0;
         let currentSelectedItem = null; 
@@ -1905,6 +1910,18 @@
 
         // --- 🔥 FIREBASE ENGINE INTEGRATION START 🔥 ---
 
+        // Is mahine ka sabse bada bill number + 1 (bill delete hone par bhi number dobara na aaye)
+        function nextInvSeq(list, prefix) {
+            let mx = 0;
+            (list || []).forEach(x => {
+                const inv = String(x.invoiceNo || '');
+                if (!inv.startsWith(prefix)) return;
+                const m = inv.slice(prefix.length).match(/^(\d+)/);
+                if (m) mx = Math.max(mx, parseInt(m[1], 10));
+            });
+            return mx + 1;
+        }
+
         async function saveSale() {
             const cid = document.getElementById('custId').value;
             if(!cid) return alert("Select Customer");
@@ -1961,8 +1978,7 @@
             if (!invNo) {
                 const dObj = new Date(originalDate);
                 const prefix = String(dObj.getMonth() + 1).padStart(2, '0') + String(dObj.getFullYear()).slice(-2);
-                const monthSales = (allSalesData || []).filter(s => s.invoiceNo && s.invoiceNo.startsWith(prefix));
-                invNo = `${prefix}${monthSales.length + 1}`;
+                invNo = `${prefix}${nextInvSeq(allSalesData, prefix)}`;
             }
 
             const cleanPayments = payments.map(p => {
@@ -2020,7 +2036,9 @@
                         await deleteItem('old_gold', og.id);
                     }
 
+                    if (editOriginalItems) await updateStockStatusInternal(editOriginalItems, 'stock'); // purana maal wapas, phir naya cart bika
                     await updateStockStatusInternal(cart, 'sold'); 
+                    editOriginalItems = null;
                     await updateItem('sales', saleData);
                 } else {
                     await updateStockStatusInternal(cart, 'sold');
@@ -2145,6 +2163,7 @@
                         item.soldDate = null;
                         // Tag wala single piece: bechte waqt wajan ghata hi nahi tha, to wapas aane par jodna nahi (warna double)
                         if (!isLooseStock) {
+                            if ((parseInt(item.pieces) || 0) < 1) item.pieces = 1; // Quick sale bechte waqt 0 kar deta hai
                             try { await updateItem('inventory', item); } catch(err) { console.error("Firebase update failed:", err); }
                             continue;
                         }
@@ -2232,7 +2251,7 @@
             const sale = await getItem('sales', id);
             if(!sale) return;
             
-            await updateStockStatusInternal(sale.items, 'stock');
+            editOriginalItems = JSON.parse(JSON.stringify(sale.items || []));
             
             cart = sale.items; 
             payments = sale.payments ? sale.payments.map(p => ({...p, isNew: false})) : [];
@@ -2263,6 +2282,57 @@
             location.reload();
         }
 
+        // Old Gold Box me abhi kitna sona (Inventory page wala hi hisaab, bina 0 ki seema)
+        async function oldGoldBoxRaw() {
+            const sv = p => { const u = String(p || '').toUpperCase(); return u.includes('SIL') || u.includes('92.5') || u.includes('99.9'); };
+            const [sales, orders, ogRecs] = await Promise.all([getAllItems('sales'), getAllItems('orders').catch(() => []), getAllItems('old_gold').catch(() => [])]);
+            let tot = 0;
+            (sales || []).forEach(sl => { if (sl.status === 'cancelled') return; (sl.items || []).forEach(it => { if (it.isOldGold && !sv(it.purity)) tot += parseFloat(it.weight) || 0; }); });
+            (orders || []).forEach(od => { if (od.status === 'cancelled' && od.oldGoldReturned) return; if (od.oldGoldValue > 0 && !sv(od.oldGoldPurity)) tot += parseFloat(od.oldGoldNet) || 0; });
+            (ogRecs || []).forEach(d => {
+                const isS = d.metal ? d.metal === 'Silver' : sv(d.purity);
+                if (isS) return;
+                if (d.type === 'MELT' || d.type === 'KARIGAR_ISSUE') tot -= parseFloat(d.sentWt) || 0;
+                else if (d.type === 'BUY' && !d.saleId && !d.isPos) tot += parseFloat(d.netWt) || 0;
+            });
+            return tot;
+        }
+
+        // Order ka bill cancel: order wapas Ready, maal wapas Order tab me, diya paisa order me jama
+        async function revertOrderBill(sale, ordIds) {
+            const handled = new Set(), backIds = [];
+            const allInv = await getAllItems('inventory');
+            for (const inv of allInv) {
+                if (inv.status !== 'sold') continue;
+                const src = String(inv.source || '');
+                const mine = ordIds.some(oid => src === `order_${oid}` || String(inv.reservedOrderId || '') === oid);
+                if (!mine) continue;
+                inv.status = inv.reservedOrderId ? 'order_reserved' : 'stock';
+                inv.soldDate = null;
+                if ((parseInt(inv.pieces) || 0) < 1) inv.pieces = 1;
+                await updateItem('inventory', inv);
+                handled.add(String(inv.id)); backIds.push(String(inv.id));
+            }
+            // Bill banate waqt alag se joda dukaan ka maal (order ka nahi): aam tareeke se wapas
+            const extra = (sale.items || []).filter(i => !i.isOldGold && i.id && !handled.has(String(i.id)) && !/^(oi_|manual_|qs_item_)/.test(String(i.id)));
+            if (extra.length) {
+                await updateStockStatusInternal(extra, 'stock');
+                extra.forEach(i => backIds.push(String(i.id)));
+            }
+            for (const oid of ordIds) {
+                const o = await getItem('orders', oid);
+                if (!o) continue;
+                const isMain = String(oid) === String(sale.orderId || ordIds[0]);
+                o.status = 'completed';
+                o.billedDate = null; o.billedSaleId = null; o.billedWithParts = null;
+                o.billedWithOrderId = null; o.billedInvoiceNo = null;
+                if (isMain) o.advancePaid = Math.max(parseFloat(o.advancePaid) || 0, parseFloat(sale.paidAmount) || 0); // bill ka paisa bhi ab advance
+                o.billCancelledSaleId = String(sale.id);
+                await updateItem('orders', o);
+            }
+            return backIds;
+        }
+
         async function openCancelModal(id) {
             if (SM()) return alert('Ye kaam sirf malik kar sakte hain.');
             const sale = allSalesData.find(s => String(s.id) === String(id));
@@ -2273,6 +2343,10 @@
             document.getElementById('cBillPaid').innerText = "₹" + sale.paidAmount.toLocaleString();
             
             document.getElementById('cRefundAmt').value = sale.paidAmount > 0 ? sale.paidAmount : 0; 
+            const isOrdBill = !!(sale.orderId || (sale.orderIds && sale.orderIds.length));
+            const ordNote = document.getElementById('cOrderBillNote');
+            if (ordNote) ordNote.style.display = isOrdBill ? 'block' : 'none';
+            if (isOrdBill) document.getElementById('cRefundAmt').value = 0;
             
             if(sale.oldGoldDeduction > 0) {
                 document.getElementById('cBillOldGoldDiv').style.display = 'flex';
@@ -2293,6 +2367,19 @@
             try {
                 const sale = await getItem('sales', id);
                 if(!sale) return;
+                const ordIds = [...new Set([sale.orderId, ...(sale.orderIds || [])].filter(x => x !== undefined && x !== null && x !== '').map(String))];
+                const isOrdBill = ordIds.length > 0;
+
+                // Purana sona galaane ja chuka ho to chetawani
+                const exchWt = (sale.items || []).filter(i => i.isOldGold && !checkIsSilver(i.purity)).reduce((a, i) => a + (parseFloat(i.weight || i.netWt) || 0), 0);
+                if (exchWt > 0.0005 && !isOrdBill) {
+                    try {
+                        const box = await oldGoldBoxRaw();
+                        if (box - exchWt < -0.005) {
+                            if (!confirm(`⚠️ Is bill me ${exchWt.toFixed(3)} g purana sona aaya tha, par Old Gold Box me abhi sirf ${Math.max(0, box).toFixed(3)} g bacha hai (baaki galaane / karigar ko ja chuka).\n\nCancel karne par Old Metal ka hisaab ${(exchWt - Math.max(0, box)).toFixed(3)} g kam padega.\nCustomer ko purana sona wapas dena ho to pehle Old Metal page par hisaab dekh lo.\n\nPhir bhi bill cancel karna hai?`)) return;
+                        }
+                    } catch (e) { console.warn('old gold box', e); }
+                }
 
                 sale.status = 'cancelled';
                 sale.refundedAmount = refundAmt;
@@ -2306,12 +2393,16 @@
                     }
                 }
 
-                if(revertStock) {
+                let printIds = [];
+                if (isOrdBill) {
+                    printIds = await revertOrderBill(sale, ordIds);
+                } else if(revertStock) {
                     await updateStockStatusInternal(sale.items, 'stock');
+                    printIds = (sale.items || []).filter(i => !i.isOldGold && i.id && !/^(manual_|qs_item_)/.test(String(i.id))).map(i => String(i.id));
                 }
 
                 const allOG = await getAllItems('old_gold');
-                const linkedOG = allOG.filter(g => String(g.saleId) === String(id));
+                const linkedOG = allOG.filter(g => String(g.saleId) === String(id) || (isOrdBill && ordIds.includes(String(g.orderId)) && g.status === 'received_in_bill'));
                 for(const og of linkedOG) {
                     await deleteItem('old_gold', og.id);
                 }
@@ -2323,16 +2414,28 @@
                     });
                 }
                 
-                if(sale.oldGoldDeduction > 0) {
+                if(sale.oldGoldDeduction > 0 && !isOrdBill) {
                     await addItem('cashflow', {
                         date: new Date().toISOString(), type: 'OUT', mode: 'Metal Exchange',
                         category: 'Bill Cancellation Reversal', amount: sale.oldGoldDeduction, note: `Reversing Exchange for Cancelled Bill #${sale.invoiceNo || formatInv(id)}`
                     });
                 }
 
-                alert("Bill Cancelled & Refund Processed!");
                 closeModal('cancelModal');
                 loadHistory();
+                // Wapas aaye tag wale maal ka barcode
+                let tagIds = [];
+                for (const pid of [...new Set(printIds)]) {
+                    const inv = await getItem('inventory', pid);
+                    if (!inv) continue;
+                    const b = String(inv.barcode || '').toUpperCase();
+                    if (b.startsWith('LOOSE') || b.includes('MIX') || inv.category === 'MIX' || checkIsSilver(inv.purity) || (parseInt(inv.pieces) || 1) > 1) continue;
+                    tagIds.push(String(inv.id));
+                }
+                const msg = isOrdBill ? "Bill cancel ho gaya. Order wapas Ready hai aur maal Order tab me aa gaya." : "Bill cancel ho gaya aur maal stock me wapas aa gaya.";
+                if (tagIds.length) {
+                    if (confirm(msg + `\n\n🖨️ Wapas aaye ${tagIds.length} tag wale item ka barcode print karna hai?`)) location.href = 'inventory.html?print=' + encodeURIComponent(tagIds.join(','));
+                } else alert(msg);
             } catch(e) {
                 console.error("Cancellation Error:", e);
                 alert("Error while cancelling the bill.");

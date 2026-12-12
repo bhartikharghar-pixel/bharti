@@ -1392,6 +1392,17 @@
         buildFilterBar();
         await loadInventory();
         setupBarcodeScanner();
+        // Dusre page se aaya: ?print=id1,id2 -> in items ke barcode label print
+        try {
+            const pq = new URLSearchParams(location.search).get('print');
+            if (pq) {
+                const ids = pq.split(',').map(x => x.trim()).filter(Boolean);
+                const its = ids.map(id => allInventory.find(i => String(i.id) === id)).filter(Boolean);
+                history.replaceState(null, '', location.pathname);
+                if (its.length) { showToast(`${its.length} item ka barcode print ho raha hai`); autoPrint(its); }
+                else showToast('Print ke item nahi mile', 'error');
+            }
+        } catch (e) { console.warn('print param', e); }
     };
 
     function resetDates() {
@@ -1772,9 +1783,12 @@
             sourceLabel = 'Refinery Melting Bar';
         } else if (src.startsWith('order_')) {
             sourceLabel = 'Custom Order Stock';
+        } else if (src === 'cancel_order') {
+            sourceLabel = `Cancel Order ka maal${item.cancelledOrderNo ? ' (' + item.cancelledOrderNo + ')' : ''}`;
+            if (item.oldBarcode) extraDetail = `Purana tag: ${item.oldBarcode}`;
         }
 
-        if (item.docNo) {
+        if (item.docNo && !extraDetail) {
             extraDetail = `Doc: ${item.docNo}`;
         }
 

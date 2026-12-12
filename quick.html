@@ -3373,8 +3373,8 @@
 
         const dObj = new Date(dateIso);
         const prefix = String(dObj.getMonth() + 1).padStart(2, '0') + String(dObj.getFullYear()).slice(-2);
-        const monthSales = allSalesCache.filter(s => s.invoiceNo && s.invoiceNo.startsWith(prefix));
-        const invoiceNo = `${prefix}${monthSales.length + 1}-QS`;
+        const __invSeq = (list, prefix) => { let mx = 0; (list || []).forEach(x => { const inv = String(x.invoiceNo || ''); if (!inv.startsWith(prefix)) return; const m = inv.slice(prefix.length).match(/^(\d+)/); if (m) mx = Math.max(mx, parseInt(m[1], 10)); }); return mx + 1; }; // sabse bada + 1
+        const invoiceNo = `${prefix}${__invSeq(allSalesCache, prefix)}-QS`;
 
         let custId = document.getElementById('uniCustId').value;
         let custStr = document.getElementById('uniCustSearch').value.trim();
@@ -3425,12 +3425,24 @@
 
             const isBulk = isSilvInv || (invItem.category && (invItem.category.toUpperCase().includes('LOOSE') || invItem.category.toUpperCase().includes('MIX'))) || (invItem.barcode && invItem.barcode.toUpperCase().startsWith('LOOSE')) || availPcs > 1;
             if (isBulk) {
+
+                // Wajan ke hisaab se nag bhi ghatao (loose me nag ki ginti sahi rahe)
+
+                const soldPcs = availPcs > 1 ? Math.min(availPcs, Math.max(1, Math.round(availPcs * sellWt / (availWt || sellWt)))) : 1;
+
+                finalItem.sellQty = soldPcs;
+
                 invItem.grossWt = Math.max(0, (parseFloat(invItem.grossWt) || 0) - sellWt);
+
                 invItem.netWt = Math.max(0, (parseFloat(invItem.netWt) || 0) - sellWt);
+
                 invItem.weight = invItem.grossWt;
+
                 if (invItem.netWt <= 0.01) { invItem.status = 'sold'; invItem.soldDate = dateIso; invItem.pieces = 0; }
-                else { invItem.status = 'stock'; if (invItem.pieces <= 0) invItem.pieces = 1; }
-            } else { invItem.status = 'sold'; invItem.soldDate = dateIso; invItem.pieces = 0; }
+
+                else { invItem.status = 'stock'; invItem.pieces = Math.max(1, availPcs - soldPcs); }
+
+            } else { invItem.status = 'sold'; invItem.soldDate = dateIso; }
             await updateItem('inventory', invItem);
         } else {
             const isManualSilver = (manualMetal === 'Silver') || checkIsSilver(manualPurity);
