@@ -832,6 +832,38 @@
                 <input type="hidden" id="rGstAmountVal" value="0">
             </div>
 
+            <!-- KARIGAR KA HISAAB: Fix / Unfix + abhi kya diya -->
+            <div class="form-section" id="rKgSec" style="display:none; border-left:4px solid #0f766e;">
+                <div class="form-section-title" style="color:#0f766e;"><i class="fas fa-balance-scale"></i> Karigar ka hisaab</div>
+                <div class="metal-seg" id="rKgModeSeg" style="margin-bottom:8px;">
+                    <button type="button" data-m="unfix" class="on" onclick="rKgSetMode('unfix')">Unfix (sone me)</button>
+                    <button type="button" data-m="fix" onclick="rKgSetMode('fix')">Fix (bhav kata)</button>
+                </div>
+                <div id="rKgFixBox" style="display:none;" class="form-group">
+                    <label>Bhav ₹/g (24K fine)</label>
+                    <input type="number" id="rKgBhav" inputmode="decimal" placeholder="e.g. 12700" oninput="calcReceiveTotals()">
+                </div>
+                <div id="rKgCalc" style="font-size:.85rem; font-weight:700; color:#0f766e; margin-bottom:8px;"></div>
+
+                <div style="font-size:.72rem; font-weight:800; color:#475569; text-transform:uppercase; margin:6px 0 4px;">Karigar ko abhi diya (optional)</div>
+                <div class="form-grid" style="gap:8px;">
+                    <div class="form-group" style="margin-bottom:6px;"><label>Cash ₹</label><input type="number" id="rKgCash" inputmode="numeric" placeholder="0" oninput="calcReceiveTotals()"></div>
+                    <div class="form-group" style="margin-bottom:6px;"><label>UPI / Bank ₹</label><input type="number" id="rKgUpi" inputmode="numeric" placeholder="0" oninput="calcReceiveTotals()"></div>
+                </div>
+                <div style="background:#fffbeb; border:1px dashed #fcd34d; border-radius:8px; padding:8px;">
+                    <div class="form-grid" style="gap:8px;">
+                        <div class="form-group" style="margin-bottom:6px;"><label>Sona diya (g)</label><input type="number" id="rKgGoldWt" step="0.001" inputmode="decimal" placeholder="0.000" oninput="calcReceiveTotals()"></div>
+                        <div class="form-group" style="margin-bottom:6px;"><label>Purity %</label><input type="number" id="rKgGoldPur" step="0.01" inputmode="decimal" value="99.5" oninput="calcReceiveTotals()"></div>
+                    </div>
+                    <div class="form-group" style="margin-bottom:6px;"><label>Stock se (kaunsa sona)</label><select id="rKgGoldInv" onchange="rKgInvPicked()"><option value="">— Stock se nahi —</option></select></div>
+                    <div class="form-grid" style="gap:8px;">
+                        <div class="form-group" style="margin-bottom:0;"><label>Sone ka hisaab</label><select id="rKgGoldType" onchange="calcReceiveTotals()"><option value="unfixed">Bina bhav</option><option value="fixed">Bhav kata</option></select></div>
+                        <div class="form-group" style="margin-bottom:0;" id="rKgGoldRateBox"><label>Bhav ₹/g</label><input type="number" id="rKgGoldRate" inputmode="decimal" placeholder="12700" oninput="calcReceiveTotals()"></div>
+                    </div>
+                </div>
+                <div id="rKgSummary" style="margin-top:10px; background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; padding:10px; font-size:.85rem; line-height:1.6;"></div>
+            </div>
+
             <div class="summary-highlight">
                 <div class="summary-row">
                     <span>New Final Order Total:</span>
@@ -3041,6 +3073,7 @@
             document.getElementById('rApplyGST').checked = (o.gstAmount > 0);
 
             calcReceiveTotals(); 
+            try { rKgInit(o); } catch (e) { console.warn('karigar hisaab', e); }
             closeModal('viewJobModal'); openModal('receiveModal');
         }
 
@@ -3140,6 +3173,7 @@
             if (diff > 0) { diffEl.value = `+${diff.toFixed(3)} g (Karigar Added / You Owe)`; diffEl.style.color = "var(--active-red)"; } 
             else if (diff < 0) { diffEl.value = `${diff.toFixed(3)} g (Karigar Saved / They Owe)`; diffEl.style.color = "var(--receive-green)"; } 
             else { diffEl.value = "0.000 g (Perfect)"; diffEl.style.color = "#333"; }
+            try { rKgCalc(diff, isSilverOrder(o)); } catch (e) { console.warn(e); }
 
             const other = parseFloat(document.getElementById('rActualOther').value) || 0;
             totalBase += other;
@@ -3155,6 +3189,10 @@
 
         async function confirmReceiveOrder() {
             const o = activeJobData;
+            try { calcReceiveTotals(); } catch (e) {}
+            const kgTxt = (o.merchantId && (o.orderItems || []).some(i => !i.fromStock && !i.stockId)) ? rKgConfirmText() : '';
+            if (kgTxt === null) return;
+            if (kgTxt && !confirm(kgTxt + '\n\nYe hisaab save karein?')) return;
             if (o.issuedPurityPending) {
                 const ok = await fillIssuedPurity(document.getElementById('rPendPurity').value);
                 if (!ok) return;
@@ -3252,6 +3290,7 @@
                         await updateItem('merchants', m);
                     }
                 }
+                try { await rKgSave(o, metalDiffToKarigar, silvO); } catch (e) { console.error('karigar hisaab save', e); showToast('Karigar payment save me dikkat: ' + (e.message || e), 'error'); }
                 const nowIso = new Date().toISOString();
                 if (issueFine > 0) {
                     await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - ${silvO ? 'Chandi' : 'Sona'} Diya${o.assignedDate ? ' ' + new Date(o.assignedDate).toLocaleDateString('en-IN') : ''}`, metal: silvO ? 'Silver' : 'Gold',
@@ -4701,6 +4740,144 @@ function njPhotoCompose() {
     if (typeof orig === 'function') window.renderOrderItems = function () { const r = orig.apply(this, arguments); try { njPhotoRefresh(); } catch (e) {} return r; };
 })();
 document.addEventListener('DOMContentLoaded', () => { setTimeout(() => { try { njLoadCats(); } catch (e) {} }, 1500); });
+</script>
+
+<script>
+// ================= Receive: Karigar ka hisaab (Fix / Unfix + abhi diya) =================
+let rKgMode = 'unfix', rKgLast = null;
+function rKgN(id) { return parseFloat((document.getElementById(id) || {}).value) || 0; }
+function rKgRs(v) { return '₹' + Math.round(Math.abs(v)).toLocaleString('en-IN'); }
+function rKgSetMode(m) {
+    rKgMode = m;
+    document.querySelectorAll('#rKgModeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+    document.getElementById('rKgFixBox').style.display = m === 'fix' ? 'block' : 'none';
+    calcReceiveTotals();
+}
+function rKgInit(o) {
+    const sec = document.getElementById('rKgSec');
+    const show = !!o.merchantId && (o.orderItems || []).some(i => !i.fromStock && !i.stockId);
+    sec.style.display = show ? 'block' : 'none';
+    rKgMode = 'unfix';
+    document.querySelectorAll('#rKgModeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === 'unfix'));
+    document.getElementById('rKgFixBox').style.display = 'none';
+    ['rKgBhav', 'rKgCash', 'rKgUpi', 'rKgGoldWt', 'rKgGoldRate'].forEach(id => document.getElementById(id).value = '');
+    const silv = isSilverOrder(o);
+    document.getElementById('rKgGoldPur').value = silv ? '99.9' : '99.5';
+    const r24 = silv ? (parseFloat(goldRates.rateSilver) || 0) / 1000 : (parseFloat(goldRates.rate24k) || 0) / 10;
+    if (r24) { document.getElementById('rKgBhav').placeholder = 'e.g. ' + Math.round(r24); document.getElementById('rKgGoldRate').placeholder = Math.round(r24); }
+    document.getElementById('rKgGoldType').value = 'unfixed';
+    const sel = document.getElementById('rKgGoldInv');
+    const items = (allInventoryGlobal || []).filter(it => String(it.status || 'stock').toLowerCase() === 'stock' || String(it.status || '').toUpperCase() === 'IN_STOCK')
+        .filter(it => (String(it.metal || '').toLowerCase() === 'silver' || String(it.barcode || '').toUpperCase().startsWith('SIL')) === silv);
+    const fineFirst = items.sort((a, b) => {
+        const f = x => { const c = String(x.category || '').toUpperCase(), bc = String(x.barcode || '').toUpperCase(); return (c.includes('FINE') || c.includes('LANGADI') || bc.startsWith('LOOSE-FIN') || bc.startsWith('BAR')) ? 0 : 1; };
+        return f(a) - f(b);
+    }).slice(0, 200);
+    sel.innerHTML = '<option value="">— Stock se nahi —</option>' + fineFirst.map(it => `<option value="${it.id}" data-wt="${parseFloat(it.netWt || it.grossWt || it.weight) || 0}" data-pur="${it.purity || ''}">${it.barcode || ''} · ${it.category || ''} · ${(parseFloat(it.netWt || it.grossWt || it.weight) || 0).toFixed(3)}g (${it.purity || '-'})</option>`).join('');
+}
+function rKgInvPicked() {
+    const sel = document.getElementById('rKgGoldInv'), opt = sel.options[sel.selectedIndex];
+    if (opt && opt.value) {
+        if (!rKgN('rKgGoldWt')) document.getElementById('rKgGoldWt').value = opt.dataset.wt;
+        const pf = getPurityFactor(opt.dataset.pur);
+        if (pf && opt.dataset.pur) document.getElementById('rKgGoldPur').value = +(pf * 100).toFixed(2);
+    }
+    calcReceiveTotals();
+}
+function rKgCalc(diff, silv) {
+    const metalW = silv ? 'chandi' : 'sona';
+    const bhav = rKgN('rKgBhav');
+    const cash = rKgN('rKgCash'), upi = rKgN('rKgUpi');
+    const gWt = rKgN('rKgGoldWt'), gPur = rKgN('rKgGoldPur');
+    const gFine = +(gWt * gPur / 100).toFixed(3);
+    const gType = document.getElementById('rKgGoldType').value;
+    const gRate = rKgN('rKgGoldRate');
+    document.getElementById('rKgGoldRateBox').style.display = gType === 'fixed' ? 'block' : 'none';
+    const d = +diff.toFixed(3);
+    let fixAmt = 0, calcTxt = '';
+    if (rKgMode === 'fix') {
+        fixAmt = Math.round(d * bhav);
+        calcTxt = bhav > 0 ? `${Math.abs(d).toFixed(3)} g × ₹${bhav.toLocaleString('en-IN')} = ${rKgRs(fixAmt)} ${fixAmt >= 0 ? '(aap karigar ko denge)' : '(karigar aapko dega)'}` : 'Bhav likho';
+    } else {
+        calcTxt = d > 0 ? `${d.toFixed(3)} g ${metalW} karigar ke khaate me jama (aap denge)` : d < 0 ? `${Math.abs(d).toFixed(3)} g ${metalW} karigar par baaki (wo dega)` : 'Sona barabar (0.000 g)';
+    }
+    document.getElementById('rKgCalc').innerText = calcTxt;
+    const goldFixVal = gType === 'fixed' ? Math.round(gFine * gRate) : 0;
+    const paidRs = cash + upi + goldFixVal;
+    const goldAfter = +(((rKgMode === 'unfix') ? d : 0) - (gType === 'unfixed' ? gFine : 0)).toFixed(3);
+    const rsAfter = Math.round(fixAmt - paidRs);
+    const line = (l, r, c) => `<div style="display:flex; justify-content:space-between; gap:8px;"><span>${l}</span><b style="color:${c || '#0f172a'}">${r}</b></div>`;
+    let h = '';
+    h += line('Maal me fine (ghat sahit) − diya tha', `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(3)} g`);
+    if (rKgMode === 'fix') h += line(`Fix @ ₹${bhav.toLocaleString('en-IN')}`, `${fixAmt >= 0 ? '' : '−'}${rKgRs(fixAmt)}`);
+    if (cash) h += line('Cash diya', rKgRs(cash));
+    if (upi) h += line('UPI / Bank diya', rKgRs(upi));
+    if (gFine) h += line(`${metalW === 'sona' ? 'Sona' : 'Chandi'} diya ${gWt.toFixed(3)}g @${gPur}% = ${gFine.toFixed(3)}g fine`, gType === 'fixed' ? `${rKgRs(goldFixVal)} (bhav kata)` : 'sone me');
+    h += '<div style="border-top:1px dashed #5eead4; margin:6px 0;"></div>';
+    h += line(`${metalW === 'sona' ? 'Sona' : 'Chandi'} khaata`, goldAfter === 0 ? 'barabar' : `${Math.abs(goldAfter).toFixed(3)} g ${goldAfter > 0 ? 'aap par (karigar ka)' : 'karigar par'}`, goldAfter > 0 ? '#b91c1c' : goldAfter < 0 ? '#15803d' : '#0f172a');
+    h += line('Rupaye khaata', rsAfter === 0 ? 'barabar' : `${rKgRs(rsAfter)} ${rsAfter > 0 ? 'aap par (karigar ko dena)' : 'karigar par'}`, rsAfter > 0 ? '#b91c1c' : rsAfter < 0 ? '#15803d' : '#0f172a');
+    document.getElementById('rKgSummary').innerHTML = h;
+    rKgLast = { d, bhav, fixAmt, cash, upi, gWt, gPur, gFine, gType, gRate, goldFixVal, goldAfter, rsAfter, silv };
+}
+function rKgConfirmText() {
+    const k = rKgLast; if (!k) return '';
+    if (rKgMode === 'fix' && !(k.bhav > 0)) { alert('Fix chuna hai - bhav likho'); return null; }
+    if (k.gFine > 0 && k.gType === 'fixed' && !(k.gRate > 0)) { alert('Sona bhav kata chuna hai - bhav likho'); return null; }
+    const mw = k.silv ? 'Chandi' : 'Sona';
+    let t = `KARIGAR KA HISAAB\\n\\n`;
+    t += `Maal me fine (ghat sahit) − diya tha: ${k.d >= 0 ? '+' : '−'}${Math.abs(k.d).toFixed(3)} g\\n`;
+    if (rKgMode === 'fix') t += `Fix @ ₹${k.bhav.toLocaleString('en-IN')}: ${k.fixAmt >= 0 ? 'aap denge' : 'karigar dega'} ${rKgRs(k.fixAmt)}\\n`;
+    else t += `Unfix: ${Math.abs(k.d).toFixed(3)} g ${mw.toLowerCase()} khaate me (${k.d >= 0 ? 'aap par' : 'karigar par'})\\n`;
+    if (k.cash) t += `Cash diya: ${rKgRs(k.cash)}\\n`;
+    if (k.upi) t += `UPI/Bank diya: ${rKgRs(k.upi)}\\n`;
+    if (k.gFine) t += `${mw} diya: ${k.gFine.toFixed(3)} g fine ${k.gType === 'fixed' ? `(bhav kata = ${rKgRs(k.goldFixVal)})` : '(sone me)'}\\n`;
+    t += `\\n${mw} khaata: ${k.goldAfter === 0 ? 'barabar' : Math.abs(k.goldAfter).toFixed(3) + ' g ' + (k.goldAfter > 0 ? 'aap par' : 'karigar par')}`;
+    t += `\\nRupaye khaata: ${k.rsAfter === 0 ? 'barabar' : rKgRs(k.rsAfter) + ' ' + (k.rsAfter > 0 ? 'aap par' : 'karigar par')}`;
+    return t.replace(/\\n/g, '\n');
+}
+async function rKgSave(o, metalDiff, silvO) {
+    const k = rKgLast; if (!k) return;
+    const m = await getItem('merchants', o.merchantId); if (!m) return;
+    const mName = m.name || 'Karigar', nowIso = new Date().toISOString(), metal = silvO ? 'Silver' : 'Gold';
+    const ref = `Ord #${o.invoiceNo || o.id}`;
+    // 1) Fix: sone ka farak rupaye me (sone ke khaate se hata kar)
+    if (rKgMode === 'fix' && k.bhav > 0 && Math.abs(metalDiff) > 0.0005) {
+        const amt = Math.round(metalDiff * k.bhav);
+        await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Rate Cut (Settlement)', category: `Jobwork Fix (${ref}) @₹${k.bhav}`, metal,
+            totalFineWeight: -parseFloat(metalDiff.toFixed(3)), totalNetWeight: 0, purity: '', paidAmount: 0, dueAmount: 0, totalAmount: amt, rate: k.bhav, orderId: o.id, jobworkSide: 'fix' });
+        if (silvO) m.silverBalance = (parseFloat(m.silverBalance) || 0) - metalDiff; else m.goldBalance = (parseFloat(m.goldBalance) || 0) - metalDiff;
+        m.balance = (parseFloat(m.balance) || 0) + amt;
+        o.karigarFix = { bhav: k.bhav, fine: +metalDiff.toFixed(3), amount: amt };
+    }
+    // 2) Cash / UPI diya
+    for (const [amt, mode] of [[k.cash, 'Cash'], [k.upi, 'UPI']]) {
+        if (!(amt > 0)) continue;
+        await addItem('merchant_payments', { merchantId: o.merchantId, merchantName: mName, purchaseId: '', amount: amt, cash: amt, gold: 0, metal, goldType: 'unfixed', rate: 0, paymentType: 'OUT', date: nowIso, mode, orderId: o.id, note: `Karigar payment (${ref})` });
+        await addItem('cashflow', { date: nowIso, type: 'OUT', mode, merchantId: o.merchantId, merchantName: mName, partyName: mName, category: 'Merchant Settlement', amount: amt, note: `Karigar payment - ${mName} (${ref})` });
+        m.balance = (parseFloat(m.balance) || 0) - amt;
+    }
+    // 3) Sona diya (stock se, bhav kata ya bina bhav)
+    if (k.gFine > 0) {
+        const sel = document.getElementById('rKgGoldInv'); const invId = sel.value || null;
+        const opt = sel.options[sel.selectedIndex];
+        await addItem('merchant_payments', { merchantId: o.merchantId, merchantName: mName, purchaseId: '', amount: 0, cash: 0, gold: k.gFine, metal, goldType: k.gType, rate: k.gType === 'fixed' ? k.gRate : 0, paymentType: 'OUT',
+            inventoryId: invId, inventoryBarcode: invId && opt ? (opt.textContent.split(' · ')[0] || '') : null, purity: k.gPur + '%', purityPercent: k.gPur, originalGrossWt: k.gWt, date: nowIso, mode: 'Metal', orderId: o.id, note: `Karigar ko ${silvO ? 'chandi' : 'sona'} (${ref})` });
+        if (k.gType === 'fixed') m.balance = (parseFloat(m.balance) || 0) - k.goldFixVal;
+        else if (silvO) m.silverBalance = (parseFloat(m.silverBalance) || 0) - k.gFine; else m.goldBalance = (parseFloat(m.goldBalance) || 0) - k.gFine;
+        if (invId) {
+            const it = await getItem('inventory', invId);
+            if (it) {
+                const g = parseFloat(it.grossWt || it.netWt || it.weight) || 0;
+                if (k.gWt >= g - 0.005) { it.status = 'sold'; it.soldDate = nowIso; it.note = `Karigar ${mName} ko diya (${ref})`; }
+                else { const r = (g - k.gWt) / g; ['fineWt', 'netWt', 'grossWt', 'weight'].forEach(f => { if (it[f] !== undefined && it[f] !== null && it[f] !== '') it[f] = parseFloat((parseFloat(it[f]) * r).toFixed(3)); }); it.note = (it.note ? it.note + ' | ' : '') + `Partial: ${k.gWt}g karigar ko (${ref})`; }
+                await updateItem('inventory', it);
+            }
+        }
+    }
+    await updateItem('merchants', m);
+    o.karigarSettle = { mode: rKgMode, cash: k.cash, upi: k.upi, goldFine: k.gFine, goldType: k.gType, goldRate: k.gRate, goldAfter: k.goldAfter, rsAfter: k.rsAfter, date: nowIso };
+    try { await updateItem('orders', o); } catch (e) {}
+}
 </script>
 </body>
 </html>
