@@ -211,6 +211,7 @@
 
         <div style="display:flex; justify-content:flex-end; margin:-5px 0 10px;">
             <button id="btnHiNames" onclick="openHiNamesModal()" style="display:none; margin-right:8px; background:#fff3e0; color:#e65100; border:2px solid #ffb74d; padding:8px 14px; border-radius:8px; font-weight:700; cursor:pointer;">अ Hindi naam bharo (<span id="hiNamesCount">0</span> baaki)</button>
+            <button id="btnNoMobile" onclick="openNoMobileModal()" style="display:none; margin-right:8px; background:#fef2f2; color:#b91c1c; border:2px solid #fca5a5; padding:8px 14px; border-radius:8px; font-weight:700; cursor:pointer;">📵 Number nahi / 0000 (<span id="noMobileCount">0</span>)</button>
             <button id="btnDupMobile" onclick="openDupMobileModal()" style="display:none; background:#fff7ed; color:#c2410c; border:2px solid #fb923c; padding:8px 14px; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-clone"></i> Same Mobile wale (<span id="dupMobileCount">0</span>)</button>
         </div>
 
@@ -274,6 +275,16 @@
     </div>
 
     <!-- SAME MOBILE WALE CUSTOMERS (sirf number badalna - naam/merge nahi) -->
+    <div id="noMobileModal" class="modal">
+        <div class="modal-content" style="max-width:640px; max-height:90vh; overflow-y:auto;">
+            <button class="close-btn" onclick="closeModal('noMobileModal')">&times;</button>
+            <h3 style="margin-top:0; color:#b91c1c;">📵 Bina number / nakli 0000 number wale</h3>
+            <p style="font-size:0.8rem; color:#64748b; margin-top:-5px;">Har customer ka sahi 10 ank ka mobile daal kar <b>Save</b> dabao. Naam, bill, girvi kuch nahi badlega.</p>
+            <input type="text" id="noMobSearch" placeholder="Naam se dhoondho..." oninput="renderNoMobile()" style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:8px; margin-bottom:8px; box-sizing:border-box;">
+            <div id="noMobileList"></div>
+        </div>
+    </div>
+
     <div id="dupMobileModal" class="modal">
         <div class="modal-content" style="max-width:640px; max-height:90vh; overflow-y:auto;">
             <button class="close-btn" onclick="closeModal('dupMobileModal')">&times;</button>
@@ -774,6 +785,41 @@
             aggregateData();
             refreshDupMobileButton();
             refreshHiNamesButton();
+            refreshNoMobileButton();
+        }
+
+        // ---- Bina number / 0000000000 wale customer (Walk-in chhod ke) ----
+        function isNoMobile(c) { const m = dupNorm(c.mobile); return !m || /^(\d)\1+$/.test(m) || m.length !== 10; }
+        function getNoMobile() { return (dbCustomers || []).filter(c => c && c.name && String(c.name).trim().toLowerCase() !== 'walk-in' && isNoMobile(c)); }
+        function refreshNoMobileButton() {
+            const n = getNoMobile().length;
+            document.getElementById('noMobileCount').innerText = n;
+            document.getElementById('btnNoMobile').style.display = n > 0 ? 'inline-block' : 'none';
+        }
+        function openNoMobileModal() { document.getElementById('noMobSearch').value = ''; renderNoMobile(); openModal('noMobileModal'); }
+        function renderNoMobile() {
+            const q = (document.getElementById('noMobSearch').value || '').trim().toLowerCase();
+            const list = getNoMobile().filter(c => !q || String(c.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+            document.getElementById('noMobileList').innerHTML = list.length ? list.map(c => `<div style="display:flex; gap:6px; align-items:center; padding:8px 0; border-top:1px dashed #fecaca;">
+                <span style="flex:1.2; min-width:0; font-weight:700; color:#1e293b; overflow-wrap:anywhere;">${dupEsc(c.name)}<br><small style="color:#94a3b8; font-weight:500;">${c.mobile ? dupEsc(c.mobile) : 'number nahi'}</small></span>
+                <input type="tel" inputmode="numeric" maxlength="14" id="noMob_${dupEsc(c.id)}" placeholder="10 ank" style="flex:1; min-width:0; padding:8px; border:1px solid #cbd5e1; border-radius:6px;">
+                <button onclick="saveNoMobile('${dupEsc(c.id)}')" style="background:#16a34a; color:#fff; border:none; padding:8px 12px; border-radius:6px; font-weight:700; cursor:pointer;">Save</button></div>`).join('')
+                : '<p style="text-align:center; color:#16a34a; font-weight:700;">Sabka number theek hai ✓</p>';
+        }
+        async function saveNoMobile(id) {
+            const c = dbCustomers.find(x => String(x.id) === String(id)); if (!c) return;
+            const el = document.getElementById('noMob_' + id);
+            const nm = dupNorm(el.value);
+            if (nm.length !== 10 || /^(\d)\1+$/.test(nm)) return alert('Sahi 10 ank ka mobile number daalo.');
+            const other = dbCustomers.filter(x => String(x.id) !== String(id) && dupNorm(x.mobile) === nm);
+            if (other.length) return alert(`Ye number pehle se ${other.map(x => x.name).slice(0, 3).join(', ')} ka hai. Doosra number daalo.`);
+            try {
+                await updateItem('customers', c.id, { mobile: nm });
+                c.mobile = nm;
+                if (typeof aggregateData === 'function') aggregateData();
+                refreshNoMobileButton(); refreshDupMobileButton();
+                renderNoMobile();
+            } catch (e) { console.error(e); alert('Number save nahi hua. Internet check karke dobara try karein.'); }
         }
 
         function aggregateData() {
