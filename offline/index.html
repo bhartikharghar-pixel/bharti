@@ -423,24 +423,24 @@
     
     <aside id="app-sidebar" class="sidebar-drawer">
        <ul class="sidebar-menu">
-            <li><a href="quick.html"><i class="fas fa-bolt"></i> Quick Entry</a></li>
             <li><a href="index.html" class="active"><i class="fas fa-home"></i> Dashboard</a></li>
-            <li><a href="purchases.html"><i class="fas fa-cart-arrow-down"></i> Purchases (In)</a></li>
+            <li><a href="quick.html"><i class="fas fa-bolt"></i> Quick Book</a></li>
+            <li><a href="sales.html"><i class="fas fa-file-invoice-dollar"></i> Sales</a></li>
+            <li><a href="orders.html"><i class="fas fa-concierge-bell"></i> Order</a></li>
+            <li><a href="loans.html"><i class="fas fa-hand-holding-usd"></i> Girvi</a></li>
+            <li><a href="purchases.html"><i class="fas fa-cart-arrow-down"></i> Purchase</a></li>
+            <li><a href="repairs.html"><i class="fas fa-tools"></i> Repair</a></li>
             <li><a href="inventory.html"><i class="fas fa-boxes"></i> Inventory Stock</a></li>
-            <li><a href="stockledger.html"><i class="fas fa-book"></i> Stock Ledger</a></li>
-            <li><a href="sales.html"><i class="fas fa-file-invoice-dollar"></i> Sales & Billing</a></li>
-            <li><a href="orders.html"><i class="fas fa-concierge-bell"></i> Custom Orders</a></li>
-            <li><a href="jangad.html"><i class="fas fa-people-arrows"></i> Jangad (Approval)</a></li>
-            <li><a href="repairs.html"><i class="fas fa-tools"></i> Repairs</a></li>
-            <li><a href="schemes.html"><i class="fas fa-hand-holding-heart"></i> BC Schemes (11+1)</a></li>
+            <li><a href="deposits.html"><i class="fas fa-rupee-sign"></i> Dues & Deposit</a></li>
+            <li><a href="merchants.html"><i class="fas fa-truck"></i> Merchant</a></li>
             <li><a href="customers.html"><i class="fas fa-users"></i> Customers</a></li>
-            <li><a href="loans.html"><i class="fas fa-hand-holding-usd"></i> Gold Loans</a></li>
-            <li><a href="deposits.html"><i class="fas fa-piggy-bank"></i> Customer Deposits</a></li>
+            <li><a href="jangad.html"><i class="fas fa-people-arrows"></i> Jangad (Approval)</a></li>
+            <li><a href="schemes.html"><i class="fas fa-hand-holding-heart"></i> BC Schemes (11+1)</a></li>
             <li><a href="oldgold.html"><i class="fas fa-ring"></i> Old Metal (UR)</a></li>
+            <li><a href="stockledger.html"><i class="fas fa-book"></i> Stock Ledger</a></li>
             <li><a href="daybook.html"><i class="fas fa-book-open"></i> Daybook (Rojmel)</a></li>
             <li><a href="cashflow.html"><i class="fas fa-wallet"></i> Cashbook</a></li>
             <li><a href="reports.html"><i class="fas fa-chart-line"></i> Reports</a></li>
-            <li><a href="merchants.html"><i class="fas fa-truck"></i> Merchants</a></li>
             <li><a href="ratecut.html"><i class="fas fa-percentage"></i> Rate Cuts</a></li>
             <li><a href="esalary.html"><i class="fas fa-user-tie"></i> Employees</a></li>
             <li><a href="settings.html"><i class="fas fa-cog"></i> Settings</a></li>
@@ -989,13 +989,18 @@
 
     <script src="db.js"></script>
     <script src="android-bridge.js?v=1"></script>
+<script src="new-cust.js?v=1"></script>
 <script src="review-link.js?v=3"></script>
     <script src="qrcode-gen.js?v=1"></script>
 <script src="bill-print.js?v=5"></script>
     <script src="kaam-badge.js?v=3"></script>
     <script src="voice-kharcha.js?v=3"></script>
-    <script src="voice-hub.js?v=2"></script>
-    <script src="loan-engine.js?v=1"></script>
+    <script src="gemini-lite.js?v=4"></script>
+    <script src="photo-slip.js?v=6"></script>
+    <script src="voice-pay.js?v=2"></script>
+    <script src="smart-voice.js?v=3"></script>
+    <script src="voice-hub.js?v=4"></script>
+    <script src="loan-engine.js?v=2"></script>
 
     <script>
         // --- GLOBALS & CACHES ---
@@ -2360,9 +2365,10 @@
 
                     let custObj = cId ? customersCache.find(x => String(x.id) === String(cId)) : null;
                     if (!custObj && cSearchStr) {
-                        let newC = { name: cSearchStr, mobile: '', city: '', bcBalance: 0 };
-                        cId = await addItem('customers', newC);
-                        custObj = { id: cId, ...newC };
+                        // Naam list me nahi: bina poochhe naya customer nahi (pehle milte-julte dikhao, warna naam+mobile)
+                        const picked = await bjAskCustomer(cSearchStr, customersCache);
+                        if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
+                        custObj = picked; cId = picked.id;
                     }
                     const cName = custObj ? custObj.name : cSearchStr;
 
@@ -2441,9 +2447,10 @@
 
                     let custObj = cId ? customersCache.find(x => String(x.id) === String(cId)) : null;
                     if (!custObj && cSearchStr) {
-                        let newC = { name: cSearchStr, mobile: '', city: '', bcBalance: 0 };
-                        cId = await addItem('customers', newC);
-                        custObj = { id: cId, ...newC };
+                        // Naam list me nahi: bina poochhe naya customer nahi (pehle milte-julte dikhao, warna naam+mobile)
+                        const picked = await bjAskCustomer(cSearchStr, customersCache);
+                        if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
+                        custObj = picked; cId = picked.id;
                     }
                     const cName = custObj ? custObj.name : cSearchStr;
                     const finalNote = rawNote ? `${cName} - ${rawNote}` : `Udhari Given to ${cName}`;
@@ -2567,8 +2574,8 @@
 
             const dObj = new Date(dateIso);
             const prefix = String(dObj.getMonth() + 1).padStart(2, '0') + String(dObj.getFullYear()).slice(-2);
-            const monthSales = salesCache.filter(s => s.invoiceNo && s.invoiceNo.startsWith(prefix));
-            const invoiceNo = `${prefix}${monthSales.length + 1}-QS`;
+            const __invSeq = (list, prefix) => { let mx = 0; (list || []).forEach(x => { const inv = String(x.invoiceNo || ''); if (!inv.startsWith(prefix)) return; const m = inv.slice(prefix.length).match(/^(\d+)/); if (m) mx = Math.max(mx, parseInt(m[1], 10)); }); return mx + 1; }; // sabse bada + 1
+            const invoiceNo = `${prefix}${__invSeq(salesCache, prefix)}-QS`;
 
             let custId = document.getElementById('uniCustId').value;
             let custStr = document.getElementById('uniCustSearch').value.trim();
@@ -2578,9 +2585,11 @@
                 customerObj = customersCache.find(c => String(c.id) === String(custId)) || { name: 'Customer', mobile: '0000000000' };
             } else if (custStr) {
                 let isMobile = /^\d+$/.test(custStr) && custStr.length >= 10;
-                let newCust = { name: isMobile ? 'Customer' : custStr, mobile: isMobile ? custStr : '0000000000', city: '', bcBalance: 0 };
-                custId = await addItem('customers', newCust);
-                customerObj = { id: custId, ...newCust };
+                const sameMob = isMobile ? customersCache.find(c => String(c.mobile || '').replace(/\D/g, '').slice(-10) === custStr.slice(-10)) : null;
+                // Naya customer sirf poochh kar (nakli 0000000000 nahi)
+                const picked = sameMob || await bjAskCustomer(isMobile ? '' : custStr, customersCache, isMobile ? custStr : '');
+                if (!picked) return;
+                custId = picked.id; customerObj = picked;
             } else {
                 customerObj = customersCache.find(c => c.name && c.name.toLowerCase() === 'walk-in');
                 if (!customerObj) {
@@ -2619,12 +2628,24 @@
 
                 const isBulk = isSilvInv || (invItem.category && (invItem.category.toUpperCase().includes('LOOSE') || invItem.category.toUpperCase().includes('MIX'))) || (invItem.barcode && invItem.barcode.toUpperCase().startsWith('LOOSE')) || availPcs > 1;
                 if (isBulk) {
+
+                    // Wajan ke hisaab se nag bhi ghatao (loose me nag ki ginti sahi rahe)
+
+                    const soldPcs = availPcs > 1 ? Math.min(availPcs, Math.max(1, Math.round(availPcs * sellWt / (availWt || sellWt)))) : 1;
+
+                    finalItem.sellQty = soldPcs;
+
                     invItem.grossWt = Math.max(0, (parseFloat(invItem.grossWt) || 0) - sellWt);
+
                     invItem.netWt = Math.max(0, (parseFloat(invItem.netWt) || 0) - sellWt);
+
                     invItem.weight = invItem.grossWt;
+
                     if (invItem.netWt <= 0.01) { invItem.status = 'sold'; invItem.soldDate = dateIso; invItem.pieces = 0; }
-                    else { invItem.status = 'stock'; if (invItem.pieces <= 0) invItem.pieces = 1; }
-                } else { invItem.status = 'sold'; invItem.soldDate = dateIso; invItem.pieces = 0; }
+
+                    else { invItem.status = 'stock'; invItem.pieces = Math.max(1, availPcs - soldPcs); }
+
+                } else { invItem.status = 'sold'; invItem.soldDate = dateIso; }
                 await updateItem('inventory', invItem);
             } else {
                 const isManualSilver = (manualMetal === 'Silver') || checkIsSilver(manualPurity);
@@ -2798,25 +2819,26 @@
                 if (!tx.isManual && tx.refId) {
                     const saleDoc = await getItem('sales', tx.refId);
                     if (saleDoc && saleDoc.isQuickSale) {
-                        if (saleDoc.items && saleDoc.items.length > 0) {
-                            const itemToRestore = saleDoc.items.find(it => !it.isOldGold) || saleDoc.items[0];
-                            const bc = String(itemToRestore.barcode || '');
-                            if (bc && !bc.startsWith('QS-')) {
-                                const stockItem = await getItem('inventory', itemToRestore.id);
-                                if (stockItem) {
-                                    const soldWt = getSafeNum(itemToRestore.weight);
-                                    const isBulk = checkIsSilver(stockItem.purity) || (stockItem.category && (stockItem.category.toUpperCase().includes('LOOSE') || stockItem.category.toUpperCase().includes('MIX')));
-                                    if (isBulk) {
-                                        stockItem.grossWt = (parseFloat(stockItem.grossWt) || 0) + soldWt;
-                                        stockItem.netWt = (parseFloat(stockItem.netWt) || 0) + soldWt;
-                                        stockItem.weight = stockItem.grossWt;
-                                    }
-                                    stockItem.status = 'stock';
-                                    stockItem.pieces = 1;
-                                    stockItem.soldDate = null;
-                                    await updateItem('inventory', stockItem);
-                                }
-                            }
+                        // Bill ke SAARE item stock me wapas (loose: wajan + nag jodo; tag wala: bas stock)
+                        for (const it of (saleDoc.status === 'cancelled' ? [] : (saleDoc.items || []))) { // Sales page se cancel ho chuka to maal pehle hi wapas
+                            if (it.isOldGold || !it.id || /^qs_item_/.test(String(it.id))) continue;
+                            const bc = String(it.barcode || '');
+                            if (!bc || bc.startsWith('QS-')) continue;
+                            const stockItem = await getItem('inventory', it.id);
+                            if (!stockItem) continue;
+                            const bU = String(stockItem.barcode || '').toUpperCase(), cU = String(stockItem.category || '').toUpperCase();
+                            const isBulk = checkIsSilver(stockItem.purity) || bU.startsWith('LOOSE') || cU.includes('LOOSE') || cU.includes('MIX') || cU.includes('BULK') || (parseInt(stockItem.pieces) || 0) > 1 || stockItem.status === 'stock' || (parseFloat(stockItem.netWt) || 0) < 0.01; // wajan khatam = loose tha
+                            if (isBulk) {
+                                const w = getSafeNum(it.netWt !== undefined ? it.netWt : it.weight);
+                                const gw = getSafeNum(it.grossWt !== undefined ? it.grossWt : it.weight);
+                                stockItem.grossWt = +((parseFloat(stockItem.grossWt) || 0) + gw).toFixed(3);
+                                stockItem.netWt = +((parseFloat(stockItem.netWt) || 0) + w).toFixed(3);
+                                stockItem.weight = stockItem.grossWt;
+                                stockItem.pieces = (parseInt(stockItem.pieces) || 0) + (parseInt(it.sellQty) || 1);
+                            } else if ((parseInt(stockItem.pieces) || 0) < 1) stockItem.pieces = 1;
+                            stockItem.status = 'stock';
+                            stockItem.soldDate = null;
+                            await updateItem('inventory', stockItem);
                         }
                         // Delete linked URD entry in old_gold if present
                         try {
@@ -3421,5 +3443,6 @@
     function bjSetMode(v) { const s = document.getElementById('uniMode'); if (!s) return; s.value = v; s.dispatchEvent(new Event('change')); bjModeSync(); }
     document.addEventListener('DOMContentLoaded', bjModeSync);
 </script>
+<script src="bottom-nav.js?v=2" defer></script>
 </body>
 </html>

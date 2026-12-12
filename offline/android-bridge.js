@@ -55,7 +55,7 @@
         window.BJA4 = {
             supported: true,
             config() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } },
-            save(c) { if (c && c.host) localStorage.setItem(KEY, JSON.stringify({ host: c.host, port: Number(c.port) || 631, path: c.path || 'ipp/print', name: c.name || '', model: c.model || '' })); else localStorage.removeItem(KEY); },
+            save(c) { if (c && c.host) localStorage.setItem(KEY, JSON.stringify({ host: c.host, port: Number(c.port) || 631, path: c.path || 'ipp/print', name: c.name || '', model: c.model || '', duplex: c.duplex !== false })); else localStorage.removeItem(KEY); },
             discover() { return call('a4Discover').then(r => Array.isArray(r.data) ? r.data : []); },
             check(c) { return call('a4Check', JSON.stringify(c)); },
             note,
@@ -74,6 +74,7 @@
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="color:#1565c0;font-size:17px">🖨️ A4 Printer (WiFi)</b><button data-x="close" style="border:none;background:none;font-size:24px;cursor:pointer;color:#666">×</button></div>
                 <div style="font-size:13px;color:#555;line-height:1.45;margin-bottom:10px">Printer chalu karo. Phone aur printer <b>ek hi WiFi</b> par hon.</div>
                 <div id="bjA4Cur" style="background:#e3f2fd;border:1px solid #90caf9;border-radius:8px;padding:9px;font-size:13px;margin-bottom:10px"></div>
+                <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:10px;cursor:pointer"><input type="checkbox" id="bjA4Dup" style="margin-top:3px"><span><b>Dono taraf chhapo</b> (bill aage, Terms peeche, ek hi kagaz par). Ek page ka kaam ek taraf hi chhapega.</span></label>
                 <button data-x="find" style="${B}width:100%;background:#1565c0;color:#fff;border:none">🔍 Printer dhundo</button>
                 <div id="bjA4List" style="margin-top:10px"></div>
                 <div style="margin-top:12px;border-top:1px dashed #ccc;padding-top:10px;font-size:13px">
@@ -91,6 +92,7 @@
             const cur = () => {
                 const c = BJA4.config();
                 m.querySelector('#bjA4Cur').innerHTML = c ? `✅ Chuna hua: <b>${esc(c.name || c.model || 'Printer')}</b> <small>(${esc(c.host)})</small><br><small>Bill / Order receipt / Day Book seedha isi se chhapenge.</small>` : '⚠️ Abhi koi A4 printer nahi chuna - print screen khulegi.';
+                { const d = m.querySelector('#bjA4Dup'); if (d) { d.checked = !c || c.duplex !== false; d.disabled = !c; } }
                 if (opts.onChange) try { opts.onChange(); } catch (e) {}
             };
             const use = async (p, btn) => {
@@ -100,12 +102,13 @@
                 if (!r.ok && !p.fromList && p.path === 'ipp/print') { const r2 = await BJA4.check(Object.assign({}, p, { path: 'ipp' })); if (r2.ok) r = r2; }
                 if (btn) { btn.disabled = false; btn.innerHTML = old; }
                 if (r.ok && r.data && typeof r.data === 'object') {
-                    BJA4.save(Object.assign({}, p, r.data, { name: p.name || r.data.model || p.host }));
+                    BJA4.save(Object.assign({}, p, r.data, { name: p.name || r.data.model || p.host, duplex: (BJA4.config() || {}).duplex !== false }));
                     cur();
                     if (opts.onTest && confirm('Printer jud gaya: ' + (p.name || r.data.model || p.host) + '\n\nTest print karein?')) opts.onTest();
                     else note('✅ Printer jud gaya');
                 } else alert('Printer se baat nahi hui.\n\n' + (typeof r.data === 'string' ? r.data : 'Ye printer seedha print ka tarika (AirPrint / Mopria) nahi batata.'));
             };
+            m.querySelector('#bjA4Dup').addEventListener('change', e => { const c = BJA4.config(); if (c) { c.duplex = !!e.target.checked; BJA4.save(c); note(c.duplex ? '✅ Dono taraf chhapega' : 'Ek taraf chhapega'); } });
             m.addEventListener('click', async e => {
                 const t = e.target.closest('[data-x],[data-i]');
                 if (!t) { if (e.target === m) m.remove(); return; }
