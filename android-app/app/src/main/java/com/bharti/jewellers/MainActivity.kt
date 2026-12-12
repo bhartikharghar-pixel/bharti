@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -126,6 +127,21 @@ class MainActivity : AppCompatActivity() {
     // Bluetooth printer ki ijazat (Android 12+: Nearby devices)
     private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         webView.evaluateJavascript("window.__btPerm && window.__btPerm($ok);", null)
+    }
+
+    // Phone ke Contacts se customer chunna (naam + mobile) - READ_CONTACTS ki zarurat nahi
+    private val contactPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        var name = ""; var phone = ""
+        try {
+            val uri = res.data?.data
+            if (res.resultCode == RESULT_OK && uri != null) {
+                contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) { name = c.getString(0) ?: ""; phone = c.getString(1) ?: "" }
+                }
+            }
+        } catch (_: Exception) { }
+        val json = org.json.JSONObject().put("name", name).put("phone", phone).toString()
+        webView.evaluateJavascript("window.__bjContact && window.__bjContact($json);", null)
     }
 
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -362,6 +378,15 @@ class MainActivity : AppCompatActivity() {
     inner class WebBridge {
         @JavascriptInterface
         fun isApp(): Boolean = true
+
+        /** Phone ke Contacts kholo - chuna hua naam/mobile window.__bjContact({name, phone}) me aata hai */
+        @JavascriptInterface
+        fun pickContact() {
+            runOnUiThread {
+                try { contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
+                catch (_: ActivityNotFoundException) { webView.evaluateJavascript("window.__bjContact && window.__bjContact({name:'',phone:''});", null) }
+            }
+        }
 
         /** WhatsApp auto-send service phone me ON hai ya nahi */
         @JavascriptInterface
