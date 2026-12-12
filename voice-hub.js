@@ -29,7 +29,7 @@
         @media print { #vhBtn, #vhMenu, #vhShade { display:none !important; } }`;
         document.head.appendChild(st);
         const shade = document.createElement('div'); shade.id = 'vhShade'; shade.onclick = closeMenu;
-        const btn = document.createElement('button'); btn.id = 'vhBtn'; btn.type = 'button'; btn.title = 'Bol ke kaam karo'; btn.innerHTML = '🎤'; btn.onclick = toggleMenu;
+        const btn = document.createElement('button'); btn.id = 'vhBtn'; btn.type = 'button'; btn.title = 'Bol ke kaam karo'; btn.innerHTML = '🎤'; btn.onclick = () => { if (typeof window.smartVoiceStart === 'function') window.smartVoiceStart(); else toggleMenu(); };
         const menu = document.createElement('div'); menu.id = 'vhMenu';
         menu.innerHTML = `<div style="font-size:.75rem; font-weight:800; color:#5b21b6; padding:6px 10px 2px;">🎤 BOL KE KAAM</div>` +
             ITEMS.map(i => `<button type="button" onclick="voiceHubGo('${i.k}')"><span class="ic">${i.ic}</span><div><b>${i.t}</b><span class="s">${i.s}</span></div></button>`).join('');
@@ -57,6 +57,7 @@
         document.getElementById('vhMenu').style.bottom = (bottom + 52) + 'px';
     }
     function toggleMenu() { const m = document.getElementById('vhMenu'); const open = m.style.display === 'block'; m.style.display = open ? 'none' : 'block'; document.getElementById('vhShade').style.display = open ? 'none' : 'block'; if (!open) place(); }
+    window.voiceHubMenu = function () { const m = document.getElementById('vhMenu'); if (!m) return; m.style.display = 'block'; document.getElementById('vhShade').style.display = 'block'; place(); };
     function closeMenu() { document.getElementById('vhMenu').style.display = 'none'; document.getElementById('vhShade').style.display = 'none'; }
     window.voiceHubGo = function (k) {
         closeMenu();

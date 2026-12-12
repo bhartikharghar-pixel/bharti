@@ -1,20 +1,19 @@
 // =====================================================================
-// photo-slip.js — Slip ki photo se Sale ya Kharcha (sales.html)
-// Photo -> Gemini padhta hai (code, rate, naam, mobile, c/b) -> preview -> Confirm.
-// Sale: sales.html ke apne loadItem / addToCart / saveSale se hi banti hai (wahi hisab, wahi stock minus).
-// Kharcha: cashflow me OUT entry (voice-kharcha jaisi).
-// Gemini key sirf is phone/browser me (localStorage) rehti hai, Firebase / GitHub me nahi.
+// photo-slip.js — Slip ki photo (ya bol ke) se Sale ya Kharcha
+// Photo / bolna -> Gemini samajhta hai -> preview -> Confirm.
+// Sale: sales.html ke apne loadItem / addToCart / addManualToCart / saveSale se hi banti hai (wahi hisab, wahi stock minus).
+//   - stock me item mile to stock sale; na mile to Custom sale (stock se minus nahi hota).
+// Kharcha: cashflow me OUT entry (voice-kharcha jaisi). Ye har page par chalta hai.
+// Zaroori: gemini-lite.js pehle load ho.
 // =====================================================================
 (function () {
     if (window.__photoSlip) return; window.__photoSlip = true;
-    const KEY_LS = 'bj_gemini_key', MODEL_LS = 'bj_gemini_model';
-    const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
     const GHAR = 'Ghar Kharcha', SHOP = 'Shop Expense';
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
     const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
-    const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
-    const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
+    const G = () => window.BJGemini;
+    const onSales = () => typeof goldRates !== 'undefined' && typeof cart !== 'undefined' && !!document.getElementById('view-pos');
 
     // ---------- pure helpers (test ke liye bahar bhi) ----------
     // Haath ki likhai me S/5, O/0, I/1, B/8, Z/2, G/6 aksar gadbad hote hain: dono taraf same naap se milao
@@ -45,17 +44,26 @@
         return best;
     }
     function modeOf(l) { l = String(l || '').trim().toLowerCase(); return l === 'b' ? 'Bank Transfer' : l === 'c' ? 'Cash' : ''; }
-    window.PhotoSlipCore = { exactKey, fuzzyKey, findItems, solveMaking };
+    function metalOf(v) { v = String(v || '').toLowerCase(); return /silver|chandi|chaandi|चांदी|चाँदी/.test(v) ? 'Silver' : /gold|sona|सोना/.test(v) ? 'Gold' : ''; }
+    function purityOf(v, metal) {
+        v = String(v || '').toLowerCase().replace(/\s+/g, '');
+        if (metal === 'Silver') return /92\.?5|925/.test(v) ? 'Silver 92.5%' : 'Silver';
+        if (/^24|999|995/.test(v)) return '24K';
+        if (/^18|75/.test(v)) return '18K';
+        return '22K';
+    }
+    window.PhotoSlipCore = { exactKey, fuzzyKey, findItems, solveMaking, metalOf, purityOf };
 
     // ---------- Gemini ----------
     const PROMPT = `You read a small handwritten shop slip from an Indian jewellery shop (Hindi/English/Marathi names, Roman letters and digits).
 Return ONLY JSON like:
-{"type":"sale"|"kharch","payments":[{"amount":number,"mode":"c"|"b"|null}],"item_code":string|null,"customer_name":string|null,"mobile":string|null,"expenses":[{"amount":number,"note":string,"mode":"c"|"b"|null}]}
+{"type":"sale"|"kharch","payments":[{"amount":number,"mode":"c"|"b"|null}],"item_code":string|null,"item_name":string|null,"metal":"gold"|"silver"|null,"weight_g":number|null,"customer_name":string|null,"mobile":string|null,"expenses":[{"amount":number,"note":string,"mode":"c"|"b"|null}]}
 Rules:
 - "sale" when the slip has an item/barcode code (letters+digits like EAR505, CH120, RNG45) - usually boxed or on the amount line. "kharch" when it is only an expense like "500 chai", "1500 bijli bill b" and has no item code.
 - Sale: payments = every amount on the slip with the letter right after it ("c" = cash, "b" = bank). Example "5000 c" and "5000 b" on two lines -> two payments. A lone amount like "50000/-" with no letter -> one payment with mode null. Do NOT put the mobile number or the item code digits in payments.
 - item_code: copy the code exactly, uppercase, no spaces (e.g. EAR505). Handwriting often confuses S/5, O/0, I/1, B/8: in the digits part prefer digits.
-- customer_name: name written on the slip. mobile: the 10 digit phone number, digits only.
+- item_name / metal / weight_g: only if written on the slip (e.g. "payal silver 25g"); otherwise null.
+- customer_name: name written on the slip, exactly as written (any script). mobile: the 10 digit phone number, digits only.
 - Kharch: expenses = one entry per line (amount, short note in Roman letters, mode c/b/null). payments can be [].
 - If something is unreadable use null. No explanation, JSON only.`;
 
@@ -78,42 +86,21 @@ Rules:
             fr.readAsDataURL(file);
         });
     }
-    async function askGemini(b64) {
-        const key = lsGet(KEY_LS);
-        if (!key) throw new Error('NOKEY');
-        const first = lsGet(MODEL_LS);
-        const chain = [...new Set([first, ...MODELS].filter(Boolean))];
-        let lastErr = 'Gemini jawab nahi de paaya';
-        for (const m of chain) {
-            let r, j;
-            try {
-                r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
-                        generationConfig: { temperature: 0, responseMimeType: 'application/json' }
-                    })
-                });
-                j = await r.json().catch(() => ({}));
-            } catch (e) { throw new Error('Internet / Gemini tak pahunch nahi paaye'); }
-            if (r.ok) {
-                const t = (((j.candidates || [])[0] || {}).content || {}).parts;
-                const txt = (t || []).map(p => p.text || '').join('').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-                try { return JSON.parse(txt); } catch (e) { lastErr = 'Gemini ka jawab samajh nahi aaya, dobara photo lo'; continue; }
-            }
-            const msg = (j.error && j.error.message) || ('HTTP ' + r.status);
-            if (r.status === 404) { lastErr = 'Model "' + m + '" nahi mila'; continue; }       // agla model try karo
-            if (r.status === 400 && /API key/i.test(msg)) throw new Error('Gemini key galat hai. ⚙ se sahi key daalo.');
-            if (r.status === 403) throw new Error('Gemini key ko ijazat nahi mili (' + msg + ')');
-            if (r.status === 429) throw new Error('Gemini ki free limit poori ho gayi. Thodi der baad try karo.');
-            lastErr = msg;
-        }
-        throw new Error(lastErr);
+
+    // Naam kisi bhi script/spelling me ho (नवनाथ शेंडे = Navnath Shende), Gemini se purana customer dhoondho
+    const MATCH_PROMPT = `Below is a name written on a slip and a list of existing customers (id|name). Find the customer who is the SAME person, ignoring script (Devanagari/Marathi/Roman), spelling variants (Shinde/Shende, Sheth/Sethe) and word order. If there is no confident single match, return null.
+Return ONLY JSON: {"id": "<customer id or null>"}`;
+    async function matchCustomerAI(name, customers) {
+        if (!name || !G() || !G().hasKey() || !customers || !customers.length) return null;
+        try {
+            const list = customers.slice(0, 5000).map(c => String(c.id) + '|' + String(c.name || '').replace(/\s+/g, ' ').trim()).join('\n');
+            const r = await G().ask([{ text: MATCH_PROMPT + '\nSlip name: ' + name + '\nCustomers:\n' + list }]);
+            return r && r.id ? (customers.find(c => String(c.id) === String(r.id)) || null) : null;
+        } catch (e) { return null; }
     }
 
     // ---------- UI ----------
-    let state = null; // { type, pays:[{amount,mode}], code, name, mobile, exps:[], itemList, found, cust, applyGst }
+    let state = null;
     const $ = id => document.getElementById(id);
 
     function css() {
@@ -145,9 +132,11 @@ Rules:
         #psModal .ps-sum .tot { border-top:1px solid #99f6e4; margin-top:4px; padding-top:6px; font-weight:800; font-size:1rem; }
         #psModal .ps-warn { background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; border-radius:8px; padding:8px; font-size:.82rem; margin-top:8px; line-height:1.4; }
         #psModal .ps-ok { background:#f0fdf4; border:1px solid #bbf7d0; color:#15803d; border-radius:8px; padding:7px 8px; font-size:.82rem; margin-top:6px; }
+        #psModal .ps-info { background:#fffbeb; border:1px solid #fde68a; color:#92400e; border-radius:8px; padding:7px 8px; font-size:.82rem; margin-top:6px; line-height:1.4; }
         #psModal .ps-go { width:100%; margin-top:12px; padding:14px; border:none; border-radius:10px; background:#16a34a; color:#fff; font:800 1.05rem 'Poppins',sans-serif; cursor:pointer; }
         #psModal .ps-go:disabled { opacity:.5; }
         #psModal .ps-add { border:1px dashed #0f766e; background:#fff; color:#0f766e; border-radius:8px; padding:7px 12px; font-weight:700; cursor:pointer; }
+        #psModal .ps-pick button { display:block; width:100%; text-align:left; margin-top:4px; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; font:600 .85rem 'Poppins',sans-serif; cursor:pointer; }
         #psModal .ps-spin { text-align:center; padding:30px 10px; font-weight:700; color:#0f766e; }`;
         document.head.appendChild(st);
     }
@@ -170,20 +159,30 @@ Rules:
         document.body.appendChild(m);
         $('psCam').onchange = e => onFile(e.target);
         $('psGal').onchange = e => onFile(e.target);
+        // Bolne (ya dusre page) se aayi sale: sales page khulte hi preview kholo
+        try {
+            const p = sessionStorage.getItem('bj_ps_pending');
+            if (p && host) {
+                sessionStorage.removeItem('bj_ps_pending');
+                let t = 0;
+                const go = () => { if ((typeof goldRates !== 'undefined' && goldRates.rate22k > 0) || t++ > 40) window.psOpenWith(JSON.parse(p)); else setTimeout(go, 250); };
+                go();
+            }
+        } catch (e) {}
     }
 
     function keyBox() {
-        const has = !!lsGet(KEY_LS);
+        const has = G().hasKey();
         return `<details class="ps-key"${has ? '' : ' open'}><summary style="cursor:pointer;font-weight:700;">⚙ Gemini key ${has ? '(lagi hui hai ✓)' : '(pehle ye daalo)'}</summary>
             <label>API key (AIza... se shuru)</label><input id="psKey" type="password" autocomplete="off" placeholder="${has ? '•••••••• (badalni ho to naya daalo)' : 'yahan paste karo'}">
-            <label>Model (khali chhodo to apne aap)</label><input id="psModel" value="${esc(lsGet(MODEL_LS))}" placeholder="jaise gemini-3.8-flash">
+            <label>Model (khali chhodo to apne aap)</label><input id="psModel" value="${esc(G().getModel())}" placeholder="jaise gemini-3.8-flash">
             <button type="button" class="ps-add" style="margin-top:8px" onclick="psSaveKey()">Save key</button>
-            <div class="ps-note">Key sirf is phone me rehti hai. Kisi ko bhejna mat. Photo ka text (naam, mobile) Google ke Gemini ko jaata hai.</div></details>`;
+            <div class="ps-note">Key sirf is phone me rehti hai. Kisi ko bhejna mat. Photo / awaaz ka text (naam, mobile) Google ke Gemini ko jaata hai.</div></details>`;
     }
     window.psSaveKey = function () {
         const k = ($('psKey').value || '').trim(), m = ($('psModel').value || '').trim();
-        if (k) lsSet(KEY_LS, k);
-        lsSet(MODEL_LS, m);
+        if (k) G().setKey(k);
+        G().setModel(m);
         screenPick(k ? '✓ Key save ho gayi' : '');
     };
 
@@ -194,7 +193,7 @@ Rules:
             <div class="ps-note">Slip par: amount (aage <b>c</b> = cash, <b>b</b> = bank), item code, customer ka naam aur mobile. Bina code ki slip (jaise "500 chai") kharcha banegi.</div>
             ${keyBox()}`;
     }
-    window.$ps = id => { if (!lsGet(KEY_LS)) { screenPick('Pehle neeche Gemini key daalo'); return; } const f = $(id); f.value = ''; f.click(); };
+    window.$ps = id => { if (!G().hasKey()) { screenPick('Pehle neeche Gemini key daalo'); return; } const f = $(id); f.value = ''; f.click(); };
 
     function openPhotoSlip() {
         state = null; screenPick('');
@@ -202,6 +201,12 @@ Rules:
     }
     window.openPhotoSlip = openPhotoSlip;
     window.closePhotoSlip = () => { $('psModal').style.display = 'none'; state = null; };
+    // Bolne se: Gemini ka samjha hua jawab seedha preview me
+    window.psOpenWith = function (r) {
+        $('psModal').style.display = 'flex';
+        $('psBody').innerHTML = '<div class="ps-spin">⏳ Taiyaar kar raha hoon...</div>';
+        build(r).catch(e => { screenPick(''); $('psBody').insertAdjacentHTML('afterbegin', `<div class="ps-warn">${esc(e.message)}</div>`); });
+    };
 
     async function onFile(inp) {
         const f = inp.files && inp.files[0];
@@ -209,7 +214,7 @@ Rules:
         $('psBody').innerHTML = '<div class="ps-spin">⏳ Slip padh raha hoon...</div>';
         try {
             const b64 = await fileToB64(f);
-            const r = await askGemini(b64);
+            const r = await G().ask([{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }]);
             await build(r);
         } catch (e) {
             if (e.message === 'NOKEY') return screenPick('Pehle Gemini key daalo');
@@ -222,7 +227,7 @@ Rules:
     async function build(r) {
         r = r || {};
         const cats = (() => { let c = []; try { c = JSON.parse(localStorage.getItem('my_expense_cats')) || []; } catch (e) {} return c; })();
-        const pays = (Array.isArray(r.payments) ? r.payments : []).map(p => ({ amount: Math.round(num(p.amount)), mode: modeOf(p.mode), fromSlip: !!modeOf(p.mode) })).filter(p => p.amount > 0);
+        const pays = (Array.isArray(r.payments) ? r.payments : []).map(p => ({ amount: Math.round(num(p.amount)), mode: modeOf(p.mode) })).filter(p => p.amount > 0);
         const exps = (Array.isArray(r.expenses) ? r.expenses : []).map(x => {
             const amount = Math.round(num(x.amount)), note = String(x.note || '').trim();
             let category = SHOP;
@@ -230,17 +235,26 @@ Rules:
             return { amount, note, category, mode: modeOf(x.mode) || 'Cash' };
         }).filter(x => x.amount > 0);
         const code = String(r.item_code || '').toUpperCase().replace(/\s+/g, '');
-        const type = (r.type === 'kharch' || (!code && exps.length)) ? 'kharch' : 'sale';
+        const itemName = String(r.item_name || '').trim();
+        const type = (r.type === 'kharch' || (!code && !itemName && exps.length)) ? 'kharch' : 'sale';
         let itemList = [], customers = [];
         try { itemList = await getAllItems('inventory'); customers = await getAllItems('customers'); } catch (e) {}
         const mobile = String(r.mobile || '').replace(/\D/g, '').slice(-10);
+        const metal = metalOf(r.metal) || metalOf(itemName);
         state = {
-            type, code, name: String(r.customer_name || '').trim(), mobile, itemList, customers,
-            pays: pays.length ? pays : [{ amount: 0, mode: 'Cash' }], exps: exps.length ? exps : [{ amount: 0, note: '', category: SHOP, mode: 'Cash' }],
+            type, code, itemName, metal, purity: purityOf(r.purity, metal), weight: num(r.weight_g) > 0 ? String(num(r.weight_g)) : '', stone: '',
+            name: String(r.customer_name || '').trim(), mobile, itemList, customers, custChosen: null, custAI: false, custHits: null,
+            pays: pays.length ? pays : [{ amount: 0, mode: '' }], exps: exps.length ? exps : [{ amount: 0, note: '', category: SHOP, mode: 'Cash' }],
             applyGst: !!($('applyGstToggle') && $('applyGstToggle').checked), cats
         };
-        if (!pays.some(p => p.mode)) state.pays.forEach(p => { if (!p.mode) { p.mode = 'Cash'; p.guess = true; } });
-        else state.pays.forEach(p => { if (!p.mode) { p.mode = 'Cash'; p.guess = true; } });
+        state.pays.forEach(p => { if (!p.mode) { p.mode = 'Cash'; p.guess = true; } });
+        if (type === 'sale') {
+            const local = findCustLocal();
+            if (!local && state.name) {
+                const hit = await matchCustomerAI(state.name, customers);
+                if (hit) { state.custChosen = hit; state.custAI = true; }
+            }
+        }
         render();
     }
 
@@ -254,37 +268,62 @@ Rules:
         else r = pure * getPurityFactor(i.purity);
         return parseFloat(r.toFixed(2));
     }
+    // Custom item: sales.html ke autoFillManualRate jaisa
+    function manualRate(metal, purity) {
+        const pg = goldRates.rate24k / 10, ps = goldRates.rateSilver / 1000;
+        let r = 0;
+        if (purity === '22K') r = goldRates.rate22k / 10;
+        else if (purity === '24K') r = pg;
+        else if (purity === '18K') r = (goldRates.rate18k || (goldRates.rate22k * 0.82)) / 10;
+        else if (purity === 'Silver') r = ps;
+        else r = (metal === 'Silver' ? ps : pg) * getPurityFactor(purity);
+        return parseFloat(r.toFixed(2));
+    }
     function saleCalc() {
         const s = state, T = s.pays.reduce((a, p) => a + (p.amount || 0), 0);
-        const out = { T, item: null, fuzzy: [], err: '', warn: '' };
+        const out = { T, item: null, fuzzy: [], err: '', kind: 'stock' };
+        if (!onSales()) { out.err = 'Sale sirf Sales page se ban sakti hai.'; return out; }
         const f = findItems(s.itemList, s.code);
         out.fuzzy = f.fuzzy;
         let item = f.exact || (f.fuzzy.length === 1 ? f.fuzzy[0] : null);
         if (s.pickId) item = s.itemList.find(i => String(i.id) === String(s.pickId)) || item;
         out.item = item; out.viaFuzzy = !!item && !f.exact && !s.pickId;
-        if (!s.code) { out.err = 'Slip par item code nahi mila. Code likho.'; return out; }
-        if (!item) { out.err = f.fuzzy.length > 1 ? 'Milte-julte kai item hain, neeche se chuno.' : `Code "${esc(s.code)}" stock me nahi mila (bik gaya ya galat likha). Code theek karo.`; return out; }
-        const isBulk = getCategoryMode(item.category) === 'bulk' || String(item.barcode).toUpperCase().startsWith('LOOSE');
-        if (isBulk || (parseInt(item.pieces) || 1) > 1 || checkIsSilver(item.purity)) { out.err = 'Ye bulk / kai-piece / chandi wala maal hai. Isme weight alag se daalna padta hai, isliye ise Barcode wale box se hi becho.'; return out; }
-        const gross = getSafeNum(item.grossWt || item.netWt || item.weight), stone = getSafeNum(item.stoneWt);
-        const net = Math.max(0, gross - stone), rate = itemRate(item);
-        if (rate <= 0) { out.err = 'Aaj ka bhav (Settings > Rates) nahi daala hai.'; return out; }
-        const goldVal = Math.round(net * rate), gst = getSafeNum(globalGstDefault);
+        const gst = getSafeNum(globalGstDefault);
+        let gross, stone, net, rate, goldVal;
+        if (item) {
+            const isBulk = getCategoryMode(item.category) === 'bulk' || String(item.barcode).toUpperCase().startsWith('LOOSE');
+            if (isBulk || (parseInt(item.pieces) || 1) > 1 || checkIsSilver(item.purity)) { out.err = 'Ye bulk / kai-piece / chandi wala stock maal hai. Isme weight alag se daalna padta hai, isliye ise Barcode wale box se hi becho.'; return out; }
+            gross = getSafeNum(item.grossWt || item.netWt || item.weight); stone = getSafeNum(item.stoneWt);
+            net = Math.max(0, gross - stone); rate = itemRate(item);
+            if (rate <= 0) { out.err = 'Aaj ka bhav (Settings > Rates) nahi daala hai.'; return out; }
+        } else {
+            out.kind = 'custom';
+            if (s.code && !f.fuzzy.length) out.notFound = true;
+            if (f.fuzzy.length > 1) { out.err = 'Milte-julte kai item hain, neeche se chuno (ya Custom ke liye code hata do).'; return out; }
+            if (!s.metal) { out.err = 'Sona ya Chaandi chuno.'; return out; }
+            if (!s.itemName.trim()) { out.err = 'Item ka naam likho (jaise payal).'; return out; }
+            gross = num(s.weight); stone = num(s.stone); net = Math.max(0, gross - stone);
+            if (net <= 0) { out.err = 'Weight (gram) daalo.'; return out; }
+            rate = manualRate(s.metal, s.purity);
+            if (rate <= 0) { out.err = 'Aaj ka bhav (Settings > Rates) nahi daala hai.'; return out; }
+        }
+        goldVal = Math.round(net * rate);
         Object.assign(out, { gross, stone, net, rate, goldVal, gst });
         if (T <= 0) { out.err = 'Slip ka amount nahi mila. Neeche amount daalo.'; return out; }
         const sol = solveMaking(T, goldVal, gst, s.applyGst);
         Object.assign(out, { mk: sol.mk, base: sol.base, gstAmt: sol.gstAmt, total: sol.total, exact: sol.exact });
-        if (sol.mk < 0) out.err = `Making minus (${inr(sol.mk)}) aa rahi hai: slip ka amount sone ki keemat (${inr(goldVal)}) se kam hai. Amount ya bhav check karo.`;
+        if (sol.mk < 0) out.err = `Making minus (${inr(sol.mk)}) aa rahi hai: amount sone/chandi ki keemat (${inr(goldVal)}) se kam hai. Amount ya weight check karo.`;
         else if (!sol.exact) out.err = 'Total slip ke amount se bilkul nahi mil raha (rounding). Neeche amount thoda badal ke dekho.';
         return out;
     }
-    function findCust() {
+    function findCustLocal() {
         const s = state, m = s.mobile;
         let c = null;
         if (m.length === 10) c = s.customers.find(x => String(x.mobile || '').replace(/\D/g, '').slice(-10) === m);
         if (!c && s.name) c = s.customers.find(x => String(x.name || '').trim().toLowerCase() === s.name.toLowerCase());
         return c || null;
     }
+    const findCust = () => state.custChosen || findCustLocal();
 
     // ---------- preview ----------
     function modeSel(cur, i, fnName) {
@@ -292,37 +331,53 @@ Rules:
     }
     function render() {
         const s = state; if (!s) return;
-        let h = `<h3>📋 Slip se mila</h3><div class="ps-seg"><button type="button" class="${s.type === 'sale' ? 'on' : ''}" onclick="psType('sale')">🧾 Sale</button><button type="button" class="${s.type === 'kharch' ? 'on' : ''}" onclick="psType('kharch')">💸 Kharcha</button></div>`;
+        let h = `<h3>📋 Ye samjha</h3><div class="ps-seg"><button type="button" class="${s.type === 'sale' ? 'on' : ''}" onclick="psType('sale')">🧾 Sale</button><button type="button" class="${s.type === 'kharch' ? 'on' : ''}" onclick="psType('kharch')">💸 Kharcha</button></div>`;
         if (s.type === 'sale') h += renderSale(); else h += renderKharch();
         $('psBody').innerHTML = h;
     }
     function renderSale() {
         const s = state, c = saleCalc(), cust = findCust();
-        let h = `<label>Item code</label><input value="${esc(s.code)}" oninput="psSet('code',this.value)" onchange="psRender()" style="font-weight:800;text-transform:uppercase">`;
+        let h = `<label>Item code (stock wala maal ho to)</label><input value="${esc(s.code)}" placeholder="jaise EAR505 (custom ho to khali)" oninput="psSet('code',this.value)" onchange="psRender()" style="font-weight:800;text-transform:uppercase">`;
         if (c.item) {
             h += `<div class="ps-ok">✓ <b>${esc(c.item.barcode)}</b> · ${esc(c.item.category)} · ${esc(c.item.purity)}${c.viaFuzzy ? ' <b style="color:#b45309">(slip se milta-julta, ek baar dekh lo)</b>' : ''}</div>`;
         }
         if (c.fuzzy.length > 1) h += `<select onchange="psSet('pickId',this.value);psRender()"><option value="">Item chuno...</option>${c.fuzzy.map(i => `<option value="${esc(i.id)}">${esc(i.barcode)} · ${esc(i.category)} · ${esc(i.purity)}</option>`).join('')}</select>`;
+        if (!c.item && onSales()) {
+            h += `<div class="ps-info">🛠️ <b>Custom sale</b>: ${c.notFound ? `code "${esc(s.code)}" stock me nahi mila, ` : ''}ye maal stock se minus nahi hoga. Code galat likha ho to upar theek karo.</div>`;
+            h += `<label>Item ka naam</label><input value="${esc(s.itemName)}" placeholder="jaise payal, nose pin" oninput="psSet('itemName',this.value)" onchange="psRender()">`;
+            h += `<div class="ps-seg" style="margin-top:8px"><button type="button" class="${s.metal === 'Gold' ? 'on' : ''}" onclick="psMetal('Gold')">Sona</button><button type="button" class="${s.metal === 'Silver' ? 'on' : ''}" onclick="psMetal('Silver')">Chaandi</button></div>`;
+            if (s.metal) {
+                const opts = s.metal === 'Gold' ? ['22K', '18K', '24K'] : ['Silver', 'Silver 92.5%'];
+                h += `<div class="ps-two"><div><label>Purity</label><select onchange="psSet('purity',this.value);psRender()">${opts.map(o => `<option${o === s.purity ? ' selected' : ''}>${o}</option>`).join('')}</select></div>
+                    <div><label>Weight (gram) ${s.weight ? '' : '<b style="color:#b91c1c">*</b>'}</label><input type="number" step="0.001" inputmode="decimal" value="${esc(s.weight)}" placeholder="0.000" oninput="psSet('weight',this.value)" onchange="psRender()"></div></div>
+                    <label>Stone weight (gram, ho to)</label><input type="number" step="0.001" inputmode="decimal" value="${esc(s.stone)}" placeholder="0" oninput="psSet('stone',this.value)" onchange="psRender()">`;
+            }
+        }
         h += `<label>Customer</label><div class="ps-two"><input value="${esc(s.name)}" placeholder="Naam" oninput="psSet('name',this.value)" onchange="psRender()"><input value="${esc(s.mobile)}" placeholder="Mobile" inputmode="numeric" oninput="psSet('mobile',this.value.replace(/\\D/g,'').slice(-10))" onchange="psRender()"></div>`;
-        h += cust ? `<div class="ps-ok">✓ Purana customer: <b>${esc(cust.name)}</b> (${esc(cust.mobile)})</div>` : `<div class="ps-note">Naya customer ban jayega${(!s.name || s.mobile.length !== 10) ? ' <b style="color:#b91c1c">(naam aur 10 digit mobile chahiye)</b>' : ''}.</div>`;
+        h += cust ? `<div class="ps-ok">✓ Purana customer: <b>${esc(cust.name)}</b> (${esc(cust.mobile)})${s.custAI ? ' · <b style="color:#b45309">naam se milaya, ek baar dekh lo</b>' : ''}</div>` : `<div class="ps-note">Naya customer ban jayega${(!s.name || s.mobile.length !== 10) ? ' <b style="color:#b91c1c">(naam aur 10 digit mobile chahiye)</b>' : ''}.</div>`;
+        h += `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:.8rem;font-weight:700;color:#0f766e">🔍 Dusra customer chuno</summary><input placeholder="Naam ya mobile likho" oninput="psCustFind(this.value)" style="margin-top:6px"><div class="ps-pick" id="psPick">${renderPick()}</div></details>`;
         h += `<label>Payment (slip par c / b se)</label>` + s.pays.map((p, i) => `<div class="ps-row"><input type="number" inputmode="numeric" value="${p.amount || ''}" placeholder="₹ amount" oninput="psPay(${i},'amount',this.value)" onchange="psRender()">${modeSel(p.mode, i, 'psPay')}<button type="button" class="ps-del" onclick="psPayDel(${i})">✕</button></div>`).join('');
         h += `<button type="button" class="ps-add" onclick="psPayAdd()">+ Payment</button>`;
-        if (s.pays.some(p => p.guess)) h += `<div class="ps-note">Slip par c/b nahi dikha, Cash maana hai. Badalna ho to upar chuno.</div>`;
-        h += `<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" style="width:auto" ${s.applyGst ? 'checked' : ''} onchange="psSet('applyGst',this.checked);psRender()"> Slip ka amount GST samet hai (GST ${getSafeNum(globalGstDefault)}%)</label>`;
-        if (c.item && c.rate) {
+        if (s.pays.some(p => p.guess)) h += `<div class="ps-note">c/b nahi mila, Cash maana hai. Badalna ho to upar chuno.</div>`;
+        if (onSales()) h += `<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" style="width:auto" ${s.applyGst ? 'checked' : ''} onchange="psSet('applyGst',this.checked);psRender()"> Amount GST samet hai (GST ${getSafeNum(globalGstDefault)}%)</label>`;
+        if (c.rate) {
             h += `<div class="ps-sum">
                 <div><span>Weight (net)</span><b>${c.net.toFixed(3)} g${c.stone ? ' (gross ' + c.gross.toFixed(3) + ', stone ' + c.stone.toFixed(3) + ')' : ''}</b></div>
                 <div><span>Aaj ka bhav</span><b>₹${c.rate.toLocaleString('en-IN')}/g</b></div>
-                <div><span>Sone ki keemat</span><b>${inr(c.goldVal)}</b></div>
+                <div><span>${s.metal === 'Silver' && c.kind === 'custom' ? 'Chandi' : 'Sone'} ki keemat</span><b>${inr(c.goldVal)}</b></div>
                 ${c.mk != null ? `<div><span>Making (apne aap)</span><b style="color:${c.mk < 0 ? '#b91c1c' : '#0f766e'}">${inr(c.mk)}${c.goldVal ? ' · ' + (c.mk / c.goldVal * 100).toFixed(1) + '%' : ''}${c.net ? ' · ₹' + Math.round(c.mk / c.net) + '/g' : ''}</b></div>
                 <div><span>GST</span><b>${s.applyGst ? inr(c.gstAmt) : 'nahi'}</b></div>
                 <div class="tot"><span>Total</span><span>${inr(c.total)}</span></div>` : ''}</div>`;
         }
         if (c.err) h += `<div class="ps-warn">${c.err}</div>`;
-        const ok = !c.err && c.item && s.name && s.mobile.length === 10 || (!c.err && c.item && cust);
+        const ok = !c.err && c.rate && (cust || (s.name && s.mobile.length === 10));
         h += `<button type="button" class="ps-go" id="psGo" ${ok ? '' : 'disabled'} onclick="psConfirmSale()">✓ Sale banao (bill ban jayega)</button>
-            <div class="ps-note">Confirm par sale wahi sales page ke tareeke se banegi: stock minus, cash/bank entry, bill.</div>`;
+            <div class="ps-note">Confirm par sale wahi sales page ke tareeke se banegi: ${c.kind === 'custom' ? 'custom item (stock minus nahi), ' : 'stock minus, '}cash/bank entry aur bill.</div>`;
         return h;
+    }
+    function renderPick() {
+        const hits = state.custHits || [];
+        return hits.map((c, i) => `<button type="button" onclick="psCustPick(${i})">${esc(c.name)} · ${esc(c.mobile)}</button>`).join('');
     }
     function renderKharch() {
         const s = state;
@@ -340,8 +395,19 @@ Rules:
     // ---------- handlers ----------
     window.psRender = render;
     window.psType = t => { state.type = t; render(); };
-    window.psSet = (k, v) => { state[k] = k === 'code' ? String(v).toUpperCase().replace(/\s+/g, '') : v; if (k === 'code') state.pickId = ''; };
-    window.psPay = (i, k, v) => { state.pays[i][k] = k === 'amount' ? Math.round(num(v)) : v; if (k === 'mode') state.pays[i].guess = false; if (k === 'mode') render(); };
+    window.psSet = (k, v) => {
+        state[k] = k === 'code' ? String(v).toUpperCase().replace(/\s+/g, '') : v;
+        if (k === 'code') state.pickId = '';
+        if (k === 'name' || k === 'mobile') { state.custChosen = null; state.custAI = false; }
+    };
+    window.psMetal = m => { state.metal = m; state.purity = m === 'Gold' ? '22K' : 'Silver'; render(); };
+    window.psCustFind = q => {
+        q = String(q || '').trim().toLowerCase();
+        state.custHits = q.length < 2 ? [] : state.customers.filter(c => String(c.name || '').toLowerCase().includes(q) || String(c.mobile || '').includes(q)).slice(0, 6);
+        const b = $('psPick'); if (b) b.innerHTML = renderPick();
+    };
+    window.psCustPick = i => { const c = (state.custHits || [])[i]; if (!c) return; state.custChosen = c; state.custAI = false; state.name = c.name; state.mobile = String(c.mobile || '').replace(/\D/g, '').slice(-10); state.custHits = null; render(); };
+    window.psPay = (i, k, v) => { state.pays[i][k] = k === 'amount' ? Math.round(num(v)) : v; if (k === 'mode') { state.pays[i].guess = false; render(); } };
     window.psPayDel = i => { state.pays.splice(i, 1); if (!state.pays.length) state.pays.push({ amount: 0, mode: 'Cash' }); render(); };
     window.psPayAdd = () => { state.pays.push({ amount: 0, mode: 'Cash' }); render(); };
     window.psExp = (i, k, v) => { state.exps[i][k] = k === 'amount' ? Math.round(num(v)) : v; if (k === 'amount') { const e = $('psExpTot'); if (e) e.innerText = inr(state.exps.reduce((a, x) => a + (x.amount || 0), 0)); const g = $('psGo'); if (g) g.disabled = !state.exps.some(x => x.amount > 0); } };
@@ -363,7 +429,7 @@ Rules:
 
     window.psConfirmSale = async function () {
         const s = state, c = saleCalc();
-        if (c.err || !c.item) return alert(c.err || 'Item nahi mila');
+        if (c.err || !c.rate) return alert(c.err || 'Hisab nahi bana');
         if ($('editingSaleId').value) return alert('Pehle chal rahi bill edit khatam karo.');
         if (cart.length && !confirm('Cart me pehle se item hain. Unhe hata ke ye sale banau?')) return;
         const btn = $('psGo'); btn.disabled = true; btn.innerText = 'Sale ban rahi hai...';
@@ -380,12 +446,24 @@ Rules:
             $('sumDiscVal').value = 0;
             $('applyGstToggle').checked = !!s.applyGst;
             await selectCust(cust);
-            loadItem(c.item);
-            $('mkType').value = 'flat'; $('mkVal').value = c.mk;
-            calcItemLive();
-            addToCart();
+            if (c.kind === 'stock') {
+                loadItem(c.item);
+                $('mkType').value = 'flat'; $('mkVal').value = c.mk;
+                calcItemLive();
+                addToCart();
+            } else {
+                userPickMetal(s.metal);
+                $('mItemPurity').value = s.purity;
+                autoFillManualRate(); renderPurityTicks();
+                if (Math.abs(getSafeNum($('mItemRate').value) - c.rate) > 0.01) throw new Error('Bhav nahi mila. Custom Item wale box me ek baar bhav dekho.');
+                $('mItemName').value = s.itemName.trim();
+                $('mGrossWt').value = num(s.weight); $('mStoneWt').value = num(s.stone) || '';
+                $('mItemGst').value = c.gst;
+                $('mMkType').value = 'flat'; $('mMkVal').value = c.mk;
+                calcManualItem();
+                addManualToCart();
+            }
             if (cart.length !== 1) throw new Error('Item cart me nahi judaa');
-            const line = cart[0];
             // 3. payments
             const now = new Date().toISOString();
             s.pays.filter(p => p.amount > 0).forEach(p => payments.push({ mode: p.mode, amount: p.amount, date: now, isNew: true }));
@@ -394,7 +472,7 @@ Rules:
             const grand = parseFloat(String($('sumGrand').innerText).replace(/[₹,]/g, ''));
             if (Math.abs(grand - c.T) > 0.5) {
                 closePhotoSlip();
-                alert(`Total ₹${grand.toLocaleString('en-IN')} aaya, slip ka ₹${c.T.toLocaleString('en-IN')}. (BC wallet / matured scheme ho sakta hai.)\n\nItem aur payment bhar diye hain, check karke "Save & Print Bill" khud dabao.`);
+                alert(`Total ₹${grand.toLocaleString('en-IN')} aaya, amount ₹${c.T.toLocaleString('en-IN')} tha. (BC wallet / matured scheme ho sakta hai.)\n\nItem aur payment bhar diye hain, check karke "Save & Print Bill" khud dabao.`);
                 return;
             }
             closePhotoSlip();

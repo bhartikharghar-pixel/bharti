@@ -133,7 +133,7 @@
     }
 
     const body = () => document.getElementById('vcBody');
-    function openVC(m) { stopRec(); document.getElementById('vcModal').style.display = 'flex'; m ? startMode(m) : showHome(); }
+    function openVC(m, text) { stopRec(); document.getElementById('vcModal').style.display = 'flex'; m ? startMode(m, text) : showHome(); }
     window.openVC = openVC;
     window.closeVC = () => { stopRec(); document.getElementById('vcModal').style.display = 'none'; };
 
@@ -153,7 +153,7 @@
         new: { t: '👤 Naya customer', ex: '"रमेश शर्मा 98765 43210"', ph: 'Ya likho: Ramesh Sharma 9876543210' },
         kaam: { t: '📝 Kaam yaad rakho', ex: '"सुनील निषाद चेन रिपेयर शनिवार को देना" · "रमेश की अंगूठी साइज़ कल तक"', ph: 'Ya likho: sunil chain repair shanivar' }
     };
-    function startMode(m) {
+    function startMode(m, text) {
         mode = m; const info = MODE_INFO[m];
         body().innerHTML = `<button class="vc-back" onclick="vcHome()">← Wapas</button>
             <h3 style="margin:0 0 6px; color:#5b21b6;">${info.t}</h3>
@@ -162,7 +162,10 @@
             <div class="vc-ex">${info.ex}</div>
             <div class="vc-type"><input id="vcText" placeholder="${esc(info.ph)}" onkeydown="if(event.key==='Enter') vcFromText()"><button type="button" onclick="vcFromText()">Aage</button></div>
             <div id="vcOut"></div>`;
-        if (SR) setTimeout(() => vcToggle(true), 250);
+        if (text) { // Smart mic se aaya: bola hua text seedha samjho, mic mat chalao
+            const h = document.getElementById('vcHeard'); if (h) { h.style.display = ''; h.innerText = '"' + text + '"'; }
+            setTimeout(() => handle(text), 50);
+        } else if (SR) setTimeout(() => vcToggle(true), 250);
     }
     window.vcHome = () => { stopRec(); showHome(); };
     const setStatus = s => { const e = document.getElementById('vcStatus'); if (e) e.innerText = s; };
@@ -356,10 +359,11 @@
     function start() {
         injectUI();
         // Dusre page ke 🎤 se aaye: customers.html?vc=search|new|kaam
-        const vc = new URLSearchParams(location.search).get('vc');
+        const qp = new URLSearchParams(location.search);
+        const vc = qp.get('vc'), vt = qp.get('t');
         if (vc && MODE_INFO[vc]) {
             let tries = 0;
-            const go = () => { if ((typeof aggregatedCustomers !== 'undefined' && aggregatedCustomers.length) || tries++ > 30) openVC(vc); else setTimeout(go, 200); };
+            const go = () => { if ((typeof aggregatedCustomers !== 'undefined' && aggregatedCustomers.length) || tries++ > 30) openVC(vc, vt || ''); else setTimeout(go, 200); };
             go();
             try { history.replaceState(null, '', location.pathname); } catch (e) {}
         }
