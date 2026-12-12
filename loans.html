@@ -2356,10 +2356,66 @@
             await BJThermal.print({ raw: true, blocks: await girviSlipBlocks(l, true) });
         }
         // Customer ki receipt - wahi slip, bina photo
+        // Customer ki receipt - poora hisaab (udhar, jama, byaaj, baaki). Dukaan ka naam / loan no. nahi
         async function printLoanReceipt(loanId) {
             const l = await findLoanRec(loanId);
             if (!l || !window.BJThermal) return;
-            await BJThermal.print({ raw: true, blocks: await girviSlipBlocks(l, false) });
+            const T = BJThermal, n = v => parseFloat(v) || 0;
+            const sd = v => { const d = new Date(v); return isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getFullYear()).slice(-2)}`; };
+            const cu = (typeof allCustomers !== 'undefined' && allCustomers || []).find(x => String(x.id) === String(l.customerId));
+            const mob = (cu && cu.mobile) || l.custMobile || '';
+            const wt = n(l.weight) ? ` (${T.wt(l.weight)})` : '';
+            const B = [
+                { t: 'center', text: 'GIRVI HISAAB', b: true, s: 1.15 },
+                { t: 'center', text: 'Aaj: ' + T.dt(new Date().toISOString()), s: 0.85 },
+                { t: 'line' },
+                { t: 'row', l: 'Naam', r: l.custName || '', b: true },
+            ];
+            if (mob) B.push({ t: 'row', l: 'Mobile', r: String(mob) });
+            B.push({ t: 'text', text: 'Girvi: ' + (l.description || 'Gold Item') + wt, s: 0.9 });
+            if (l.ratePercent) B.push({ t: 'row', l: 'Byaaj dar', r: l.ratePercent + '% / mahina' });
+
+            // Udhar (liye)
+            B.push({ t: 'line' }, { t: 'center', text: 'UDHAR (Liye)', b: true });
+            let udhar = n(l.amount);
+            B.push({ t: 'row', l: sd(l.date) + ' Loan', r: T.rs(n(l.amount)) });
+            (l.topUps || []).slice().sort((a, b) => new Date(a.date) - new Date(b.date)).forEach((t, i) => {
+                udhar += n(t.amount);
+                B.push({ t: 'row', l: sd(t.date) + ' Top-up ' + (i + 1), r: T.rs(n(t.amount)) });
+            });
+            B.push({ t: 'row', l: 'Kul udhar', r: T.rs(udhar), b: true });
+
+            // Jama (diye)
+            B.push({ t: 'line' }, { t: 'center', text: 'JAMA (Diye)', b: true });
+            let jama = 0, intPaid = 0, prinPaid = 0;
+            const pays = (l.payments || []).slice().sort((a, b) => new Date(a.date) - new Date(b.date));
+            if (!pays.length) B.push({ t: 'text', text: 'Abhi tak koi jama nahi', s: 0.85 });
+            pays.forEach(p => {
+                jama += n(p.totalAmount); intPaid += n(p.interestPaid); prinPaid += n(p.principalPaid);
+                const how = n(p.cashAmount) > 0 && n(p.bankAmount) > 0 ? 'Cash+Bank' : (n(p.bankAmount) > 0 ? 'Bank' : 'Cash');
+                B.push({ t: 'row', l: sd(p.date) + ' ' + how, r: T.rs(n(p.totalAmount)) });
+            });
+            B.push({ t: 'row', l: 'Kul jama', r: T.rs(jama), b: true });
+
+            // Byaaj
+            let intC = 0;
+            (l.ledger || []).forEach(r => { intC += n(r.interestCharged); });
+            (l.topUps || []).forEach(t => (t.ledger || []).forEach(r => { intC += n(r.interestCharged); }));
+            B.push({ t: 'line' }, { t: 'center', text: 'BYAAJ', b: true });
+            B.push({ t: 'row', l: 'Aaj tak kul byaaj', r: T.rs(intC) });
+            B.push({ t: 'row', l: 'Byaaj diya', r: T.rs(intPaid) });
+            B.push({ t: 'row', l: 'Byaaj baaki', r: T.rs(Math.max(0, intC - intPaid)) });
+
+            // Ending
+            const now = loanBaakiNow(l);
+            B.push({ t: 'line2' });
+            if (l.status === 'closed') B.push({ t: 'center', text: '✓ Loan poora chuk gaya', b: true, s: 1.1 });
+            else {
+                B.push({ t: 'row', l: 'Bacha mool', r: T.rs(now.prin), b: true });
+                B.push({ t: 'total', l: 'Aaj tak kul baaki', r: T.rs(now.baaki) });
+            }
+            B.push({ t: 'gap', h: 16 });
+            await T.print({ raw: true, blocks: B });
         }
         async function printJamaReceipt(loanId, idx) {
             const l = (allLoans || []).find(x => String(x.id) === String(loanId)) || await getItem('loans', loanId);
