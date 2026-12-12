@@ -73,8 +73,24 @@ Return ONLY JSON: {"id": "<party id or null>"}`;
         document.body.appendChild(o);
     }
 
+    // Customer se mile: sabse purane baki bill se kaato
+    function alloc(s) {
+        const out = []; let left = Math.round(Number(s.amount) || 0);
+        (s.dues || []).forEach(d => { if (left <= 0) return; const take = Math.min(left, Math.round(d.due)); if (take > 0) { out.push({ sale: d.sale, take, due: d.due }); left -= take; } });
+        return { rows: out, left };
+    }
+    function loadDues(s) {
+        const cid = s.party.id; s.duesFor = String(cid); s.dues = null;
+        getAllItems('sales').then(all => {
+            if (!st || st !== s || !s.party || String(s.party.id) !== String(cid)) return;
+            s.dues = (all || []).filter(x => x && String(x.customerId) === String(cid) && (parseFloat(x.pendingAmount) || 0) > 0.5)
+                .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0)).map(x => ({ sale: x, due: parseFloat(x.pendingAmount) || 0 }));
+            render();
+        }).catch(() => { if (st === s) { s.dues = []; render(); } });
+    }
     function render() {
-        const s = st; const isM = s.type === 'merchant';
+        const s = st;
+        if (s.type === 'customer' && s.dir === 'IN' && s.party && s.duesFor !== String(s.party.id)) loadDues(s); const isM = s.type === 'merchant';
         const who = isM ? 'Vyapari' : 'Customer';
         const dirTxt = s.dir === 'OUT' ? 'Diye (OUT)' : 'Mile (IN)';
         let pick;
@@ -87,11 +103,21 @@ Return ONLY JSON: {"id": "<party id or null>"}`;
             <div class="vp-seg"><button type="button" class="${!isM ? 'on' : ''}" onclick="BJVoicePay.setType('customer')">Customer</button><button type="button" class="${isM ? 'on' : ''}" onclick="BJVoicePay.setType('merchant')">Vyapari</button></div>
             <div class="vp-seg" style="margin-top:6px"><button type="button" class="${s.dir === 'OUT' ? 'on' : ''}" onclick="BJVoicePay.setDir('OUT')">Diye (OUT)</button><button type="button" class="${s.dir === 'IN' ? 'on' : ''}" onclick="BJVoicePay.setDir('IN')">Mile (IN)</button></div>
             ${pick}
+            <div id="vpDues">${duesHtml(s)}</div>
             <label>Raqam (₹)</label><input id="vpAmt" type="number" inputmode="decimal" value="${s.amount || ''}" oninput="BJVoicePay.amt(this.value)">
             <label>Kaise</label><select id="vpMode" onchange="BJVoicePay.mode(this.value)">${['Cash', 'UPI', 'Bank Transfer', 'Card'].map(m => `<option${m === s.mode ? ' selected' : ''}>${m}</option>`).join('')}</select>
             <div id="vpErr" class="vp-no" style="display:none"></div>
             <button type="button" class="vp-ok" id="vpOk" onclick="BJVoicePay.confirm()" ${s.party && s.amount > 0 ? '' : 'disabled'}>✅ Confirm: ${inr(s.amount)} ${esc(dirTxt)}</button>`;
         if ($('vpList')) fillList('');
+    }
+    function duesHtml(s) {
+        if (!(s.type === 'customer' && s.dir === 'IN' && s.party)) return '';
+        if (s.dues == null) return '<div class="vp-found" style="background:#f8fafc;border-color:#e2e8f0">⏳ Baki bill dekh raha hoon...</div>';
+        if (!s.dues.length) return '<div class="vp-found" style="background:#fffbeb;border-color:#fde68a">Is customer ka koi baki bill nahi hai. Paisa sirf Day Book mein IN likhega.</div>';
+        const a = alloc(s);
+        const tot = s.dues.reduce((x, d) => x + d.due, 0);
+        const lines = a.rows.map(x => `Bill #${esc(x.sale.invoiceNo || x.sale.id)}: ${inr(x.take)} (baki ${inr(x.due)})`).join('<br>');
+        return `<div class="vp-found" style="background:#eff6ff;border-color:#bfdbfe">Kul baki: <b>${inr(tot)}</b>${lines ? '<br>' + lines : ''}${a.left > 0 ? `<br><span style="color:#b45309">${inr(a.left)} baki se zyada hai, wo sirf Day Book mein IN likhega.</span>` : ''}</div>`;
     }
     function fillList(q) {
         const L = $('vpList'); if (!L) return;
@@ -140,6 +166,23 @@ Return ONLY JSON: {"id": "<party id or null>"}`;
                 if (fresh) { fresh.balance = (parseFloat(fresh.balance) || 0) + amt * mult; await updateItem('merchants', fresh.id, fresh); }
             } else {
                 const c = s.party;
+                if (s.dir === 'IN') {
+                    if (s.dues == null) { s.busy = false; $('vpOk').disabled = false; return showErr('Baki bill abhi load ho rahe hain, 2 second ruk ke dobara dabao.'); }
+                    const a = alloc(s);
+                    for (const x of a.rows) {
+                        const sale = await getItem('sales', x.sale.id); if (!sale) continue;
+                        const due = parseFloat(sale.pendingAmount) || 0; const take = Math.min(x.take, Math.round(due));
+                        if (take <= 0) continue;
+                        const inv = sale.invoiceNo || sale.id;
+                        await addItem('cashflow', { date: now, type: 'IN', mode: s.mode, category: 'Purani Udhari Jama', amount: take, customerId: c.id, customerName: c.name, partyName: c.name, saleId: sale.id, note: `Purani Udhari Jama from ${c.name} (Bill #${inv})`, isManual: true, viaVoice: true });
+                        sale.pendingAmount = Math.max(0, Math.round((due - take) * 100) / 100);
+                        sale.paidAmount = (parseFloat(sale.paidAmount) || 0) + take;
+                        if (!Array.isArray(sale.payments)) sale.payments = [];
+                        sale.payments.push({ mode: s.mode, amount: take, date: now, note: 'Due Payment' });
+                        await updateItem('sales', sale);
+                    }
+                    if (a.left > 0) await addItem('cashflow', { date: now, type: 'IN', mode: s.mode, category: 'Customer Se Mile', amount: a.left, customerId: c.id, customerName: c.name, partyName: c.name, note: `Customer se mile - ${c.name}`, isManual: true, viaVoice: true });
+                } else
                 await addItem('cashflow', { date: now, type: s.dir, mode: s.mode, category: s.dir === 'OUT' ? 'Customer Ko Diye' : 'Customer Se Mile', amount: amt, customerId: c.id, customerName: c.name, partyName: c.name, note: `${s.dir === 'OUT' ? 'Customer ko diye' : 'Customer se mile'} - ${c.name}`, isManual: true, viaVoice: true });
             }
             close();
@@ -156,7 +199,7 @@ Return ONLY JSON: {"id": "<party id or null>"}`;
         open, close, confirm: confirmSave,
         setType(t) { if (st.type === t) return; st.type = t; st.party = null; st.choosing = false; find(st.spoken, t === 'merchant' ? st.merchants : st.customers).then(p => { st.party = p; render(); }); render(); },
         setDir(d) { st.dir = d; render(); },
-        amt(v) { st.amount = Math.round(Number(v) || 0); const b = $('vpOk'); if (b) { b.disabled = !(st.party && st.amount > 0); b.innerText = `✅ Confirm: ${inr(st.amount)} ${st.dir === 'OUT' ? 'Diye (OUT)' : 'Mile (IN)'}`; } },
+        amt(v) { st.amount = Math.round(Number(v) || 0); const dv = $('vpBody') && $('vpBody').querySelector('.vp-found'); if (st.type === 'customer' && st.dir === 'IN' && st.dues != null) { const el = $('vpDues'); if (el) el.innerHTML = duesHtml(st); } const b = $('vpOk'); if (b) { b.disabled = !(st.party && st.amount > 0); b.innerText = `✅ Confirm: ${inr(st.amount)} ${st.dir === 'OUT' ? 'Diye (OUT)' : 'Mile (IN)'}`; } },
         mode(v) { st.mode = v; },
         change() { st.choosing = true; render(); },
         filter(q) { fillList(q); },
