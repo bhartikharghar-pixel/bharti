@@ -63,9 +63,9 @@ import java.io.FileOutputStream
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        const val HOME_URL = "https://$SITE_HOST/assets/www/quick.html"
         // Andar ki files ek pakke https pate se khulti hain, taaki IndexedDB aur crypto sahi chale
         const val SITE_HOST = "appassets.androidplatform.net"
+        const val HOME_URL = "https://$SITE_HOST/assets/www/quick.html"
 
         const val KAAM_URL = "https://appassets.androidplatform.net/assets/www/kaam.html"
         const val EXTRA_OPEN_URL = "open_url"
