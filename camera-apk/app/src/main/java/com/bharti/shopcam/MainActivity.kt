@@ -1,0 +1,188 @@
+package com.bharti.shopcam
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Ek hi saada screen: haalat, jodne ka code, clip ki list, settings. */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var statusT: TextView
+    private lateinit var codeT: TextView
+    private lateinit var listL: LinearLayout
+    private val h = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() { refresh(); h.postDelayed(this, 3000) }
+    }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val root = ScrollView(this)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+        }
+        root.addView(col)
+        setContentView(root)
+
+        col.addView(title("📹 Dukaan Camera"))
+        statusT = body("…"); col.addView(statusT)
+
+        col.addView(title("Jodne ka code"))
+        codeT = TextView(this).apply {
+            textSize = 30f; setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8))
+        }
+        col.addView(codeT)
+        col.addView(body("Dukaan wali app me Settings > Camera me ye code daalo. Dono phone ek hi WiFi par hone chahiye."))
+        col.addView(btn("Naya code banao") { Prefs.newPairCode(this); refresh() })
+
+        col.addView(title("Camera"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(btn("Chalu karo") { ensurePermsThenStart() }, 1f)
+        row.addView(btn("Band karo") { CamService.stop(this); h.postDelayed({ refresh() }, 600) }, 1f)
+        col.addView(row)
+        col.addView(btn("Abhi ek clip banao (test)") {
+            if (CamService.running) { CamService.trigger(this, "test", "") ; toast("Clip ban raha hai… 20 second") }
+            else toast("Pehle camera chalu karo")
+        })
+
+        col.addView(title("Settings"))
+        col.addView(spinner("Video quality", listOf("4K (UHD)", "1080p (FHD)", "720p (HD)", "SD"),
+            listOf("UHD", "FHD", "HD", "SD"), Prefs.quality(this)) { Prefs.setQuality(this, it); restartIfRunning() })
+        col.addView(spinner("Kitne din rakhein", listOf("7 din", "15 din", "30 din", "60 din", "90 din"),
+            listOf("7", "15", "30", "60", "90"), Prefs.keepDays(this).toString()) { Prefs.setKeepDays(this, it.toInt()); Clips.cleanup(this); refresh() })
+        col.addView(spinner("Zyada se zyada jagah", listOf("20 GB", "50 GB", "100 GB", "200 GB"),
+            listOf("20", "50", "100", "200"), Prefs.maxGb(this).toString()) { Prefs.setMaxGb(this, it.toInt()); Clips.cleanup(this); refresh() })
+        val au = CheckBox(this).apply {
+            text = "Awaaz bhi record karo"; isChecked = Prefs.audio(this@MainActivity)
+            setOnCheckedChangeListener { _, v ->
+                Prefs.setAudio(this@MainActivity, v)
+                if (v) ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 7)
+                restartIfRunning()
+            }
+        }
+        col.addView(au)
+        col.addView(body("Awaaz band rakhna behtar hai — customer ki baatein record karna alag kanooni cheez hai."))
+
+        col.addView(title("Clip"))
+        listL = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(listL)
+
+        refresh()
+    }
+
+    override fun onResume() { super.onResume(); h.post(tick) }
+    override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
+
+    private fun restartIfRunning() {
+        if (CamService.running) { CamService.stop(this); h.postDelayed({ CamService.start(this) }, 900) }
+    }
+
+    private fun ensurePermsThenStart() {
+        val need = ArrayList<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.CAMERA)
+        if (Prefs.audio(this) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (need.isNotEmpty()) { ActivityCompat.requestPermissions(this, need.toTypedArray(), 9); return }
+        CamService.start(this); h.postDelayed({ refresh() }, 1200)
+    }
+
+    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) {
+        super.onRequestPermissionsResult(rc, p, r)
+        if (rc == 9 && r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) ensurePermsThenStart()
+    }
+
+    private fun refresh() {
+        codeT.text = Prefs.pairCode(this)
+        val used = Clips.usedBytes(this) / (1024.0 * 1024 * 1024)
+        val n = Clips.list(this).size
+        statusT.text = (if (CamService.running) "✅ Chalu — " + CamService.status else "⛔ Band") +
+                "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
+                "\nWiFi port: " + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
+                "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
+        listL.removeAllViews()
+        val fmt = SimpleDateFormat("dd/MM  hh:mm a", Locale.US)
+        for (f in Clips.list(this).take(30)) {
+            val info = Clips.info(f)
+            val bill = info.optString("bill", "")
+            val line = TextView(this).apply {
+                text = fmt.format(Date(f.lastModified())) + "   " +
+                        "%.0f MB".format(f.length() / 1048576.0) +
+                        (if (bill.isNotBlank()) "   bill $bill" else "") +
+                        "   [" + info.optString("reason", "-") + "]"
+                setPadding(0, dp(10), 0, dp(10))
+                setOnClickListener { play(f) }
+                setOnLongClickListener { askDelete(f); true }
+            }
+            listL.addView(line)
+        }
+        if (n == 0) listL.addView(body("Abhi koi clip nahi."))
+    }
+
+    private fun play(f: File) {
+        try {
+            val u = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, "video/mp4")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: Exception) { toast("Nahi khula: " + e.message) }
+    }
+
+    private fun askDelete(f: File) {
+        AlertDialog.Builder(this).setMessage("Ye clip hata dein?")
+            .setPositiveButton("Haan") { _, _ -> Clips.delete(f); refresh() }
+            .setNegativeButton("Nahi", null).show()
+    }
+
+    // ---- chhote helper ----
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun title(s: String) = TextView(this).apply {
+        text = s; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
+        setPadding(0, dp(18), 0, dp(6))
+    }
+    private fun body(s: String) = TextView(this).apply { text = s; textSize = 14f }
+    private fun btn(s: String, f: () -> Unit) = Button(this).apply { text = s; setOnClickListener { f() } }
+    private fun LinearLayout.addView(v: View, w: Float) =
+        addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, w))
+
+    private fun spinner(label: String, show: List<String>, vals: List<String>, cur: String,
+                        onPick: (String) -> Unit): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(TextView(this).apply { text = label; textSize = 14f; setPadding(0, dp(8), 0, 0) })
+        val sp = Spinner(this)
+        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, show)
+        val idx = vals.indexOf(cur); if (idx >= 0) sp.setSelection(idx)
+        sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            var first = true
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (first) { first = false; return }
+                onPick(vals[pos])
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        box.addView(sp)
+        return box
+    }
+}

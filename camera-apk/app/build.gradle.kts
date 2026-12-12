@@ -1,0 +1,64 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// Build number GitHub se aata hai (-PvCode=..)
+val vCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1
+val ksFile = System.getenv("CAM_KEYSTORE_FILE")
+
+android {
+    namespace = "com.bharti.shopcam"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.bharti.shopcam"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = vCode
+        versionName = "1.$vCode"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (ksFile != null && file(ksFile).exists()) {
+                storeFile = file(ksFile)
+                storePassword = System.getenv("CAM_KEYSTORE_PASS")
+                keyAlias = System.getenv("CAM_KEY_ALIAS") ?: "bjoffline"
+                keyPassword = System.getenv("CAM_KEYSTORE_PASS")
+            } else {
+                // Sirf TEST ke liye
+                storeFile = file("test-only.keystore")
+                storePassword = "testonly"
+                keyAlias = "bjoffline"
+                keyPassword = "testonly"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    val cx = "1.3.4"
+    implementation("androidx.camera:camera-core:$cx")
+    implementation("androidx.camera:camera-camera2:$cx")
+    implementation("androidx.camera:camera-lifecycle:$cx")
+    implementation("androidx.camera:camera-video:$cx")
+    implementation("androidx.camera:camera-view:$cx")
+    implementation("androidx.lifecycle:lifecycle-service:2.8.4")
+}
