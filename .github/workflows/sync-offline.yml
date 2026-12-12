@@ -1,0 +1,86 @@
+name: Offline app LIVE se banao
+
+# LIVE app me kuch badle -> offline/ apne aap ban jaye -> phir APK bhi
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.html'
+      - '*.js'
+      - 'tools/build_offline.py'
+      - 'tools/offline_patches/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-offline
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.build.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: offline/ banao
+        id: build
+        run: |
+          set -o pipefail
+          python3 tools/build_offline.py | tee /tmp/out.txt
+          if git diff --quiet -- offline/; then
+            echo "changed=no" >> $GITHUB_OUTPUT
+            echo "Kuch nahi badla."
+          else
+            echo "changed=yes" >> $GITHUB_OUTPUT
+            git diff --stat -- offline/
+          fi
+
+      - name: sw.js ka version badhao
+        if: steps.build.outputs.changed == 'yes'
+        run: |
+          python3 - <<'PY'
+          import re
+          p='offline/sw.js'; s=open(p,encoding='utf-8').read()
+          s=re.sub(r"const CACHE = 'bj-offline-v1-(\d+)-' \+ \"(\d+)\";",
+                   lambda m: f"const CACHE = 'bj-offline-v1-{int(m.group(1))+1}-' + \"{int(m.group(2))+1}\";", s)
+          open(p,'w',encoding='utf-8').write(s)
+          PY
+
+      - name: JavaScript sahi hai ya nahi
+        if: steps.build.outputs.changed == 'yes'
+        run: |
+          node -e '
+            const fs=require("fs"),path=require("path");
+            let bad=0;
+            for(const f of fs.readdirSync("offline")){
+              const p=path.join("offline",f);
+              if(f.endsWith(".js")){ try{ new Function(fs.readFileSync(p,"utf8")) }catch(e){ bad++; console.log("BAD",f,e.message) } }
+              else if(f.endsWith(".html")){
+                const h=fs.readFileSync(p,"utf8");
+                for(const m of h.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)){
+                  try{ new Function(m[1]) }catch(e){ bad++; console.log("BAD",f,e.message.slice(0,60)) }
+                }
+                if(/gstatic\.com\/firebasejs/.test(h)){ bad++; console.log("FIREBASE bacha:",f) }
+              }
+            }
+            if(bad){ console.log("\n"+bad+" dikkat mili - commit nahi karunga"); process.exit(1) }
+            console.log("Sab saaf");
+          '
+
+      - name: offline/ commit karo
+        if: steps.build.outputs.changed == 'yes'
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add offline/
+          git commit -m "offline: LIVE se apne-aap bana (tools/build_offline.py)"
+          git push
+
+  apk:
+    needs: sync
+    if: needs.sync.outputs.changed == 'yes'
+    uses: ./.github/workflows/offline-apk.yml

@@ -11,8 +11,6 @@
         ['gross', 'Gross Wt'], ['net', 'Net Wt'], ['rate', 'Rate'], ['value', 'Dhatu ki keemat'], ['making', 'Making']
     ];
 
-    // Default sharatein: {dukaan} aur {shahar} apne-aap Settings > Dukaan ki Jaankari se bharte hain.
-    // Dukaandar inko Settings > Bill Print Format me poora badal sakta hai.
     const DEFAULT_TC = [
         'Jewellery once sold can be exchanged to full value only if returned by the customer in same condition in which it was sold, within 7 days from the date of sale.',
         'Only the jewellery purchased from {dukaan} is applicable for buyback/refund. 5% of current gold value will be deducted on buyback.',

@@ -4,7 +4,7 @@
  * Use: msg += await bjReviewLine();   (link band ho ya na mile to khali string)
  */
 (function () {
-    const DEFAULT_URL = '';
+    const DEFAULT_URL = 'https://g.page/r/CRM2sCAbQtjyEBM/review';
     window.bjReviewLine = async function () {
         let url = DEFAULT_URL, on = true;
         try {

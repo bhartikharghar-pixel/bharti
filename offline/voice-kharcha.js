@@ -226,6 +226,60 @@
         if (SR) setTimeout(() => toggleVoiceKharcha(true), 250);
     }
     window.openVoiceKharcha = openVoiceKharcha;
+    window.closeVoiceKharcha = () => { stopRec(); document.getElementById('vkModal').style.display = 'none'; };
+
+    function stopRec() { try { if (rec) rec.stop(); } catch (e) {} listening = false; const m = document.getElementById('vkMic'); if (m) m.classList.remove('on'); }
+    window.toggleVoiceKharcha = function (forceStart) {
+        if (!SR) return;
+        if (listening && forceStart !== true) { stopRec(); return; }
+        if (listening) return;
+        rec = new SR();
+        rec.lang = 'hi-IN'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+        let finalTxt = '';
+        rec.onstart = () => { listening = true; document.getElementById('vkMic').classList.add('on'); setStatus('Sun raha hoon... bolo'); };
+        rec.onresult = ev => {
+            let interim = ''; finalTxt = '';
+            for (let k = 0; k < ev.results.length; k++) { const r = ev.results[k]; if (r.isFinal) finalTxt += r[0].transcript + ' '; else interim += r[0].transcript; }
+            const hb = document.getElementById('vkHeard'); hb.style.display = ''; hb.innerText = '"' + (finalTxt + interim).trim() + '"';
+        };
+        rec.onerror = ev => {
+            listening = false; document.getElementById('vkMic').classList.remove('on');
+            setStatus(ev.error === 'not-allowed' ? 'Mic ki permission do (browser settings me)' : ev.error === 'no-speech' ? 'Kuch suna nahi, mic dabake dobara bolo' : ev.error === 'network' ? 'Internet chahiye bolne wale system ke liye' : 'Dobara try karo (' + ev.error + ')');
+        };
+        rec.onend = () => {
+            listening = false; const m = document.getElementById('vkMic'); if (m) m.classList.remove('on');
+            if (finalTxt.trim()) addFromText(finalTxt.trim());
+            else if (document.getElementById('vkStatus').innerText.startsWith('Sun')) setStatus('Mic dabao aur bolo');
+        };
+        try { rec.start(); } catch (e) { setStatus('Mic shuru nahi hua, dobara dabao'); }
+    };
+
+    window.saveVoiceKharcha = async function () {
+        const good = rows.filter(r => (parseFloat(r.amount) || 0) > 0);
+        if (!good.length) return alert('Koi raqam nahi hai');
+        if (good.length !== rows.length && !confirm('Jinme raqam nahi hai wo chhod denge. Baaki save karein?')) return;
+        const selectedDate = (document.getElementById('selectedDate') || {}).value || (typeof getTodayLocalStr === 'function' ? getTodayLocalStr() : '');
+        if (typeof isDayLocked === 'function' && isDayLocked(selectedDate)) return alert(`🔒 ${selectedDate} लॉक है! पहले Unlock करें।`);
+        if (typeof cashMilanHistory !== 'undefined' && typeof isDayLocked === 'function') {
+            const later = Object.keys(cashMilanHistory || {}).filter(d => d > selectedDate && isDayLocked(d)).sort();
+            if (later.length) return alert(`🔒 ${selectedDate} ke baad ka din ${later[0]} lock hai. Pehle use Unlock karein.`);
+        }
+        const btn = document.getElementById('vkSaveBtn'); btn.disabled = true; btn.innerText = 'Save ho raha hai...';
+        try {
+            const dateIso = typeof getEntryIsoForSelectedDate === 'function' ? getEntryIsoForSelectedDate() : new Date().toISOString();
+            for (const r of good) {
+                await addItem('cashflow', { date: dateIso, type: 'OUT', mode: r.mode || 'Cash', category: r.category || SHOP, amount: Math.round(parseFloat(r.amount)), note: r.note || r.category, isManual: true, viaVoice: true });
+            }
+            if (typeof showToast === 'function') showToast(`${good.length} kharcha save hua`, 'success');
+            window.closeVoiceKharcha();
+            if (typeof updateDashboardAndLogs === 'function') await updateDashboardAndLogs();
+        } catch (e) {
+            console.error(e); alert('Save nahi hua: ' + e.message);
+        } finally { btn.disabled = false; btn.innerText = '✓ Save karo'; }
+    };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectUI); else injectUI();
+
     // 🎤 hub se: bola hua text seedha kharcha me (mic dobara nahi)
     window.openVoiceKharchaText = function (text) {
         rows = []; heard = '';
