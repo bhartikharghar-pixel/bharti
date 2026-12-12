@@ -142,6 +142,27 @@ function recalculateLoanLedger(l) {
             });
         } else if (ev.type === 'PAYMENT') {
             const p = l.payments[ev.payIdx];
+            // Byaaj me din ki chhoot: sirf aakhri chalu mahine par (0 din bache = byaaj nahi, 1-15 = aadha, 16+ = poora)
+            const discDays = parseInt(p.discountDays) || 0;
+            p.discountAmt = 0;
+            if (discDays > 0) {
+                const pd = new Date(p.date);
+                const pdU = Date.UTC(pd.getFullYear(), pd.getMonth(), pd.getDate());
+                const adjRow = (row) => {
+                    if (!row || !row.cycleDate) return;
+                    const cd = new Date(row.cycleDate);
+                    if (isNaN(cd)) return;
+                    const days = Math.floor((pdU - Date.UTC(cd.getFullYear(), cd.getMonth(), cd.getDate())) / 86400000);
+                    if (days < 0) return;
+                    const left = days - discDays;
+                    const f = left <= 0 ? 0 : (left <= 15 ? 0.5 : 1);
+                    const old = row.interestCharged;
+                    const nv = Math.max(row.paidInterest || 0, Math.round(old * f));
+                    if (nv < old) { row.interestCharged = nv; row.discAmt = (row.discAmt || 0) + (old - nv); row.discDays = discDays; p.discountAmt += old - nv; }
+                };
+                adjRow(l.ledger[l.ledger.length - 1]);
+                (l.topUps || []).forEach(t => { if (t.ledger && t.ledger.length) adjRow(t.ledger[t.ledger.length - 1]); });
+            }
             let rem = parseFloat(p.totalAmount) || 0;
             let intPaidThis = 0;
             let prinPaidThis = 0;

@@ -578,6 +578,12 @@
                     </div>
                 </div>
 
+                <div class="owner-only" style="display:flex; align-items:center; gap:8px; margin-bottom:10px; background:#f0fdf4; border:1px dashed #86efac; border-radius:8px; padding:6px 10px;">
+                    <label style="margin:0; font-size:0.78rem; color:#15803d; font-weight:700; white-space:nowrap;">Byaaj chhoot (din)</label>
+                    <input type="number" id="payDiscDays" min="0" max="31" inputmode="numeric" placeholder="0" oninput="payDiscPreview()" style="margin:0; width:70px; padding:6px 8px;">
+                    <span id="payDiscInfo" style="font-size:0.75rem; color:#15803d; font-weight:700;"></span>
+                </div>
+
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <div style="font-size: 0.85rem; color: #555;">
                         Total Received: <strong id="lblTotalPay" style="color:#000; font-size:1.1rem;">₹0</strong>
@@ -1239,6 +1245,27 @@
                     });
                 } else if (ev.type === 'PAYMENT') {
                     const p = l.payments[ev.payIdx];
+                    // Byaaj me din ki chhoot: sirf aakhri chalu mahine par (0 din bache = byaaj nahi, 1-15 = aadha, 16+ = poora)
+                    const discDays = parseInt(p.discountDays) || 0;
+                    p.discountAmt = 0;
+                    if (discDays > 0) {
+                        const pd = new Date(p.date);
+                        const pdU = Date.UTC(pd.getFullYear(), pd.getMonth(), pd.getDate());
+                        const adjRow = (row) => {
+                            if (!row || !row.cycleDate) return;
+                            const cd = new Date(row.cycleDate);
+                            if (isNaN(cd)) return;
+                            const days = Math.floor((pdU - Date.UTC(cd.getFullYear(), cd.getMonth(), cd.getDate())) / 86400000);
+                            if (days < 0) return;
+                            const left = days - discDays;
+                            const f = left <= 0 ? 0 : (left <= 15 ? 0.5 : 1);
+                            const old = row.interestCharged;
+                            const nv = Math.max(row.paidInterest || 0, Math.round(old * f));
+                            if (nv < old) { row.interestCharged = nv; row.discAmt = (row.discAmt || 0) + (old - nv); row.discDays = discDays; p.discountAmt += old - nv; }
+                        };
+                        adjRow(l.ledger[l.ledger.length - 1]);
+                        (l.topUps || []).forEach(t => { if (t.ledger && t.ledger.length) adjRow(t.ledger[t.ledger.length - 1]); });
+                    }
                     let rem = parseFloat(p.totalAmount) || 0;
                     let intPaidThis = 0;
                     let prinPaidThis = 0;
@@ -2086,6 +2113,7 @@
                 document.getElementById('payDate').value = todayStr;
                 document.getElementById('payCash').value = '';
                 document.getElementById('payBank').value = '';
+                { const dEl = document.getElementById('payDiscDays'); if (dEl) dEl.value = ''; const iEl = document.getElementById('payDiscInfo'); if (iEl) iEl.textContent = ''; }
                 document.getElementById('lblTotalPay').innerText = '₹0';
                 document.getElementById('paySplitText').innerText = '';
 
@@ -2116,14 +2144,14 @@
                         totalIntCharged += row.interestCharged;
                         totalIntPaid += row.paidInterest;
 
-                        if (row.interestCharged > 0) {
+                        if (row.interestCharged > 0 || row.discAmt) {
                             uiUdhar.innerHTML += `
                                 <li class="ledger-row" style="flex-direction:column; align-items:flex-start;">
                                     <div style="display:flex; justify-content:space-between; width:100%;">
-                                        <span>${row.month}</span>
+                                        <span>${ledEndDate(row)}</span>
                                         <span style="color:#c62828;">₹${row.interestCharged.toLocaleString()}</span>
                                     </div>
-                                    <div style="font-size:0.7rem; color:#666; margin-top:2px;">Interest (Main)</div>
+                                    <div style="font-size:0.7rem; color:#666; margin-top:2px;">Interest (Main)${row.discAmt ? ` <b style="color:#16a34a;">· Chhoot ${row.discDays} din −₹${row.discAmt.toLocaleString()}</b>` : ''}</div>
                                 </li>
                             `;
                             totalUdhar += row.interestCharged;
@@ -2149,14 +2177,14 @@
                             t.ledger.forEach(row => {
                                 totalIntCharged += row.interestCharged;
                                 totalIntPaid += row.paidInterest;
-                                if(row.interestCharged > 0) {
+                                if(row.interestCharged > 0 || row.discAmt) {
                                     uiUdhar.innerHTML += `
                                         <li class="ledger-row" style="flex-direction:column; align-items:flex-start; background:#fff8e1;">
                                             <div style="display:flex; justify-content:space-between; width:100%;">
-                                                <span>${row.month}</span>
+                                                <span>${ledEndDate(row)}</span>
                                                 <span style="color:#c62828;">₹${row.interestCharged.toLocaleString()}</span>
                                             </div>
-                                            <div style="font-size:0.7rem; color:#d84315; margin-top:2px;">Interest (Top-Up ${index+1})</div>
+                                            <div style="font-size:0.7rem; color:#d84315; margin-top:2px;">Interest (Top-Up ${index+1})${row.discAmt ? ` <b style="color:#16a34a;">· Chhoot ${row.discDays} din −₹${row.discAmt.toLocaleString()}</b>` : ''}</div>
                                         </li>
                                     `;
                                     totalUdhar += row.interestCharged;
@@ -2191,6 +2219,7 @@
                                     <span>${modes.join(' | ')}</span>
                                     <span>Int: ₹${(p.interestPaid || 0).toLocaleString()} | Prin: ₹${(p.principalPaid || 0).toLocaleString()}</span>
                                 </div>
+                                ${p.discountAmt ? `<div style="font-size:0.7rem; color:#16a34a; font-weight:700; margin-top:2px;">Byaaj chhoot: ${p.discountDays} din (−₹${p.discountAmt.toLocaleString()})</div>` : ''}
                             </li>
                         `;
                         totalJama += (p.totalAmount || 0);
@@ -2301,9 +2330,44 @@
             }
         }
 
-        function fillSettleAmount() {
+        // Byaaj ki line me mahina poora hone ki tarikh (12 Oct ka loan -> pehla byaaj 12 Nov)
+        function ledEndDate(row) {
+            const d = new Date(row.cycleDate);
+            if (isNaN(d)) return row.month || '';
+            const e = new Date(d); e.setMonth(d.getMonth() + 1);
+            return e.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
+        // Chhoot ke din daalte hi: kitni chhoot aur poora chukane ki rakam
+        async function payDiscSettle() {
+            const days = parseInt(document.getElementById('payDiscDays').value) || 0;
+            const l = await findLoanRec(currentLoanId);
+            if (!l) return null;
+            const c = JSON.parse(JSON.stringify(l));
+            const pdv = document.getElementById('payDate').value;
+            const pd = pdv ? new Date(pdv + 'T12:00:00') : new Date();
+            c.payments = c.payments || [];
+            c.payments.push({ date: pd.toISOString(), totalAmount: 1e12, cashAmount: 1e12, bankAmount: 0, interestPaid: 0, principalPaid: 0, discountDays: days });
+            recalculateLoanLedger(c);
+            const p = c.payments.find(x => x.totalAmount === 1e12);
+            return p ? { settle: Math.round((p.interestPaid || 0) + (p.principalPaid || 0)), disc: p.discountAmt || 0, days } : null;
+        }
+        async function payDiscPreview() {
+            const info = document.getElementById('payDiscInfo');
+            const days = parseInt(document.getElementById('payDiscDays').value) || 0;
+            if (days <= 0) { info.textContent = ''; return; }
+            try {
+                const r = await payDiscSettle();
+                info.textContent = r ? (r.disc > 0 ? `Chhoot −₹${r.disc.toLocaleString('en-IN')} · Poora chukana ₹${r.settle.toLocaleString('en-IN')}` : 'Is mahine me chhoot nahi banti') : '';
+            } catch (e) { info.textContent = ''; }
+        }
+        async function fillSettleAmount() {
             const netAmtStr = document.getElementById('uiNetPayable').innerText.replace('₹','').replace(/,/g,'').trim();
             if(netAmtStr === 'Closed / Settled') return;
+            const dd = parseInt((document.getElementById('payDiscDays') || {}).value) || 0;
+            if (dd > 0) {
+                const r = await payDiscSettle();
+                if (r) { document.getElementById('payCash').value = r.settle; document.getElementById('payBank').value = ''; calcTotalPay(); alert(`Chhoot ${dd} din (−₹${r.disc.toLocaleString('en-IN')}) ke baad poora chukana: ₹${r.settle.toLocaleString('en-IN')}\n'Cash' me bhar diya. Record Jama dabao.`); return; }
+            }
             
             document.getElementById('payCash').value = parseFloat(netAmtStr);
             document.getElementById('payBank').value = '';
@@ -2406,6 +2470,7 @@
             B.push({ t: 'line' }, { t: 'center', text: 'BYAAJ', b: true });
             B.push({ t: 'row', l: 'Aaj tak kul byaaj', r: T.rs(intC) });
             B.push({ t: 'row', l: 'Byaaj diya', r: T.rs(intPaid) });
+            { const dsc = (l.payments || []).reduce((a, x) => a + (parseFloat(x.discountAmt) || 0), 0); if (dsc > 0) B.push({ t: 'row', l: 'Byaaj chhoot', r: '−' + T.rs(dsc) }); }
             B.push({ t: 'row', l: 'Byaaj baaki', r: T.rs(Math.max(0, intC - intPaid)) });
 
             // Ending
@@ -2477,6 +2542,7 @@
                     recalculateLoanLedger(test);
                     if (test.status === 'closed') return alert('Itne paise se loan poora band ho jayega.\n\nLoan band karna (girvi wapas dena) sirf malik kar sakte hain. Thoda kam jama karo ya malik ko bulao.');
                 }
+                const discDaysIn = SM() ? 0 : Math.max(0, parseInt(document.getElementById('payDiscDays').value) || 0);
                 l.payments.push({ 
                     date: payDateObj.toISOString(), 
                     totalAmount: payAmt, 
@@ -2484,6 +2550,7 @@
                     bankAmount: bankAmt,
                     interestPaid: 0,
                     principalPaid: 0,
+                    ...(discDaysIn > 0 ? { discountDays: discDaysIn } : {}),
                     ...(SM() ? { by: window.BJ_SALESMAN.name, byEmail: window.BJ_SALESMAN.email } : {})
                 });
 
