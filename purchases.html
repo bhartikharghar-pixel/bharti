@@ -515,7 +515,12 @@
                     <div class="grid-3" style="margin-bottom:10px;">
                         <div class="form-group" style="margin-bottom:0;">
                             <label id="rateLabel">Rate (₹/g)</label>
+                            <div id="rateBaseSeg" style="display:flex; gap:4px; margin-bottom:4px;">
+                                <button type="button" data-b="100" onclick="setRateBase('100')" style="flex:1; min-width:0; padding:5px 2px; border-radius:6px; border:1.5px solid #cbd5e1; background:#fff; font-weight:800; font-size:0.8rem; cursor:pointer;">100</button>
+                                <button type="button" data-b="99.5" onclick="setRateBase('99.5')" style="flex:1; min-width:0; padding:5px 2px; border-radius:6px; border:1.5px solid #cbd5e1; background:#fff; font-weight:800; font-size:0.8rem; cursor:pointer;">99.5</button>
+                            </div>
                             <input type="number" id="metalRate" oninput="calcTotals()" step="0.01">
+                            <div id="rateBaseHint" style="font-size:0.72rem; color:#64748b; margin-top:3px; font-weight:600; overflow-wrap:anywhere;"></div>
                         </div>
                         <div class="form-group" style="margin-bottom:0;">
                             <label>Making (₹)</label>
@@ -757,6 +762,7 @@
         function openModal() {
             document.getElementById('entryModal').style.display = 'flex';
             document.getElementById('modalTitle').innerHTML = '<i class="fas fa-shopping-cart"></i> New Purchase';
+            rateBase = '100';
             document.getElementById('editPurchaseId').value = "";
             document.getElementById('oldInvId').value = "";
             document.getElementById('purchaseDate').value = getTodayLocalStr();
@@ -963,6 +969,7 @@
         }
 
         function calcTotals() {
+            try { paintRateBase(); } catch (e) {}
             const totalGross = parseFloat(document.getElementById('totalGrossWt').value) || 0;
             const totalStone = parseFloat(document.getElementById('totalStoneWt').value) || 0;
             const physicalNet = Math.max(0, totalGross - totalStone);
@@ -990,7 +997,7 @@
             const gstRow = document.getElementById('gst-summary-row');
 
             if (!isUnfixed) {
-                const rate = parseFloat(document.getElementById('metalRate').value) || 0;
+                const rate = rateTo100(parseFloat(document.getElementById('metalRate').value) || 0);
                 const totalMaking = parseFloat(document.getElementById('totalMakingChg').value) || 0;
                 const totalOther = parseFloat(document.getElementById('totalOtherChg').value) || 0;
                 const applyGst = document.getElementById('applyGstCheck').checked;
@@ -1037,12 +1044,39 @@
             calcTotals();
         }
 
+        // Sone ka bhav 100 (shuddh) ka hai ya 99.5 ka. Hisaab hamesha 100 wale bhav se: 99.5 ka bhav / 0.995
+        let rateBase = '100';
+        function isSilverPurchase() { const el = document.getElementById('itemPurity'); return !!(el && el.value && checkIsSilver(el.value)); }
+        function rateBaseNow() { return isSilverPurchase() ? '100' : rateBase; }
+        function rateTo100(r) { return rateBaseNow() === '99.5' ? r / 0.995 : r; }
+        function paintRateBase() {
+            const silv = isSilverPurchase();
+            const seg = document.getElementById('rateBaseSeg'); if (seg) seg.style.display = silv ? 'none' : 'flex';
+            document.querySelectorAll('#rateBaseSeg button').forEach(b => { const on = b.dataset.b === rateBase; b.style.background = on ? '#111' : '#fff'; b.style.color = on ? '#C5A059' : '#334155'; b.style.borderColor = on ? '#111' : '#cbd5e1'; });
+            const hint = document.getElementById('rateBaseHint'); if (!hint) return;
+            const r = parseFloat(document.getElementById('metalRate').value) || 0;
+            if (silv || !r) { hint.innerText = ''; return; }
+            hint.innerText = rateBase === '99.5' ? `99.5 ka ₹${r.toLocaleString('en-IN')} = 100 ka ₹${Math.round(r / 0.995).toLocaleString('en-IN')}` : `100 ka ₹${r.toLocaleString('en-IN')} = 99.5 ka ₹${Math.round(r * 0.995).toLocaleString('en-IN')}`;
+        }
+        function setRateBase(b, keepRate) {
+            const old = rateBase; rateBase = b === '99.5' ? '99.5' : '100';
+            const el = document.getElementById('metalRate');
+            if (!keepRate && old !== rateBase && !isSilverPurchase()) {
+                const r = parseFloat(el.value) || 0;
+                const today = (currentGoldRates.rate24k || 0) / 10;
+                // aaj ka bhav bhara tha to naye base ka aaj ka bhav; haath se likha tha to wahi number rehne do
+                if (!r || (today && Math.abs(r - (old === '99.5' ? today * 0.995 : today)) < 0.6)) el.value = today ? parseFloat((rateBase === '99.5' ? today * 0.995 : today).toFixed(2)) : el.value;
+            }
+            calcTotals();
+        }
+
         function autoFillRate() {
             const selectEl = document.getElementById('itemPurity');
             if(!selectEl || !selectEl.value) return;
             const isSilver = checkIsSilver(selectEl.value);
-            const ratePerGram = isSilver ? (currentGoldRates.rateSilver / 1000) : (currentGoldRates.rate24k / 10);
-            document.getElementById('rateLabel').innerText = isSilver ? 'Silver Rate (₹/g)' : 'Gold 24K Rate (₹/g)';
+            let ratePerGram = isSilver ? (currentGoldRates.rateSilver / 1000) : (currentGoldRates.rate24k / 10);
+            if (!isSilver && rateBase === '99.5') ratePerGram = ratePerGram * 0.995;
+            document.getElementById('rateLabel').innerText = isSilver ? 'Silver Rate (₹/g)' : 'Gold Rate (₹/g)';
             document.getElementById('metalRate').value = parseFloat((ratePerGram || 0).toFixed(2));
             calcTotals();
         }
@@ -1115,7 +1149,8 @@
                 const isSilv = checkIsSilver(purity);
 
                 const mark = document.getElementById('itemMark').value.trim();
-                const rateVal = parseFloat(document.getElementById('metalRate').value) || 0;
+                const rateEntered = parseFloat(document.getElementById('metalRate').value) || 0;
+                const rateVal = parseFloat(rateTo100(rateEntered).toFixed(2)); // stock me hamesha 100 wala bhav
                 const photoData = document.getElementById('photoBase64').value || "";
                 const slipFineWtInput = parseFloat(document.getElementById('merchantSlipFineWt').value) || 0;
                 const finalName = subCat || cat;
@@ -1258,7 +1293,8 @@
                     totalMaking: totalMaking, totalOther: totalOther,
                     wastageVal: parseFloat(document.getElementById('wastageVal').value) || 0,
                     wastageMode: document.getElementById('wastageMode').value,
-                    image: photoData, itemDetails: itemDetailsArray
+                    image: photoData, itemDetails: itemDetailsArray,
+                    rateBase: rateBaseNow(), rateEntered: isUnfixed ? 0 : rateEntered
                 };
 
                 const actualId = await addItem('purchases', purchaseData);
@@ -1570,7 +1606,8 @@
             document.getElementById('itemMark').value = invItem.mark || '';
             document.getElementById('wastageVal').value = p.wastageVal || 0;
             document.getElementById('wastageMode').value = p.wastageMode || 'pct';
-            document.getElementById('metalRate').value = invItem.rate || '';
+            rateBase = p.rateBase === '99.5' ? '99.5' : '100';
+            document.getElementById('metalRate').value = (p.rateBase === '99.5' && p.rateEntered) ? p.rateEntered : (invItem.rate || '');
             document.getElementById('totalMakingChg').value = p.totalMaking || 0;
             document.getElementById('totalOtherChg').value = p.totalOther || 0;
 
