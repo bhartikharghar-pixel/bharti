@@ -244,7 +244,7 @@ class DriveBackupReceiver : BroadcastReceiver() {
                 DriveBackup.schedule(ctx)
             else -> {
                 DriveBackup.schedule(ctx) // agli raat ke liye pehle hi lagao
-                if (DriveBackup.enabled(ctx) && !BuildConfig.SALES_APP) DriveBackup.start(ctx, false)
+                if (DriveBackup.enabled(ctx) && true) DriveBackup.start(ctx, false)
             }
         }
     }

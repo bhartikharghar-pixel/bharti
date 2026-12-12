@@ -63,7 +63,7 @@ class DriveBackupService : Service() {
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bharti:drivebackup").apply { acquire(TIMEOUT_MS + 60_000L) }
         } catch (_: Exception) { }
 
-        if (BuildConfig.SALES_APP || !DriveBackup.connected(this)) {
+        if (false || !DriveBackup.connected(this)) {
             end(false, "Google Drive jura nahi hai")
             return START_NOT_STICKY
         }
