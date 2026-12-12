@@ -49,3 +49,12 @@ commit hota hai → APK ban jata hai.
 **Patch na lage to script rukti hai aur batati hai** — chupchaap toota hua app
 nahi banati. Aisa tab hota hai jab LIVE me wo hissa badal jaye; tab patch ka
 `find` theek karna padta hai.
+
+## APK kab banta hai
+
+- LIVE badla → `sync-offline.yml` → offline bana → **wahi APK bulata hai**
+- `offline-apk/` (Android ka code) badla → APK seedha banta hai
+- Haath se: GitHub → Actions → "Offline APK banao" → Run workflow
+
+`offline/` ab script banati hai, isliye uspar APK ka trigger nahi lagaya —
+warna ek hi badlav par APK do baar banta tha.
