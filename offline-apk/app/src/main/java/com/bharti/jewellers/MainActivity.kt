@@ -39,16 +39,20 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.webkit.WebViewAssetLoader
+import androidx.core.content.FileProvider
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Bharti Jewellers — OFFLINE Android app.
- * Offline web app ki saari files app ke andar (assets/www) hain; data phone me (IndexedDB) rehta hai.
- * Internet sirf license ki jaanch (har 7 din) ke liye. Jo cheezein WebView
+ * Bharti Jewellers — Android app.
+ * OFFLINE Android app. Saari web files app ke andar (assets/www); data phone me (IndexedDB).
+ * Internet sirf license ki jaanch aur Google Drive backup ke liye. Jo cheezein WebView
  * khud nahi kar sakta wo yahan se karta hai:
  *  - 🎤 Bolne wala system (Android SpeechRecognizer, Hindi)  -> AndroidInterface.startVoice
  *  - Print (Android print / PDF)                             -> AndroidInterface.printPage
@@ -59,9 +63,12 @@ import java.io.FileOutputStream
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        // Andar ki files ek pakke https pate se khulti hain, taaki data (IndexedDB) aur crypto sahi chale
-        const val SITE_HOST = "appassets.androidplatform.net"
         const val HOME_URL = "https://$SITE_HOST/assets/www/quick.html"
+        // Andar ki files ek pakke https pate se khulti hain, taaki IndexedDB aur crypto sahi chale
+        const val SITE_HOST = "appassets.androidplatform.net"
+
+        const val KAAM_URL = "https://appassets.androidplatform.net/assets/www/kaam.html"
+        const val EXTRA_OPEN_URL = "open_url"
     }
 
     private lateinit var webView: WebView
@@ -108,6 +115,24 @@ class MainActivity : AppCompatActivity() {
         if (res.values.all { it }) req.grant(req.resources) else req.deny()
     }
 
+    // Notification ki ijazat (Android 13+) - Kaam & Yaad ke liye
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) toast("Notification band hai - Kaam ki yaad phone pe nahi aayegi")
+    }
+    private fun askNotifPermissionOnce() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val p = getSharedPreferences("app", Context.MODE_PRIVATE)
+        if (p.getBoolean("notif_asked", false)) return
+        p.edit().putBoolean("notif_asked", true).apply()
+        notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    // Bluetooth printer ki ijazat (Android 12+: Nearby devices)
+    private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        webView.evaluateJavascript("window.__btPerm && window.__btPerm($ok);", null)
+    }
+
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
         launchChooser(lastAcceptTypes, lastCapture)
     }
@@ -115,6 +140,34 @@ class MainActivity : AppCompatActivity() {
     private var lastCapture = false
 
     @SuppressLint("SetJavaScriptEnabled")
+    // ---- Google Drive Auto Backup: Google login ----
+    private val driveSignIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        try {
+            val acc = GoogleSignIn.getSignedInAccountFromIntent(res.data).getResult(ApiException::class.java)
+            val mail = acc?.email ?: ""
+            if (mail.isBlank()) throw Exception("email nahi mila")
+            DriveBackup.setAccount(this, mail)
+            DriveBackup.schedule(this)
+            toast("Google jud gaya: $mail. Pehla backup abhi ho raha hai.")
+            DriveBackup.start(this, true)
+        } catch (e: ApiException) {
+            toast("Google login nahi hua (code ${e.statusCode})")
+        } catch (e: Exception) {
+            toast("Google login nahi hua: ${e.message}")
+        }
+        webView.evaluateJavascript("window.driveRefresh && driveRefresh()", null)
+    }
+
+    private fun startDriveSignIn() {
+        val opts = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(Scope(DriveBackup.SCOPE))
+            .build()
+        val client = GoogleSignIn.getClient(this, opts)
+        // pehle purana account hatao taaki account chunne ka screen aaye
+        client.signOut().addOnCompleteListener { driveSignIn.launch(client.signInIntent) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
@@ -175,8 +228,19 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState != null) webView.restoreState(savedInstanceState)
-        else webView.loadUrl(HOME_URL)
+        val openUrl = intent?.getStringExtra(EXTRA_OPEN_URL)
+        if (savedInstanceState != null && openUrl == null) webView.restoreState(savedInstanceState)
+        else webView.loadUrl(openUrl ?: HOME_URL)
+
+        KaamReminder.scheduleAll(this) // roz 11 aur 5 baje ki yaad (pehle se ho to bhi theek)
+        DriveBackup.schedule(this) // roz raat 2 baje Drive backup (agar chalu hai)
+    }
+
+    // Notification dabane par app pehle se khula ho to yahan aata hai
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val u = intent.getStringExtra(EXTRA_OPEN_URL) ?: return
+        webView.loadUrl(u)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -193,8 +257,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
-        // Print / camera jaise doosre screen se app me wapas aaye: page ko batao
-        try { webView.evaluateJavascript("try{window.dispatchEvent(new Event('bjresume'))}catch(e){}", null) } catch (_: Exception) { }
+        // raat 2 baje ka backup chhoot gaya ho (phone band tha) to ab kar lo
+        if (DriveBackup.isOverdue(this)) DriveBackup.start(this, false)
     }
 
     override fun onDestroy() {
@@ -215,6 +279,7 @@ class MainActivity : AppCompatActivity() {
             val scheme = (uri.scheme ?: "").lowercase()
             val host = (uri.host ?: "").lowercase()
             if (scheme == "http" || scheme == "https") {
+                // Apni site aur Firebase ke page app ke andar hi
                 // App ke andar ke page app me hi
                 if (host == SITE_HOST) return false
                 openExternal(uri.toString()) // WhatsApp (wa.me), Google Maps wagera bahar
@@ -240,8 +305,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            // Andar ki file na mile to Dashboard par wapas
-            if (request.isForMainFrame && request.url.host == SITE_HOST && !request.url.toString().endsWith("index.html")) {
+            // Andar ki file na mile to Quick par wapas
+            if (request.isForMainFrame && request.url.host == SITE_HOST && !request.url.toString().endsWith("quick.html")) {
                 view.loadUrl(HOME_URL)
             }
         }
@@ -318,6 +383,48 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun isApp(): Boolean = true
 
+        /** WhatsApp auto-send service phone me ON hai ya nahi */
+        @JavascriptInterface
+        fun waAutoReady(): Boolean = isWaAutoEnabled()
+
+        /** Accessibility settings kholo (wahan "Bharti Jewellers (WhatsApp auto send)" ON karna hai) */
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    toast("Settings nahi khuli")
+                }
+            }
+        }
+
+        /**
+         * Customer ko WhatsApp: which = "business" (com.whatsapp.w4b) ya "personal" (com.whatsapp).
+         * auto = true aur Accessibility ON ho to Send khud dabta hai. Chuna hua app na mile to dusra, warna normal.
+         */
+        @JavascriptInterface
+        fun waSend(url: String, which: String, auto: Boolean) {
+            val ready = auto && isWaAutoEnabled()
+            runOnUiThread {
+                if (auto && !ready) toast("Auto send ke liye Accessibility me ON karein (Settings me bataya hai)")
+                if (ready) WaAutoSendService.arm()
+                openWhatsApp(url, which)
+            }
+        }
+
+        /** wa.me link kholo aur (service ON ho to) Send khud dabao. Service band ho to normal tareeke se khulega. */
+        @JavascriptInterface
+        fun waAutoSend(url: String): Boolean {
+            val ready = isWaAutoEnabled()
+            runOnUiThread {
+                if (ready) WaAutoSendService.arm()
+                else toast("Auto send ke liye Accessibility me ON karein (Settings me bataya hai)")
+                openExternal(url)
+            }
+            return ready
+        }
+
         @JavascriptInterface
         fun appVersion(): String = BuildConfig.VERSION_CODE.toString()
 
@@ -381,6 +488,105 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { try { recognizer?.stopListening() } catch (_: Exception) { } }
         }
 
+        /** Kaam & Yaad: baaki kaam ki list [{n:naam, t:kaam, d:'YYYY-MM-DD'}] - roz 11 / 5 baje notification isi se */
+        @JavascriptInterface
+        fun setKaamReminders(json: String) {
+            KaamReminder.save(this@MainActivity, json)
+            KaamReminder.scheduleAll(this@MainActivity)
+            runOnUiThread { askNotifPermissionOnce() }
+        }
+
+        // ---- Google Drive Auto Backup (Settings page ka box) ----
+        @JavascriptInterface
+        fun driveSupported(): Boolean = true
+
+        @JavascriptInterface
+        fun driveStatus(): String = DriveBackup.statusJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun driveConnect() { runOnUiThread { startDriveSignIn() } }
+
+        @JavascriptInterface
+        fun driveSetEnabled(on: Boolean) { DriveBackup.setEnabled(this@MainActivity, on) }
+
+        @JavascriptInterface
+        fun driveBackupNow() { DriveBackup.start(this@MainActivity, true) }
+
+        @JavascriptInterface
+        fun driveDisconnect() {
+            DriveBackup.disconnect(this@MainActivity)
+            runOnUiThread {
+                try {
+                    GoogleSignIn.getClient(this@MainActivity, GoogleSignInOptions.DEFAULT_SIGN_IN).signOut()
+                } catch (_: Exception) { }
+            }
+        }
+
+        // ---- Bluetooth receipt printer ----
+        @JavascriptInterface
+        fun btState(): String = BtPrinter.state(this@MainActivity)
+
+        @JavascriptInterface
+        fun btAskPerm() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= 31) btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                else webView.evaluateJavascript("window.__btPerm && window.__btPerm(true);", null)
+            }
+        }
+
+        @JavascriptInterface
+        fun btPaired(): String = BtPrinter.paired(this@MainActivity)
+
+        @JavascriptInterface
+        fun btPrint(address: String, base64: String, cbId: String) {
+            Thread {
+                val err = try {
+                    BtPrinter.print(this@MainActivity, address, Base64.decode(base64, Base64.DEFAULT))
+                } catch (e: Exception) { e.message ?: "error" }
+                val js = "window.__btPrintDone && window.__btPrintDone(${JSONObject.quote(cbId)}, ${err == null}, ${JSONObject.quote(err ?: "")});"
+                runOnUiThread { webView.evaluateJavascript(js, null) }
+            }.start()
+        }
+
+        // ───────── A4 WiFi printer (Brother) - bina print screen ke ─────────
+        @JavascriptInterface
+        fun a4Supported(): Boolean = true
+
+        @JavascriptInterface
+        fun a4Discover(cbId: String) {
+            Thread {
+                val arr = org.json.JSONArray()
+                try { A4Printer.discover(this@MainActivity, 7000).forEach { arr.put(it) } } catch (_: Exception) { }
+                a4Cb(cbId, true, arr.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun a4Check(cfgJson: String, cbId: String) {
+            Thread {
+                try {
+                    val (c, i) = A4Printer.connect(this@MainActivity, A4Printer.Cfg.from(cfgJson))
+                    val o = c.json().put("model", i.model).put("mode", i.mode() ?: "").put("state", i.state)
+                    a4Cb(cbId, i.mode() != null, o.toString())
+                } catch (e: Exception) {
+                    a4Cb(cbId, false, JSONObject.quote(e.message ?: e.javaClass.simpleName))
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun a4Print(cfgJson: String, jobName: String, cbId: String) {
+            runOnUiThread {
+                try {
+                    A4Printer.printWebView(this@MainActivity, webView, A4Printer.Cfg.from(cfgJson), jobName) { err, changed ->
+                        a4Cb(cbId, err == null, if (err == null) (changed?.toString() ?: "null") else JSONObject.quote(err))
+                    }
+                } catch (t: Throwable) {
+                    a4Cb(cbId, false, JSONObject.quote(t.message ?: "error"))
+                }
+            }
+        }
+
         @JavascriptInterface
         fun shareText(text: String) {
             runOnUiThread {
@@ -388,6 +594,12 @@ class MainActivity : AppCompatActivity() {
                 try { startActivity(Intent.createChooser(i, "Bhejo")) } catch (_: Exception) { }
             }
         }
+    }
+
+    /** data = JS me seedha chalne wala JSON (object / string / null) */
+    private fun a4Cb(id: String, ok: Boolean, data: String) {
+        val js = "window.__a4Cb && window.__a4Cb(${JSONObject.quote(id)}, $ok, $data);"
+        runOnUiThread { webView.evaluateJavascript(js, null) }
     }
 
     private fun offerOpen(uri: Uri, mime: String) {
@@ -456,6 +668,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- Helpers ----------------
+    /** WhatsApp link ko seedha chune hue app me kholo (Business/Personal); wo na ho to dusra; dono na hon to normal. */
+    private fun openWhatsApp(url: String, which: String) {
+        val first = if (which == "personal") "com.whatsapp" else "com.whatsapp.w4b"
+        val second = if (first == "com.whatsapp") "com.whatsapp.w4b" else "com.whatsapp"
+        for (pkg in listOf(first, second)) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: ActivityNotFoundException) {
+                // agla try
+            }
+        }
+        openExternal(url)
+    }
+
+    private fun isWaAutoEnabled(): Boolean {
+        return try {
+            val enabled = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+            enabled.split(':').any { it.contains(packageName) && it.contains("WaAutoSendService") }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun openExternal(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

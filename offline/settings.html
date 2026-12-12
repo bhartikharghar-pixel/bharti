@@ -423,6 +423,25 @@
             </div>
         </div>
 
+                <div id="photoMigStatus" style="font-size:0.85rem; color:#334155; white-space:pre-line;"></div>
+            </div>
+        </div>
+
+        <div class="card" id="driveCard" style="display:none; border-top:4px solid #1a73e8;">
+            <h3 style="color:#1a73e8;"><i class="fas fa-cloud-upload-alt"></i> Google Drive Auto Backup</h3>
+            <p style="font-size:0.85rem; color:#555; margin-bottom:12px;">Roz raat 2 baje poora data apne aap Drive ke <b>"Dukaan Backup"</b> folder me chala jata hai. Phone on aur internet chalu hona chahiye. Aakhri 30 backup rakhe jate hain.</p>
+            <div id="driveInfo" style="font-size:0.9rem; color:#334155; white-space:pre-line; margin-bottom:12px;"></div>
+            <button class="btn btn-outline" id="driveConnectBtn" style="border-color:#1a73e8; color:#1a73e8;" onclick="driveConnect()"><i class="fab fa-google"></i> Google se jodo</button>
+            <div id="driveOn" style="display:none;">
+                <label style="display:flex; align-items:center; gap:10px; margin:6px 0 12px; font-weight:700; cursor:pointer;">
+                    <input type="checkbox" id="driveAutoChk" onchange="driveToggle(this.checked)" style="width:20px; height:20px;"> Roz raat 2 baje auto backup
+                </label>
+                <button class="btn btn-outline" id="driveNowBtn" style="border-color:#1a73e8; color:#1a73e8;" onclick="driveNow()"><i class="fas fa-bolt"></i> Abhi backup lo</button>
+                <button class="btn btn-outline" style="border-color:#999; color:#777; margin-bottom:0;" onclick="driveDisc()"><i class="fas fa-unlink"></i> Google hatao</button>
+            </div>
+        </div>
+
+        <div class="card danger-zone">
         <div class="card" id="smCard" data-offline-hidden="salesman" style="display:none; border-top:4px solid #1b5e20;">
             <h3 style="color:#1b5e20;"><i class="fas fa-user-tag"></i> Salesman (sirf Bill + Loan)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Salesman apne mobile number aur password se login karega. Use sirf <b>Bill banana</b> aur <b>Loan</b> (dekhna + cash me jama) dikhega. Udhaar bill, discount, bhav badalna, bill cancel/edit aur baaki saare page band rahenge.</p>
@@ -1363,5 +1382,81 @@ service cloud.firestore {
     if (document.readyState !== 'loading') setTimeout(loadShopProfileUI, 50);
 </script>
 <script src="ui.js?v=3"></script>
+<script>
+    function _driveAndroid() { return window.AndroidInterface && typeof AndroidInterface.driveStatus === 'function'; }
+    function _driveWhen(ms) {
+        if (!ms) return 'abhi tak nahi hua';
+        return new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
+    }
+    function driveRefresh() {
+        const card = document.getElementById('driveCard');
+        if (!card) return;
+        if (!window.AndroidInterface) return; // browser: box chhupa
+        card.style.display = 'block';
+        const info = document.getElementById('driveInfo');
+        if (!_driveAndroid()) {
+            info.textContent = 'Ye feature naye Android app (1.7) me hai. Naya APK install karo.';
+            document.getElementById('driveConnectBtn').style.display = 'none';
+            return;
+        }
+        let st = {};
+        try { st = JSON.parse(AndroidInterface.driveStatus()); } catch (e) { return; }
+        document.getElementById('driveConnectBtn').style.display = st.connected ? 'none' : 'block';
+        document.getElementById('driveOn').style.display = st.connected ? 'block' : 'none';
+        document.getElementById('driveAutoChk').checked = !!st.enabled;
+        let t = '';
+        if (st.connected) t += 'Jura hua account: ' + st.email + '\n';
+        if (st.running) t += '⏳ Backup ho raha hai...';
+        else if (st.connected) {
+            t += 'Aakhri safal backup: ' + _driveWhen(st.lastOkAt);
+            if (st.lastAttempt && !st.lastOk) t += '\n❌ ' + st.msg + ' (' + _driveWhen(st.lastAttempt) + ')';
+            else if (st.msg) t += '\n✅ ' + st.msg;
+        } else t += 'Abhi Google Drive jura nahi hai.';
+        info.textContent = t;
+        document.getElementById('driveNowBtn').disabled = !!st.running;
+        if (st.running && !_drivePoll) _drivePoll = setInterval(driveRefresh, 3000);
+        if (!st.running && _drivePoll) { clearInterval(_drivePoll); _drivePoll = null; }
+    }
+    function driveConnect() { if (_driveAndroid()) AndroidInterface.driveConnect(); }
+    function driveToggle(on) { if (_driveAndroid()) { AndroidInterface.driveSetEnabled(!!on); driveRefresh(); } }
+    function driveNow() {
+        if (!_driveAndroid()) return;
+        AndroidInterface.driveBackupNow();
+        setTimeout(driveRefresh, 800);
+    }
+    async function driveDisc() {
+        if (!_driveAndroid()) return;
+        if (!(await appConfirm('Google Drive hata dein? Auto backup band ho jayega. Drive me pehle ke backup rahenge.'))) return;
+        AndroidInterface.driveDisconnect();
+        setTimeout(driveRefresh, 500);
+    }
+    window.addEventListener('load', () => { try { driveRefresh(); } catch (e) {} });
+
+    // App ka chhupa hua WebView (raat 2 baje) isi page ko ?autobackup=1 se kholta hai aur data Android ko deta hai
+
+    // App ka chhupa hua WebView (roz raat 2 baje) isi page ko ?autobackup=1 se kholta hai aur data Android ko deta hai
+    async function runAutoBackup() {
+        try {
+            const b = await BJLic.buildBackup();
+            if (!b || b.total === 0) { BackupBridge.fail('Phone me data nahi mila.'); return; }
+            const str = BJLic.enabled ? await BJLic.wrapBackup(b.json) : b.json;
+            BackupBridge.begin();
+            const SIZE = 400000;
+            for (let i = 0; i < str.length;) {
+                let end = Math.min(i + SIZE, str.length);
+                const c = str.charCodeAt(end - 1);
+                if (end < str.length && c >= 0xD800 && c <= 0xDBFF) end--; // emoji beech me na kate
+                BackupBridge.chunk(str.slice(i, end));
+                i = end;
+            }
+            BackupBridge.done(JSON.stringify({ records: b.total, failed: 0 }));
+        } catch (e) {
+            try { BackupBridge.fail('Backup banate waqt galti: ' + ((e && e.message) || e)); } catch (x) {}
+        }
+    }
+    if (window.BackupBridge && new URLSearchParams(location.search).get('autobackup') === '1') {
+        window.addEventListener('load', () => { runAutoBackup(); });
+    }
+</script>
 </body>
 </html>
