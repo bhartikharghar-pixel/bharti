@@ -6,6 +6,7 @@
 (function () {
     if (window.BJ_SALESMAN) return; // salesman ke liye nahi
     if (window.__voiceHub) return; window.__voiceHub = true;
+    try { if (localStorage.getItem('bj_mic_off') === '1') return; } catch (e) {} // Settings se mic band
     const ITEMS = [
         { k: 'kharcha', ic: '💸', t: 'Kharcha', s: '"500 rashan", "200 chai upi se"' },
         { k: 'search', ic: '🔍', t: 'Dhoondo', s: '"सुनील की गिरवी", "रमेश का उधार"' },
@@ -15,9 +16,9 @@
     function inject() {
         const st = document.createElement('style');
         st.textContent = `
-        #vhBtn { position:fixed; right:14px; bottom:18px; width:56px; height:56px; border-radius:50%; border:none; z-index:2050; cursor:pointer;
-            background:linear-gradient(135deg,#7c3aed,#5b21b6); color:#fff; font-size:1.55rem; box-shadow:0 6px 18px rgba(91,33,182,.45); display:flex; align-items:center; justify-content:center; }
-        #vhBtn:active { transform:scale(.93); }
+        #vhBtn { position:fixed; right:14px; bottom:18px; width:44px; height:44px; opacity:.6; transition:opacity .2s; border-radius:50%; border:none; z-index:2050; cursor:pointer;
+            background:linear-gradient(135deg,#7c3aed,#5b21b6); color:#fff; font-size:1.2rem; box-shadow:0 3px 10px rgba(91,33,182,.3); display:flex; align-items:center; justify-content:center; }
+        #vhBtn:active, #vhBtn:hover { transform:scale(.93); opacity:1; }
         #vhMenu { position:fixed; right:14px; z-index:2051; background:#fff; border-radius:14px; box-shadow:0 12px 32px rgba(0,0,0,.25); padding:6px; width:250px; display:none; font-family:'Poppins',sans-serif; }
         #vhMenu button { display:flex; gap:10px; align-items:center; width:100%; border:none; background:none; padding:10px; border-radius:10px; cursor:pointer; text-align:left; font-family:inherit; }
         #vhMenu button:hover { background:#f5f3ff; }
@@ -51,7 +52,7 @@
             if (r.right > W - 90 && r.bottom > H - 260) bottom = Math.max(bottom, H - r.top + 10);
         });
         btn.style.bottom = bottom + 'px';
-        document.getElementById('vhMenu').style.bottom = (bottom + 64) + 'px';
+        document.getElementById('vhMenu').style.bottom = (bottom + 52) + 'px';
     }
     function toggleMenu() { const m = document.getElementById('vhMenu'); const open = m.style.display === 'block'; m.style.display = open ? 'none' : 'block'; document.getElementById('vhShade').style.display = open ? 'none' : 'block'; if (!open) place(); }
     function closeMenu() { document.getElementById('vhMenu').style.display = 'none'; document.getElementById('vhShade').style.display = 'none'; }
