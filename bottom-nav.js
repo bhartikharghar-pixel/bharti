@@ -72,6 +72,9 @@
         '#bnav a.on i{color:#d4af37;}',
         '#bnav.bn-hide{transform:translate(-50%,120%);opacity:0;pointer-events:none;}',
         'body.has-bnav{padding-bottom:90px !important;}',
+        /* Page ka laal + (Add) button: chhota aur menu patti ke upar (patti ke peeche na chhupe) */
+        'body.has-bnav .fab{bottom:calc(84px + env(safe-area-inset-bottom,0px)) !important;right:16px !important;width:46px !important;height:46px !important;font-size:1.2rem !important;}',
+        'body.has-bnav .fab-container{bottom:calc(84px + env(safe-area-inset-bottom,0px)) !important;right:16px !important;}',
         /* Menu button se khulne par sidebar right se aata hai, bar ke upar */
         '.sidebar-drawer.from-right{left:auto !important;right:-290px;height:auto !important;',
         'bottom:calc(84px + env(safe-area-inset-bottom,0px));border-right:none !important;border-left:1px solid #222;',
