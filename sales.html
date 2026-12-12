@@ -186,6 +186,11 @@
         #secCustom .ci-hint { display: none; font-size: .78rem; color: #94a3b8; margin: 2px 0 4px; }
         #secCustom.ci-wait .ci-hint { display: block; }
 
+        #exMinusAmt::-webkit-inner-spin-button, #exMinusAmt::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        #exMinusAmt { -moz-appearance: textfield; }
+        .ex-adj { display: inline-flex; border: 1.5px solid #ce93d8; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+        .ex-adj button { border: none; background: #fff; color: #7b1fa2; font: 800 .8rem Poppins, sans-serif; padding: 7px 9px; cursor: pointer; }
+        .ex-adj button.on { background: #7b1fa2; color: #fff; }
         .sec-switch { display: none; }
         @media screen and (max-width: 768px) {
             .sec-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #e9ecf1; padding: 4px; border-radius: 12px; margin: 0 0 8px; position: sticky; top: 64px; z-index: 50; }
@@ -490,9 +495,15 @@
                         <input type="number" id="exFineWt" readonly style="display:none;">
                     </div>
 
-                    <div style="background:#f3e5f5; padding:12px; border-radius:8px; font-size:0.95rem; margin-bottom:12px; border: 1px solid #ce93d8; display:flex; justify-content:space-between; align-items:center;">
-                        <span style="color:#4a148c; font-weight:600;">Fine: <b id="exFineShow">0.000</b> g · Minus:</span>
-                        <span id="exLiveTotal" style="font-size:1.2rem; font-weight:800; color:var(--exchange-purple);">-₹0</span>
+                    <div style="background:#f3e5f5; padding:8px 10px; border-radius:8px; font-size:0.85rem; margin-bottom:12px; border: 1px solid #ce93d8; display:flex; align-items:center; gap:6px;">
+                        <span style="color:#4a148c; font-weight:600; white-space:nowrap;">Fine: <b id="exFineShow">0.000</b> g</span>
+                        <span style="margin-left:auto; color:var(--exchange-purple); font-weight:800;">−₹</span>
+                        <input type="number" id="exMinusAmt" inputmode="numeric" placeholder="0" oninput="exMinusTyped()" title="Round figure likho - P/R se purity ya bhav adjust hoga" style="width:92px; min-width:0; padding:7px 6px !important; font-size:1rem !important; font-weight:800; color:var(--exchange-purple); border:1.5px solid #ce93d8; text-align:right;">
+                        <div class="ex-adj" id="exAdjMode">
+                            <button type="button" data-m="P" class="on" onclick="exSetAdj('P')" title="Purity se adjust">P</button>
+                            <button type="button" data-m="R" onclick="exSetAdj('R')" title="Rate (bhav) se adjust">R</button>
+                        </div>
+                        <span id="exLiveTotal" style="display:none;">-₹0</span>
                     </div>
 
                     <button class="btn btn-purple" onclick="addExchangeToCart()"><i class="fas fa-cart-plus"></i> Add Exchange Item to Cart</button>
@@ -1484,6 +1495,37 @@
             const totalExchVal = Math.round(fineWt * rate);
 
             document.getElementById('exLiveTotal').innerText = "-₹" + totalExchVal.toLocaleString();
+            // Minus khaana: user ne khud round figure likha ho to use mat chhedo
+            const mEl = document.getElementById('exMinusAmt');
+            if (mEl && !window.__exMinusTyping) { mEl.value = totalExchVal || ''; window.__exMinusFixed = null; window.__exOrig = null; }
+        }
+        // Minus (round figure) likha -> P = purity, R = bhav (rate) apne aap badle
+        let exAdjMode = 'P';
+        function exSetAdj(m) {
+            exAdjMode = m;
+            document.querySelectorAll('#exAdjMode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+            if (window.__exMinusFixed) exMinusTyped();
+        }
+        function exMinusTyped() {
+            const amt = getSafeNum(document.getElementById('exMinusAmt').value);
+            const netWt = Math.max(0, getSafeNum(document.getElementById('exGrossWt').value) - getSafeNum(document.getElementById('exStoneWt').value));
+            const purEl = document.getElementById('exPurityPct'), rateEl = document.getElementById('exItemRate');
+            // Asli purity/bhav yaad rakho, taaki P <-> R badalne par doosra wapas asli ho jaye
+            if (!window.__exMinusFixed || !window.__exOrig) window.__exOrig = { pur: purEl.value, rate: rateEl.value };
+            purEl.value = window.__exOrig.pur; rateEl.value = window.__exOrig.rate;
+            const pur = getSafeNum(purEl.value), rate = getSafeNum(rateEl.value);
+            if (amt <= 0 || netWt <= 0) { if (window.__exOrig) { purEl.value = window.__exOrig.pur; rateEl.value = window.__exOrig.rate; window.__exMinusTyping = true; try { calcExchangeItem(); } finally { window.__exMinusTyping = false; } } window.__exMinusFixed = null; window.__exOrig = null; return; }
+            if (exAdjMode === 'P') {
+                if (rate <= 0) return;
+                purEl.value = parseFloat((amt / (netWt * rate) * 100).toFixed(2));
+            } else {
+                const fine = parseFloat((netWt * pur / 100).toFixed(3));
+                if (fine <= 0) return;
+                rateEl.value = parseFloat((amt / fine).toFixed(2));
+            }
+            window.__exMinusTyping = true;
+            try { calcExchangeItem(); } finally { window.__exMinusTyping = false; }
+            window.__exMinusFixed = amt;
         }
 
         function addExchangeToCart() {
@@ -1500,7 +1542,9 @@
             if(rate <= 0) return alert("Please enter valid 24K / Pure Rate");
 
             const fineWt = parseFloat((netWt * (purityPct / 100)).toFixed(3));
-            const finalExchVal = Math.round(fineWt * rate);
+            let finalExchVal = Math.round(fineWt * rate);
+            // Round figure (Minus khaane me likha) hi bill me jaye - ₹2-3 ka farq nahi
+            if (window.__exMinusFixed && Math.abs(window.__exMinusFixed - finalExchVal) <= Math.max(50, finalExchVal * 0.005)) finalExchVal = window.__exMinusFixed;
             const itemTitle = nameInput ? nameInput : `Old ${metal}`;
 
             cart.push({
@@ -1536,6 +1580,7 @@
             document.getElementById('exFineWt').value = '';
             { const sh = document.getElementById('exFineShow'); if (sh) sh.textContent = '0.000'; }
             document.getElementById('exLiveTotal').innerText = '-₹0';
+            { const m = document.getElementById('exMinusAmt'); if (m) m.value = ''; window.__exMinusFixed = null; }
             document.getElementById('exItemName').focus();
         }
 
