@@ -15,7 +15,7 @@
     const G = () => window.BJGemini;
     const onSales = () => typeof goldRates !== 'undefined' && typeof cart !== 'undefined' && !!document.getElementById('view-pos');
     const onOrders = () => typeof openNewJobModal === 'function' && typeof saveJob === 'function' && !!document.getElementById('newJobModal');
-    let lastB64 = '', prefetch = null;
+    let lastB64 = '', prefetch = null, psAbort = null;
 
     // ---------- pure helpers (test ke liye bahar bhi) ----------
     // Haath ki likhai me S/5, O/0, I/1, B/8, Z/2, G/6 aksar gadbad hote hain: dono taraf same naap se milao
@@ -269,7 +269,7 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         $('psModal').style.display = 'flex';
     }
     window.openPhotoSlip = openPhotoSlip;
-    window.closePhotoSlip = () => { $('psModal').style.display = 'none'; state = null; };
+    window.closePhotoSlip = () => { if (psAbort) { psAbort.abort(); psAbort = null; } $('psModal').style.display = 'none'; state = null; };
     // Bolne se: Gemini ka samjha hua jawab seedha preview me
     window.psOpenWith = function (r) {
         lastB64 = '';
@@ -281,7 +281,11 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
     async function onFile(inp) {
         const f = inp.files && inp.files[0];
         if (!f) return;
-        $('psBody').innerHTML = '<div class="ps-spin">⏳ Slip padh raha hoon...</div>';
+        // Chalta samay + kis step par + Rok do
+        const ac = new AbortController(); psAbort = ac;
+        const tStart = tnow(); let step = 'Photo chhoti kar raha hoon';
+        const paint = () => { const b = $('psBody'); if (!b || ac.signal.aborted) return; b.innerHTML = `<div class="ps-spin">⏳ ${esc(step)}… ${Math.round((tnow() - tStart) / 1000)}s</div><button type="button" class="ps-add" style="display:block;margin:6px auto 0;" onclick="psStop()">✕ Rok do</button>`; };
+        paint(); const tick = setInterval(paint, 1000);
         // Stock + customers ki list abhi se mangao (Gemini ke saath-saath)
         prefetch = Promise.all([getAllItems('inventory').catch(() => []), getAllItems('customers').catch(() => [])]);
         try {
@@ -290,24 +294,31 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
             lastB64 = b64;
             const t1 = tnow();
             const parts = [{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }];
-            let r = await G().ask(parts, { schema: SLIP_SCHEMA });
+            step = 'Gemini se jawab'; paint();
+            const onModel = m => { step = 'Gemini se jawab (' + m.replace('gemini-', '') + ')'; paint(); };
+            let r = await G().ask(parts, { schema: SLIP_SCHEMA, signal: ac.signal, onModel });
             let model = G().lastModel, gMs = G().lastMs;
             if (weakResult(r) && G().STRONG && model !== G().STRONG) {
-                $('psBody').innerHTML = '<div class="ps-spin">⏳ Dhyan se dobara padh raha hoon...</div>';
-                try { const r2 = await G().ask(parts, { schema: SLIP_SCHEMA, model: G().STRONG }); if (!weakResult(r2)) { r = r2; } model += ' → ' + G().lastModel; gMs += G().lastMs; } catch (e) { console.warn('strong retry', e); }
+                step = 'Dhyan se dobara padh raha hoon'; paint();
+                try { const r2 = await G().ask(parts, { schema: SLIP_SCHEMA, model: G().STRONG, signal: ac.signal }); if (!weakResult(r2)) { r = r2; } model += ' → ' + G().lastModel; gMs += G().lastMs; }
+                catch (e) { if (e.message === 'ROKA') throw e; console.warn('strong retry', e); }
             }
             const t2 = tnow();
+            step = 'Customer aur stock milaa raha hoon'; paint();
+            clearInterval(tick);
             await build(r);
             const t3 = tnow();
             const kb = Math.round(b64.length * 3 / 4 / 1024);
             console.log(`[Photo] chhota karna ${Math.round(t1 - t0)} ms (${kb} KB) | Gemini ${Math.round(t2 - t1)} ms (${model}) | database+milaan ${Math.round(t3 - t2)} ms | kul ${Math.round(t3 - t0)} ms`);
             if (state) { state.timing = `⏱ Gemini ${(gMs / 1000).toFixed(1)}s · kul ${((t3 - t0) / 1000).toFixed(1)}s · ${kb} KB`; render(); }
         } catch (e) {
+            if (e.message === 'ROKA') return; // user ne roka, screen pehle hi badal di
             if (e.message === 'NOKEY') return screenPick('Pehle Gemini key daalo');
             screenPick('');
             $('psBody').insertAdjacentHTML('afterbegin', `<div class="ps-warn">${esc(e.message)}</div>`);
-        }
+        } finally { clearInterval(tick); if (psAbort === ac) psAbort = null; }
     }
+    window.psStop = function () { if (psAbort) psAbort.abort(); psAbort = null; screenPick('Roka gaya. Dobara photo daalo.'); };
 
     // ---------- Gemini jawab -> state ----------
     async function build(r) {

@@ -21,6 +21,7 @@
     // opts: { schema: responseSchema (pakka JSON dhaancha), model: is model se hi (jaise STRONG) }
     // Tez: thinkingLevel "minimal" (model na maane to bina iske, aur yaad), 404 wale model yaad karke chhodo
     const BAD_LS = 'bj_gemini_bad_models', NOTHINK_LS = 'bj_gemini_nothink', NOSCHEMA_LS = 'bj_gemini_noschema';
+    const TIMEOUT_MS = 20000, MAX_OUT = 1024; // ek model 20 sec me jawab na de to agla; jawab lamba na khinche
     const listGet = k => lsGet(k).split(',').filter(Boolean);
     const listAdd = (k, m) => lsSet(k, [...new Set([...listGet(k), m])].join(','));
     const now = () => (window.performance && performance.now) ? performance.now() : Date.now();
@@ -36,26 +37,49 @@
             let useThink = !listGet(NOTHINK_LS).includes(m);
             let useSchema = !!opts.schema && !listGet(NOSCHEMA_LS).includes(m);
             for (let tryNo = 0; tryNo < 3; tryNo++) {
+                if (opts.signal && opts.signal.aborted) throw new Error('ROKA');
                 let r, j;
-                const gen = { temperature: 0, responseMimeType: 'application/json' };
+                const gen = { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: MAX_OUT };
                 if (useThink) gen.thinkingConfig = { thinkingLevel: 'minimal' };
                 if (useSchema) gen.responseSchema = opts.schema;
                 const t0 = now();
+                const ac = new AbortController();
+                let timedOut = false;
+                const timer = setTimeout(() => { timedOut = true; ac.abort(); }, TIMEOUT_MS);
+                const onUser = () => ac.abort();
+                if (opts.signal) opts.signal.addEventListener('abort', onUser);
+                if (opts.onModel) { try { opts.onModel(m); } catch (e) {} }
                 try {
                     r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-                        body: JSON.stringify({ contents: [{ parts }], generationConfig: gen })
+                        body: JSON.stringify({ contents: [{ parts }], generationConfig: gen }),
+                        signal: ac.signal
                     });
                     j = await r.json().catch(() => ({}));
-                } catch (e) { throw new Error('Internet / Gemini tak pahunch nahi paaye'); }
+                } catch (e) {
+                    clearTimeout(timer); if (opts.signal) opts.signal.removeEventListener('abort', onUser);
+                    if (opts.signal && opts.signal.aborted) throw new Error('ROKA');
+                    if (timedOut) {
+                        console.warn(`[Gemini] ${m} ${TIMEOUT_MS / 1000}s me jawab nahi`);
+                        if (useSchema) { useSchema = false; listAdd(NOSCHEMA_LS, m); continue; } // dhaanche ke saath atka: bina dhaanche dobara
+                        lastErr = 'Gemini jawab nahi de raha, dobara try karo'; break; // agla model
+                    }
+                    throw new Error('Internet / Gemini tak pahunch nahi paaye');
+                }
+                clearTimeout(timer); if (opts.signal) opts.signal.removeEventListener('abort', onUser);
                 const ms = Math.round(now() - t0);
                 console.log(`[Gemini] ${m} ${r.status} ${ms} ms${useThink ? ' (minimal)' : ''}${useSchema ? ' (schema)' : ''}`);
                 if (r.ok) {
                     api.lastMs = ms; api.lastModel = m;
                     const ps = (((j.candidates || [])[0] || {}).content || {}).parts;
                     try { return parseJson((ps || []).filter(p => !p.thought).map(p => p.text || '').join('')); }
-                    catch (e) { lastErr = 'Gemini ka jawab samajh nahi aaya, dobara try karo'; break; }
+                    catch (e) {
+                        // seema tak likhta raha (atak gaya) aur dhaancha laga tha: is model par aage bina dhaanche
+                        const fin = ((j.candidates || [])[0] || {}).finishReason;
+                        if (useSchema && fin === 'MAX_TOKENS') { useSchema = false; listAdd(NOSCHEMA_LS, m); continue; }
+                        lastErr = 'Gemini ka jawab samajh nahi aaya, dobara try karo'; break;
+                    }
                 }
                 const msg = (j.error && j.error.message) || ('HTTP ' + r.status);
                 if (r.status === 400 && useThink && /think/i.test(msg)) { useThink = false; listAdd(NOTHINK_LS, m); continue; }
