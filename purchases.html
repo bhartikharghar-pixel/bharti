@@ -394,7 +394,11 @@
                     <div class="sec-label"><i class="fas fa-user-tag"></i> Supplier & Bill Info</div>
                     <div class="form-group">
                         <label>Merchant * <span style="float:right; color:var(--info-blue); cursor:pointer;" onclick="promptNewMerchant()">+ Add New</span></label>
-                        <select id="merchantSelect" onchange="displayMerchantBalance(); applyMerchantMetal()"><option value="">Select Merchant</option></select>
+                        <select id="merchantSelect" onchange="displayMerchantBalance(); applyMerchantMetal(); syncMerchantSearch()" style="display:none;"><option value="">Select Merchant</option></select>
+                        <div style="position:relative;">
+                            <input type="text" id="merchantSearch" autocomplete="off" placeholder="🔍 Merchant ka naam likho ya tap karo" oninput="msFilter(this.value)" onfocus="msFilter(this.value, true)" style="width:100%; box-sizing:border-box;">
+                            <div id="merchantSearchList" style="display:none; position:absolute; left:0; right:0; top:100%; z-index:60; background:#fff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 24px rgba(0,0,0,.15); max-height:260px; overflow-y:auto; margin-top:4px;"></div>
+                        </div>
                         <div id="merchantBalanceDisplay" style="margin-top: 6px; font-size: 0.78rem; display: none; padding: 7px 10px; border-radius: 7px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; font-weight: 600;"></div>
                     </div>
                     <div class="grid-3">
@@ -790,6 +794,7 @@
             populatePurityDropdowns();
 
             document.getElementById('merchantSelect').value = "";
+            syncMerchantSearch();
             document.getElementById('merchantBalanceDisplay').style.display = "none";
             document.getElementById('itemPieces').value = 1;
             document.getElementById('itemSubCat').value = '';
@@ -1122,11 +1127,48 @@
         async function promptNewMerchant() {
             const name = prompt("Enter Merchant / Supplier Name:");
             if(name && name.trim() !== '') {
-                await addItem('merchants', { name: name.trim(), balance: 0, goldBalance: 0, silverBalance: 0 });
+                const newId = await addItem('merchants', { name: name.trim(), balance: 0, goldBalance: 0, silverBalance: 0 });
                 await loadMerchants();
+                pickMerchant(newId); // naya merchant apne-aap chuna
                 showToast("Merchant Added!", "success");
             }
         }
+
+        // ===== Merchant search (andar wahi merchantSelect chalta hai) =====
+        function msEsc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+        function syncMerchantSearch() {
+            const inp = document.getElementById('merchantSearch'); if (!inp) return;
+            const m = findMerchantById(document.getElementById('merchantSelect').value);
+            inp.value = m ? m.name : '';
+        }
+        function msFilter(q, showAll) {
+            const box = document.getElementById('merchantSearchList');
+            const sel = document.getElementById('merchantSelect');
+            const cur = findMerchantById(sel.value);
+            if (showAll && cur && q === cur.name) q = ''; // chuna hua naam ho to poori list
+            const t = String(q || '').trim().toLowerCase();
+            const list = (allMerchantsData || []).filter(m => !t || String(m.name || '').toLowerCase().includes(t))
+                .sort((a, b) => { const as = String(a.name || '').toLowerCase().startsWith(t) ? 0 : 1, bs = String(b.name || '').toLowerCase().startsWith(t) ? 0 : 1; return as - bs || String(a.name || '').localeCompare(String(b.name || '')); });
+            box.innerHTML = list.length ? list.map(m => `<div onmousedown="event.preventDefault()" onclick="pickMerchant('${msEsc(String(m.id)).replace(/'/g, '')}')" style="padding:11px 12px; border-bottom:1px solid #f1f5f9; cursor:pointer; font-weight:600; color:#1e293b; overflow-wrap:anywhere;">${msEsc(m.name)}${m.category && m.category !== 'Both' ? ` <small style="color:#94a3b8;">(${msEsc(m.category)})</small>` : ''}</div>`).join('')
+                : `<div style="padding:11px 12px; color:#94a3b8;">Koi merchant nahi mila. Upar "+ Add New" dabao.</div>`;
+            box.style.display = 'block';
+            if (!t && !showAll) { sel.value = ''; displayMerchantBalance(); }
+        }
+        function pickMerchant(id) {
+            const sel = document.getElementById('merchantSelect');
+            sel.value = String(id);
+            document.getElementById('merchantSearchList').style.display = 'none';
+            sel.dispatchEvent(new Event('change'));
+            syncMerchantSearch();
+            document.getElementById('merchantSearch').blur();
+        }
+        document.addEventListener('click', e => {
+            const box = document.getElementById('merchantSearchList');
+            if (!box || box.style.display === 'none') return;
+            if (e.target.closest('#merchantSearchList') || e.target.id === 'merchantSearch') return;
+            box.style.display = 'none';
+            syncMerchantSearch(); // aadha likha naam chhoda to chuna hua naam wapas
+        });
 
         async function generateCustomBarcode(prefix) {
             const list = (await getAllItems('inventory')) || [];
@@ -1609,6 +1651,7 @@
             document.getElementById('modalTitle').innerHTML = `<i class="fas fa-pen"></i> Edit Purchase ${p.purchaseNo ? 'PUR-' + p.purchaseNo : '#' + p.id}`;
             document.getElementById('editPurchaseId').value = p.id;
             document.getElementById('merchantSelect').value = p.merchantId;
+            syncMerchantSearch();
             displayMerchantBalance();
 
             document.getElementById('purchaseDate').value = String(p.date || '').split('T')[0];
