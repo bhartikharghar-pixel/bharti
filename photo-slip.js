@@ -78,11 +78,11 @@ Rules:
                 const img = new Image();
                 img.onerror = () => rej(new Error('Photo khul nahi paayi'));
                 img.onload = () => {
-                    const M = 1600, k = Math.min(1, M / Math.max(img.width, img.height));
+                    const M = 1280, k = Math.min(1, M / Math.max(img.width, img.height)); // halki photo = jaldi upload
                     const c = document.createElement('canvas');
                     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
                     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                    res(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+                    res(c.toDataURL('image/jpeg', 0.8).split(',')[1]);
                 };
                 img.src = fr.result;
             };
@@ -93,10 +93,27 @@ Rules:
     // Naam kisi bhi script/spelling me ho (नवनाथ शेंडे = Navnath Shende), Gemini se purana customer dhoondho
     const MATCH_PROMPT = `Below is a name written on a slip and a list of existing customers (id|name). Find the customer who is the SAME person, ignoring script (Devanagari/Marathi/Roman), spelling variants (Shinde/Shende, Sheth/Sethe) and word order. If there is no confident single match, return null.
 Return ONLY JSON: {"id": "<customer id or null>"}`;
+    // Poori list nahi: naam se milte-julte ~80 customer (Devanagari naam ho to Roman me badal ke milao)
+    const DEV = { 'अ':'a','आ':'a','इ':'i','ई':'i','उ':'u','ऊ':'u','ए':'e','ऐ':'e','ओ':'o','औ':'o','क':'k','ख':'k','ग':'g','घ':'g','च':'c','छ':'c','ज':'j','झ':'j','ट':'t','ठ':'t','ड':'d','ढ':'d','ण':'n','त':'t','थ':'t','द':'d','ध':'d','न':'n','प':'p','फ':'f','ब':'b','भ':'b','म':'m','य':'y','र':'r','ल':'l','ळ':'l','व':'v','श':'s','ष':'s','स':'s','ह':'h' };
+    const skel = t => String(t || '').toLowerCase().split('').map(ch => DEV[ch] !== undefined ? DEV[ch] : ch).join('')
+        .replace(/[^a-z]/g, '').replace(/[aeiouy]/g, '').replace(/w/g, 'v').replace(/sh/g, 's').replace(/(.)\1+/g, '$1');
+    function shortlist(name, customers) {
+        const words = String(name || '').split(/\s+/).map(skel).filter(w => w.length >= 2);
+        if (!words.length) return customers.slice(0, 80);
+        const scored = [];
+        for (const c of customers) {
+            const cw = String(c.name || '').split(/\s+/).map(skel).filter(Boolean);
+            let sc = 0;
+            words.forEach(w => { if (cw.some(x => x === w)) sc += 3; else if (cw.some(x => x.startsWith(w.slice(0, 2)) || w.startsWith(x.slice(0, 2)))) sc += 1; });
+            if (sc > 0) scored.push([sc, c]);
+        }
+        return scored.sort((a, b) => b[0] - a[0]).slice(0, 80).map(x => x[1]);
+    }
     async function matchCustomerAI(name, customers) {
         if (!name || !G() || !G().hasKey() || !customers || !customers.length) return null;
         try {
-            const list = customers.slice(0, 5000).map(c => String(c.id) + '|' + String(c.name || '').replace(/\s+/g, ' ').trim()).join('\n');
+            const list = shortlist(name, customers).map(c => String(c.id) + '|' + String(c.name || '').replace(/\s+/g, ' ').trim()).join('\n');
+            if (!list) return null;
             const r = await G().ask([{ text: MATCH_PROMPT + '\nSlip name: ' + name + '\nCustomers:\n' + list }]);
             return r && r.id ? (customers.find(c => String(c.id) === String(r.id)) || null) : null;
         } catch (e) { return null; }
@@ -284,7 +301,8 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         state.ord = orderStateOf(ord);
         if (type === 'sale' || type === 'order') {
             const local = findCustLocal();
-            if (!local && state.name) {
+            // 10 ank ka mobile likha hai aur us number ka customer nahi: naya customer (Gemini se naam milana zaroori nahi)
+            if (!local && state.name && state.mobile.length !== 10) {
                 const hit = await matchCustomerAI(state.name, customers);
                 if (hit) { state.custChosen = hit; state.custAI = true; }
             }
