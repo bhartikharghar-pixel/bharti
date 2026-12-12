@@ -144,6 +144,14 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript("window.__bjContact && window.__bjContact($json);", null)
     }
 
+    // Naya customer phone ke Contacts me save (pehli baar ijazat maangta hai)
+    private var pendingContact: Pair<String, String>? = null
+    private val contactsWritePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val p = pendingContact; pendingContact = null
+        if (ok && p != null) insertContact(p.first, p.second)
+        else if (!ok) toast("Contacts me save karne ki ijazat nahi mili")
+    }
+
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
         launchChooser(lastAcceptTypes, lastCapture)
     }
@@ -378,6 +386,46 @@ class MainActivity : AppCompatActivity() {
     inner class WebBridge {
         @JavascriptInterface
         fun isApp(): Boolean = true
+
+        /** Naya customer phone ke Contacts me bhi save karo */
+        @JavascriptInterface
+        fun saveContact(name: String, phone: String) {
+            runOnUiThread {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) insertContact(name, phone)
+                else { pendingContact = Pair(name, phone); contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
+            }
+        }
+
+        /** Photo + message seedha WhatsApp chat me (phone = 91XXXXXXXXXX). which = business / personal */
+        @JavascriptInterface
+        fun waShareImage(b64: String, phone: String, text: String, which: String) {
+            runOnUiThread {
+                try {
+                    val dir = java.io.File(cacheDir, "photos"); dir.mkdirs()
+                    val f = java.io.File(dir, "wa_share.jpg")
+                    f.writeBytes(Base64.decode(b64, Base64.DEFAULT))
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
+                    var digits = phone.filter { it.isDigit() }
+                    if (digits.length == 10) digits = "91$digits"
+                    val first = if (which == "personal") "com.whatsapp" else "com.whatsapp.w4b"
+                    val second = if (first == "com.whatsapp") "com.whatsapp.w4b" else "com.whatsapp"
+                    for (pkg in listOf(first, second)) {
+                        val i = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/jpeg"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            if (digits.isNotEmpty()) putExtra("jid", "$digits@s.whatsapp.net")
+                            setPackage(pkg)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try { startActivity(i); return@runOnUiThread } catch (_: ActivityNotFoundException) { }
+                    }
+                    toast("Phone me WhatsApp nahi mila")
+                } catch (e: Exception) {
+                    toast("Photo nahi bhej paye: ${e.message}")
+                }
+            }
+        }
 
         /** Phone ke Contacts kholo - chuna hua naam/mobile window.__bjContact({name, phone}) me aata hai */
         @JavascriptInterface
@@ -686,6 +734,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
         openExternal(url)
+    }
+
+    private fun insertContact(name: String, phone: String) {
+        try {
+            val ops = ArrayList<android.content.ContentProviderOperation>()
+            ops.add(android.content.ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build())
+            ops.add(android.content.ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name).build())
+            ops.add(android.content.ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE).build())
+            contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            toast("📇 $name phone ke Contacts me save")
+        } catch (e: Exception) {
+            toast("Contacts me save nahi hua")
+        }
     }
 
     private fun isWaAutoEnabled(): Boolean {

@@ -33,7 +33,7 @@
             } catch (e) {}
             return;
         }
-        if (A) alert('Contacts se lene ke liye Bharti app ka naya version (1.8) install karo.');
+        if (A) alert('Contacts se lene ke liye Bharti app ka naya version (1.9) install karo.');
         else alert('Ye browser Contacts nahi deta. Phone par Chrome me ya Bharti app me kholo.');
     };
 
