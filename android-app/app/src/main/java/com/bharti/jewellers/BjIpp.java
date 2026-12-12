@@ -31,6 +31,7 @@ public final class BjIpp {
         public final List<String> pwgTypes = new ArrayList<>();
         public final List<String> urf = new ArrayList<>();
         public final List<String> media = new ArrayList<>();
+        public final List<String> sides = new ArrayList<>();
         public String model = "";
         public int state = 0; // 3 idle, 4 processing, 5 stopped
         /** kinare (1/100 mm): top, right, bottom, left - jitna printer chhod deta hai */
@@ -39,6 +40,8 @@ public final class BjIpp {
         public boolean pwgOk() { return formats.contains("image/pwg-raster"); }
         public boolean urfOk() { return formats.contains("image/urf"); }
         public boolean pdfOk() { return formats.contains("application/pdf"); }
+        /** printer kagaz ke dono taraf chhap sakta hai (lambi kinaare se palti) */
+        public boolean duplexOk() { return sides.contains("two-sided-long-edge"); }
         /** kaunsa format bhejna: pwg / urf / pdf / null (koi nahi) */
         public String mode() { return pwgOk() ? "pwg" : urfOk() ? "urf" : pdfOk() ? "pdf" : null; }
 
@@ -85,10 +88,10 @@ public final class BjIpp {
     }
 
     private static byte[] header(int version, int op, int reqId, String uri, String jobName, String format, String[] requested) throws IOException {
-        return header(version, op, reqId, uri, jobName, format, requested, false);
+        return header(version, op, reqId, uri, jobName, format, requested, false, false);
     }
 
-    private static byte[] header(int version, int op, int reqId, String uri, String jobName, String format, String[] requested, boolean a4) throws IOException {
+    private static byte[] header(int version, int op, int reqId, String uri, String jobName, String format, String[] requested, boolean a4, boolean duplex) throws IOException {
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         DataOutputStream o = new DataOutputStream(bo);
         o.writeShort(version);
@@ -106,7 +109,7 @@ public final class BjIpp {
         }
         if (format != null) {
             o.writeByte(0x02); // job-attributes
-            attr(o, 0x44, "sides", "one-sided");
+            attr(o, 0x44, "sides", duplex ? "two-sided-long-edge" : "one-sided"); // dono taraf: bill aage, Terms peeche
             attr(o, 0x44, "print-color-mode", "monochrome");
             if (a4) attr(o, 0x44, "media", "iso_a4_210x297mm");
         }
@@ -234,7 +237,7 @@ public final class BjIpp {
         Info info = new Info();
         String[] req = { "printer-state", "printer-make-and-model", "document-format-supported",
             "pwg-raster-document-resolution-supported", "pwg-raster-document-type-supported", "urf-supported", "media-supported",
-            "media-top-margin-supported", "media-right-margin-supported", "media-bottom-margin-supported", "media-left-margin-supported" };
+            "media-top-margin-supported", "media-right-margin-supported", "media-bottom-margin-supported", "media-left-margin-supported", "sides-supported" };
         byte[] resp;
         try {
             resp = post(host, port, path, header(0x0200, 0x000B, 1, uri(host, port, path), null, null, req), null, 15000);
@@ -256,6 +259,8 @@ public final class BjIpp {
                 info.resolutions.add(new int[] { be32(v, 0), be32(v, 4), v[8] & 255 });
         if (a.containsKey("urf-supported"))
             for (byte[] v : a.get("urf-supported")) info.urf.add(new String(v, StandardCharsets.UTF_8));
+        if (a.containsKey("sides-supported"))
+            for (byte[] v : a.get("sides-supported")) info.sides.add(new String(v, StandardCharsets.UTF_8));
         if (a.containsKey("media-supported"))
             for (byte[] v : a.get("media-supported")) info.media.add(new String(v, StandardCharsets.UTF_8));
         String[] mk = { "media-top-margin-supported", "media-right-margin-supported", "media-bottom-margin-supported", "media-left-margin-supported" };
@@ -276,7 +281,12 @@ public final class BjIpp {
 
     /** format: image/pwg-raster, image/urf ya application/pdf */
     public static String printDoc(String host, int port, String path, Info info, String jobName, String format, byte[] pwg) throws IOException {
-        byte[] head = header(info.version, 0x0002, 2, uri(host, port, path), jobName, format, null, info.media.contains("iso_a4_210x297mm"));
+        return printDoc(host, port, path, info, jobName, format, pwg, false);
+    }
+
+    /** duplex = true: kagaz ke dono taraf (printer support kare tabhi bhejna) */
+    public static String printDoc(String host, int port, String path, Info info, String jobName, String format, byte[] pwg, boolean duplex) throws IOException {
+        byte[] head = header(info.version, 0x0002, 2, uri(host, port, path), jobName, format, null, info.media.contains("iso_a4_210x297mm"), duplex && info.duplexOk());
         int st = -1;
         // printer pichla kaam kar raha ho (busy) to thoda ruk ke dobara
         for (int t = 0; t < 8; t++) {
@@ -305,6 +315,10 @@ public final class BjIpp {
         private int lines;
 
         private final boolean urf;
+        private boolean duplex;
+
+        /** dono taraf chhapna ho to beginPage se pehle true karo */
+        public void setDuplex(boolean d) { duplex = d; }
 
         public PwgWriter(int totalPages) { this(totalPages, false); }
 
@@ -339,7 +353,7 @@ public final class BjIpp {
                 byte[] u = new byte[32];
                 u[0] = 8;        // bits per pixel
                 u[1] = 0;        // sGray
-                u[2] = 1;        // ek taraf (simplex)
+                u[2] = (byte) (duplex ? 2 : 1); // 1 ek taraf, 2 dono taraf (lambi kinaare)
                 u[3] = 4;        // normal quality
                 i32(u, 12, w); i32(u, 16, h); i32(u, 20, dpi);
                 out.write(u, 0, 32);
@@ -348,9 +362,11 @@ public final class BjIpp {
             }
             byte[] hd = new byte[1796];
             str(hd, 0, "PwgRaster");
+            i32(hd, 272, duplex ? 1 : 0);                          // Duplex
             i32(hd, 276, dpi); i32(hd, 280, dpi);                  // HWResolution
             i32(hd, 340, 1);                                       // NumCopies
             i32(hd, 352, Math.round(w * 72f / dpi)); i32(hd, 356, Math.round(h * 72f / dpi)); // PageSize (points)
+            i32(hd, 368, 0);                                       // Tumble (lambi kinaare se palti: 0)
             i32(hd, 372, w); i32(hd, 376, h);                      // Width, Height
             i32(hd, 384, gray ? 8 : 1); i32(hd, 388, gray ? 8 : 1); // BitsPerColor, BitsPerPixel
             i32(hd, 392, bpl);                                     // BytesPerLine

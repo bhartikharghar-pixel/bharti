@@ -31,14 +31,14 @@ import kotlin.math.roundToInt
  * WebView ka print -> PDF -> page ki photo (PWG/URF raster) -> IPP se printer ko.
  */
 object A4Printer {
-    data class Cfg(val host: String, val port: Int, val path: String, val name: String) {
-        fun json(): JSONObject = JSONObject().put("host", host).put("port", port).put("path", path).put("name", name)
+    data class Cfg(val host: String, val port: Int, val path: String, val name: String, val duplex: Boolean = true) {
+        fun json(): JSONObject = JSONObject().put("host", host).put("port", port).put("path", path).put("name", name).put("duplex", duplex)
 
         companion object {
             fun from(s: String): Cfg {
                 val o = JSONObject(s)
                 return Cfg(o.optString("host").trim(), o.optInt("port", 631).let { if (it <= 0) 631 else it },
-                    o.optString("path", "ipp/print").ifBlank { "ipp/print" }, o.optString("name"))
+                    o.optString("path", "ipp/print").ifBlank { "ipp/print" }, o.optString("name"), o.optBoolean("duplex", true))
             }
         }
     }
@@ -115,7 +115,7 @@ object A4Printer {
         } catch (e: IOException) {
             if (cfg.name.isBlank()) throw e
             val f = discover(ctx, 6000, cfg.name).firstOrNull { it.optString("name") == cfg.name } ?: throw e
-            val c2 = Cfg(f.optString("host"), f.optInt("port", 631), f.optString("path", cfg.path), cfg.name)
+            val c2 = Cfg(f.optString("host"), f.optInt("port", 631), f.optString("path", cfg.path), cfg.name, cfg.duplex)
             if (c2.host.isBlank() || (c2.host == cfg.host && c2.port == cfg.port)) throw e
             return Pair(c2, BjIpp.getInfo(c2.host, c2.port, c2.path))
         }
@@ -163,7 +163,7 @@ object A4Printer {
                 if (!pdf.exists() || pdf.length() < 100) throw IOException("PDF khaali bana")
 
                 // 2. printer ko bhejo
-                err = if (mode == "pdf") BjIpp.printDoc(c.host, c.port, c.path, info, job, "application/pdf", pdf.readBytes())
+                err = if (mode == "pdf") BjIpp.printDoc(c.host, c.port, c.path, info, job, "application/pdf", pdf.readBytes(), c.duplex && pageCount(pdf) >= 2)
                 else sendRaster(pdf, c, info, job, mode == "urf")
             } catch (t: Throwable) {
                 err = t.message ?: t.javaClass.simpleName
@@ -175,14 +175,22 @@ object A4Printer {
         }.start()
     }
 
+    private fun pageCount(pdf: File): Int = try {
+        ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd -> PdfRenderer(pfd).use { it.pageCount } }
+    } catch (_: Exception) { 1 }
+
     private fun sendRaster(pdf: File, c: Cfg, info: BjIpp.Info, job: String, urf: Boolean): String? {
         val dpi = if (urf) info.urfDpi() else info.pickDpi()
         val gray = urf || info.useGray()
         val w = (210f / 25.4f * dpi).roundToInt()
         val h = (297f / 25.4f * dpi).roundToInt()
+        // Dono taraf: setting ON ho, printer support kare aur 2 ya zyada page hon (bill + Terms). Ek page ka kaam ek taraf hi.
+        var duplex = false
         val data: ByteArray = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { r ->
+                duplex = c.duplex && info.duplexOk() && r.pageCount >= 2
                 val pw = BjIpp.PwgWriter(r.pageCount, urf)
+                pw.setDuplex(duplex)
                 val band = 400
                 val bmp = Bitmap.createBitmap(w, band, Bitmap.Config.ARGB_8888)
                 val px = IntArray(w)
@@ -221,6 +229,6 @@ object A4Printer {
                 pw.bytes()
             }
         }
-        return BjIpp.printDoc(c.host, c.port, c.path, info, job, if (urf) "image/urf" else "image/pwg-raster", data)
+        return BjIpp.printDoc(c.host, c.port, c.path, info, job, if (urf) "image/urf" else "image/pwg-raster", data, duplex)
     }
 }
