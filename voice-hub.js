@@ -51,6 +51,8 @@
             if (!r.width || !r.height || r.height > H * 0.5 || r.width > W * 0.6) return;
             if (r.right > W - 90 && r.bottom > H - 260) bottom = Math.max(bottom, H - r.top + 10);
         });
+        const nb = document.getElementById('bnav');
+        if (nb && !nb.classList.contains('bn-hide')) { const nr = nb.getBoundingClientRect(); if (nr.height) bottom = Math.max(bottom, H - nr.top + 10); }
         btn.style.bottom = bottom + 'px';
         document.getElementById('vhMenu').style.bottom = (bottom + 52) + 'px';
     }

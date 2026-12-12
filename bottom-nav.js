@@ -1,37 +1,84 @@
-/* Bottom floating tab bar (Instagram style) + right-side sidebar.
-   Ek hi file sab pages me lagti hai: <script src="bottom-nav.js" defer></script> */
+/* Bottom floating tab bar (Instagram style).
+   - Buttons Settings me se chune ja sakte hain (is phone/browser par save hota hai)
+   - Niche wala Menu button sidebar ko RIGHT se kholta hai, upar wala header ☰ LEFT se
+   Ek hi file sab pages me: <script src="bottom-nav.js" defer></script> */
 (function () {
-    if (document.getElementById('bnav')) return;
+    if (window.BNAV) return;
 
-    var TABS = [
-        { href: 'index.html',  icon: 'fa-home',                label: 'Home' },
-        { href: 'sales.html',  icon: 'fa-file-invoice-dollar', label: 'Sales' },
-        { href: 'orders.html', icon: 'fa-concierge-bell',      label: 'Order' },
-        { href: 'loans.html',  icon: 'fa-hand-holding-usd',    label: 'Girvi' }
+    var CATALOG = [
+        { href: 'index.html',      icon: 'fa-home',                label: 'Home' },
+        { href: 'quick.html',      icon: 'fa-bolt',                label: 'Quick' },
+        { href: 'sales.html',      icon: 'fa-file-invoice-dollar', label: 'Sales' },
+        { href: 'orders.html',     icon: 'fa-concierge-bell',      label: 'Order' },
+        { href: 'loans.html',      icon: 'fa-hand-holding-usd',    label: 'Girvi' },
+        { href: 'purchases.html',  icon: 'fa-cart-arrow-down',     label: 'Purchase' },
+        { href: 'repairs.html',    icon: 'fa-tools',               label: 'Repair' },
+        { href: 'inventory.html',  icon: 'fa-boxes',               label: 'Stock' },
+        { href: 'deposits.html',   icon: 'fa-rupee-sign',          label: 'Dues' },
+        { href: 'merchants.html',  icon: 'fa-truck',               label: 'Merchant' },
+        { href: 'customers.html',  icon: 'fa-users',               label: 'Customers' },
+        { href: 'jangad.html',     icon: 'fa-people-arrows',       label: 'Jangad' },
+        { href: 'schemes.html',    icon: 'fa-hand-holding-heart',  label: 'BC' },
+        { href: 'oldgold.html',    icon: 'fa-ring',                label: 'Old Metal' },
+        { href: 'stockledger.html',icon: 'fa-book',                label: 'Ledger' },
+        { href: 'daybook.html',    icon: 'fa-book-open',           label: 'Daybook' },
+        { href: 'cashflow.html',   icon: 'fa-wallet',              label: 'Cashbook' },
+        { href: 'reports.html',    icon: 'fa-chart-line',          label: 'Reports' },
+        { href: 'ratecut.html',    icon: 'fa-percentage',          label: 'Rate Cut' },
+        { href: 'esalary.html',    icon: 'fa-user-tie',            label: 'Staff' },
+        { href: 'kaam.html',       icon: 'fa-clipboard-list',      label: 'Kaam' },
+        { href: 'settings.html',   icon: 'fa-cog',                 label: 'Settings' }
     ];
+    var DEFAULT = ['index.html', 'sales.html', 'orders.html', 'loans.html'];
+    var KEY = 'bj_bnav';
+    var MIN = 4, MAX = 6; /* pages; +1 Menu button = 5 se 7 buttons */
+
+    function clean(arr) {
+        var seen = {}, out = [];
+        (arr || []).forEach(function (h) {
+            if (!seen[h] && CATALOG.some(function (c) { return c.href === h; })) { seen[h] = 1; out.push(h); }
+        });
+        return out.slice(0, MAX);
+    }
+    function get() {
+        try {
+            var v = clean(JSON.parse(localStorage.getItem(KEY) || 'null'));
+            if (v.length >= MIN) return v;
+        } catch (e) {}
+        return DEFAULT.slice();
+    }
+    function set(arr) {
+        arr = clean(arr);
+        if (arr.length < MIN) return false;
+        try { localStorage.setItem(KEY, JSON.stringify(arr)); } catch (e) {}
+        render();
+        return true;
+    }
+    function reset() { try { localStorage.removeItem(KEY); } catch (e) {} render(); }
+
+    window.BNAV = { catalog: CATALOG, def: DEFAULT, min: MIN, max: MAX, get: get, set: set, reset: reset };
 
     var css = [
         '#bnav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));',
-        'width:calc(100% - 24px);max-width:460px;height:62px;background:#fff;border-radius:34px;',
+        'width:calc(100% - 24px);max-width:520px;height:62px;background:#fff;border-radius:34px;',
         'box-shadow:0 4px 18px rgba(0,0,0,.28);display:flex;align-items:center;justify-content:space-around;',
-        'padding:0 8px;z-index:1800;transition:transform .2s,opacity .2s;}',
-        '#bnav a,#bnav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;',
-        'height:48px;margin:0 2px;border:none;background:none;border-radius:24px;color:#64748b;font-size:.62rem;',
-        'font-weight:600;font-family:inherit;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent;}',
-        '#bnav i{font-size:1.2rem;}',
+        'padding:0 6px;z-index:1800;transition:transform .2s,opacity .2s;}',
+        '#bnav a,#bnav button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;',
+        'height:48px;margin:0 1px;padding:0;border:none;background:none;border-radius:24px;color:#64748b;font-size:.62rem;',
+        'font-weight:600;font-family:inherit;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent;overflow:hidden;white-space:nowrap;}',
+        '#bnav.many a,#bnav.many button{font-size:.54rem;}',
+        '#bnav i{font-size:1.15rem;}',
         '#bnav a.on{background:#f1f5f9;color:#111;}',
         '#bnav a.on i{color:#d4af37;}',
         '#bnav.bn-hide{transform:translate(-50%,120%);opacity:0;pointer-events:none;}',
         'body.has-bnav{padding-bottom:90px !important;}',
-        /* sidebar ab right se khulta hai, bar ke upar */
-        '.sidebar-drawer{left:auto !important;right:-290px;width:270px;height:auto !important;',
+        /* Menu button se khulne par sidebar right se aata hai, bar ke upar */
+        '.sidebar-drawer.from-right{left:auto !important;right:-290px;height:auto !important;',
         'bottom:calc(84px + env(safe-area-inset-bottom,0px));border-right:none !important;border-left:1px solid #222;',
         'border-radius:0 0 0 16px;transition:right .3s cubic-bezier(.4,0,.2,1) !important;}',
-        '.sidebar-drawer.open{right:0;left:auto !important;}',
-        '.sidebar-overlay{z-index:1500;}',
+        '.sidebar-drawer.from-right.open{right:0;left:auto !important;}',
         '@media print{#bnav{display:none !important;}body.has-bnav{padding-bottom:0 !important;}}'
     ].join('');
-
     var st = document.createElement('style');
     st.textContent = css;
     document.head.appendChild(st);
@@ -39,21 +86,42 @@
     var page = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
     var bar = document.createElement('nav');
     bar.id = 'bnav';
-    var html = '';
-    TABS.forEach(function (t) {
-        html += '<a href="' + t.href + '"' + (page === t.href ? ' class="on"' : '') +
-                '><i class="fas ' + t.icon + '"></i>' + t.label + '</a>';
-    });
-    html += '<button type="button" id="bnavMenu" aria-label="Menu"><i class="fas fa-bars"></i>Menu</button>';
-    bar.innerHTML = html;
+
+    function render() {
+        var list = get(), html = '';
+        list.forEach(function (h) {
+            var t = CATALOG.filter(function (c) { return c.href === h; })[0];
+            html += '<a href="' + t.href + '"' + (page === t.href ? ' class="on"' : '') +
+                    '><i class="fas ' + t.icon + '"></i>' + t.label + '</a>';
+        });
+        html += '<button type="button" id="bnavMenu" aria-label="Menu"><i class="fas fa-bars"></i>Menu</button>';
+        bar.innerHTML = html;
+        bar.className = (list.length + 1 > 5 ? 'many' : '') + (bar.classList.contains('bn-hide') ? ' bn-hide' : '');
+        bar.id = 'bnav';
+    }
+
+    /* toggleSidebar: header ☰ (bina argument) = left, bar ka Menu = right */
+    function wrap() {
+        var o = window.toggleSidebar;
+        if (typeof o !== 'function' || o.__bn) return;
+        var w = function (fromRight) {
+            var sb = document.getElementById('app-sidebar');
+            if (sb && !sb.classList.contains('open')) sb.classList.toggle('from-right', fromRight === true);
+            return o.apply(this, arguments);
+        };
+        w.__bn = true;
+        window.toggleSidebar = w;
+    }
 
     function ready() {
+        render();
         document.body.appendChild(bar);
         document.body.classList.add('has-bnav');
-        document.getElementById('bnavMenu').addEventListener('click', function () {
-            if (typeof window.toggleSidebar === 'function') window.toggleSidebar();
+        wrap();
+        bar.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('#bnavMenu') : null;
+            if (b && typeof window.toggleSidebar === 'function') window.toggleSidebar(true);
         });
-        /* keyboard khulte hi bar chhupa do */
         var typing = /^(INPUT|TEXTAREA|SELECT)$/;
         document.addEventListener('focusin', function (e) {
             if (typing.test(e.target.tagName)) bar.classList.add('bn-hide');
