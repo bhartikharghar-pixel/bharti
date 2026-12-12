@@ -2224,23 +2224,17 @@
                     } catch (e) { console.warn('design photo alag nahi hui', e); }
                 }
 
+                const resCustName = allCustomers.find(x => String(x.id) === String(custId))?.name || '';
                 for (let item of newOrderItems) {
                     if (item.fromStock && item.stockId) {
-                        let invRecord = await getItem('inventory', item.stockId);
-                        if (invRecord) {
-                            invRecord.status = 'order_reserved';
-                            invRecord.reservedOrderId = orderId;
-                            invRecord.reservedInvoiceNo = invoiceNo;
-                            invRecord.reservedCustName = allCustomers.find(x => String(x.id) === String(custId))?.name || '';
-                            invRecord.reservedDate = finalOrderDate;
-                            await updateItem('inventory', invRecord);
-                        }
+                        await reserveStockForOrder(item, { orderId, invoiceNo, custName: resCustName, date: finalOrderDate });
                     }
                 }
 
                 let o = await getItem('orders', orderId);
                 if(o) {
                     o.invoiceNo = invoiceNo;
+                    o.orderItems = newOrderItems; // loose maal ka hissa alag hua to naya stockId
                     await updateItem('orders', o);
 
                     if(jobObj.advancePaid > 0) {
@@ -4011,12 +4005,70 @@
             await loadOrders(); await loadInventoryForDropdowns();
         }
 
+        // Loose / bulk / MIX / kai nag wala maal?
+        function isLooseStockRec(inv) {
+            const b = String(inv.barcode || '').toUpperCase(), c = String(inv.category || '').toUpperCase();
+            return (parseInt(inv.pieces) || 1) > 1 || b.startsWith('LOOSE') || c === 'MIX' || c.includes('LOOSE') || c.includes('BULK');
+        }
+        // Ready stock order me: tag wala piece poora jaata hai; loose maal se sirf order jitna hissa alag hota hai
+        async function reserveStockForOrder(item, r) {
+            const inv = await getItem('inventory', item.stockId);
+            if (!inv) return;
+            const n3 = v => parseFloat(v) || 0;
+            const invGross = n3(inv.grossWt || inv.weight), invNet = n3(inv.netWt) || invGross;
+            const takeGross = n3(item.finalGross !== undefined ? item.finalGross : item.grossWt);
+            const takeStone = n3(item.finalStone !== undefined ? item.finalStone : item.stoneWt);
+            const takeNet = n3(item.finalNet !== undefined ? item.finalNet : item.netWt) || Math.max(0, takeGross - takeStone);
+            const resFields = { status: 'order_reserved', reservedOrderId: r.orderId, reservedInvoiceNo: r.invoiceNo, reservedCustName: r.custName, reservedDate: r.date };
+            if (isLooseStockRec(inv) && takeGross > 0 && takeGross < invGross - 0.005) {
+                const pcs = parseInt(inv.pieces) || 1;
+                const takePcs = pcs > 1 ? Math.min(pcs - 1, Math.max(1, Math.round(pcs * takeGross / invGross))) : 1;
+                const invFine = n3(inv.fineWt);
+                const takeFine = invNet > 0 ? +(invFine * takeNet / invNet).toFixed(3) : 0;
+                const part = Object.assign({}, inv, resFields, {
+                    id: 'osplit_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+                    splitFromId: String(inv.id),
+                    pieces: takePcs, grossWt: +takeGross.toFixed(3), weight: +takeGross.toFixed(3),
+                    stoneWt: +takeStone.toFixed(3), netWt: +takeNet.toFixed(3), fineWt: takeFine
+                });
+                ['image', 'imageUrl', 'imageLink'].forEach(k => { if (String(part[k] || '').startsWith('data:')) delete part[k]; });
+                await updateItem('inventory', part);
+                inv.pieces = Math.max(1, pcs - takePcs);
+                inv.grossWt = +(invGross - takeGross).toFixed(3); inv.weight = inv.grossWt;
+                inv.stoneWt = +Math.max(0, n3(inv.stoneWt) - takeStone).toFixed(3);
+                inv.netWt = +Math.max(0, invNet - takeNet).toFixed(3);
+                inv.fineWt = +Math.max(0, invFine - takeFine).toFixed(3);
+                await updateItem('inventory', inv);
+                item.stockId = part.id;
+                return;
+            }
+            Object.assign(inv, resFields);
+            await updateItem('inventory', inv);
+        }
+
         // ==================== CANCEL & DIRECT DELETE ====================
         async function releaseReservedStockToMainInventory(orderObj) {
             if (!orderObj || !orderObj.orderItems) return;
             for (let item of orderObj.orderItems) {
                 if (item.fromStock && item.stockId) {
                     let invRecord = await getItem('inventory', item.stockId);
+                    // Loose/bulk maal se alag kiya hissa: wapas usi loose maal me jodo
+                    if (invRecord && invRecord.status === 'order_reserved' && invRecord.splitFromId) {
+                        const parent = await getItem('inventory', invRecord.splitFromId);
+                        if (parent) {
+                            const n3 = v => parseFloat(v) || 0;
+                            parent.pieces = (parseInt(parent.pieces) || 0) + (parseInt(invRecord.pieces) || 1);
+                            parent.grossWt = +(n3(parent.grossWt) + n3(invRecord.grossWt)).toFixed(3);
+                            parent.stoneWt = +(n3(parent.stoneWt) + n3(invRecord.stoneWt)).toFixed(3);
+                            parent.netWt = +(n3(parent.netWt) + n3(invRecord.netWt)).toFixed(3);
+                            parent.weight = parent.grossWt;
+                            parent.fineWt = +(n3(parent.fineWt) + n3(invRecord.fineWt)).toFixed(3);
+                            if (parent.status === 'sold') { parent.status = 'stock'; parent.soldDate = null; }
+                            await updateItem('inventory', parent);
+                            await deleteItem('inventory', invRecord.id);
+                            continue;
+                        }
+                    }
                     if (invRecord && invRecord.status === 'order_reserved') {
                         invRecord.status = 'stock';
                         delete invRecord.reservedOrderId;

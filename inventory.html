@@ -1699,6 +1699,51 @@
         if (fixed.length) alert('Cancel hue bill se double hue ye items theek kiye:\n\n' + fixed.join('\n'));
     }
 
+    // Purani galti ka sudhar: order me loose maal ka poora record chala gaya tha; sirf order jitna hissa order me rakho
+    async function fixLooseFullyReserved() {
+        if (window.BJ_SALESMAN) return;
+        const n3 = v => parseFloat(v) || 0, fixed = [];
+        for (const inv of (allInventory || []).slice()) {
+            if (inv.status !== 'order_reserved' || inv.splitFromId || !inv.reservedOrderId) continue;
+            const b = String(inv.barcode || '').toUpperCase(), c = String(inv.category || '').toUpperCase();
+            const loose = (parseInt(inv.pieces) || 1) > 1 || b.startsWith('LOOSE') || c === 'MIX' || getCategoryMode(inv.category) === 'bulk';
+            if (!loose) continue;
+            const ord = (allOrdersData || []).find(o => String(o.id) === String(inv.reservedOrderId));
+            if (!ord || !Array.isArray(ord.orderItems)) continue;
+            const k = ord.orderItems.findIndex(i => String(i.stockId) === String(inv.id));
+            if (k < 0) continue;
+            const oi = ord.orderItems[k];
+            const invGross = n3(inv.grossWt || inv.weight), invNet = n3(inv.netWt) || invGross;
+            const takeGross = n3(oi.finalGross !== undefined ? oi.finalGross : oi.grossWt);
+            const takeStone = n3(oi.finalStone !== undefined ? oi.finalStone : oi.stoneWt);
+            const takeNet = n3(oi.finalNet !== undefined ? oi.finalNet : oi.netWt) || Math.max(0, takeGross - takeStone);
+            if (!(takeGross > 0 && takeGross < invGross - 0.005)) continue;
+            const pcs = parseInt(inv.pieces) || 1;
+            const takePcs = pcs > 1 ? Math.min(pcs - 1, Math.max(1, Math.round(pcs * takeGross / invGross))) : 1;
+            const invFine = n3(inv.fineWt), takeFine = invNet > 0 ? +(invFine * takeNet / invNet).toFixed(3) : 0;
+            const part = Object.assign({}, inv, {
+                id: 'osplit_' + Date.now() + '_' + Math.floor(Math.random() * 1000), splitFromId: String(inv.id),
+                pieces: takePcs, grossWt: +takeGross.toFixed(3), weight: +takeGross.toFixed(3),
+                stoneWt: +takeStone.toFixed(3), netWt: +takeNet.toFixed(3), fineWt: takeFine
+            });
+            ['image', 'imageUrl', 'imageLink'].forEach(f => { if (String(part[f] || '').startsWith('data:')) delete part[f]; });
+            await updateItem('inventory', part);
+            const rest = { id: inv.id, status: 'stock', pieces: Math.max(1, pcs - takePcs),
+                grossWt: +(invGross - takeGross).toFixed(3), stoneWt: +Math.max(0, n3(inv.stoneWt) - takeStone).toFixed(3),
+                netWt: +Math.max(0, invNet - takeNet).toFixed(3), fineWt: +Math.max(0, invFine - takeFine).toFixed(3),
+                reservedOrderId: null, reservedInvoiceNo: null, reservedCustName: null, reservedDate: null };
+            rest.weight = rest.grossWt;
+            await updateItem('inventory', rest);
+            Object.assign(inv, rest);
+            const items = ord.orderItems.map((x, j) => j === k ? Object.assign({}, x, { stockId: part.id }) : x);
+            await updateItem('orders', { id: ord.id, orderItems: items });
+            ord.orderItems = items;
+            allInventory.push(part);
+            fixed.push(`${inv.barcode || inv.category}: ${takeGross.toFixed(3)}g order ${ord.invoiceNo || ''} me, baaki ${rest.netWt.toFixed(3)}g wapas stock me`);
+        }
+        if (fixed.length) alert('Order me poora chala gaya loose maal theek kiya:\n\n' + fixed.join('\n'));
+    }
+
     async function loadInventory() {
         allInventory = await getAllItems('inventory');
         allSalesData = await getAllItems('sales').catch(()=>[]);
@@ -1706,6 +1751,7 @@
         allOrdersData = await getAllItems('orders').catch(()=>[]);
         try { oldGoldBoxWt = calcOldGoldBoxWt(await getAllItems('old_gold').catch(()=>[])); } catch (e) { oldGoldBoxWt = null; }
         try { await fixCancelDoubledStock(); } catch (e) { console.warn('double fix', e); }
+        try { await fixLooseFullyReserved(); } catch (e) { console.warn('loose order fix', e); }
         allInventory.sort((a,b) => new Date(b.addedDate || 0) - new Date(a.addedDate || 0));
         applyFilters();
         updateSubCatFilter();
