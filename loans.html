@@ -476,7 +476,8 @@
                 <div style="display:flex; align-items:center; gap:10px;">
                     <img id="vCustPhotoThumb" src="" class="cust-avatar-sm" style="display:none;" onclick="zoomImage(this.src, 'Customer Photo')">
                     <div>
-                        <strong id="vCustNameDetail" style="color: #333; font-size: 1.05rem;">Customer Name</strong><br>
+                        <strong id="vCustNameDetail" style="color: #333; font-size: 1.05rem;">Customer Name</strong>
+                        <button type="button" id="vCustDueBadge" class="no-print" onclick="ldToggleDue()" style="display:none; margin-left:6px; border:none; background:#fee2e2; color:#b91c1c; font:800 .74rem 'Poppins',sans-serif; padding:3px 8px; border-radius:999px; cursor:pointer; vertical-align:middle;"></button><br>
                         <i class="fas fa-phone"></i> <span id="vCustPhoneDetail"></span>
                         <span id="vCustKycLink" class="no-print" style="display:none; margin-left:8px; color:#1565c0; font-size:0.78rem; font-weight:700; cursor:pointer; text-decoration:underline;">View KYC</span>
                     </div>
@@ -485,6 +486,17 @@
                     <strong>Item:</strong> <span id="vItemDesc"></span> | <span id="vItemWeight" style="font-weight:600; color:#d84315;"></span><br>
                     <strong>Rate:</strong> <span id="vInterestRate"></span> 
                     <button onclick="editInterestRate()" style="background:none; border:1px solid #ccc; padding:2px 6px; border-radius:4px; font-size:0.7rem; cursor:pointer; margin-left:5px; color:#1976d2;"><i class="fas fa-edit"></i> Edit</button>
+                </div>
+            </div>
+
+            <!-- Customer ki Sale udhari (Due) - + dabane par -->
+            <div id="vCustDuePanel" class="no-print" style="display:none; background:#fff5f5; border:1px solid #fecaca; border-radius:10px; padding:10px; margin-bottom:12px;">
+                <div style="font-size:.78rem; font-weight:800; color:#b91c1c; margin-bottom:6px;"><i class="fas fa-file-invoice"></i> Sale ki baaki udhari</div>
+                <div id="vCustDueList" style="font-size:.8rem;"></div>
+                <div style="display:flex; gap:6px; margin-top:8px; align-items:flex-end;">
+                    <div style="flex:1; min-width:0;"><label style="font-size:.68rem; margin-bottom:2px;">Cash ₹</label><input type="number" id="ldDueCash" inputmode="numeric" placeholder="0" style="margin:0; padding:7px 8px;"></div>
+                    <div style="flex:1; min-width:0;"><label style="font-size:.68rem; margin-bottom:2px;">UPI ₹</label><input type="number" id="ldDueUpi" inputmode="numeric" placeholder="0" style="margin:0; padding:7px 8px;"></div>
+                    <button type="button" id="ldDueBtn" onclick="ldPayDue()" style="flex:0 0 auto; border:none; background:#b91c1c; color:#fff; font:700 .8rem 'Poppins',sans-serif; padding:10px 10px; border-radius:8px; cursor:pointer; white-space:nowrap;">Due jama karo</button>
                 </div>
             </div>
 
@@ -2063,6 +2075,7 @@
                 document.getElementById('vLoanIdHeader').innerText = l.loanNo || l.id;
                 document.getElementById('viewLoanId').value = l.id;
                 document.getElementById('vCustNameDetail').innerText = c ? c.name : (l.custName || 'Unknown Customer');
+                try { ldLoadDue(l.customerId, c ? c.name : (l.custName || '')); } catch (e) { console.warn('due', e); }
                 document.getElementById('vCustPhoneDetail').innerText = c ? (c.mobile || 'No Number') : (l.custMobile || 'No Number');
                 document.getElementById('vItemDesc').innerText = l.description || 'Gold Item';
                 document.getElementById('vItemWeight').innerText = l.weight ? l.weight + "g" : "N/A";
@@ -2822,5 +2835,69 @@
             }
         }
     </script>
+
+<script>
+// ================= Girvi: customer ki Sale udhari (Due) naam ke aage =================
+let ldDueBills = [], ldDueCust = { id: '', name: '' };
+async function ldLoadDue(custId, name) {
+    const badge = document.getElementById('vCustDueBadge'), panel = document.getElementById('vCustDuePanel');
+    badge.style.display = 'none'; panel.style.display = 'none'; ldDueBills = []; ldDueCust = { id: custId, name };
+    if (!custId) return;
+    let sales = [];
+    try { sales = await getAllItems('sales'); } catch (e) { return; }
+    if (String(ldDueCust.id) !== String(custId)) return; // beech me doosra loan khul gaya
+    ldDueBills = (sales || []).filter(s => String(s.customerId) === String(custId) && s.status !== 'cancelled' && parseFloat(s.pendingAmount) > 0)
+        .sort((a, b) => new Date(a.date || a.createdAt || 0) - new Date(b.date || b.createdAt || 0));
+    const tot = ldDueBills.reduce((a, s) => a + (parseFloat(s.pendingAmount) || 0), 0);
+    if (tot <= 0) return;
+    badge.innerHTML = `Due ₹${Math.round(tot).toLocaleString('en-IN')} <i class="fas fa-plus" id="vCustDueIc" style="margin-left:3px;"></i>`;
+    badge.style.display = 'inline-block';
+    document.getElementById('vCustDueList').innerHTML = ldDueBills.map(s => {
+        const d = new Date(s.date || s.createdAt || 0);
+        const ds = isNaN(d) ? '' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        return `<div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:1px dashed #fecaca;"><span>${ds} · ${s.invoiceNo || ('Bill ' + String(s.id).slice(-4))}</span><b style="color:#b91c1c;">₹${Math.round(parseFloat(s.pendingAmount)).toLocaleString('en-IN')}</b></div>`;
+    }).join('') + `<div style="display:flex; justify-content:space-between; padding-top:4px; font-weight:800;"><span>Kul udhari</span><span style="color:#b91c1c;">₹${Math.round(tot).toLocaleString('en-IN')}</span></div>`;
+}
+function ldToggleDue() {
+    const p = document.getElementById('vCustDuePanel'), open = p.style.display !== 'block';
+    p.style.display = open ? 'block' : 'none';
+    const ic = document.getElementById('vCustDueIc'); if (ic) ic.className = open ? 'fas fa-minus' : 'fas fa-plus';
+}
+async function ldPayDue() {
+    const cash = parseFloat(document.getElementById('ldDueCash').value) || 0, upi = parseFloat(document.getElementById('ldDueUpi').value) || 0;
+    const total = cash + upi;
+    const due = ldDueBills.reduce((a, s) => a + (parseFloat(s.pendingAmount) || 0), 0);
+    if (total <= 0) return alert('Cash ya UPI rakam likho');
+    if (total > due + 0.5) return alert(`Udhari sirf ₹${Math.round(due).toLocaleString('en-IN')} hai. Isse zyada nahi le sakte.`);
+    if (!confirm(`${ldDueCust.name} ki Sale udhari me ₹${Math.round(total).toLocaleString('en-IN')} jama karein?\n(Cash ₹${cash}, UPI ₹${upi})`)) return;
+    const btn = document.getElementById('ldDueBtn'); btn.disabled = true;
+    try {
+        const nowIso = new Date().toISOString();
+        let left = total;
+        const parts = [['Cash', cash], ['UPI', upi]].filter(x => x[1] > 0);
+        for (const bill of ldDueBills) {
+            if (left <= 0) break;
+            const bDue = parseFloat(bill.pendingAmount) || 0;
+            const take = Math.min(bDue, left);
+            bill.pendingAmount = +(bDue - take).toFixed(2);
+            bill.paidAmount = (parseFloat(bill.paidAmount) || 0) + take;
+            if (!bill.payments) bill.payments = [];
+            // is bill par kis mode se kitna: pehle cash, phir UPI
+            let need = take;
+            for (const pt of parts) { if (need <= 0) break; const u = Math.min(pt[1], need); if (u > 0) { bill.payments.push({ mode: pt[0], amount: u, date: nowIso, note: 'Girvi page se due jama' }); pt[1] -= u; need -= u; } }
+            await updateItem('sales', bill);
+            left -= take;
+        }
+        if (cash > 0) await addItem('cashflow', { date: nowIso, type: 'IN', mode: 'Cash', category: 'Customer Due Recovery', amount: cash, customerId: ldDueCust.id, note: `Udhari jama (Girvi page) - ${ldDueCust.name}` });
+        if (upi > 0) await addItem('cashflow', { date: nowIso, type: 'IN', mode: 'UPI', category: 'Customer Due Recovery', amount: upi, customerId: ldDueCust.id, note: `Udhari jama (Girvi page) - ${ldDueCust.name}` });
+        document.getElementById('ldDueCash').value = ''; document.getElementById('ldDueUpi').value = '';
+        alert(`✅ ₹${Math.round(total).toLocaleString('en-IN')} udhari me jama ho gaya`);
+        await ldLoadDue(ldDueCust.id, ldDueCust.name);
+        if (ldDueBills.length) { document.getElementById('vCustDuePanel').style.display = 'block'; const ic = document.getElementById('vCustDueIc'); if (ic) ic.className = 'fas fa-minus'; }
+        try { if (typeof loadCashBalance === 'function') loadCashBalance(); } catch (e) {}
+    } catch (e) { console.error(e); alert('Due jama nahi hua: ' + (e.message || e)); }
+    finally { btn.disabled = false; }
+}
+</script>
 </body>
 </html>
