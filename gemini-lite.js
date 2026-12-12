@@ -6,7 +6,9 @@
     if (window.BJGemini) return;
     const KEY_LS = 'bj_gemini_key', MODEL_LS = 'bj_gemini_model';
     // Model ke naam badalte rehte hain: pehla na mile (404) to agla try hota hai
-    const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
+    // Sabse tez (flash-lite) pehle; bade model sirf jab chhota na mile ya na padh paaye
+    const MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'];
+    const STRONG = 'gemini-3.8-flash';
     const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
     const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
 
@@ -16,19 +18,29 @@
     }
 
     // parts: [{text}, {inline_data:{mime_type,data}}]  ->  JSON object
-    // Tez: jo model chal gaya wo yaad (agli baar seedha wahi), aur kam "sochna" (model na maane to bina iske dobara)
-    const OK_LS = 'bj_gemini_ok_model', NOTHINK_LS = 'bj_gemini_nothink';
-    async function ask(parts) {
+    // opts: { schema: responseSchema (pakka JSON dhaancha), model: is model se hi (jaise STRONG) }
+    // Tez: thinkingLevel "minimal" (model na maane to bina iske, aur yaad), 404 wale model yaad karke chhodo
+    const BAD_LS = 'bj_gemini_bad_models', NOTHINK_LS = 'bj_gemini_nothink', NOSCHEMA_LS = 'bj_gemini_noschema';
+    const listGet = k => lsGet(k).split(',').filter(Boolean);
+    const listAdd = (k, m) => lsSet(k, [...new Set([...listGet(k), m])].join(','));
+    const now = () => (window.performance && performance.now) ? performance.now() : Date.now();
+    async function ask(parts, opts) {
+        opts = opts || {};
         const key = lsGet(KEY_LS);
         if (!key) throw new Error('NOKEY');
-        const chain = [...new Set([lsGet(MODEL_LS), lsGet(OK_LS), ...MODELS].filter(Boolean))];
+        const bad = listGet(BAD_LS);
+        const chain = opts.model ? [opts.model] : [...new Set([lsGet(MODEL_LS), ...MODELS].filter(m => m && !bad.includes(m)))];
+        if (!chain.length) chain.push(...MODELS); // sab bad ho gaye the to phir se try
         let lastErr = 'Gemini jawab nahi de paaya';
         for (const m of chain) {
-            let useThink = !lsGet(NOTHINK_LS).split(',').includes(m);
-            for (let tryNo = 0; tryNo < 2; tryNo++) {
+            let useThink = !listGet(NOTHINK_LS).includes(m);
+            let useSchema = !!opts.schema && !listGet(NOSCHEMA_LS).includes(m);
+            for (let tryNo = 0; tryNo < 3; tryNo++) {
                 let r, j;
                 const gen = { temperature: 0, responseMimeType: 'application/json' };
-                if (useThink) gen.thinkingConfig = { thinkingLevel: 'low' };
+                if (useThink) gen.thinkingConfig = { thinkingLevel: 'minimal' };
+                if (useSchema) gen.responseSchema = opts.schema;
+                const t0 = now();
                 try {
                     r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', {
                         method: 'POST',
@@ -37,19 +49,18 @@
                     });
                     j = await r.json().catch(() => ({}));
                 } catch (e) { throw new Error('Internet / Gemini tak pahunch nahi paaye'); }
+                const ms = Math.round(now() - t0);
+                console.log(`[Gemini] ${m} ${r.status} ${ms} ms${useThink ? ' (minimal)' : ''}${useSchema ? ' (schema)' : ''}`);
                 if (r.ok) {
-                    lsSet(OK_LS, m);
+                    api.lastMs = ms; api.lastModel = m;
                     const ps = (((j.candidates || [])[0] || {}).content || {}).parts;
                     try { return parseJson((ps || []).filter(p => !p.thought).map(p => p.text || '').join('')); }
                     catch (e) { lastErr = 'Gemini ka jawab samajh nahi aaya, dobara try karo'; break; }
                 }
                 const msg = (j.error && j.error.message) || ('HTTP ' + r.status);
-                if (r.status === 400 && useThink && /think/i.test(msg)) { // ye model "kam socho" nahi samajhta
-                    useThink = false;
-                    lsSet(NOTHINK_LS, [...new Set([...lsGet(NOTHINK_LS).split(',').filter(Boolean), m])].join(','));
-                    continue;
-                }
-                if (r.status === 404) { lastErr = 'Model "' + m + '" nahi mila'; if (lsGet(OK_LS) === m) lsSet(OK_LS, ''); break; }
+                if (r.status === 400 && useThink && /think/i.test(msg)) { useThink = false; listAdd(NOTHINK_LS, m); continue; }
+                if (r.status === 400 && useSchema && /schema|response_?schema|nullable|enum/i.test(msg)) { useSchema = false; listAdd(NOSCHEMA_LS, m); continue; }
+                if (r.status === 404) { lastErr = 'Model "' + m + '" nahi mila'; if (!opts.model) listAdd(BAD_LS, m); break; }
                 if (r.status === 400 && /API key/i.test(msg)) throw new Error('Gemini key galat hai. Sahi key daalo.');
                 if (r.status === 403) throw new Error('Gemini key ko ijazat nahi mili (' + msg + ')');
                 if (r.status === 429) throw new Error('Gemini ki free limit poori ho gayi. Thodi der baad try karo.');
@@ -60,8 +71,8 @@
         throw new Error(lastErr);
     }
 
-    window.BJGemini = {
-        MODELS,
+    const api = window.BJGemini = {
+        MODELS, STRONG, lastMs: 0, lastModel: '',
         hasKey: () => !!lsGet(KEY_LS),
         getModel: () => lsGet(MODEL_LS),
         setKey: k => lsSet(KEY_LS, String(k || '').trim()),

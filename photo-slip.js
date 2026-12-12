@@ -15,7 +15,7 @@
     const G = () => window.BJGemini;
     const onSales = () => typeof goldRates !== 'undefined' && typeof cart !== 'undefined' && !!document.getElementById('view-pos');
     const onOrders = () => typeof openNewJobModal === 'function' && typeof saveJob === 'function' && !!document.getElementById('newJobModal');
-    let lastB64 = '';
+    let lastB64 = '', prefetch = null;
 
     // ---------- pure helpers (test ke liye bahar bhi) ----------
     // Haath ki likhai me S/5, O/0, I/1, B/8, Z/2, G/6 aksar gadbad hote hain: dono taraf same naap se milao
@@ -70,6 +70,29 @@ Rules:
 - Kharch: expenses = one entry per line (amount, short note in Roman letters, mode c/b/null). payments can be [].
 - If something is unreadable use null. No explanation, JSON only.`;
 
+    // Gemini ka jawab sirf is dhaanche me (wahi naam jo app padhta hai)
+    const S = (type, extra) => Object.assign({ type }, extra || {});
+    const NS = t => S(t, { nullable: true });
+    const SLIP_SCHEMA = S('OBJECT', { properties: {
+        type: S('STRING', { enum: ['sale', 'kharch', 'order'] }),
+        payments: S('ARRAY', { items: S('OBJECT', { properties: { amount: S('NUMBER'), mode: NS('STRING') }, required: ['amount'] }) }),
+        item_code: NS('STRING'), item_name: NS('STRING'), metal: NS('STRING'), purity: NS('STRING'), weight_g: NS('NUMBER'),
+        customer_name: NS('STRING'), mobile: NS('STRING'),
+        expenses: S('ARRAY', { items: S('OBJECT', { properties: { amount: S('NUMBER'), note: S('STRING'), mode: NS('STRING') }, required: ['amount'] }) }),
+        order: S('OBJECT', { nullable: true, properties: {
+            book_no: NS('STRING'), delivery_date: NS('STRING'),
+            items: S('ARRAY', { items: S('OBJECT', { properties: { name: S('STRING'), purity: NS('STRING'), weight_g: NS('NUMBER'), size: NS('STRING') }, required: ['name'] }) }),
+            total: NS('NUMBER'), advance: NS('NUMBER'), advance_mode: NS('STRING') } })
+    }, required: ['type'] });
+    // Chhote model ka jawab adhoora lage to bade model se ek baar dobara
+    function weakResult(r) {
+        if (!r || !r.type) return true;
+        if (r.type === 'order') return !(r.order && Array.isArray(r.order.items) && r.order.items.length);
+        if (r.type === 'kharch') return !(Array.isArray(r.expenses) && r.expenses.some(x => num(x.amount) > 0));
+        return !(Array.isArray(r.payments) && r.payments.some(x => num(x.amount) > 0)) && !r.item_code;
+    }
+    const tnow = () => (window.performance && performance.now) ? performance.now() : Date.now();
+
     function fileToB64(file) {
         return new Promise((res, rej) => {
             const fr = new FileReader();
@@ -78,11 +101,11 @@ Rules:
                 const img = new Image();
                 img.onerror = () => rej(new Error('Photo khul nahi paayi'));
                 img.onload = () => {
-                    const M = 1280, k = Math.min(1, M / Math.max(img.width, img.height)); // halki photo = jaldi upload
+                    const M = 1024, k = Math.min(1, M / Math.max(img.width, img.height)); // halki photo (~100-200 KB) = jaldi upload
                     const c = document.createElement('canvas');
                     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
                     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                    res(c.toDataURL('image/jpeg', 0.8).split(',')[1]);
+                    res(c.toDataURL('image/jpeg', 0.75).split(',')[1]);
                 };
                 img.src = fr.result;
             };
@@ -259,11 +282,26 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         const f = inp.files && inp.files[0];
         if (!f) return;
         $('psBody').innerHTML = '<div class="ps-spin">⏳ Slip padh raha hoon...</div>';
+        // Stock + customers ki list abhi se mangao (Gemini ke saath-saath)
+        prefetch = Promise.all([getAllItems('inventory').catch(() => []), getAllItems('customers').catch(() => [])]);
         try {
+            const t0 = tnow();
             const b64 = await fileToB64(f);
             lastB64 = b64;
-            const r = await G().ask([{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }]);
+            const t1 = tnow();
+            const parts = [{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }];
+            let r = await G().ask(parts, { schema: SLIP_SCHEMA });
+            let model = G().lastModel, gMs = G().lastMs;
+            if (weakResult(r) && G().STRONG && model !== G().STRONG) {
+                $('psBody').innerHTML = '<div class="ps-spin">⏳ Dhyan se dobara padh raha hoon...</div>';
+                try { const r2 = await G().ask(parts, { schema: SLIP_SCHEMA, model: G().STRONG }); if (!weakResult(r2)) { r = r2; } model += ' → ' + G().lastModel; gMs += G().lastMs; } catch (e) { console.warn('strong retry', e); }
+            }
+            const t2 = tnow();
             await build(r);
+            const t3 = tnow();
+            const kb = Math.round(b64.length * 3 / 4 / 1024);
+            console.log(`[Photo] chhota karna ${Math.round(t1 - t0)} ms (${kb} KB) | Gemini ${Math.round(t2 - t1)} ms (${model}) | database+milaan ${Math.round(t3 - t2)} ms | kul ${Math.round(t3 - t0)} ms`);
+            if (state) { state.timing = `⏱ Gemini ${(gMs / 1000).toFixed(1)}s · kul ${((t3 - t0) / 1000).toFixed(1)}s · ${kb} KB`; render(); }
         } catch (e) {
             if (e.message === 'NOKEY') return screenPick('Pehle Gemini key daalo');
             screenPick('');
@@ -287,7 +325,10 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         const ord = (r.order && typeof r.order === 'object') ? r.order : null;
         const type = r.type === 'order' ? 'order' : (r.type === 'kharch' || (!code && !itemName && exps.length)) ? 'kharch' : 'sale';
         let itemList = [], customers = [];
-        try { itemList = await getAllItems('inventory'); customers = await getAllItems('customers'); } catch (e) {}
+        try {
+            const pf = prefetch; prefetch = null;
+            [itemList, customers] = pf ? await pf : await Promise.all([getAllItems('inventory'), getAllItems('customers')]);
+        } catch (e) {}
         const mobile = String(r.mobile || '').replace(/\D/g, '').slice(-10);
         const metal = metalOf(r.metal) || metalOf(itemName);
         state = {
@@ -383,7 +424,7 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
     }
     function render() {
         const s = state; if (!s) return;
-        let h = `<h3>📋 Ye samjha</h3><div class="ps-seg"><button type="button" class="${s.type === 'sale' ? 'on' : ''}" onclick="psType('sale')">🧾 Sale</button><button type="button" class="${s.type === 'order' ? 'on' : ''}" onclick="psType('order')">🔨 Order</button><button type="button" class="${s.type === 'kharch' ? 'on' : ''}" onclick="psType('kharch')">💸 Kharcha</button></div>`;
+        let h = `<h3>📋 Ye samjha${s.timing ? ` <small style="font-size:.68rem;color:#94a3b8;font-weight:600;">${esc(s.timing)}</small>` : ''}</h3><div class="ps-seg"><button type="button" class="${s.type === 'sale' ? 'on' : ''}" onclick="psType('sale')">🧾 Sale</button><button type="button" class="${s.type === 'order' ? 'on' : ''}" onclick="psType('order')">🔨 Order</button><button type="button" class="${s.type === 'kharch' ? 'on' : ''}" onclick="psType('kharch')">💸 Kharcha</button></div>`;
         if (s.type === 'sale') h += onSales() ? renderSale() : renderSaleElsewhere();
         else if (s.type === 'order') h += renderOrder();
         else h += renderKharch();
