@@ -6,7 +6,7 @@
 // =====================================================================
 (function () {
     if (window.__bjContactPick) return; window.__bjContactPick = true;
-    const PAIRS = [['cName', 'cMobile'], ['ncName', 'ncMobile'], ['newCustName', 'newCustMobile']];
+    const PAIRS = [['cName', 'cMobile'], ['ncName', 'ncMobile']]; // Orders ka apna popup hai
 
     function cleanPhone(p) {
         let d = String(p || '').replace(/\D/g, '');
@@ -35,6 +35,12 @@
         }
         if (A) alert('Contacts se lene ke liye Bharti app ka naya version (1.8) install karo.');
         else alert('Ye browser Contacts nahi deta. Phone par Chrome me ya Bharti app me kholo.');
+    };
+
+    // Naya customer phone ke Contacts me bhi (sirf Bharti app 1.9+ me; browser me nahi ho sakta)
+    window.bjSaveContact = function (name, phone) {
+        const A = window.AndroidInterface;
+        try { if (A && typeof A.saveContact === 'function') A.saveContact(String(name || ''), cleanPhone(phone)); } catch (e) {}
     };
 
     function addButtons() {
