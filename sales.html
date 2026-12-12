@@ -104,7 +104,7 @@
         .pay-chip.active { border-color: var(--accent-gold); color: var(--accent-gold); background: rgba(197, 160, 89, 0.1);}
 
         /* ------------------ PRINT SPECIFIC CSS FOR NEW INVOICE ------------------ */
-        @media print { 
+        @media print { html, body { overflow: visible !important; max-width: none !important; } 
            @page { size: A4; margin: 5mm; }
             body { background: white; padding: 0; margin: 0; }
             .app-header, .sidebar-drawer, .sidebar-overlay, .app-container, .modal, .tabs { display: none !important; } 
@@ -221,6 +221,11 @@
             #rightPanel .card { margin-bottom: 8px !important; }
         }
 
+        /* Poora page bina side-scroll (Quick / Dashboard jaisa) */
+        html, body { width: 100%; max-width: 100vw; overflow-x: hidden; }
+        .app-container, #view-pos, #rightPanel, .col-right, .card, .summary-panel, .sum-row { min-width: 0; max-width: 100%; box-sizing: border-box; }
+        .summary-panel .sum-row > div { min-width: 0; }
+        .summary-panel .ro-row > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
         /* ===== Bill card: safed, premium look ===== */
         .summary-panel { background: #fff !important; color: #1e293b !important; border: 1px solid #ece6d8; border-top: 4px solid var(--accent-gold); border-radius: 16px !important; box-shadow: 0 10px 30px rgba(15,23,42,.08), 0 2px 6px rgba(15,23,42,.05) !important; }
         .summary-panel .sum-row { color: #475569; font-weight: 500; }
@@ -602,10 +607,7 @@
 
                 <div class="sum-row owner-only ro-row" style="margin-top:10px; background:rgba(255,255,255,0.05); padding:10px; border-radius:8px; border:1px solid #444;">
                     <span style="color:#C5A059; font-weight:bold; font-size: 0.9rem;">Round-Off <small style="font-weight:500;">(Making adjust)</small></span>
-                    <div style="display:flex; gap:5px;">
-                        <input type="number" id="targetGrand" class="dark-input" placeholder="e.g. 51000" inputmode="numeric" style="width:100px;">
-                        <button class="btn-outline-gold" style="padding:4px 8px; font-size:0.8rem;" onclick="applyAutoRoundOff()">Apply</button>
-                    </div>
+                    <input type="number" id="targetGrand" class="dark-input" placeholder="e.g. 51000" inputmode="numeric" enterkeyhint="done" style="width:110px; min-width:0; flex:0 1 110px;" onchange="applyAutoRoundOff()" onkeydown="if(event.key==='Enter'){this.blur();}">
                 </div>
 
                 <div class="sum-row total"><span>Grand Total</span> <span id="sumGrand">₹0</span></div>
@@ -626,8 +628,8 @@
                 </div>
 
                 <div class="sum-row due-row" id="dueRow" style="margin-top:20px; background:rgba(0,0,0,0.3); padding:15px; border-radius:8px;">
-                    <span style="color:#ffcc80; font-size:1.1rem;" id="sumBalLabel">Remaining Due</span> 
-                    <span id="sumBal" style="font-weight:700; color:#ffcc80; font-size:1.2rem;">₹0</span>
+                    <span style="color:#15803d; font-size:1.1rem;" id="sumBalLabel">Remaining Due</span> 
+                    <span id="sumBal" style="font-weight:700; color:#16a34a; font-size:1.2rem;">₹0</span>
                 </div>
 
                 <input type="hidden" id="editingSaleId">
@@ -1649,6 +1651,11 @@
             if (Math.abs(diff) < 1) { 
                 document.getElementById('targetGrand').value = ''; 
                 return; 
+            }
+            // ₹2000 se zyada ka round-off ho to pehle poochho
+            if (Math.abs(diff) > 2000) {
+                const ok = confirm(`₹${Math.round(Math.abs(diff)).toLocaleString('en-IN')} ka round-off (${diff > 0 ? 'kam' : 'zyada'}) karna hai?\n\nBill ₹${Math.round(currentGrand).toLocaleString('en-IN')} se ₹${Math.round(target).toLocaleString('en-IN')} ho jayega.`);
+                if (!ok) { document.getElementById('targetGrand').value = ''; return; }
             }
 
             let totalVariable = 0;
