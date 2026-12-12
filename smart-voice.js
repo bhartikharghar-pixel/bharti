@@ -14,12 +14,14 @@
 
     const PROMPT = `You understand short spoken commands (Hindi / Hinglish / Marathi / English, often mis-spelt by speech recognition) from the owner of an Indian jewellery shop. Decide what he wants.
 Return ONLY JSON:
-{"intent":"kharch"|"sale"|"new_customer"|"search"|"kaam"|"unknown",
+{"intent":"kharch"|"sale"|"payment"|"new_customer"|"search"|"kaam"|"unknown",
  "expenses":[{"amount":number,"note":string,"mode":"c"|"b"|null}],
+ "payment":{"party_type":"customer"|"merchant"|null,"party_name":string,"amount":number,"mode":"c"|"b"|null,"direction":"OUT"|"IN"},
  "sale":{"amount":number|null,"item_name":string|null,"item_code":string|null,"metal":"gold"|"silver"|null,"purity":string|null,"weight_g":number|null,"payments":[{"amount":number,"mode":"c"|"b"|null}],"customer_name":string|null,"mobile":string|null}}
 Meaning:
 - kharch: money spent by the shop ("500 ka kharch", "200 chai aur 100 pani", "1500 petrol upi se", "bijli bill 800"). expenses = one entry per item, note in short Roman letters.
 - sale: something sold to a customer ("5000 ki sale", "navnath shende ko chandi ki payal becha 5000 me", "5000 ki sale chandi ki payal", "50000 ka earring becha"). sale.amount = total price. payments: amounts with c (cash/nakad) or b (upi/gpay/bank/phonepe/online); if no payment mode is said, one payment with the full amount and mode null. item_name in Roman letters (payal, chain, ring). metal "silver" for chandi/silver, "gold" for sona/gold; infer silver for payal/bichiya/kamarband/silver items, gold for mangalsutra/nath. weight_g only if a weight in grams is said. customer_name exactly as spoken (any script), mobile = 10 digits if said.
+- payment: money given to / received from a named person, NOT a shop expense and NOT a sale ("ratan kishan ji ko 50000 diye", "सुनील को 5000 दिए", "vyapari mehta ko 20000 bheje", "ratan kishan ji ne 20000 diye"). direction OUT = shop gave money (ko diye / bheje / pay kiya), IN = shop received (ne diye / mile / aaye). party_type "merchant" if he says vyapari / merchant / supplier / karigar; "customer" if he says customer / grahak; otherwise null. party_name exactly as spoken without ji/bhai. mode c or b if said (upi/gpay/bank = b).
 - new_customer: add a customer (a name with a phone number, "naya customer ...").
 - search: looking something up for a customer ("सुनील की girvi", "रमेश का उधार", "शुभम का order").
 - kaam: a task/reminder ("सुनील चेन रिपेयर शनिवार को देना").
@@ -58,7 +60,7 @@ Fill only the part that matches the intent (others empty / null). JSON only.`;
             <button type="button" class="sv-mic" id="svMic" onclick="smartVoiceToggle()">🎤</button>
             <div class="sv-st" id="svSt"></div>
             <div class="sv-heard" id="svHeard" style="display:none"></div>
-            <div class="sv-ex">"500 ka kharch chai" · "5000 ki sale chandi ki payal" · "नवनाथ शेंडे को 20 ग्राम पायल 5000" · "रमेश शर्मा 98765 43210" · "सुनील की girvi"</div>
+            <div class="sv-ex">"500 ka kharch chai" · "5000 ki sale chandi ki payal" · "नवनाथ शेंडे को 20 ग्राम पायल 5000" · "रमेश शर्मा 98765 43210" · "सुनील की girvi" · "Ratan Kishan ji ko 50000 diye"</div>
             <div class="sv-type"><input id="svText" placeholder="Ya yahan likho" onkeydown="if(event.key==='Enter') smartVoiceText()"><button type="button" onclick="smartVoiceText()">Aage</button></div>
             <div id="svMsg"></div>
             <button type="button" class="sv-link" onclick="smartVoiceMenu()">Purane alag boxes (Kharcha / Dhoondo / ...)</button></div>`;
@@ -145,6 +147,13 @@ Fill only the part that matches the intent (others empty / null). JSON only.`;
             try { sessionStorage.setItem('bj_ps_pending', JSON.stringify(payload)); } catch (e) {}
             location.href = 'sales.html';
             return;
+        }
+        if (intent === 'payment') {
+            const p = r.payment || {};
+            if (!(Number(p.amount) > 0) || !String(p.party_name || '').trim()) { st(''); err('Naam ya raqam samajh nahi aayi. Aise bolo: "Ratan Kishan ji ko 50000 diye".'); return; }
+            if (!window.BJVoicePay) { st(''); err('Ye page abhi payment mic support nahi karta, dobara khol ke try karo.'); return; }
+            window.smartVoiceClose();
+            return window.BJVoicePay.open(p);
         }
         if (intent === 'new_customer') return goCustomers('new', text);
         if (intent === 'search') return goCustomers('search', text);
