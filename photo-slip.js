@@ -14,6 +14,8 @@
     const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
     const G = () => window.BJGemini;
     const onSales = () => typeof goldRates !== 'undefined' && typeof cart !== 'undefined' && !!document.getElementById('view-pos');
+    const onOrders = () => typeof openNewJobModal === 'function' && typeof saveJob === 'function' && !!document.getElementById('newJobModal');
+    let lastB64 = '';
 
     // ---------- pure helpers (test ke liye bahar bhi) ----------
     // Haath ki likhai me S/5, O/0, I/1, B/8, Z/2, G/6 aksar gadbad hote hain: dono taraf same naap se milao
@@ -57,9 +59,10 @@
     // ---------- Gemini ----------
     const PROMPT = `You read a small handwritten shop slip from an Indian jewellery shop (Hindi/English/Marathi names, Roman letters and digits).
 Return ONLY JSON like:
-{"type":"sale"|"kharch","payments":[{"amount":number,"mode":"c"|"b"|null}],"item_code":string|null,"item_name":string|null,"metal":"gold"|"silver"|null,"weight_g":number|null,"customer_name":string|null,"mobile":string|null,"expenses":[{"amount":number,"note":string,"mode":"c"|"b"|null}]}
+{"type":"sale"|"kharch"|"order","payments":[{"amount":number,"mode":"c"|"b"|null}],"item_code":string|null,"item_name":string|null,"metal":"gold"|"silver"|null,"weight_g":number|null,"customer_name":string|null,"mobile":string|null,"expenses":[{"amount":number,"note":string,"mode":"c"|"b"|null}],"order":{"book_no":string|null,"delivery_date":"YYYY-MM-DD"|null,"items":[{"name":string,"purity":string|null,"weight_g":number|null,"size":string|null}],"total":number|null,"advance":number|null,"advance_mode":"cash"|"upi"|"bank"|null}|null}
 Rules:
-- "sale" when the slip has an item/barcode code (letters+digits like EAR505, CH120, RNG45) - usually boxed or on the amount line. "kharch" when it is only an expense like "500 chai", "1500 bijli bill b" and has no item code.
+- "order" when it is a printed ORDER BOOK page (has words like ORDER BOOK, OD No., Advance, Balance, Delivery Date). Then fill "order": book_no = the OD No. digits; items = each item line (name like Earring/Ring/Chain in English spelling even if handwriting is poor, purity like 18K/22K from "18ct"/"22ct"/"916", weight_g from "1gm"); total = the main amount written for the items; advance = amount written next to Advance; advance_mode = "upi" if G-pay/Gpay/PhonePe/Paytm/UPI/online written near it, "cash" if cash/c, "bank" if bank/b, else null; delivery_date only if written. customer_name and mobile from Customer Name / Mob.No. For "order", payments and expenses can be [].
+- Otherwise "sale" when the slip has an item/barcode code (letters+digits like EAR505, CH120, RNG45) - usually boxed or on the amount line. "kharch" when it is only an expense like "500 chai", "1500 bijli bill b" and has no item code.
 - Sale: payments = every amount on the slip with the letter right after it ("c" = cash, "b" = bank). Example "5000 c" and "5000 b" on two lines -> two payments. A lone amount like "50000/-" with no letter -> one payment with mode null. Do NOT put the mobile number or the item code digits in payments.
 - item_code: copy the code exactly, uppercase, no spaces (e.g. EAR505). Handwriting often confuses S/5, O/0, I/1, B/8: in the digits part prefer digits.
 - item_name / metal / weight_g: only if written on the slip (e.g. "payal silver 25g"); otherwise null.
@@ -108,6 +111,8 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         st.textContent = `
         #psBtn { width:100%; box-sizing:border-box; margin:0 0 14px; border:none; border-radius:12px; padding:13px; font:800 1rem 'Poppins',sans-serif; color:#fff; background:linear-gradient(135deg,#0f766e,#115e59); box-shadow:0 6px 15px rgba(15,118,110,.25); display:flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; }
         #psBtn small { font-weight:500; opacity:.85; font-size:.75rem; }
+        #psHdrBtn { flex:0 0 auto; width:34px; height:34px; margin-left:8px; border-radius:50%; border:1.5px solid #C5A059; background:rgba(197,160,89,.15); color:#C5A059; font-size:1rem; line-height:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; vertical-align:middle; }
+        #psHdrBtn:active { transform:scale(.92); }
         #psModal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:2700; align-items:center; justify-content:center; font-family:'Poppins',sans-serif; }
         #psModal .ps-box { max-width:560px; width:94%; max-height:92vh; overflow-y:auto; overflow-x:hidden; background:#fff; border-radius:14px; padding:16px; position:relative; box-sizing:border-box; color:#1e293b; }
         #psModal * { box-sizing:border-box; }
@@ -144,13 +149,7 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
     function inject() {
         css();
         const host = document.getElementById('view-pos');
-        if (host) {
-            const b = document.createElement('button');
-            b.id = 'psBtn'; b.type = 'button'; b.className = 'owner-only';
-            b.innerHTML = '📷 Photo se Sale / Kharcha <small>slip ki photo kheencho</small>';
-            b.onclick = openPhotoSlip;
-            host.insertBefore(b, host.firstChild);
-        }
+        addHeaderIcon();
         const m = document.createElement('div');
         m.id = 'psModal';
         m.innerHTML = '<div class="ps-box"><button class="ps-x" type="button" onclick="closePhotoSlip()">&times;</button><div id="psBody"></div></div>' +
@@ -159,6 +158,16 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         document.body.appendChild(m);
         $('psCam').onchange = e => onFile(e.target);
         $('psGal').onchange = e => onFile(e.target);
+        // Dusre page par photo se bana order: orders page khulte hi order save
+        try {
+            const po = sessionStorage.getItem('bj_ps_order');
+            if (po && onOrders()) {
+                sessionStorage.removeItem('bj_ps_order');
+                let t = 0;
+                const go = () => { const ready = typeof goldRates !== 'undefined' && goldRates.rate22k > 0 && typeof allCustomers !== 'undefined'; if (ready || t++ > 60) createOrderHere(JSON.parse(po)); else setTimeout(go, 250); };
+                setTimeout(go, 800);
+            }
+        } catch (e) { console.warn('pending order', e); }
         // Bolne (ya dusre page) se aayi sale: sales page khulte hi preview kholo
         try {
             const p = sessionStorage.getItem('bj_ps_pending');
@@ -169,6 +178,26 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
                 go();
             }
         } catch (e) {}
+    }
+
+    // Har page ke upar "BHARTI JEWELLERS" ke aage ek chhota 📷 (sale / kharcha / order sab isi se)
+    function addHeaderIcon() {
+        if (document.getElementById('psHdrBtn')) return;
+        const cands = [...document.querySelectorAll('span, div, h1, a')].filter(el => {
+            if (el.closest('#psModal') || el.closest('.modal')) return false;
+            const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim().toLowerCase();
+            if (own !== 'bharti jewellers') return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.top < 90;
+        });
+        // Kuch pages par header me page ka naam hai (jaise "Purchases"): unme header-title ke aage
+        const t = cands[0] || [...document.querySelectorAll('.app-header .header-title, header .header-title')].find(el => el.getBoundingClientRect().width > 0);
+        if (!t) return;
+        const b = document.createElement('button');
+        b.id = 'psHdrBtn'; b.type = 'button'; b.className = 'owner-only'; b.title = 'Photo se Sale / Kharcha / Order';
+        b.innerHTML = '📷';
+        b.onclick = e => { e.preventDefault(); e.stopPropagation(); openPhotoSlip(); };
+        t.insertAdjacentElement('afterend', b);
     }
 
     function keyBox() {
@@ -203,6 +232,7 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
     window.closePhotoSlip = () => { $('psModal').style.display = 'none'; state = null; };
     // Bolne se: Gemini ka samjha hua jawab seedha preview me
     window.psOpenWith = function (r) {
+        lastB64 = '';
         $('psModal').style.display = 'flex';
         $('psBody').innerHTML = '<div class="ps-spin">⏳ Taiyaar kar raha hoon...</div>';
         build(r).catch(e => { screenPick(''); $('psBody').insertAdjacentHTML('afterbegin', `<div class="ps-warn">${esc(e.message)}</div>`); });
@@ -214,6 +244,7 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         $('psBody').innerHTML = '<div class="ps-spin">⏳ Slip padh raha hoon...</div>';
         try {
             const b64 = await fileToB64(f);
+            lastB64 = b64;
             const r = await G().ask([{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }]);
             await build(r);
         } catch (e) {
@@ -236,7 +267,8 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         }).filter(x => x.amount > 0);
         const code = String(r.item_code || '').toUpperCase().replace(/\s+/g, '');
         const itemName = String(r.item_name || '').trim();
-        const type = (r.type === 'kharch' || (!code && !itemName && exps.length)) ? 'kharch' : 'sale';
+        const ord = (r.order && typeof r.order === 'object') ? r.order : null;
+        const type = r.type === 'order' ? 'order' : (r.type === 'kharch' || (!code && !itemName && exps.length)) ? 'kharch' : 'sale';
         let itemList = [], customers = [];
         try { itemList = await getAllItems('inventory'); customers = await getAllItems('customers'); } catch (e) {}
         const mobile = String(r.mobile || '').replace(/\D/g, '').slice(-10);
@@ -248,7 +280,9 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
             applyGst: !!($('applyGstToggle') && $('applyGstToggle').checked), cats
         };
         state.pays.forEach(p => { if (!p.mode) { p.mode = 'Cash'; p.guess = true; } });
-        if (type === 'sale') {
+        state.raw = r;
+        state.ord = orderStateOf(ord);
+        if (type === 'sale' || type === 'order') {
             const local = findCustLocal();
             if (!local && state.name) {
                 const hit = await matchCustomerAI(state.name, customers);
@@ -331,8 +365,10 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
     }
     function render() {
         const s = state; if (!s) return;
-        let h = `<h3>📋 Ye samjha</h3><div class="ps-seg"><button type="button" class="${s.type === 'sale' ? 'on' : ''}" onclick="psType('sale')">🧾 Sale</button><button type="button" class="${s.type === 'kharch' ? 'on' : ''}" onclick="psType('kharch')">💸 Kharcha</button></div>`;
-        if (s.type === 'sale') h += renderSale(); else h += renderKharch();
+        let h = `<h3>📋 Ye samjha</h3><div class="ps-seg"><button type="button" class="${s.type === 'sale' ? 'on' : ''}" onclick="psType('sale')">🧾 Sale</button><button type="button" class="${s.type === 'order' ? 'on' : ''}" onclick="psType('order')">🔨 Order</button><button type="button" class="${s.type === 'kharch' ? 'on' : ''}" onclick="psType('kharch')">💸 Kharcha</button></div>`;
+        if (s.type === 'sale') h += onSales() ? renderSale() : renderSaleElsewhere();
+        else if (s.type === 'order') h += renderOrder();
+        else h += renderKharch();
         $('psBody').innerHTML = h;
     }
     function renderSale() {
@@ -391,6 +427,134 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         h += `<button type="button" class="ps-go" id="psGo" ${tot > 0 ? '' : 'disabled'} onclick="psSaveKharch()">✓ Kharcha save karo</button>`;
         return h;
     }
+
+    // ---------- order (Order Book ki parchi) ----------
+    function normPurity(v) {
+        const u = String(v || '').toUpperCase().replace(/\s+/g, '');
+        if (/SIL|925|CHANDI/.test(u)) return /92\.?5|925/.test(u) ? 'Silver 92.5%' : 'Silver';
+        if (/^24|999|995/.test(u)) return '24K';
+        if (/^18|750|^75/.test(u)) return '18K';
+        if (/^14|585/.test(u)) return '14K';
+        return '22K';
+    }
+    function orderStateOf(o) {
+        o = o || {};
+        const items = (Array.isArray(o.items) ? o.items : []).map(i => ({ name: String(i.name || '').trim(), purity: normPurity(i.purity), weight: num(i.weight_g) > 0 ? String(num(i.weight_g)) : '', size: String(i.size || '').trim() })).filter(i => i.name || i.weight);
+        const am = String(o.advance_mode || '').toLowerCase();
+        const dd = /^\d{4}-\d{2}-\d{2}$/.test(String(o.delivery_date || '')) ? o.delivery_date : '';
+        return { bookNo: String(o.book_no || '').replace(/[^0-9A-Za-z-]/g, ''), delivery: dd, items: items.length ? items : [{ name: '', purity: '22K', weight: '', size: '' }],
+            total: Math.round(num(o.total)) || '', advance: Math.round(num(o.advance)) || '', advMode: am === 'upi' || am === 'bank' ? 'UPI' : 'Cash', advGuess: !am };
+    }
+    function orderErr() {
+        const s = state, o = s.ord, cust = findCust();
+        if (!cust && (!s.name || s.mobile.length !== 10)) return 'Customer ka naam aur 10 digit mobile chahiye.';
+        if (!o.items.length) return 'Kam se kam ek item chahiye.';
+        for (const i of o.items) { if (!i.name.trim()) return 'Item ka naam likho (jaise Earring).'; if (!(num(i.weight) > 0)) return `"${esc(i.name)}" ka wajan (gram) daalo.`; }
+        if (num(o.advance) > 0 && num(o.total) > 0 && num(o.advance) > num(o.total)) return 'Advance total se zyada hai, check karo.';
+        return '';
+    }
+    function renderOrder() {
+        const s = state, o = s.ord, cust = findCust();
+        const pur = ['22K', '18K', '24K', '14K', 'Silver', 'Silver 92.5%'];
+        let h = `<div class="ps-two"><div><label>OD No. (kitaab ka)</label><input value="${esc(o.bookNo)}" oninput="psOrd('bookNo',this.value)"></div><div><label>Delivery date</label><input type="date" value="${esc(o.delivery)}" onchange="psOrd('delivery',this.value)"></div></div>`;
+        if (!o.delivery) h += `<div class="ps-note">Delivery date nahi likhi: app aaj se 10 din baad rakhega (order me badal sakte ho).</div>`;
+        h += `<label>Customer</label><div class="ps-two"><input value="${esc(s.name)}" placeholder="Naam" oninput="psSet('name',this.value)" onchange="psRender()"><input value="${esc(s.mobile)}" placeholder="Mobile" inputmode="numeric" oninput="psSet('mobile',this.value.replace(/\\D/g,'').slice(-10))" onchange="psRender()"></div>`;
+        h += cust ? `<div class="ps-ok">✓ Purana customer: <b>${esc(cust.name)}</b> (${esc(cust.mobile)})${s.custAI ? ' · <b style="color:#b45309">naam se milaya, ek baar dekh lo</b>' : ''}</div>` : `<div class="ps-note">Naya customer ban jayega${(!s.name || s.mobile.length !== 10) ? ' <b style="color:#b91c1c">(naam aur 10 digit mobile chahiye)</b>' : ''}.</div>`;
+        h += `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:.8rem;font-weight:700;color:#0f766e">🔍 Dusra customer chuno</summary><input placeholder="Naam ya mobile likho" oninput="psCustFind(this.value)" style="margin-top:6px"><div class="ps-pick" id="psPick">${renderPick()}</div></details>`;
+        h += `<label>Item</label>` + o.items.map((i, k) => `<div class="ps-kr"><div class="ps-row" style="grid-template-columns:minmax(0,1fr) 34px"><input value="${esc(i.name)}" placeholder="jaise Earring" style="font-weight:700" oninput="psOrdItem(${k},'name',this.value)"><button type="button" class="ps-del" onclick="psOrdItemDel(${k})">✕</button></div>
+            <div class="g" style="grid-template-columns:repeat(3,minmax(0,1fr))"><select onchange="psOrdItem(${k},'purity',this.value)">${pur.map(p => `<option${p === i.purity ? ' selected' : ''}>${p}</option>`).join('')}</select><input type="number" step="0.001" inputmode="decimal" value="${esc(i.weight)}" placeholder="gram" oninput="psOrdItem(${k},'weight',this.value)"><input value="${esc(i.size)}" placeholder="size" oninput="psOrdItem(${k},'size',this.value)"></div></div>`).join('');
+        h += `<button type="button" class="ps-add" onclick="psOrdItemAdd()">+ Item</button>`;
+        h += `<div class="ps-two" style="margin-top:6px"><div><label>Total amount ₹ (parchi ka)</label><input type="number" inputmode="numeric" value="${esc(o.total)}" placeholder="khali = 12% making" oninput="psOrd('total',this.value)"></div><div><label>Advance ₹</label><input type="number" inputmode="numeric" value="${esc(o.advance)}" placeholder="0" oninput="psOrd('advance',this.value)"></div></div>`;
+        h += `<label>Advance kaise aaya</label><div class="ps-seg"><button type="button" class="${o.advMode === 'Cash' ? 'on' : ''}" onclick="psOrd('advMode','Cash');psRender()">Cash</button><button type="button" class="${o.advMode === 'UPI' ? 'on' : ''}" onclick="psOrd('advMode','UPI');psRender()">UPI / G-Pay</button></div>`;
+        if (o.advGuess && num(o.advance) > 0) h += `<div class="ps-note">Parchi par mode nahi mila, Cash maana hai.</div>`;
+        h += `<div class="ps-note">Aaj ka bhav lagega aur making itni hogi ki total parchi ke amount ke barabar aaye. Parchi ki photo order ke saath lagegi.</div>`;
+        const err = orderErr();
+        if (err) h += `<div class="ps-warn">${err}</div>`;
+        h += `<button type="button" class="ps-go" id="psGo" ${err ? 'disabled' : ''} onclick="psConfirmOrder()">✅ Order banao</button>`;
+        if (!onOrders()) h += `<div class="ps-note">Order page khulega aur order apne-aap save ho jayega.</div>`;
+        return h;
+    }
+    function renderSaleElsewhere() {
+        return `<div class="ps-info">🧾 Sale ka bill <b>Sales page</b> par banta hai. Neeche dabao, Sales page khulega aur yahi parchi wahan bhari milegi.</div>
+            <button type="button" class="ps-go" onclick="psGoSales()">➡️ Sales page par sale banao</button>`;
+    }
+    window.psGoSales = () => { try { sessionStorage.setItem('bj_ps_pending', JSON.stringify(Object.assign({}, state.raw || {}, { type: 'sale' }))); } catch (e) {} location.href = 'sales.html'; };
+    window.psOrd = (k, v) => { state.ord[k] = v; if (k === 'advMode') state.ord.advGuess = false; const g = $('psGo'); if (g) g.disabled = !!orderErr(); };
+    window.psOrdItem = (k, f, v) => { state.ord.items[k][f] = v; const g = $('psGo'); if (g) g.disabled = !!orderErr(); };
+    window.psOrdItemDel = k => { state.ord.items.splice(k, 1); if (!state.ord.items.length) state.ord.items.push({ name: '', purity: '22K', weight: '', size: '' }); render(); };
+    window.psOrdItemAdd = () => { state.ord.items.push({ name: '', purity: '22K', weight: '', size: '' }); render(); };
+    window.psConfirmOrder = async function () {
+        const err = orderErr(); if (err) { render(); return; }
+        const s = state, cust = findCust();
+        const payload = { custId: cust ? String(cust.id) : '', custName: cust ? cust.name : s.name.trim(), mobile: cust ? String(cust.mobile || '') : s.mobile, ord: s.ord, photo: lastB64 || '' };
+        if (onOrders()) { closePhotoSlip(); await createOrderHere(payload); return; }
+        try { sessionStorage.setItem('bj_ps_order', JSON.stringify(payload)); }
+        catch (e) { payload.photo = ''; try { sessionStorage.setItem('bj_ps_order', JSON.stringify(payload)); } catch (e2) { return alert('Order aage nahi bhej paaye: ' + e2.message); } }
+        location.href = 'orders.html';
+    };
+    // Orders page ke apne form + saveJob se hi order (wahi hisaab, wahi advance entry)
+    async function createOrderHere(p) {
+        const v = id => document.getElementById(id);
+        try {
+            await openNewJobModal();
+            const o = p.ord || {};
+            // customer
+            const known = p.custId ? (allCustomers || []).find(c => String(c.id) === String(p.custId)) : null;
+            if (known) {
+                v('selectedCustId').value = known.id; v('custSearchInput').value = known.name; v('custSearchInput').style.display = 'none';
+                { const bx = v('custSearchInput').closest('.nj-cust-box'); if (bx) bx.style.display = 'none'; }
+                const d = v('selectedCustDisplay'); d.style.display = 'flex';
+                d.innerHTML = `<span><i class="fas fa-check-circle"></i> Selected: ${esc(known.name)}</span>`;
+                v('isNewCustomer').value = 'false';
+            } else {
+                v('isNewCustomer').value = 'true'; v('newCustName').value = p.custName || ''; v('newCustMobile').value = p.mobile || '';
+            }
+            if (o.delivery) v('oDue').value = o.delivery;
+            const isSilv = it => /SILVER/i.test(it.purity);
+            if (typeof setOrderMetal === 'function') setOrderMetal((o.items || []).some(isSilv) && (o.items || []).every(isSilv) ? 'Silver' : 'Gold', true);
+            for (const it of (o.items || [])) {
+                const cat = v('oiCat'), nm = String(it.name || '').trim();
+                const opt = [...cat.options].find(x => x.value.toLowerCase() === nm.toLowerCase()) || [...cat.options].find(x => x.value && nm.toLowerCase().includes(x.value.toLowerCase()));
+                if (opt) cat.value = opt.value; else { cat.insertAdjacentHTML('beforeend', `<option value="${esc(nm)}">${esc(nm)}</option>`); cat.value = nm; }
+                v('oiDesc').value = nm + (it.size ? ' (size ' + it.size + ')' : '');
+                v('oiSize').value = it.size || '';
+                const pe = v('oiPurity');
+                if (![...pe.options].some(x => x.value === it.purity)) pe.insertAdjacentHTML('beforeend', `<option value="${esc(it.purity)}">${esc(it.purity)}</option>`);
+                pe.value = it.purity;
+                autoFillOIRate();
+                if (!(parseFloat(v('oiRate').value) > 0)) throw new Error(it.purity + ' ka aaj ka bhav nahi mila (Settings > Rates).');
+                v('oiGross').value = num(it.weight); v('oiStone').value = 0;
+                oiWtEdited('gross');
+                if (num(o.total) > 0) v('oiMakingVal').value = 0;
+                calcOIItem();
+                const before = newOrderItems.length;
+                addOrderItem();
+                if (newOrderItems.length !== before + 1) throw new Error('Item "' + nm + '" order me nahi juda');
+            }
+            if (num(o.total) > 0) { v('oFinalAmt').value = Math.round(num(o.total)); setOrderFinalAmount(); }
+            v('oAdv').value = num(o.advance) > 0 ? Math.round(num(o.advance)) : '';
+            v('oPayMode').value = o.advMode === 'UPI' ? 'UPI' : 'Cash';
+            calcOrderGrandTotal();
+            if (p.photo) {
+                window.njPhotoRaw = ''; // parchi par detail ki patti nahi
+                newOrderPhotoBase64 = 'data:image/jpeg;base64,' + p.photo;
+                const pv = v('newOrderPhotoPreview'); if (pv) pv.src = newOrderPhotoBase64;
+                const pw = v('newOrderPhotoPreviewWrap'); if (pw) pw.style.display = 'block';
+                if (typeof njPhotoShown === 'function') njPhotoShown(true);
+            }
+            window.njExtraOrderFields = { bookNo: o.bookNo || '', viaPhoto: true };
+            if (num(o.total) > 0) {
+                const fin = Math.round(num(v('oFinalAmt').value));
+                if (Math.abs(fin - Math.round(num(o.total))) > 1) { window.njExtraOrderFields = null; alert(`Total ₹${fin.toLocaleString('en-IN')} bana, parchi par ₹${Math.round(num(o.total)).toLocaleString('en-IN')} tha. Order form bhar diya hai, check karke Save khud dabao.`); return; }
+            }
+            await saveJob();
+        } catch (e) {
+            console.error(e);
+            window.njExtraOrderFields = null;
+            alert('Order apne-aap nahi bana: ' + e.message + '\n\nForm me jo bhara hai use check karke Save khud dabao.');
+        }
+    }
+    window.psCreateOrderHere = createOrderHere;
 
     // ---------- handlers ----------
     window.psRender = render;
