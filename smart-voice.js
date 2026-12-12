@@ -17,6 +17,7 @@ Return ONLY JSON:
 {"intent":"kharch"|"sale"|"payment"|"new_customer"|"search"|"kaam"|"unknown",
  "expenses":[{"amount":number,"note":string,"mode":"c"|"b"|null}],
  "payment":{"party_type":"customer"|"merchant"|null,"party_name":string,"amount":number,"mode":"c"|"b"|null,"direction":"OUT"|"IN"},
+ "kaam":{"title":string,"party":string|null,"due_date":"YYYY-MM-DD"|null},
  "sale":{"amount":number|null,"item_name":string|null,"item_code":string|null,"metal":"gold"|"silver"|null,"purity":string|null,"weight_g":number|null,"payments":[{"amount":number,"mode":"c"|"b"|null}],"customer_name":string|null,"mobile":string|null}}
 Meaning:
 - kharch: money spent by the shop ("500 ka kharch", "200 chai aur 100 pani", "1500 petrol upi se", "bijli bill 800"). expenses = one entry per item, note in short Roman letters.
@@ -24,7 +25,7 @@ Meaning:
 - payment: money given to / received from a named person, NOT a shop expense and NOT a sale ("ratan kishan ji ko 50000 diye", "सुनील को 5000 दिए", "vyapari mehta ko 20000 bheje", "ratan kishan ji ne 20000 diye"). direction OUT = shop gave money (ko diye / bheje / pay kiya), IN = shop received (ne diye / mile / aaye). party_type "merchant" if he says vyapari / merchant / supplier / karigar; "customer" if he says customer / grahak; otherwise null. party_name exactly as spoken without ji/bhai. mode c or b if said (upi/gpay/bank = b).
 - new_customer: add a customer (a name with a phone number, "naya customer ...").
 - search: looking something up for a customer ("सुनील की girvi", "रमेश का उधार", "शुभम का order").
-- kaam: a task/reminder ("सुनील चेन रिपेयर शनिवार को देना").
+- kaam: a task/reminder to remember ("ye kaam yaad rakhna ...", "yaad dilana", "kal Hallmark centre se payal lani hai", "roton pal ko 10 gram sona dena hai", "सुनील चेन रिपेयर शनिवार को देना"). kaam.title = the work itself in short words (without "yaad rakhna/yaad dilana"), kaam.party = person/firm/place it is with if said (else null), kaam.due_date = the day as YYYY-MM-DD worked out from words like aaj/kal/parso/shanivar/15 tarikh/agle hafte using TODAY below; null if no day was said.
 - unknown: anything else.
 Fill only the part that matches the intent (others empty / null). JSON only.`;
 
@@ -107,6 +108,7 @@ Fill only the part that matches the intent (others empty / null). JSON only.`;
     window.smartVoiceStart = function () {
         ui();
         $('svOv').style.display = 'flex';
+        $('svMic').style.display = ''; kaamSt = null;
         $('svHeard').style.display = 'none'; err(''); $('svMsg').innerHTML = '';
         if (!window.BJGemini || !window.BJGemini.hasKey()) { st(''); keyForm(); return; }
         start();
@@ -115,7 +117,9 @@ Fill only the part that matches the intent (others empty / null). JSON only.`;
     async function understand(text) {
         st('⏳ Samajh raha hoon...'); err('');
         let r;
-        try { r = await window.BJGemini.ask([{ text: PROMPT + '\n\nCommand: ' + text }]); }
+        const d0 = new Date(), ymd = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+        const today = `TODAY: ${ymd(d0)} (${d0.toLocaleDateString('en-US', { weekday: 'long' })})`;
+        try { r = await window.BJGemini.ask([{ text: PROMPT + '\n' + today + '\n\nCommand: ' + text }]); }
         catch (e) {
             if (e.message === 'NOKEY') { keyForm(); return; }
             st(''); err(e.message + ' — "Purane alag boxes" se kaam chala sakte ho.'); return;
@@ -128,6 +132,59 @@ Fill only the part that matches the intent (others empty / null). JSON only.`;
         if (typeof window.openVC === 'function') window.openVC(mode, text);
         else location.href = 'customers.html?vc=' + encodeURIComponent(mode) + '&t=' + encodeURIComponent(text);
     }
+    // ---- 🎤 se Dukaan ka kaam (Kaam & Yaad list me; us din laal ginti + Android notification) ----
+    const ymdOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const plusDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymdOf(d); };
+    function localDue(text) { // Gemini se tarikh na mile to seedhe shabd
+        const t = String(text || '').toLowerCase();
+        if (/parso|parson|परसों/.test(t)) return plusDays(2);
+        if (/\bkal\b|कल|tomorrow/.test(t)) return plusDays(1);
+        if (/agle hafte|next week|अगले हफ्ते/.test(t)) return plusDays(7);
+        return '';
+    }
+    let kaamSt = null;
+    function openKaam(k, text) {
+        let due = /^\d{4}-\d{2}-\d{2}$/.test(String(k.due_date || '')) ? k.due_date : localDue(text);
+        if (!due) due = ymdOf(new Date()); // tarikh nahi boli: aaj hi list me
+        kaamSt = { title: String(k.title || text || '').trim(), party: String(k.party || '').trim(), due };
+        st(''); err('');
+        $('svMic').style.display = 'none';
+        renderKaam();
+    }
+    function renderKaam() {
+        const k = kaamSt, segs = [['Aaj', plusDays(0)], ['Kal', plusDays(1)], ['1 hafta', plusDays(7)], ['Bina tarikh', '']];
+        const btn = (lbl, v) => `<button type="button" onclick="svKaamDue('${v}')" style="flex:1;min-width:0;padding:9px 4px;border-radius:10px;border:1.5px solid ${k.due === v ? '#6b1220' : '#cbd5e1'};background:${k.due === v ? '#6b1220' : '#fff'};color:${k.due === v ? '#fff' : '#334155'};font:700 .82rem 'Poppins',sans-serif;cursor:pointer;">${lbl}</button>`;
+        const inp = 'width:100%;min-width:0;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:500 .95rem Poppins,sans-serif;box-sizing:border-box;';
+        $('svMsg').innerHTML = `<div style="text-align:left;margin-top:6px;">
+            <div style="font-weight:800;color:#6b1220;margin-bottom:6px;">🏪 Dukaan ka kaam</div>
+            <label style="font-size:.72rem;font-weight:700;color:#64748b;">Kaam kya hai</label>
+            <input id="svKTitle" value="${esc(k.title)}" oninput="svKaamSet('title',this.value)" style="${inp}">
+            <label style="font-size:.72rem;font-weight:700;color:#64748b;display:block;margin-top:8px;">Kiske saath (optional)</label>
+            <input id="svKParty" value="${esc(k.party)}" placeholder="karigar, vyapari, bank..." oninput="svKaamSet('party',this.value)" style="${inp}">
+            <label style="font-size:.72rem;font-weight:700;color:#64748b;display:block;margin-top:8px;">Kab tak</label>
+            <div style="display:flex;gap:6px;">${segs.map(([l, v]) => btn(l, v)).join('')}</div>
+            <input type="date" value="${esc(k.due)}" onchange="svKaamDue(this.value)" style="${inp}margin-top:6px;">
+            <button type="button" id="svKSave" onclick="svKaamSave()" style="width:100%;margin-top:12px;padding:13px;border:none;border-radius:12px;background:#6b1220;color:#fff;font:800 1rem 'Poppins',sans-serif;cursor:pointer;">✅ Save</button>
+            <div style="font-size:.74rem;color:#64748b;margin-top:6px;">${k.due ? 'Us din menu me laal ginti aur app me 11 / 5 baje yaad aayega.' : 'Bina tarikh: list me rahega, yaad nahi dilayega.'}</div></div>`;
+    }
+    window.svKaamSet = (f, v) => { if (kaamSt) kaamSt[f] = v; };
+    window.svKaamDue = v => { if (!kaamSt) return; kaamSt.due = v || ''; renderKaam(); };
+    window.svKaamSave = async () => {
+        const k = kaamSt; if (!k) return;
+        if (!k.title.trim()) return alert('Kaam kya hai, likho');
+        const b = $('svKSave'); b.disabled = true; b.innerText = 'Save ho raha hai...';
+        try {
+            const d = new Date(), stamp = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+            await addItem('kaam', { title: k.title.trim(), party: k.party.trim(), dueDate: k.due || '', status: 'Active', createdAt: d.toISOString(), viaVoice: true, history: [`[${stamp}] Kaam joda (🎤 se)`] });
+            try { sessionStorage.removeItem('bj_kaam_cnt_v1'); } catch (e) {} // agle page par ginti / app ki yaad taaza
+            kaamSt = null;
+            window.smartVoiceClose();
+            const msg = `✅ Kaam save: ${k.title.trim()}${k.due ? ' (' + k.due.split('-').reverse().join('/') + ')' : ''}`;
+            if (typeof showToast === 'function') showToast(msg, 'success'); else alert(msg);
+            if (/kaam\.html/.test(location.pathname) && typeof window.load === 'function') try { window.load(); } catch (e) {}
+        } catch (e) { b.disabled = false; b.innerText = '✅ Save'; alert('Save nahi hua: ' + e.message); }
+    };
+
     function route(r, text) {
         const intent = r.intent;
         if (intent === 'kharch') {
@@ -157,7 +214,7 @@ Fill only the part that matches the intent (others empty / null). JSON only.`;
         }
         if (intent === 'new_customer') return goCustomers('new', text);
         if (intent === 'search') return goCustomers('search', text);
-        if (intent === 'kaam') return goCustomers('kaam', text);
+        if (intent === 'kaam') return openKaam(r.kaam || {}, text);
         st(''); err('Samajh nahi aaya. Aise bolo: "500 ka kharch chai", "5000 ki sale chandi ki payal", "रमेश शर्मा 98765 43210".');
     }
 })();
