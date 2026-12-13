@@ -708,10 +708,27 @@
 
                 <button type="button" class="btn-primary" style="background:#1976d2; margin-top:0; grid-column: span 2;" id="btnGoToSales" onclick="openBillingModal()"><i class="fas fa-desktop"></i> Finalize & Bill Order</button>
 
+                <button type="button" class="btn-primary" id="btnSwapStock" style="background:#6a1b9a; margin-top:0; grid-column: span 2; display:none;" onclick="openSwapModal()"><i class="fas fa-exchange-alt"></i> 🔄 Stock se badlo</button>
+
                 <button type="button" class="btn-primary" id="btnCancel" style="background:#f57c00; margin-top:0; grid-column: span 2;" onclick="openCancelModal()"><i class="fas fa-undo"></i> Cancel Job & Refund</button>
 
                 <button type="button" class="btn-primary" id="btnDeleteDirect" style="background:#b71c1c; margin-top:0; grid-column: span 2;" onclick="deleteOrderDirectly()"><i class="fas fa-trash-alt"></i> Delete Order (No Impact)</button>
             </div>
+        </div>
+    </div>
+
+    <!-- STOCK SE BADLO: banwaye item ki jagah ready stock ka item -->
+    <div id="swapModal" class="modal">
+        <div class="modal-content" style="max-width:480px;">
+            <button class="close-btn" onclick="closeModal('swapModal')">&times;</button>
+            <h3 style="margin-top:0; color:#6a1b9a;">🔄 Stock se badlo</h3>
+            <div style="font-size:0.8rem; font-weight:700; color:#666; margin-bottom:4px;">1. Kaunsa item badalna hai</div>
+            <div id="swOldList"></div>
+            <div style="font-size:0.8rem; font-weight:700; color:#666; margin:12px 0 4px;">2. Stock ka item (barcode)</div>
+            <input type="text" id="swCode" placeholder="Barcode likho, jaise ER245" autocomplete="off" oninput="swFind(this.value)" style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; font-size:1rem; text-transform:uppercase; box-sizing:border-box;">
+            <div id="swHits" style="margin-top:6px;"></div>
+            <div id="swPreview" style="margin-top:10px;"></div>
+            <button type="button" class="btn-primary" id="swSaveBtn" style="background:#6a1b9a; display:none;" onclick="saveSwap()"><i class="fas fa-check"></i> Save: stock item order me daalo</button>
         </div>
     </div>
 
@@ -2540,6 +2557,7 @@
             const isDone = (o.status === 'completed' || o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'ready' || o.status === 'delivered');
 
             toggleDisplay('addPaySection', (o.status === 'billed' || o.status === 'delivered' || o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted) ? 'none' : 'block');
+            toggleDisplay('btnSwapStock', (['pending', 'in_progress', 'with_karigar', 'completed', 'ready'].includes(o.status) && !o.isDeleted && (o.orderItems || []).some(i => !i.fromStock && !i.stockId)) ? 'flex' : 'none');
             toggleDisplay('btnCancel', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'block');
             toggleDisplay('btnDeleteDirect', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'flex');
 
@@ -4140,6 +4158,153 @@
             }
             closeModal('viewJobModal'); openModal('cancelModal');
             fillCancelRecvList(o);
+        }
+
+        // ===== Stock se badlo: banwaye (custom) item ki jagah ready stock ka item, order ke fix bhav par =====
+        let swOldIdx = -1, swInv = null;
+        function swRateFor(o, oldItem, purity) {
+            // Bhav fix ho to order wala bhav (purity alag ho to usi bhav se hisaab), warna aaj ka
+            if (o.rateLock === 'delivery') return todayRatePerGram(purity);
+            const r0 = parseFloat(oldItem.rate) || 0;
+            if (purity === oldItem.purity || !r0) return r0 || todayRatePerGram(purity);
+            const f0 = getPurityFactor(oldItem.purity), f1 = getPurityFactor(purity);
+            return f0 > 0 ? Math.round(r0 / f0 * f1) : todayRatePerGram(purity);
+        }
+        function swInvWt(inv) {
+            const g = parseFloat(inv.grossWt || inv.weight) || 0, st = parseFloat(inv.stoneWt) || 0;
+            const n = parseFloat(inv.netWt) || Math.max(0, g - st);
+            return { g, st, n };
+        }
+        function swCalc() {
+            const o = activeJobData, old = (o.orderItems || [])[swOldIdx];
+            if (!old || !swInv) return null;
+            const w = swInvWt(swInv);
+            const rate = swRateFor(o, old, swInv.purity);
+            const goldVal = w.n * rate;
+            const mkType = old.makingType || 'pct';
+            let mkVal = parseFloat(old.makingVal);
+            if (isNaN(mkVal)) { const on = parseFloat(old.netWt) || 0; mkVal = on > 0 ? +((parseFloat(old.makingTotal) || 0) / on).toFixed(2) : 0; }
+            const mk = Math.round(mkVal > 0 ? (mkType === 'per_gram' ? w.n * mkVal : goldVal * mkVal / 100) : 0);
+            const newBase = Math.round(goldVal + mk);
+            const oldBase = Math.round((parseFloat(old.baseTotal) || ((parseFloat(old.netWt) || 0) * (parseFloat(old.rate) || 0) + (parseFloat(old.makingTotal) || 0))) + (parseFloat(old.stoneAmt) || 0));
+            return { w, rate, mkType: mkVal > 0 ? mkType : 'pct', mkVal, mk, newBase, oldBase, diff: newBase - oldBase };
+        }
+        async function openSwapModal() {
+            const o = activeJobData; if (!o) return;
+            if (!allInventoryGlobal.length) await loadInventoryForDropdowns();
+            const custom = (o.orderItems || []).map((it, k) => ({ it, k })).filter(x => !x.it.fromStock && !x.it.stockId);
+            if (!custom.length) return showToast('Is order me banwane wala koi item nahi', 'error');
+            swOldIdx = custom[0].k; swInv = null;
+            document.getElementById('swOldList').innerHTML = custom.map(({ it, k }) => `<label style="display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #e1bee7; border-radius:8px; margin-bottom:6px; cursor:pointer; font-size:0.88rem;"><input type="radio" name="swOld" value="${k}" ${k === swOldIdx ? 'checked' : ''} onchange="swOldIdx=${k}; swRender()" style="width:18px; height:18px;"><span><b>${escHtmlV(it.category || '')}</b> ${escHtmlV(it.description || '')} · ${(parseFloat(it.finalNet || it.netWt) || 0).toFixed(3)}g ${escHtmlV(it.purity || '')}${it.barcode ? ' <small style="color:#2e7d32;">(karigar se aa gaya: ' + escHtmlV(it.barcode) + ')</small>' : ''}</span></label>`).join('');
+            document.getElementById('swCode').value = '';
+            document.getElementById('swHits').innerHTML = '';
+            swRender();
+            closeModal('viewJobModal'); openModal('swapModal');
+            setTimeout(() => document.getElementById('swCode').focus(), 200);
+        }
+        function swFind(q) {
+            q = String(q || '').toUpperCase().replace(/\s+/g, '');
+            const box = document.getElementById('swHits');
+            swInv = null;
+            if (q.length < 2) { box.innerHTML = ''; swRender(); return; }
+            const o = activeJobData, old = (o.orderItems || [])[swOldIdx] || {};
+            const oldSilv = isSilverPurity(old.purity) || old.metal === 'Silver';
+            const hits = allInventoryGlobal.filter(i => i.status === 'stock' && i.barcode && String(i.barcode).toUpperCase().replace(/\s+/g, '').includes(q)
+                && (isSilverPurity(i.purity) || String(i.metal || '').toLowerCase() === 'silver') === oldSilv).slice(0, 8);
+            const exact = hits.find(i => String(i.barcode).toUpperCase().replace(/\s+/g, '') === q);
+            if (exact) { swInv = exact; box.innerHTML = ''; swRender(); return; }
+            box.innerHTML = hits.length ? hits.map(i => `<button type="button" onclick="swPick('${escHtmlV(String(i.id))}')" style="display:block; width:100%; text-align:left; padding:8px; margin-bottom:4px; border:1px solid #ccc; border-radius:8px; background:#fff; font-size:0.85rem; cursor:pointer;"><b>${escHtmlV(i.barcode)}</b> · ${escHtmlV(i.category || '')} · ${swInvWt(i).n.toFixed(3)}g ${escHtmlV(i.purity || '')}</button>`).join('')
+                : `<div style="font-size:0.8rem; color:#c62828;">Stock me "${escHtmlV(q)}" nahi mila${oldSilv ? ' (chandi ka item chandi se hi badlega)' : ' (sone ka item sone se hi badlega)'}.</div>`;
+            swRender();
+        }
+        function swPick(id) { swInv = allInventoryGlobal.find(i => String(i.id) === String(id)) || null; if (swInv) document.getElementById('swCode').value = swInv.barcode; document.getElementById('swHits').innerHTML = ''; swRender(); }
+        function swRender() {
+            const pv = document.getElementById('swPreview'), btn = document.getElementById('swSaveBtn');
+            const c = swCalc();
+            if (!c) { pv.innerHTML = ''; btn.style.display = 'none'; return; }
+            const o = activeJobData, old = o.orderItems[swOldIdx], inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+            const withK = o.status === 'in_progress' || o.status === 'with_karigar';
+            const recv = !!old.barcode && (o.status === 'completed' || o.status === 'ready');
+            const lockTxt = o.rateLock === 'delivery' ? `aaj ka bhav ₹${c.rate}/g (order me bhav delivery ka hai)` : `order ka fix bhav ₹${c.rate}/g`;
+            pv.innerHTML = `<div style="background:#f3e5f5; border:1px solid #ce93d8; border-radius:10px; padding:10px; font-size:0.88rem; line-height:1.6;">
+                <div>Purana: <b>${escHtmlV(old.category || '')}</b> ${(parseFloat(old.netWt) || 0).toFixed(3)}g (banwana) — <b>${inr(c.oldBase)}</b></div>
+                <div>Naya: <b>${escHtmlV(swInv.barcode)}</b> ${escHtmlV(swInv.category || '')} ${c.w.n.toFixed(3)}g ${escHtmlV(swInv.purity || '')} — <b>${inr(c.newBase)}</b></div>
+                <div style="font-size:0.78rem; color:#555;">${lockTxt} · making ${c.mkType === 'per_gram' ? '₹' + c.mkVal + '/g' : c.mkVal + '%'} = ${inr(c.mk)}</div>
+                <div style="font-weight:800; color:${c.diff > 0 ? '#c62828' : '#2e7d32'};">Farak: ${c.diff > 0 ? '+' : '−'}${inr(Math.abs(c.diff))} · Advance ${inr(o.advancePaid || 0)} jaisa rahega</div>
+                ${withK ? `<div style="color:#e65100; font-weight:700; margin-top:4px;">⚠ Ye kaam karigar ke paas hai: karigar ko bolo "${escHtmlV(old.category || '')}" banana band kare. Jo sona diya hai uska hisaab "Receive from Karigar" se hoga.</div>` : ''}
+                ${recv ? `<div style="color:#2e7d32; font-weight:700; margin-top:4px;">Karigar se aaya ${escHtmlV(old.barcode)} dukaan ke stock me naye tag ke saath chala jayega (barcode print ka option aayega).</div>` : ''}
+            </div>`;
+            btn.style.display = 'block';
+        }
+        async function saveSwap() {
+            const o = activeJobData, c = swCalc(); if (!o || !c) return;
+            const btn = document.getElementById('swSaveBtn');
+            const old = o.orderItems[swOldIdx];
+            // Taaza stock dekho (kisi ne abhi bech to nahi diya)
+            const fresh = await getItem('inventory', swInv.id);
+            if (!fresh || fresh.status !== 'stock') return showToast(`${swInv.barcode} ab stock me nahi hai (bik gaya / kisi order me hai)`, 'error');
+            if ((o.orderItems || []).some(i => String(i.stockId) === String(fresh.id))) return showToast('Ye item pehle se is order me hai', 'error');
+            btn.disabled = true; btn.innerHTML = 'Save ho raha hai...';
+            try {
+                const now = new Date().toISOString();
+                const w = c.w, silv = isSilverPurity(fresh.purity) || String(fresh.metal || '').toLowerCase() === 'silver';
+                const ni = {
+                    id: 'oi_' + Date.now() + Math.random(), category: fresh.category || old.category, description: String(fresh.name || fresh.category || '').replace(/^Custom:\s*/, ''),
+                    purity: fresh.purity, metal: silv ? 'Silver' : 'Gold', size: old.size || '',
+                    grossWt: w.g, stoneWt: w.st, netWt: w.n, rate: c.rate, makingType: c.mkType, makingVal: c.mkVal, makingTotal: c.mk, baseTotal: c.newBase,
+                    stockId: String(fresh.id), barcode: fresh.barcode, fromStock: true,
+                    finalGross: w.g, finalStone: w.st, finalNet: w.n, finalMaking: c.mk,
+                    swappedFrom: { category: old.category, description: old.description || '', purity: old.purity, netWt: old.netWt, rate: old.rate, baseTotal: c.oldBase, barcode: old.barcode || '' }, swappedAt: now
+                };
+                // Karigar se aa chuka purana item: dukaan stock me naye tag ke saath
+                let moved = [];
+                if (old.barcode) {
+                    const recv = (await orderRecvItems(o)).filter(i => String(i.barcode) === String(old.barcode));
+                    // ek barcode kai custom items me ho sakta hai: sirf utna jitna is item ka wajan
+                    const one = recv.find(i => Math.abs((parseFloat(i.netWt) || 0) - (parseFloat(old.finalNet) || 0)) < 0.002) || (recv.length === 1 ? recv[0] : null);
+                    if (one) moved = await moveRecvToShopStock([one], o);
+                }
+                const custName = (allCustomers.find(x => String(x.id) === String(o.customerId)) || {}).name || '';
+                await reserveStockForOrder(ni, { orderId: o.id, invoiceNo: o.invoiceNo || '', custName, date: now });
+                const items = o.orderItems.slice(); items[swOldIdx] = ni;
+                // Order ke jod dobara
+                const n = v => parseFloat(v) || 0;
+                const sum = f => items.reduce((a, i) => a + n(f(i)), 0);
+                const diff = c.diff;
+                const gstRate = n(o.baseAmount) > 0 ? n(o.gstAmount) / n(o.baseAmount) : 0;
+                const gstDiff = Math.round(diff * gstRate);
+                const allStock = items.every(i => i.fromStock && i.stockId);
+                const upd = {
+                    id: o.id, orderItems: items,
+                    category: items.map(i => i.category).join(', '), description: items.map(i => i.description).join(' | '),
+                    purity: items.length === 1 ? items[0].purity : 'Mixed',
+                    grossWt: +sum(i => i.grossWt).toFixed(3), stoneWt: +sum(i => i.stoneWt).toFixed(3), netWt: +sum(i => i.netWt).toFixed(3),
+                    fineWt: +items.reduce((a, i) => a + n(i.netWt) * getPurityFactor(i.purity), 0).toFixed(3),
+                    makingCharge: Math.round(sum(i => i.makingTotal)),
+                    baseAmount: Math.round(n(o.baseAmount) + diff), gstAmount: Math.round(n(o.gstAmount) + gstDiff),
+                    estAmount: Math.round(n(o.estAmount || o.grandTotal) + diff + gstDiff), grandTotal: Math.round(n(o.grandTotal) + diff + gstDiff),
+                    barcode: [...new Set(items.map(i => i.barcode).filter(Boolean))].join(', '),
+                    swapLog: [...(o.swapLog || []), { date: now, from: `${old.category} ${n(old.netWt).toFixed(3)}g (banwana)${old.barcode ? ' ' + old.barcode : ''}`, to: `${fresh.barcode} ${w.n.toFixed(3)}g`, diff, movedTo: moved.map(m => m.to).join(', ') }]
+                };
+                if (['completed', 'ready'].includes(o.status) || allStock) {
+                    upd.finalGross = +items.reduce((a, i) => a + n(i.finalGross !== undefined ? i.finalGross : i.grossWt), 0).toFixed(3);
+                    upd.finalNet = +items.reduce((a, i) => a + n(i.finalNet !== undefined ? i.finalNet : i.netWt), 0).toFixed(3);
+                    upd.finalFineWt = +items.reduce((a, i) => a + n(i.finalNet !== undefined ? i.finalNet : i.netWt) * getPurityFactor(i.purity), 0).toFixed(3);
+                }
+                if (allStock && o.status === 'pending') { upd.status = 'completed'; upd.readyDate = now; }
+                if (o.status === 'in_progress' || o.status === 'with_karigar') {
+                    upd.karigarNote = ((o.karigarNote ? o.karigarNote + ' | ' : '') + `${new Date().toLocaleDateString('en-IN')}: ${old.category} ab stock (${fresh.barcode}) se diya, karigar ko ye banana nahi hai`).slice(0, 500);
+                }
+                await updateItem('orders', upd);
+                Object.assign(o, upd);
+                closeModal('swapModal');
+                await loadOrders(); await loadInventoryForDropdowns();
+                showToast(`${old.category} ki jagah ${fresh.barcode} order me aa gaya${upd.status === 'completed' ? ' · order Ready' : ''}`, 'success');
+                if (moved.length) showTagPrintBar(moved);
+                openViewModal(o.id);
+            } catch (e) {
+                console.error('swap', e); showToast('Badal nahi paaye: ' + (e.message || e), 'error');
+            } finally { btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i> Save: stock item order me daalo'; }
         }
 
         // ===== Order cancel / delete: karigar se aaya maal dukaan stock me naye tag ke saath =====
