@@ -1748,13 +1748,147 @@
                     <td><b style="color:${color}">${i.category}</b><br><small style="color:#666;">${descTxt}</small></td>
                     <td style="text-align:center; font-weight:600;">${pcsText}${wtDisplay}g</td>
                     <td style="text-align:right; font-weight:bold; color:${color}">${totalDisplay}</td>
-                    <td style="text-align:center; width:30px;"><i class="fas fa-times-circle" style="color:#d32f2f; cursor:pointer; font-size:1.2rem;" onclick="cart.splice(${idx},1); renderCart();"></i></td>
+                    <td style="text-align:center; width:30px; white-space:nowrap;"><i class="fas fa-pen" title="Badlo" style="color:#1565c0; cursor:pointer; font-size:1.05rem; display:block; margin-bottom:12px;" onclick="openCartEdit(${idx})"></i><i class="fas fa-times-circle" style="color:#d32f2f; cursor:pointer; font-size:1.2rem;" onclick="cart.splice(${idx},1); renderCart();"></i></td>
                 </tr>`;
             });
             document.getElementById('cartCount').innerText = cart.length;
             calcBillSummary();
         }
         function clearCart() { cart = []; renderCart(); }
+
+        // ===== Cart item ✏️ Edit: wajan, bhav, making, GST, Final ₹ (making apne-aap) =====
+        let ceIdx = -1, ceFinalTyped = false;
+        function ceEl(id) { return document.getElementById(id); }
+        function ceBuild() {
+            if (ceEl('ceModal')) return;
+            const m = document.createElement('div'); m.id = 'ceModal';
+            m.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:3500; align-items:center; justify-content:center; font-family:Poppins,sans-serif;';
+            const inp = 'width:100%; min-width:0; box-sizing:border-box; padding:10px; border:1px solid #cbd5e1; border-radius:8px; font:600 .95rem Poppins,sans-serif;';
+            const lb = 'display:block; font-size:.72rem; font-weight:700; color:#64748b; margin:8px 0 3px;';
+            m.innerHTML = `<div style="background:#fff; width:94%; max-width:440px; max-height:92vh; overflow-y:auto; border-radius:16px; padding:16px; box-sizing:border-box; position:relative;">
+                <button type="button" onclick="closeCartEdit()" style="position:absolute; right:10px; top:6px; border:none; background:none; font-size:1.7rem; color:#64748b; cursor:pointer;">&times;</button>
+                <h3 id="ceTitle" style="margin:0 0 6px; font-size:1.05rem; color:#0f172a; padding-right:30px;">✏️ Item badlo</h3>
+                <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;">
+                    <div><label style="${lb}">Gross (g)</label><input id="ceGross" type="number" step="0.001" inputmode="decimal" oninput="ceCalc()" style="${inp}"></div>
+                    <div><label style="${lb}">Stone / Kam (g)</label><input id="ceStone" type="number" step="0.001" inputmode="decimal" oninput="ceCalc()" style="${inp}"></div>
+                </div>
+                <div id="ceSaleBox">
+                    <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;">
+                        <div><label style="${lb}">Bhav (₹/g)</label><input id="ceRate" type="number" step="0.01" inputmode="decimal" oninput="ceCalc()" style="${inp}"></div>
+                        <div><label style="${lb}">GST %</label><input id="ceGst" type="number" step="0.01" inputmode="decimal" oninput="ceCalc()" style="${inp}"></div>
+                    </div>
+                    <label style="${lb}">Making</label>
+                    <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:8px;">
+                        <input id="ceMk" type="number" step="0.01" inputmode="decimal" oninput="ceFinalTyped=false; ceCalc()" style="${inp}">
+                        <select id="ceMkType" onchange="ceFinalTyped=false; ceCalc()" style="${inp}"><option value="pct">% (Sone par)</option><option value="gm">₹ per gram</option><option value="flat">Seedha ₹</option></select>
+                    </div>
+                </div>
+                <div id="ceOldBox" style="display:none;">
+                    <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;">
+                        <div><label style="${lb}">Purity %</label><input id="cePur" type="number" step="0.01" inputmode="decimal" oninput="ceCalc()" style="${inp}"></div>
+                        <div><label style="${lb}">Bhav 24K / shuddh (₹/g)</label><input id="ceOldRate" type="number" step="0.01" inputmode="decimal" oninput="ceCalc()" style="${inp}"></div>
+                    </div>
+                </div>
+                <label style="${lb}; color:#1565c0;">Final ₹ <small style="font-weight:500; color:#94a3b8;">— likho to making (ya purity) apne-aap badlegi</small></label>
+                <input id="ceFinal" type="number" step="1" inputmode="numeric" oninput="ceFinalTyped=true; ceCalc()" style="${inp} border:2px solid #90caf9;">
+                <div id="ceLine" style="font-size:.8rem; color:#334155; margin-top:8px; line-height:1.5; overflow-wrap:anywhere;"></div>
+                <div id="ceErr" style="color:#c62828; font-size:.82rem; font-weight:700; margin-top:6px;"></div>
+                <button type="button" onclick="saveCartEdit()" style="width:100%; margin-top:12px; padding:13px; border:none; border-radius:10px; background:#1565c0; color:#fff; font:800 1rem Poppins,sans-serif; cursor:pointer;">✅ Save</button>
+            </div>`;
+            document.body.appendChild(m);
+        }
+        function openCartEdit(idx) {
+            const it = cart[idx]; if (!it) return;
+            ceBuild(); ceIdx = idx; ceFinalTyped = false;
+            ceEl('ceTitle').innerText = '✏️ ' + (it.category || 'Item') + (it.barcode && it.barcode !== 'CUSTOM' ? ' (' + it.barcode + ')' : '');
+            ceEl('ceGross').value = getSafeNum(it.grossWt !== undefined ? it.grossWt : it.weight);
+            ceEl('ceStone').value = getSafeNum(it.stoneWt);
+            ceEl('ceSaleBox').style.display = it.isOldGold ? 'none' : 'block';
+            ceEl('ceOldBox').style.display = it.isOldGold ? 'block' : 'none';
+            if (it.isOldGold) {
+                ceEl('cePur').value = getSafeNum(it.purityPct || parseFloat(it.purity));
+                ceEl('ceOldRate').value = getSafeNum(it.rate);
+                ceEl('ceFinal').value = Math.abs(Math.round(it.total || 0));
+            } else {
+                ceEl('ceRate').value = getSafeNum(it.rate);
+                ceEl('ceGst').value = getSafeNum(it.gstPct);
+                ceEl('ceMk').value = getSafeNum(it.makingRate);
+                ceEl('ceMkType').value = it.makingType === 'gm' || it.makingType === 'pct' ? it.makingType : 'flat';
+                ceEl('ceFinal').value = Math.round(it.total || 0);
+            }
+            ceEl('ceErr').innerText = '';
+            ceCalc();
+            ceEl('ceModal').style.display = 'flex';
+        }
+        function closeCartEdit() { const m = ceEl('ceModal'); if (m) m.style.display = 'none'; ceIdx = -1; }
+        // Naya hisaab (item daalte waqt wala hi). ceFinalTyped ho to making/purity Final ₹ se nikalo
+        function ceCalc() {
+            const it = cart[ceIdx]; if (!it) return null;
+            const gross = getSafeNum(ceEl('ceGross').value), stone = getSafeNum(ceEl('ceStone').value);
+            const net = Math.max(0, gross - stone);
+            const finalTyped = getSafeNum(ceEl('ceFinal').value);
+            const fmt = v => '₹' + Math.round(v).toLocaleString('en-IN');
+            if (it.isOldGold) {
+                let pur = getSafeNum(ceEl('cePur').value); const rate = getSafeNum(ceEl('ceOldRate').value);
+                if (ceFinalTyped && finalTyped > 0 && net > 0 && rate > 0) { pur = parseFloat((finalTyped / (net * rate) * 100).toFixed(2)); ceEl('cePur').value = pur; }
+                const fine = parseFloat((net * pur / 100).toFixed(3));
+                let val = Math.round(fine * rate);
+                if (ceFinalTyped && finalTyped > 0 && Math.abs(finalTyped - val) <= Math.max(50, val * 0.005)) val = Math.round(finalTyped);
+                if (!ceFinalTyped) ceEl('ceFinal').value = val || '';
+                ceEl('ceLine').innerText = `${net.toFixed(3)} g × ${pur}% = ${fine.toFixed(3)} g shuddh × ₹${rate} = −${fmt(val)}`;
+                return { net, gross, stone, pur, rate, fine, val };
+            }
+            const rate = getSafeNum(ceEl('ceRate').value), gst = getSafeNum(ceEl('ceGst').value);
+            let mkType = ceEl('ceMkType').value, mk = getSafeNum(ceEl('ceMk').value);
+            const goldVal = Math.round(net * rate);
+            if (ceFinalTyped && finalTyped > 0) {
+                // Final ₹ se making: final = (sona + making) × (1 + gst%)
+                const base = finalTyped / (1 + gst / 100);
+                const mkAmtWant = Math.max(0, base - goldVal);
+                if (mkType === 'pct') mk = goldVal > 0 ? parseFloat((mkAmtWant / goldVal * 100).toFixed(3)) : 0;
+                else if (mkType === 'gm') mk = net > 0 ? parseFloat((mkAmtWant / net).toFixed(2)) : 0;
+                else mk = Math.round(mkAmtWant);
+                ceEl('ceMk').value = mk;
+            }
+            let mkAmt = mkType === 'pct' ? (net * rate * mk) / 100 : mkType === 'gm' ? net * mk : mk;
+            mkAmt = Math.round(mkAmt);
+            const base = goldVal + mkAmt, gstAmt = Math.round(base * gst / 100);
+            let total = base + gstAmt;
+            // Final ₹ likha tha to rounding ka ₹1-2 ka farq making me hi
+            if (ceFinalTyped && finalTyped > 0 && total !== Math.round(finalTyped) && Math.abs(total - finalTyped) <= 3) { mkAmt += Math.round(finalTyped) - total; total = Math.round(finalTyped); }
+            if (!ceFinalTyped) ceEl('ceFinal').value = total || '';
+            ceEl('ceLine').innerText = `Sona ${fmt(goldVal)} (${net.toFixed(3)} g × ₹${rate}) + Making ${fmt(mkAmt)} + GST ${fmt(gstAmt)} = ${fmt(total)}`;
+            return { net, gross, stone, rate, gst, mkType, mk, mkAmt, goldVal, base: goldVal + mkAmt, gstAmt: total - goldVal - mkAmt, total };
+        }
+        async function saveCartEdit() {
+            const it = cart[ceIdx]; if (!it) return closeCartEdit();
+            const r = ceCalc(); if (!r) return;
+            const err = t => { ceEl('ceErr').innerText = t; };
+            if (r.net <= 0) return err('Net wajan 0 se zyada hona chahiye');
+            if (r.stone >= r.gross) return err('Stone wajan Gross se kam hona chahiye');
+            // Stock ke item ka wajan stock se zyada nahi (bill edit me maal pehle se bika hua hai, wahan nahi rokte)
+            if (!it.isOldGold && it.id && !String(it.id).startsWith('manual_') && !document.getElementById('editingSaleId').value) {
+                try {
+                    const inv = await getItem('inventory', it.id);
+                    const avail = inv ? getSafeNum(inv.grossWt || inv.weight || inv.netWt) : 0;
+                    if (inv && avail > 0 && r.gross > avail + 0.0005) return err(`Stock me sirf ${avail.toFixed(3)} g hai`);
+                } catch (e) {}
+            }
+            if (it.isOldGold) {
+                if (r.pur <= 0 || r.pur > 100) return err('Purity % sahi bharo (1 se 100)');
+                if (r.rate <= 0) return err('Bhav bharo');
+                Object.assign(it, { grossWt: r.gross, stoneWt: r.stone, netWt: r.net, weight: r.net, purityPct: r.pur, purity: r.pur + '%', rate: r.rate, fineWt: r.fine, total: -r.val });
+                it.category = String(it.category || '').replace(/\(\s*[\d.]+%\s*\)\s*$/, '').trim() + ` (${r.pur}%)`;
+            } else {
+                if (r.rate <= 0) return err('Bhav bharo');
+                if (!smMakingOk(r.net, r.rate, r.mk, r.mkType, it.purity, String(it.metal || '').toLowerCase() === 'silver' || String(it.barcode || '').toUpperCase().startsWith('SIL'))) return;
+                Object.assign(it, { grossWt: r.gross, weight: r.gross, stoneWt: r.stone, netWt: r.net, rate: r.rate, goldValue: r.goldVal,
+                    makingType: r.mkType, makingRate: r.mk, makingAmount: r.mkAmt, baseAmount: r.base, gstPct: r.gst, gstAmount: r.gstAmt, total: r.total });
+            }
+            closeCartEdit();
+            renderCart();
+            if (typeof showToast === 'function') showToast('Item badal gaya', 'success');
+        }
 
         function toggleBcWallet() {
             useBcWallet = !useBcWallet;
