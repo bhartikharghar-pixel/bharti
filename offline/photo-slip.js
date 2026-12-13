@@ -903,8 +903,8 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
             if (Math.abs(grand - c.payable) > 1) bad.push(`Grand Total ${inr(grand)} aaya, parchi ka hisaab ${inr(c.payable)} tha (BC wallet / scheme ho sakta hai)`);
             if (c.balMismatch) bad.push(`Parchi par Balance ${inr(s.slipBal)}, app ka ${inr(c.bal)} · farak ${inr(Math.abs(c.bal - s.slipBal))}`);
             if (c.items.some(x => x.viaFuzzy)) bad.push('Item code milta-julta mila (' + c.items.filter(x => x.viaFuzzy).map(x => esc(x.item.barcode)).join(', ') + '), sahi hai ya nahi dekh lo');
-            if (bad.length) banner(`🧾 Sales page bhar diya (${esc(cust.name)}), par check karo:<br>• ${bad.join('<br>• ')}<br>Theek karke <b>"Save & Print Bill"</b> dabao.`, true, 'sale');
-            else banner(`🧾 Sales page bhar diya: <b>${esc(cust.name)}</b> · Balance <b>${inr(c.bal)}</b> ✓. Dekh kar <b>"Save & Print Bill"</b> dabao.`, false, 'sale');
+            if (bad.length) banner(`🧾 Sales page bhar diya (${esc(cust.name || 'customer')}), par check karo:<br>• ${bad.join('<br>• ')}<br>Theek karke <b>"Save & Print Bill"</b> dabao.`, true, 'sale');
+            else banner(`🧾 Sales page bhar diya: <b>${esc(cust.name || 'customer')}</b> · Balance <b>${inr(c.bal)}</b> ✓. Dekh kar <b>"Save & Print Bill"</b> dabao.`, false, 'sale');
         } catch (e) {
             console.error(e); banner('🧾 Sales page nahi bhara: ' + esc(e.message), true, 'sale');
             if ($('psGo')) { $('psGo').disabled = false; $('psGo').innerText = '➡️ Sales page me bharo'; }
@@ -922,6 +922,20 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
         }
         return r;
     };
+    // Salesman ne type karke bheja (jaise "kharcha 50 nasta", "sell silver box 14 5 gm 5000")
+    window.PhotoSlipCore.readText = async function (text, signal) {
+        const t = PROMPT + `\n\nThere is NO photo: the slip was TYPED as a chat message (Hinglish, short forms). Read it the same way.
+- "kharcha/kharch/kharchа 50 nasta" -> kharch. "sell/sale/becha ..." -> sale. "order ..." -> order.
+- In a sale message a word+number like "box 14" or "ear 505" may be an item code (BOX14, EAR505): put it in item_code AND in items[].code; also put the item name (e.g. "Silver box") in items[].name with metal, gross_g ("5 gm") and amount ("5000").
+- A plain amount in a sale message with no c/b means the item amount; payments only if paid/jama/cash/gpay is written.
+Message: ` + String(text || '').slice(0, 1500);
+        let r = await G().ask([{ text: t }], { schema: SLIP_SCHEMA, signal });
+        if (weakResult(r) && G().STRONG && G().lastModel !== G().STRONG) {
+            try { const r2 = await G().ask([{ text: t }], { schema: SLIP_SCHEMA, model: G().STRONG, signal }); if (!weakResult(r2)) r = r2; } catch (e) { if (e.message === 'ROKA') throw e; }
+        }
+        return r;
+    };
+    window.PhotoSlipCore.weak = weakResult;
     window.PhotoSlipCore.fill = function (raw, b64) { lastB64 = b64 || ''; window.psOpenWith(raw, true); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject); else inject();
 })();
