@@ -476,7 +476,11 @@
 
             <!-- MULTIPLE OLD GOLD ITEMS -->
             <div class="form-section" id="oOldGoldSection" style="border-left: 4px solid var(--old-gold); background: #fdfaf6;">
-                <div class="form-section-title" style="color: var(--old-gold); border-color: #e1bee7;">Old Gold Exchanged</div>
+                <div class="form-section-title" style="color: var(--old-gold); border-color: #e1bee7;">Purana maal liya (Exchange)</div>
+                <div id="ogMetalSeg" style="display:flex; gap:8px; margin-bottom:10px;">
+                    <button type="button" data-m="Gold" onclick="setOgMetal('Gold')" style="flex:1; min-width:0; padding:9px; border-radius:10px; font-weight:800; cursor:pointer;">🟡 Purana Sona</button>
+                    <button type="button" data-m="Silver" onclick="setOgMetal('Silver')" style="flex:1; min-width:0; padding:9px; border-radius:10px; font-weight:800; cursor:pointer;">⚪ Purani Chandi</button>
+                </div>
 
                 <table class="item-table" id="ogTable" style="display:none;">
                     <thead>
@@ -497,7 +501,7 @@
                         <span class="nj-op">−</span>
                         <div class="form-group"><label>Kam</label><input type="number" id="ogStone" step="0.001" inputmode="decimal" value="0" oninput="calcOGItem()"></div>
                         <div class="form-group"><label>Purity %</label><input type="number" id="ogPurityPct" step="0.01" inputmode="decimal" placeholder="75" oninput="calcOGItem()"></div>
-                        <div class="form-group"><label>Bhav 24K</label><input type="number" id="ogRate" step="1" inputmode="decimal" oninput="calcOGItem()"></div>
+                        <div class="form-group"><label id="ogRateLbl">Bhav 24K</label><input type="number" id="ogRate" step="1" inputmode="decimal" oninput="calcOGItem()"></div>
                     </div>
                     <div class="form-group">
                         <label style="color:var(--old-gold); font-weight:bold;">Final ₹ <small style="font-weight:normal; color:#777;">— badlo to Purity adjust</small></label>
@@ -506,7 +510,7 @@
                     <div id="ogCalcLine" style="font-size:0.85rem; font-weight:bold; color:#6a1b9a; margin-bottom:8px;"></div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                         <div style="font-size:1rem; font-weight:bold; color:var(--old-gold);" id="ogItemEstDisplay">Amount: ₹0</div>
-                        <button type="button" class="btn-primary" style="margin:0; width:auto; background:var(--old-gold); padding:10px 16px;" onclick="addOldGoldItem()"><i class="fas fa-plus"></i> Add Old Gold</button>
+                        <button type="button" class="btn-primary" style="margin:0; width:auto; background:var(--old-gold); padding:10px 16px;" onclick="addOldGoldItem()"><i class="fas fa-plus"></i> <span id="ogAddLbl">Add Old Gold</span></button>
                     </div>
                 </div>
             </div>
@@ -1204,8 +1208,8 @@
         function syncOrderOgSection() {
             const og = document.getElementById('oOldGoldSection');
             if (!og) return;
-            const show = orderMetal === 'Gold' || newOrderItems.some(i => !itemIsSilver(i)) || newOldGoldItems.length > 0;
-            og.style.display = show ? 'block' : 'none';
+            og.style.display = 'block'; // sone aur chandi dono ke order me purana maal
+            if (!newOldGoldItems.length && typeof setOgMetal === 'function') { const silv = orderMetal === 'Silver' && !newOrderItems.some(i => !itemIsSilver(i)); if ((ogMetal === 'Silver') !== silv) setOgMetal(silv ? 'Silver' : 'Gold'); }
         }
         function partTagHtml(o) {
             if (o.parentOrderId) return `<span class="part-tag">Hissa ${o.partNo || 2}</span>`;
@@ -1764,7 +1768,7 @@
 
             document.getElementById('oRateLock').value = 'locked';
             setOrderMetal('Gold', true);
-            autoFillOGRate();
+            setOgMetal('Gold');
             calcOrderGrandTotal();
         }
 
@@ -1933,9 +1937,42 @@
             });
         }
 
+        // Purana maal: Sona ya Chandi (chandi ka bhav per gram = kg bhav / 1000)
+        let ogMetal = 'Gold';
+        function setOgMetal(m) {
+            ogMetal = m === 'Silver' ? 'Silver' : 'Gold';
+            document.querySelectorAll('#ogMetalSeg button').forEach(b => { const on = b.dataset.m === ogMetal; b.style.background = on ? (ogMetal === 'Silver' ? '#475569' : '#8e24aa') : '#fff'; b.style.color = on ? '#fff' : '#334155'; b.style.border = '2px solid ' + (on ? 'transparent' : '#e2e8f0'); });
+            const lbl = document.getElementById('ogRateLbl'); if (lbl) lbl.innerText = ogMetal === 'Silver' ? 'Bhav chandi /g' : 'Bhav 24K';
+            const pp = document.getElementById('ogPurityPct'); if (pp) pp.placeholder = ogMetal === 'Silver' ? '70' : '75';
+            const d = document.getElementById('ogDesc'); if (d) d.placeholder = ogMetal === 'Silver' ? 'Purani chandi (e.g. tooti payal)' : 'Purana item (e.g. 2 tooti ring)';
+            const al = document.getElementById('ogAddLbl'); if (al) al.innerText = ogMetal === 'Silver' ? 'Add Purani Chandi' : 'Add Old Gold';
+            ogFinalLocked = false;
+            autoFillOGRate();
+        }
         function autoFillOGRate() {
-            document.getElementById('ogRate').value = Math.round((goldRates.rate24k || 0) / 10);
+            document.getElementById('ogRate').value = ogMetal === 'Silver' ? Math.round((goldRates.rateSilver || 0) / 1000) : Math.round((goldRates.rate24k || 0) / 10);
             calcOGItem();
+        }
+        // Order ke purane maal ka hisaab: sona aur chandi alag (wajan alag box me jaye), raqam dono ki milakar bill se minus
+        function ogSplit(items) {
+            const r = { g: { gross: 0, stone: 0, net: 0, fine: 0, val: 0, pur: '' }, s: { gross: 0, stone: 0, net: 0, fine: 0, val: 0, pur: '' }, val: 0 };
+            (items || []).forEach(i => {
+                const t = i.metal === 'Silver' ? r.s : r.g;
+                t.gross += parseFloat(i.grossWt || i.netWt) || 0; t.stone += parseFloat(i.stoneWt) || 0; t.net += parseFloat(i.netWt) || 0;
+                t.fine += parseFloat(i.fineWt) || 0; t.val += parseFloat(i.value) || 0; if (!t.pur) t.pur = i.purity || '';
+                r.val += parseFloat(i.value) || 0;
+            });
+            return r;
+        }
+        function ogOrderFields(items) {
+            const r = ogSplit(items);
+            return {
+                oldGoldGross: r.g.gross, oldGoldStone: r.g.stone, oldGoldNet: r.g.net, oldGoldFine: r.g.fine,
+                oldGoldValue: r.val, // bill se kul minus (sona + chandi)
+                oldGoldPurity: r.g.pur || '22K',
+                oldSilverGross: r.s.gross, oldSilverStone: r.s.stone, oldSilverNet: r.s.net, oldSilverFine: r.s.fine, oldSilverValue: r.s.val,
+                oldSilverPurity: r.s.net > 0 ? 'Silver ' + (r.s.pur || '') : ''
+            };
         }
 
         let ogFinalLocked = false;
@@ -1974,7 +2011,7 @@
         }
 
         function addOldGoldItem() {
-            const desc = document.getElementById('ogDesc').value || 'Old Gold';
+            const desc = document.getElementById('ogDesc').value || (ogMetal === 'Silver' ? 'Purani Chandi' : 'Old Gold');
             const pp = parseFloat(document.getElementById('ogPurityPct').value) || 0;
             const pur = pp + '%';
             const rate = parseFloat(document.getElementById('ogRate').value) || 0;
@@ -1982,7 +2019,7 @@
             const stone = parseFloat(document.getElementById('ogStone').value) || 0;
             const pct = 100;
 
-            if(gross <= 0) return showToast("Old Gold ka wazan bharein", "error");
+            if(gross <= 0) return showToast((ogMetal === 'Silver' ? "Purani chandi" : "Old Gold") + " ka wazan bharein", "error");
             if(pp <= 0 || pp > 100) return showToast("Purity % sahi bharein (jaise 75)", "error");
             if(stone >= gross) return showToast("Kam (stone/mitti) wazan se zyada nahi ho sakta", "error");
 
@@ -1994,7 +2031,7 @@
 
             newOldGoldItems.push({
                 id: 'og_' + Date.now() + Math.random(),
-                description: desc, purity: pur, rate: rate,
+                description: desc, purity: pur, rate: rate, metal: ogMetal,
                 grossWt: gross, stoneWt: stone, netWt: net,
                 fineWt: fine, exchangePct: pct, value: val
             });
@@ -2029,7 +2066,7 @@
             newOldGoldItems.forEach(i => {
                 tbody.innerHTML += `
                     <tr>
-                        <td><b>${i.description}</b><br><small>${i.grossWt}g${i.stoneWt ? ' − ' + i.stoneWt + 'g' : ''} @ ${i.purity}</small></td>
+                        <td><b>${i.metal === 'Silver' ? '⚪ ' : '🟡 '}${i.description}</b><br><small>${i.grossWt}g${i.stoneWt ? ' − ' + i.stoneWt + 'g' : ''} @ ${i.purity}</small></td>
                         <td>${(i.fineWt || 0).toFixed(3)}g pure<br><small>₹${i.rate}/g</small></td>
                         <td style="color:var(--old-gold); font-weight:bold;">₹${i.value.toLocaleString()}</td>
                         <td><button type="button" class="remove-btn" onclick="removeOldGoldItem('${i.id}')"><i class="fas fa-times-circle"></i></button></td>
@@ -2200,12 +2237,10 @@
                     finalFineWt: allFromStock ? tFine : 0,
                     barcode: stockBarcodes || '',
 
-                    oldGoldGross: ogGross, oldGoldStone: ogStone, oldGoldNet: ogNet,
-                    oldGoldFine: ogFine, oldGoldValue: ogVal,
-                    oldGoldPurity: newOldGoldItems.length > 0 ? newOldGoldItems[0].purity : '22K',
+                    ...ogOrderFields(newOldGoldItems), // sona alag, chandi alag (oldSilver*)
                     // Order ke din kitna purana sona aaya (bill pe joda/badla to farak bill ke din dikhe)
                     rateLock: document.getElementById('oRateLock').value,
-                    oldGoldAtOrder: { value: ogVal, net: ogNet, gross: ogGross, stone: ogStone, purity: newOldGoldItems.length > 0 ? newOldGoldItems[0].purity : '' },
+                    oldGoldAtOrder: (() => { const f = ogOrderFields(newOldGoldItems); return { value: ogVal, net: f.oldGoldNet, gross: f.oldGoldGross, stone: f.oldGoldStone, purity: newOldGoldItems.some(i => i.metal !== 'Silver') ? f.oldGoldPurity : '', silverNet: f.oldSilverNet }; })(),
 
                     gstAmount: gst,
                     estAmount: grand, grandTotal: grand,
@@ -2482,12 +2517,12 @@
                     const pp = parseFloat((getPurityFactor(i.purity) * 100).toFixed(2));
                     const fine = parseFloat(i.fineWt) || n * pp / 100;
                     ogHtml += `<div style="background:#fff; border:2px solid #ce93d8; border-radius:10px; padding:8px; margin-bottom:8px;">
-                        <div style="font-weight:700; color:#6a1b9a; margin-bottom:6px;"><i class="fas fa-sync-alt"></i> ${escHtmlV(i.description || 'Old Gold')}</div>
+                        <div style="font-weight:700; color:#6a1b9a; margin-bottom:6px;"><i class="fas fa-sync-alt"></i> ${i.metal === 'Silver' ? '⚪ ' : ''}${escHtmlV(i.description || 'Old Gold')}</div>
                         <div class="vi-chips">
                             <div class="vi-chip" style="background:#eceff1; border:2px solid #90a4ae;"><small>Wazan</small><b>${f3(g)} g</b></div>
                             <div class="vi-chip" style="background:#ffebee; border:2px solid #ef9a9a;"><small>Kam (stone/mitti)</small><b style="color:#c62828;">− ${f3(st)} g</b></div>
                             <div class="vi-chip" style="background:#e8f5e9; border:2px solid #66bb6a;"><small>Purity</small><b style="color:#1b5e20;">${pp}%</b></div>
-                            <div class="vi-chip" style="background:#fff8e1; border:2px solid #fbc02d;"><small>Pure Sona</small><b style="color:#e65100;">${f3(fine)} g</b></div>
+                            <div class="vi-chip" style="background:#fff8e1; border:2px solid #fbc02d;"><small>${i.metal === 'Silver' ? 'Pure Chandi' : 'Pure Sona'}</small><b style="color:#e65100;">${f3(fine)} g</b></div>
                         </div>
                         <div class="vi-money"><span>${f3(g)} − ${f3(st)} = ${f3(n)} g × ${pp}% = ${f3(fine)} g × ₹${i.rate}/g</span><strong style="color:#6a1b9a;">₹${Math.round(i.value).toLocaleString()}</strong></div>
                     </div>`;
@@ -3384,6 +3419,7 @@
             // Deep copy old gold items for editing during billing
             if (o.oldGoldItems && o.oldGoldItems.length > 0) {
                 billEditOldGoldItems = o.oldGoldItems.map(og => ({
+                    metal: og.metal || 'Gold',
                     description: og.description || 'Old Gold',
                     purity: og.purity || '22K',
                     rate: parseFloat(og.rate) || Math.round((goldRates.rate24k / 10) * getPurityFactor(og.purity || '22K')),
@@ -3858,12 +3894,7 @@
                     stone: parseFloat(o.oldGoldStone) || 0, purity: o.oldGoldPurity || '' };
             }
             o.oldGoldItems = billEditOldGoldItems;
-            o.oldGoldGross = ogGross;
-            o.oldGoldStone = ogStone;
-            o.oldGoldNet = ogNet;
-            o.oldGoldFine = ogFine;
-            o.oldGoldValue = ogVal;
-            o.oldGoldPurity = billEditOldGoldItems.length > 0 ? billEditOldGoldItems[0].purity : '22K';
+            Object.assign(o, ogOrderFields(billEditOldGoldItems)); // sona alag, chandi alag
 
             let mainBase = 0;
             let tGross = 0, tNet = 0, tFine = 0, tMk = 0;
@@ -3971,7 +4002,7 @@
             if (o.oldGoldValue > 0 && o.oldGoldItems) {
                 for(let og of o.oldGoldItems) {
                     await addItem('old_gold', {
-                        date: new Date().toISOString(), customerId: finalCustId, orderId: o.id, category: og.description, purity: og.purity,
+                        date: new Date().toISOString(), customerId: finalCustId, orderId: o.id, category: og.description, purity: og.purity, metal: og.metal || 'Gold',
                         grossWt: og.grossWt || og.netWt, stoneWt: og.stoneWt || 0, netWt: og.netWt, fineWt: og.fineWt, amount: og.value, status: 'received_in_bill'
                     });
                 }
@@ -4409,7 +4440,7 @@
 
             const og = o.oldGoldItems || [];
             if (og.length && o.oldGoldValue > 0) {
-                html += `<div style="margin-top:10px; font-weight:bold; color:${M}; font-size:12px;">OLD GOLD (PURANA SONA) LIYA</div>
+                html += `<div style="margin-top:10px; font-weight:bold; color:${M}; font-size:12px;">${og.some(x => x.metal === 'Silver') ? (og.some(x => x.metal !== 'Silver') ? 'PURANA SONA / CHANDI LIYA' : 'PURANI CHANDI LIYA') : 'OLD GOLD (PURANA SONA) LIYA'}</div>
                 <table style="width:100%; border-collapse:collapse;">
                     <tr><th ${th}>Description</th><th ${th}>Wazan (g)</th><th ${th}>Kam (g)</th><th ${th}>Net (g)</th><th ${th}>Purity</th><th ${th}>Pure (g)</th><th ${th}>Bhav/g</th><th ${th}>Amount</th></tr>`;
                 og.forEach(x => {
