@@ -24,6 +24,7 @@ class LanServer(private val ctx: Context) {
 
     companion object {
         const val SERVICE_TYPE = "_bjcam._tcp."
+        const val FIXED_PORT = 8766
         @Volatile var port = 0
     }
 
@@ -38,7 +39,8 @@ class LanServer(private val ctx: Context) {
         alive = true
         th = Thread {
             try {
-                val s = ServerSocket(0)        // phone khud khaali port chun le
+                // Pakka port, taaki NSD na chale to bhi app dhoondh sake
+                val s = try { ServerSocket(FIXED_PORT) } catch (e: Exception) { ServerSocket(0) }
                 sock = s
                 port = s.localPort
                 advertise(port)
