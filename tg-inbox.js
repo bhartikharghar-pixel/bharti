@@ -47,6 +47,8 @@
     const saveCfg = () => updateItem(COL, CFG, { id: CFG, allowed: cfg.allowed, unknown: cfg.unknown });
     const nameOf = u => [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || String(u.id);
 
+    const HELP = 'Diary / parchi ki photo bhejiye, ya aise likhiye:\n• kharcha 50 nasta\n• sell silver box 14 5 gm 5000\n• order Ramesh 98xxxxxxxx ring 4g 22k advance 2000';
+    const plain = h => { const d = document.createElement('div'); d.innerHTML = String(h).replace(/<br>/g, ' · '); return d.textContent; };
     // Caption me "order" / "kharcha" / "sale" likha ho to wahi maano
     function hintOf(cap) {
         cap = String(cap || '').toLowerCase();
@@ -79,11 +81,22 @@
                         await say(m.chat.id, `Namaste ${who}. Aapka number abhi Bharti Jewellers app me juda nahi hai. Maalik ko boliye app me aapko jod dein (ID ${uid}).`);
                         continue;
                     }
-                    if (!photoId) { await say(m.chat.id, 'Diary / parchi ki photo bhejiye. Neeche "order" ya "kharcha" likh sakte hain.'); continue; }
+                    const text = String(m.text || '').trim();
+                    if (!photoId && (!text || text.startsWith('/'))) { await say(m.chat.id, HELP); continue; }
                     const id = 'tg_' + u.update_id;
                     if (await getItem(COL, id).catch(() => null)) continue; // dusre phone ne pehle hi le liya
-                    const rec = { id, status: 'pending', fromId: uid, fromName: ok.name || who, chatId: String(m.chat.id), caption: m.caption || '', hint: hintOf(m.caption),
-                        sentAt: new Date((m.date || 0) * 1000).toISOString(), createdAt: new Date().toISOString(), raw: null, err: '', hasPhoto: false };
+                    const rec = { id, status: 'pending', fromId: uid, fromName: ok.name || who, chatId: String(m.chat.id), caption: m.caption || '', hint: hintOf(m.caption || text),
+                        sentAt: new Date((m.date || 0) * 1000).toISOString(), createdAt: new Date().toISOString(), raw: null, err: '', hasPhoto: false, text: photoId ? '' : text };
+                    if (!photoId) { // type kiya hua message
+                        try { rec.raw = await window.PhotoSlipCore.readText(text); } catch (e) { rec.err = 'Gemini nahi padh paya: ' + e.message; }
+                        if (rec.raw && window.PhotoSlipCore.weak(rec.raw) && !(rec.raw.type === 'sale' && Array.isArray(rec.raw.items) && rec.raw.items.some(i => num(i.amount) > 0 || num(i.gross_g) > 0))) {
+                            await say(m.chat.id, 'Samajh nahi aaya. ' + HELP); continue;
+                        }
+                        await updateItem(COL, id, rec);
+                        got++;
+                        await say(m.chat.id, rec.raw ? '✓ Mil gaya: ' + plain(summary(rec)) + '\nMaalik dekh kar manzoor karenge.' : '✓ Message mil gaya. Maalik dekh kar manzoor karenge.');
+                        continue;
+                    }
                     let b64 = '';
                     try { b64 = await fileB64(photoId); } catch (e) { rec.err = e.message; }
                     if (b64) {
@@ -159,6 +172,7 @@
         #tgModal .tg-ph { width:72px; height:92px; border-radius:8px; background:#e2e8f0; display:flex; align-items:center; justify-content:center; font-size:1.4rem; }
         #tgModal .tg-who { font-size:.75rem; color:#64748b; }
         #tgModal .tg-sum { font-size:.88rem; font-weight:600; margin:4px 0; line-height:1.4; word-break:break-word; }
+        #tgModal .tg-txt { font-size:.82rem; background:#f1f5f9; border-left:3px solid #0f766e; border-radius:6px; padding:5px 8px; margin-top:4px; color:#334155; word-break:break-word; white-space:pre-wrap; }
         #tgModal .tg-err { font-size:.75rem; color:#b91c1c; }
         #tgModal .tg-btns { display:flex; gap:6px; margin-top:6px; }
         #tgModal .tg-btns button, #tgModal .tg-b { border:none; border-radius:8px; padding:8px 12px; font:700 .85rem 'Poppins',sans-serif; cursor:pointer; }
@@ -196,10 +210,11 @@
         let h = `<h3>📥 Telegram parchi ${busy ? '<small style="font-size:.7rem;color:#94a3b8">⏳ la raha hoon…</small>' : ''}</h3>`;
         if (!pending.length) h += `<div class="tg-empty">Koi pending parchi nahi.<br><button type="button" class="tg-b alt" style="margin-top:10px" onclick="tgPoll()">🔄 Abhi dekho</button></div>`;
         h += pending.map(x => `<div class="tg-card">
-            ${x.hasPhoto ? `<img id="tgi_${esc(x.id)}" alt="" onclick="tgBig('${esc(x.id)}')">` : '<div class="tg-ph">📄</div>'}
+            ${x.hasPhoto ? `<img id="tgi_${esc(x.id)}" alt="" onclick="tgBig('${esc(x.id)}')">` : `<div class="tg-ph">${x.text ? '💬' : '📄'}</div>`}
             <div><div class="tg-who">👤 ${esc(x.fromName)} · ${new Date(x.sentAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}${x.caption ? ' · "' + esc(x.caption) + '"' : ''}</div>
+            ${x.text ? `<div class="tg-txt">"${esc(x.text)}"</div>` : ''}
             <div class="tg-sum">${x.raw ? summary(x) : '—'}</div>${x.err ? `<div class="tg-err">⚠ ${esc(x.err)}</div>` : ''}
-            <div class="tg-btns"><button type="button" class="ok" onclick="tgApprove('${esc(x.id)}')" ${x.hasPhoto ? '' : 'disabled'}>✅ Theek hai</button><button type="button" class="no" onclick="tgReject('${esc(x.id)}')">❌ Hatao</button></div></div></div>`).join('');
+            <div class="tg-btns"><button type="button" class="ok" onclick="tgApprove('${esc(x.id)}')" ${x.hasPhoto || x.text ? '' : 'disabled'}>✅ Theek hai</button><button type="button" class="no" onclick="tgReject('${esc(x.id)}')">❌ Hatao</button></div></div></div>`).join('');
         $('tgBody').innerHTML = h;
         pending.forEach(async x => { if (!x.hasPhoto) return; const im = $('tgi_' + x.id); if (!im || im.src) return; const p = await getItem(PHOTO, x.id).catch(() => null); if (p && p.data && $('tgi_' + x.id)) $('tgi_' + x.id).src = 'data:image/jpeg;base64,' + p.data; });
     }
@@ -207,17 +222,18 @@
     window.tgBig = id => { const im = $('tgi_' + id); if (!im || !im.src) return; $('tgBig').querySelector('img').src = im.src; $('tgBig').style.display = 'flex'; };
     window.tgApprove = async function (id) {
         const x = pending.find(p => p.id === id); if (!x) return;
-        const p = await getItem(PHOTO, id).catch(() => null);
-        if (!p || !p.data) return alert('Photo nahi mili.');
+        let p = { data: '' };
+        if (x.hasPhoto) { p = await getItem(PHOTO, id).catch(() => null); if (!p || !p.data) return alert('Photo nahi mili.'); }
+        else if (!x.text) return alert('Is parchi me photo / message nahi hai.');
         let raw = x.raw;
         if (!raw) { // pehle Gemini fail hua tha: ab dobara padho
             $('tgBody').innerHTML = '<div class="tg-empty">⏳ Gemini se padh raha hoon…</div>';
-            try { raw = await window.PhotoSlipCore.read(p.data); } catch (e) { renderList(); return alert('Gemini nahi padh paya: ' + e.message); }
+            try { raw = x.hasPhoto ? await window.PhotoSlipCore.read(p.data) : await window.PhotoSlipCore.readText(x.text); } catch (e) { renderList(); return alert('Gemini nahi padh paya: ' + e.message); }
         }
         raw = Object.assign({}, raw);
         if (x.hint) raw._force = x.hint;
         await updateItem(COL, id, { status: 'approved', approvedAt: new Date().toISOString() });
-        deleteItem(PHOTO, id).catch(() => {});
+        if (x.hasPhoto) deleteItem(PHOTO, id).catch(() => {});
         if (token() && x.chatId) say(x.chatId, '✅ Maalik ne parchi manzoor ki' + (x.caption ? ': ' + x.caption : '') + '.');
         tgClose();
         window.PhotoSlipCore.fill(raw, p.data);
