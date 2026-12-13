@@ -280,7 +280,8 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
             <div class="ps-two"><button type="button" class="ps-big" onclick="$ps('psCam')">📸 Camera</button><button type="button" class="ps-big alt" onclick="$ps('psGal')">🖼️ Gallery</button></div>
             ${msg ? `<div class="ps-ok">${esc(msg)}</div>` : ''}
             <div class="ps-note">Slip par: amount (aage <b>c</b> = cash, <b>b</b> = bank), item code, customer ka naam aur mobile. Bina code ki slip (jaise "500 chai") kharcha banegi.</div>
-            ${keyBox()}`;
+            ${keyBox()}
+            ${window.tgOpen ? `<button type="button" class="ps-add" style="display:block;width:100%;margin-top:10px" onclick="closePhotoSlip();tgOpen()">📥 Telegram se aayi parchi${window.TgInbox && window.TgInbox.count ? ' (' + window.TgInbox.count() + ')' : ''}</button>` : ''}`;
     }
     window.$ps = id => { if (!G().hasKey()) { screenPick('Pehle neeche Gemini key daalo'); return; } const f = $(id); f.value = ''; f.click(); };
 
@@ -912,5 +913,15 @@ Return ONLY JSON: {"id": "<customer id or null>"}`;
     window.psConfirmSale = window.psFillSales;
 
     window.PhotoSlipCore.build = build; // sirf jaanch ke liye
+    // Telegram inbox ke liye: photo (base64) padho, aur padhi hui parchi seedha page me bharo
+    window.PhotoSlipCore.read = async function (b64, signal) {
+        const parts = [{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }];
+        let r = await G().ask(parts, { schema: SLIP_SCHEMA, signal });
+        if (weakResult(r) && G().STRONG && G().lastModel !== G().STRONG) {
+            try { const r2 = await G().ask(parts, { schema: SLIP_SCHEMA, model: G().STRONG, signal }); if (!weakResult(r2)) r = r2; } catch (e) { if (e.message === 'ROKA') throw e; }
+        }
+        return r;
+    };
+    window.PhotoSlipCore.fill = function (raw, b64) { lastB64 = b64 || ''; window.psOpenWith(raw, true); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject); else inject();
 })();
