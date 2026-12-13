@@ -262,7 +262,7 @@ class CamService : LifecycleService() {
                     if (p.inZoneMs >= lim && p.id !in loiterAlerted) {
                         loiterAlerted.add(p.id)
                         alert("Counter par zyada der",
-                            (p.inZoneMs / 60000) + " minute se counter ke paas khada hai", "loiter")
+                            "${p.inZoneMs / 60000} minute se counter ke paas khada hai", "loiter")
                     }
                 }
             }
