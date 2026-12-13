@@ -62,12 +62,14 @@ class MainActivity : AppCompatActivity() {
                 refresh()
             }
         }
-        val camBox = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260))
-            addView(preview, FrameLayout.LayoutParams(-1, -1))
-            addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        }
-        col.addView(camBox)
+        val camBox = FrameLayout(this)
+        val fp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        camBox.addView(preview as View, fp)
+        camBox.addView(overlay as View, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        col.addView(camBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
         val zrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         zrow.addView(btn("✏️ Counter ka ilaaka banao") {
             overlay.drawMode = true; overlay.invalidate(); toast("Ab preview par ungli kheencho")
