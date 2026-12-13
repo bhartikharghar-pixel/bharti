@@ -18,7 +18,6 @@ import android.graphics.Matrix
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
-import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -56,6 +55,7 @@ class CamService : LifecycleService() {
         @Volatile var boxes: List<android.graphics.RectF> = emptyList()
         @Volatile var aiPaused = false      // live dekhte waqt kuch phone AI nahi jhel paate
         @Volatile var svc: CamService? = null
+        @Volatile var frame: Bitmap? = null      // jo AI dekh rahi hai, wahi screen par
         @Volatile var aiMsg = ""
         @Volatile var voiceMsg = ""
         @Volatile var voice0: VoiceTrigger? = null
@@ -88,7 +88,8 @@ class CamService : LifecycleService() {
     private var loiterAlerted = HashSet<Int>()
     private var statDay = Stats.today()
     private var provider: ProcessCameraProvider? = null
-    private var previewUC: Preview? = null
+    @Volatile private var live = false
+    private var lastShown = 0L
 
     // entry ke baad kitne tukde aur chahiye
     private var pendingAfter = 0
@@ -158,8 +159,8 @@ class CamService : LifecycleService() {
                 val vc = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
 
-                if (Prefs.aiOn(this)) {
-                    Vision.init(this)
+                if (Prefs.aiOn(this)) Vision.init(this)
+                run {
                     val an = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -168,7 +169,7 @@ class CamService : LifecycleService() {
                     analysis = an
                 }
                 capture = vc
-                rebind()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc, analysis!!)
                 status = "chalu"
                 nextSegment()
             } catch (e: Exception) {
@@ -179,45 +180,8 @@ class CamService : LifecycleService() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    /** Camera ko dobara jodo: recording + AI + (jab app khuli ho to) live preview */
-    private fun rebind() {
-        val p = provider ?: return
-        val vc = capture ?: return
-        val sel = CameraSelector.DEFAULT_BACK_CAMERA
-        val an = analysis
-        val pv = previewUC
-        try { p.unbindAll() } catch (e: Exception) {}
-        aiPaused = false
-        try {
-            when {
-                pv != null && an != null -> p.bindToLifecycle(this, sel, vc, an, pv)
-                pv != null -> p.bindToLifecycle(this, sel, vc, pv)
-                an != null -> p.bindToLifecycle(this, sel, vc, an)
-                else -> p.bindToLifecycle(this, sel, vc)
-            }
-        } catch (e: Exception) {
-            // Teeno ek saath na jhel paye to live dekhte waqt AI thodi der band
-            try {
-                if (pv != null) { aiPaused = an != null; p.bindToLifecycle(this, sel, vc, pv) }
-                else p.bindToLifecycle(this, sel, vc)
-            } catch (e2: Exception) {
-                status = "camera nahi chala: " + (e2.message ?: "")
-            }
-        }
-    }
-
-    /** App khuli to live dikhao */
-    fun attachPreview(sp: Preview.SurfaceProvider) {
-        h.post {
-            val pv = Preview.Builder().build().also { it.setSurfaceProvider(sp) }
-            previewUC = pv
-            rebind()
-        }
-    }
-
-    fun detachPreview() {
-        h.post { previewUC = null; rebind() }
-    }
+    /** App khuli hai ya nahi - khuli ho to har frame dikhate hain */
+    fun setLive(on: Boolean) { live = on }
 
     /** Ek naya tukda shuru karo; SEG_SEC baad apne aap agla */
     private fun nextSegment() {
@@ -269,11 +233,22 @@ class CamService : LifecycleService() {
     private fun onFrame(img: ImageProxy) {
         try {
             val now = System.currentTimeMillis()
-            if (now - lastAi < 1000 || !Vision.ready) { img.close(); return }
-            val dt = if (lastAi == 0L) 1000L else now - lastAi
-            lastAi = now
+            val wantAi = Prefs.aiOn(this) && Vision.ready && now - lastAi >= 1000
+            val wantShow = live && now - lastShown >= 120        // app khuli ho to ~8 frame/sec
+            if (!wantAi && !wantShow) { img.close(); return }
 
             val bmp = toBitmap(img) ?: run { img.close(); return }
+
+            if (wantShow) {
+                lastShown = now
+                val old = frame
+                frame = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                try { old?.recycle() } catch (e: Exception) {}
+            }
+            if (!wantAi) { bmp.recycle(); return }
+
+            val dt = if (lastAi == 0L) 1000L else now - lastAi
+            lastAi = now
             val found = Vision.people(bmp)
             bmp.recycle()
 
@@ -341,7 +316,7 @@ class CamService : LifecycleService() {
         b.copyPixelsFromBuffer(img.planes[0].buffer)
         val rot = img.imageInfo.rotationDegrees
         // AI ke liye chhoti tasveer kaafi hai - phone par bojh kam
-        val sc = 320f / maxOf(b.width, b.height)
+        val sc = (if (live) 480f else 320f) / maxOf(b.width, b.height)
         val m = Matrix().apply { if (rot != 0) postRotate(rot.toFloat()); postScale(sc, sc) }
         val out = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
         if (out !== b) b.recycle()

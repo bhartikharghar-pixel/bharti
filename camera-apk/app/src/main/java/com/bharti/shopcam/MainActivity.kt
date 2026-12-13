@@ -15,8 +15,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.camera.core.Preview
-import androidx.camera.view.PreviewView
 import androidx.core.content.FileProvider
 import android.widget.FrameLayout
 import java.io.File
@@ -32,11 +30,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var listL: LinearLayout
     private lateinit var aiT: TextView
     private lateinit var statT: TextView
-    private lateinit var preview: PreviewView
+    private lateinit var preview: ImageView
     private lateinit var overlay: Overlay
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); h.postDelayed(this, 3000) }
+    }
+    // tasveer tez badalti hai, baaki hisaab har 3 second
+    private val frameTick = object : Runnable {
+        override fun run() {
+            CamService.frame?.let { if (!it.isRecycled) preview.setImageBitmap(it) }
+            overlay.boxes = CamService.boxes
+            overlay.invalidate()
+            h.postDelayed(this, 150)
+        }
     }
 
     override fun onCreate(b: Bundle?) {
@@ -52,7 +59,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(title("📹 Dukaan Camera"))
 
         // Live camera + uske upar AI ke dabbe
-        preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        preview = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(0xFF000000.toInt()) }
         overlay = Overlay(this).apply {
             zone = Prefs.zone(this@MainActivity)
             onZone = { r ->
@@ -162,11 +169,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume(); h.post(tick)
-        CamService.svc?.attachPreview(preview.surfaceProvider)
+        CamService.svc?.setLive(true); h.post(frameTick)
     }
     override fun onPause() {
         super.onPause(); h.removeCallbacks(tick)
-        CamService.svc?.detachPreview()
+        CamService.svc?.setLive(false); h.removeCallbacks(frameTick)
     }
 
     private fun restartIfRunning() {
@@ -199,10 +206,7 @@ class MainActivity : AppCompatActivity() {
                 "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
                 "\nWiFi port: " + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
-        overlay.boxes = CamService.boxes
         overlay.zone = Prefs.zone(this)
-        overlay.invalidate()
-        if (CamService.running && CamService.svc != null && !preview.isAttachedToWindow) { }
         aiT.text = (if (!Prefs.aiOn(this)) "AI band hai"
             else if (!Vision.ready && CamService.running) "AI taiyar ho rahi hai… " + Vision.lastErr
             else "Abhi dikh rahe hain: " + CamService.people + " log" +
