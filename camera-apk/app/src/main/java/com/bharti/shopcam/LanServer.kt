@@ -112,6 +112,11 @@ class LanServer(private val ctx: Context) {
             "/ping" -> JSONObject().put("app", "bjcam").put("name", Prefs.camName(ctx))
                 .put("running", CamService.running).put("clips", CamService.clipsMade)
                 .put("status", CamService.status)
+                .put("people", CamService.people).put("ai", CamService.aiMsg)
+
+            "/stats" -> if (!ok) JSONObject().put("err", "galat code") else
+                JSONObject().put("ok", true).put("today", Stats.get(ctx))
+                    .put("text", Stats.summary(ctx)).put("people", CamService.people)
 
             "/snap" -> if (!ok) JSONObject().put("err", "galat code") else {
                 CamService.trigger(ctx, q["reason"] ?: "app", q["bill"])

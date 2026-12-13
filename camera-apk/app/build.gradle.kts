@@ -44,6 +44,7 @@ android {
         }
     }
     buildFeatures { buildConfig = true }
+    androidResources { noCompress += listOf("tflite") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -61,4 +62,6 @@ dependencies {
     implementation("androidx.camera:camera-video:$cx")
     implementation("androidx.camera:camera-view:$cx")
     implementation("androidx.lifecycle:lifecycle-service:2.8.4")
+    // Phone par hi chalne wali AI (aadmi pehchanna). Internet nahi lagta.
+    implementation("com.google.mediapipe:tasks-vision:0.10.14")
 }

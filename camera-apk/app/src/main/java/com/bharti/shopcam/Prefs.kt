@@ -42,6 +42,39 @@ object Prefs {
         return p
     }
 
+    // ---- AI ----
+    fun aiOn(c: Context): Boolean = sp(c).getBoolean("aiOn", true)
+    fun setAiOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("aiOn", v).apply()
+
+    /** Aadmi dikhte hi clip banao */
+    fun clipOnPerson(c: Context): Boolean = sp(c).getBoolean("clipPerson", false)
+    fun setClipOnPerson(c: Context, v: Boolean) = sp(c).edit().putBoolean("clipPerson", v).apply()
+
+    /** Itne minute koi na dikhe to "dukaan khaali" ka alert */
+    fun emptyMin(c: Context): Int = sp(c).getInt("emptyMin", 5)
+    fun setEmptyMin(c: Context, v: Int) = sp(c).edit().putInt("emptyMin", v).apply()
+
+    /** Counter ke paas itne minute se zyada khada rahe to alert */
+    fun loiterMin(c: Context): Int = sp(c).getInt("loiterMin", 10)
+    fun setLoiterMin(c: Context, v: Int) = sp(c).edit().putInt("loiterMin", v).apply()
+
+    /** Dukaan ka samay (24 ghante ke hisaab se) - iske bahar alert nahi */
+    fun openHour(c: Context): Int = sp(c).getInt("openHour", 10)
+    fun closeHour(c: Context): Int = sp(c).getInt("closeHour", 21)
+    fun setHours(c: Context, o: Int, cl: Int) = sp(c).edit().putInt("openHour", o).putInt("closeHour", cl).apply()
+
+    /** Counter ka ilaaka (0..1 me), "l,t,r,b" */
+    fun zone(c: Context): android.graphics.RectF? {
+        val s = sp(c).getString("zone", null) ?: return null
+        val p = s.split(",").mapNotNull { it.toFloatOrNull() }
+        return if (p.size == 4) android.graphics.RectF(p[0], p[1], p[2], p[3]) else null
+    }
+    fun setZone(c: Context, r: android.graphics.RectF?) {
+        val e = sp(c).edit()
+        if (r == null) e.remove("zone") else e.putString("zone", "${r.left},${r.top},${r.right},${r.bottom}")
+        e.apply()
+    }
+
     fun camName(c: Context): String = sp(c).getString("camName", "Dukaan Camera") ?: "Dukaan Camera"
     fun setCamName(c: Context, v: String) = sp(c).edit().putString("camName", v).apply()
 }

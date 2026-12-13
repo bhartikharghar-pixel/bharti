@@ -27,6 +27,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusT: TextView
     private lateinit var codeT: TextView
     private lateinit var listL: LinearLayout
+    private lateinit var aiT: TextView
+    private lateinit var statT: TextView
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); h.postDelayed(this, 3000) }
@@ -63,6 +65,42 @@ class MainActivity : AppCompatActivity() {
             if (CamService.running) { CamService.trigger(this, "test", "") ; toast("Clip ban raha hai… 20 second") }
             else toast("Pehle camera chalu karo")
         })
+
+        col.addView(title("🤖 AI (phone par hi, internet nahi)"))
+        aiT = body("…"); col.addView(aiT)
+
+        val aiBox = CheckBox(this).apply {
+            text = "AI chalu karo (aadmi pehchanna)"; isChecked = Prefs.aiOn(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setAiOn(this@MainActivity, v); restartIfRunning() }
+        }
+        col.addView(aiBox)
+        val pc = CheckBox(this).apply {
+            text = "Aadmi dikhte hi clip banao"; isChecked = Prefs.clipOnPerson(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setClipOnPerson(this@MainActivity, v) }
+        }
+        col.addView(pc)
+        val vo = CheckBox(this).apply {
+            text = "Aawaz sunkar clip (payment, paisa, haar…)"
+            isChecked = VoiceTrigger.enabled(this@MainActivity)
+            setOnCheckedChangeListener { _, v ->
+                VoiceTrigger.setEnabled(this@MainActivity, v)
+                if (v) ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 8)
+                restartIfRunning()
+            }
+        }
+        col.addView(vo)
+        col.addView(body("Shor me ye har baar sahi nahi pakdega — kabhi bina baat clip banegi, kabhi chook jayegi."))
+        col.addView(btn("Sunne wale shabd badlo") { editWords() })
+
+        col.addView(spinner("Dukaan khaali ka alert", listOf("3 min", "5 min", "10 min", "20 min", "Band"),
+            listOf("3", "5", "10", "20", "9999"), Prefs.emptyMin(this).toString()) { Prefs.setEmptyMin(this, it.toInt()) })
+        col.addView(spinner("Counter par zyada der ka alert", listOf("5 min", "10 min", "15 min", "30 min", "Band"),
+            listOf("5", "10", "15", "30", "9999"), Prefs.loiterMin(this).toString()) { Prefs.setLoiterMin(this, it.toInt()) })
+        col.addView(btn("Counter ka ilaaka tay karo") { pickZone() })
+
+        col.addView(title("📊 Aaj ka hisaab"))
+        statT = body("…"); col.addView(statT)
+        col.addView(btn("Purane din dekho") { showDays() })
 
         col.addView(title("Settings"))
         col.addView(spinner("Video quality", listOf("4K (UHD)", "1080p (FHD)", "720p (HD)", "SD"),
@@ -122,6 +160,12 @@ class MainActivity : AppCompatActivity() {
                 "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
                 "\nWiFi port: " + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
+        aiT.text = (if (!Prefs.aiOn(this)) "AI band hai"
+            else if (!Vision.ready && CamService.running) "AI taiyar ho rahi hai… " + Vision.lastErr
+            else "Abhi dikh rahe hain: " + CamService.people + " log" +
+                 (if (Prefs.zone(this) != null) "   (counter ka ilaaka tay hai)" else "   (counter ka ilaaka nahi tay)")) +
+            (if (VoiceTrigger.enabled(this)) "\nMic: " + (CamService.voiceMsg.ifBlank { "sun raha hai…" }) else "")
+        statT.text = Stats.summary(this)
         listL.removeAllViews()
         val fmt = SimpleDateFormat("dd/MM  hh:mm a", Locale.US)
         for (f in Clips.list(this).take(30)) {
@@ -153,6 +197,52 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setMessage("Ye clip hata dein?")
             .setPositiveButton("Haan") { _, _ -> Clips.delete(f); refresh() }
             .setNegativeButton("Nahi", null).show()
+    }
+
+    private fun editWords() {
+        val cur = VoiceTrigger.words(this).joinToString(", ")
+        val inp = EditText(this).apply { setText(cur); setSingleLine(false); minLines = 3 }
+        AlertDialog.Builder(this)
+            .setTitle("Shabd (comma se alag)")
+            .setView(inp)
+            .setPositiveButton("Save") { _, _ -> VoiceTrigger.setWords(this, inp.text.toString()); restartIfRunning() }
+            .setNeutralButton("Pehle jaise") { _, _ -> VoiceTrigger.setWords(this, ""); restartIfRunning() }
+            .setNegativeButton("Rehne do", null).show()
+    }
+
+    /** Counter ka ilaaka: 0-100 me chaar number (left, top, right, bottom) */
+    private fun pickZone() {
+        val z = Prefs.zone(this)
+        val inp = EditText(this).apply {
+            hint = "left, top, right, bottom (0-100)"
+            setText(if (z == null) "0, 50, 100, 100"
+                    else "%.0f, %.0f, %.0f, %.0f".format(z.left*100, z.top*100, z.right*100, z.bottom*100))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Counter ka ilaaka")
+            .setMessage("Tasveer ko 100x100 maano. Upar-bayan kona 0,0 hai.\nNeeche ka aadha hissa = 0, 50, 100, 100")
+            .setView(inp)
+            .setPositiveButton("Save") { _, _ ->
+                val p = inp.text.toString().split(",").mapNotNull { it.trim().toFloatOrNull() }
+                if (p.size == 4) {
+                    Prefs.setZone(this, android.graphics.RectF(p[0]/100f, p[1]/100f, p[2]/100f, p[3]/100f))
+                    toast("Ilaaka save ho gaya")
+                } else toast("Chaar number daalo")
+                refresh()
+            }
+            .setNeutralButton("Hata do") { _, _ -> Prefs.setZone(this, null); refresh() }
+            .setNegativeButton("Rehne do", null).show()
+    }
+
+    private fun showDays() {
+        val days = Stats.days(this)
+        if (days.isEmpty()) { toast("Abhi koi hisaab nahi"); return }
+        AlertDialog.Builder(this).setTitle("Kaunsa din")
+            .setItems(days.toTypedArray()) { _, i ->
+                AlertDialog.Builder(this).setTitle(days[i])
+                    .setMessage(Stats.summary(this, days[i]))
+                    .setPositiveButton("Theek", null).show()
+            }.show()
     }
 
     // ---- chhote helper ----

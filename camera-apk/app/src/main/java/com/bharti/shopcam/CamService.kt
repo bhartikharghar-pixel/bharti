@@ -13,7 +13,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -45,6 +49,9 @@ class CamService : LifecycleService() {
         @Volatile var lastClip: String = ""
         @Volatile var clipsMade = 0
         @Volatile var status = "band"
+        @Volatile var people = 0            // abhi kitne log dikh rahe hain
+        @Volatile var aiMsg = ""
+        @Volatile var voiceMsg = ""
 
         fun start(c: Context) {
             val i = Intent(c, CamService::class.java)
@@ -65,6 +72,14 @@ class CamService : LifecycleService() {
     private val ready = ArrayDeque<File>()        // poore ho chuke tukde (naye aakhir me)
     private var segRunning = false
     private var server: LanServer? = null
+    private var analysis: ImageAnalysis? = null
+    private val tracker = Tracker()
+    private var voice: VoiceTrigger? = null
+    private var lastAi = 0L
+    private var emptySince = 0L
+    private var emptyAlerted = false
+    private var loiterAlerted = HashSet<Int>()
+    private var statDay = Stats.today()
 
     // entry ke baad kitne tukde aur chahiye
     private var pendingAfter = 0
@@ -81,6 +96,12 @@ class CamService : LifecycleService() {
         Clips.segDir(this).listFiles()?.forEach { it.delete() }
         startCamera()
         server = LanServer(this).also { it.start() }
+        if (VoiceTrigger.enabled(this)) {
+            voice = VoiceTrigger(this) { w ->
+                voiceMsg = "suna: " + w
+                h.post { onTrigger("bola: " + w, "") }
+            }.also { it.start() }
+        }
         running = true
     }
 
@@ -97,6 +118,8 @@ class CamService : LifecycleService() {
         running = false; status = "band"
         try { rec?.stop() } catch (e: Exception) {}
         try { server?.stop() } catch (e: Exception) {}
+        try { voice?.stop() } catch (e: Exception) {}
+        try { Vision.close() } catch (e: Exception) {}
         super.onDestroy()
     }
 
@@ -121,7 +144,19 @@ class CamService : LifecycleService() {
                 val recorder = Recorder.Builder().setQualitySelector(qs).build()
                 val vc = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc)
+
+                if (Prefs.aiOn(this)) {
+                    Vision.init(this)
+                    val an = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                        .build()
+                    an.setAnalyzer(java.util.concurrent.Executors.newSingleThreadExecutor()) { img -> onFrame(img) }
+                    analysis = an
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc, an)
+                } else {
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc)
+                }
                 capture = vc
                 status = "chalu"
                 nextSegment()
@@ -176,6 +211,102 @@ class CamService : LifecycleService() {
             }
         } else f.delete()
         if (running) nextSegment()
+    }
+
+    // ---------- AI: har second ek tasveer dekho ----------
+
+    private fun onFrame(img: ImageProxy) {
+        try {
+            val now = System.currentTimeMillis()
+            if (now - lastAi < 1000 || !Vision.ready) { img.close(); return }
+            val dt = if (lastAi == 0L) 1000L else now - lastAi
+            lastAi = now
+
+            val bmp = toBitmap(img) ?: run { img.close(); return }
+            val boxes = Vision.people(bmp)
+            bmp.recycle()
+
+            people = boxes.size
+            val zone = Prefs.zone(this)
+            val seen = tracker.update(boxes, zone, now, dt)
+            aiMsg = "abhi " + people + " log"
+
+            if (statDay != Stats.today()) { statDay = Stats.today(); tracker.reset(); loiterAlerted.clear() }
+            Stats.noteHour(this, people)
+
+            // 1) Dukaan khaali
+            if (dukaanKhuli()) {
+                if (people == 0) {
+                    if (emptySince == 0L) emptySince = now
+                    Stats.addEmpty(this, (dt / 1000).toInt())
+                    val mins = (now - emptySince) / 60000
+                    if (!emptyAlerted && mins >= Prefs.emptyMin(this)) {
+                        emptyAlerted = true
+                        alert("Dukaan khaali hai", mins.toString() + " minute se koi nahi dikha", "khaali")
+                    }
+                } else {
+                    emptySince = 0L; emptyAlerted = false
+                }
+            }
+
+            // 2) Aadmi dikhte hi clip
+            if (Prefs.clipOnPerson(this) && people > 0 && pendingAfter == 0 && now - lastPersonClip > 60_000) {
+                lastPersonClip = now
+                h.post { onTrigger("aadmi dikha", "") }
+            }
+
+            // 3) Counter ke paas zyada der
+            if (zone != null) {
+                val lim = Prefs.loiterMin(this) * 60_000L
+                for (p in seen) {
+                    if (p.inZoneMs >= lim && p.id !in loiterAlerted) {
+                        loiterAlerted.add(p.id)
+                        alert("Counter par zyada der",
+                            (p.inZoneMs / 60000) + " minute se counter ke paas khada hai", "loiter")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            aiMsg = "AI: " + (e.message ?: "")
+        } finally {
+            try { img.close() } catch (e: Exception) {}
+        }
+    }
+
+    private fun dukaanKhuli(): Boolean {
+        val hNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val o = Prefs.openHour(this); val c = Prefs.closeHour(this)
+        return if (o <= c) hNow in o until c else (hNow >= o || hNow < c)
+    }
+
+    private fun toBitmap(img: ImageProxy): Bitmap? = try {
+        val b = Bitmap.createBitmap(img.width, img.height, Bitmap.Config.ARGB_8888)
+        b.copyPixelsFromBuffer(img.planes[0].buffer)
+        val rot = img.imageInfo.rotationDegrees
+        // AI ke liye chhoti tasveer kaafi hai - phone par bojh kam
+        val sc = 320f / maxOf(b.width, b.height)
+        val m = Matrix().apply { if (rot != 0) postRotate(rot.toFloat()); postScale(sc, sc) }
+        val out = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+        if (out !== b) b.recycle()
+        out
+    } catch (e: Exception) { null }
+
+    private var lastPersonClip = 0L
+
+    private fun alert(title: String, text: String, kind: String) {
+        Stats.addAlert(this, kind)
+        try {
+            val n = NotificationCompat.Builder(this, CH)
+                .setContentTitle(title).setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(this, 1,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .build()
+            getSystemService(NotificationManager::class.java).notify(kind.hashCode(), n)
+        } catch (e: Exception) {}
     }
 
     // ---------- entry par clip ----------
