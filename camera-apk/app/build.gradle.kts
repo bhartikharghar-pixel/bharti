@@ -17,6 +17,8 @@ android {
         targetSdk = 34
         versionCode = vCode
         versionName = "1.$vCode"
+        // purane aur naye dono Android phone; computer (x86) wale hata ke APK chhoti
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -45,6 +47,8 @@ android {
     }
     buildFeatures { buildConfig = true }
     androidResources { noCompress += listOf("tflite") }
+    // .so files APK me dabi hui (download chhota), install par khulti hain
+    packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -64,4 +68,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-service:2.8.4")
     // Phone par hi chalne wali AI (aadmi pehchanna). Internet nahi lagta.
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
+    // Phone ke andar Hindi shabd pehchanna (Vosk). Internet nahi, beep nahi.
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
 }

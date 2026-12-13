@@ -48,6 +48,40 @@ jobs:
             https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float32/latest/efficientdet_lite0.tflite
           ls -lh camera-apk/app/src/main/assets/person.tflite
 
+      - name: Hindi shabd model utaro (Vosk, phone ke andar chalta hai)
+        run: |
+          curl -sSfL -o /tmp/vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip
+          unzip -q /tmp/vosk.zip -d /tmp/vosk
+          A=camera-apk/app/src/main/assets
+          rm -rf $A/vosk-hi && mv /tmp/vosk/vosk-model-small-hi-0.22 $A/vosk-hi
+          rm -f $A/vosk-hi/README
+          du -sh $A/vosk-hi
+          # model ke shabd-kosh ki list (app dikhaye ki kaunsa shabd samajh aayega)
+          python3 - <<'PY'
+          import struct
+          A = "camera-apk/app/src/main/assets"
+          d = open(A + "/vosk-hi/graph/Gr.fst", "rb").read()
+          p = d.find(b"\x05\x00\x00\x00<eps>")
+          out = []
+          if p >= 0:
+              i, k = p, 0
+              while i + 4 <= len(d):
+                  n = struct.unpack_from("<i", d, i)[0]
+                  if n <= 0 or n > 200: break
+                  w = d[i + 4:i + 4 + n]
+                  key = struct.unpack_from("<q", d, i + 4 + n)[0]
+                  if key != k: break
+                  try: out.append(w.decode("utf-8"))
+                  except Exception: break
+                  i += 4 + n + 8; k += 1
+          words = [w for w in out if w and not w.startswith("<") and not w.startswith("#")]
+          print("shabd-kosh:", len(words), "shabd;  पैसा:", "पैसा" in words, " हार:", "हार" in words)
+          if len(words) > 1000:
+              open(A + "/vosk-words.txt", "w", encoding="utf-8").write("\n".join(words) + "\n")
+          else:
+              print("::warning::shabd-kosh nahi nikla - app saare shabd maan legi")
+          PY
+
       - name: APK build
         working-directory: camera-apk
         env:

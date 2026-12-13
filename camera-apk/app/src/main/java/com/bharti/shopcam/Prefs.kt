@@ -85,6 +85,6 @@ object Prefs {
         sp(c).edit().putString("tgToken", t.trim()).putString("tgChat", ch.trim()).apply()
 
     /** Entry/clip banne par bhi Telegram bhejein? (alert to hamesha jata hai) */
-    fun tgClips(c: Context): Boolean = sp(c).getBoolean("tgClips", false)
+    fun tgClips(c: Context): Boolean = sp(c).getBoolean("tgClips", true)
     fun setTgClips(c: Context, v: Boolean) = sp(c).edit().putBoolean("tgClips", v).apply()
 }

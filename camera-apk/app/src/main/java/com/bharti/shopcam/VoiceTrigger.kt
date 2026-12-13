@@ -1,29 +1,92 @@
 package com.bharti.shopcam
 
 import android.content.Context
-import android.content.Intent
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.util.Log
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import java.io.File
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
- * Mic sunta rehta hai. Kaam ke shabd (payment, paisa, haar, tola...) sunte hi clip.
+ * Kaam ke shabd (paisa, haar, tola, girvi...) sunte hi clip.
  *
- * Saaf baat: dukaan ke shor me ye har baar sahi nahi pakdega. Kabhi bina baat
- * clip ban jayegi, kabhi chook jayegi. Isliye ye app se aane wale trigger ke
- * saath chalta hai, uski jagah nahi.
+ * Pehle Google ka system tha: har kuch second me beep karta tha, aur video
+ * recording ke saath mic ke liye ladta tha. Ab phone ke andar ka chhota Hindi
+ * model (Vosk) chalta hai - internet nahi, beep nahi, aur mic AudioHub se
+ * milta hai (wahi awaaz jo clip me jaati hai).
+ *
+ * Model sirf humari list ke shabd + kuch aam bolchaal ke shabd hi pehchanta hai.
+ * Isse dukaan ke shor me galat shabd kam pakde jaate hain.
+ *
+ * Saaf baat: shor me ye har baar sahi nahi pakdega. App se aane wala trigger
+ * asli hai, ye uske saath ek madad hai.
  */
 class VoiceTrigger(private val ctx: Context, private val onWord: (String) -> Unit) {
 
     companion object {
-        val DEFAULT_WORDS = listOf(
-            "payment", "paisa", "paise", "rupay", "rupaye", "cash", "online",
-            "gpay", "phonepe", "upi", "bill", "udhari", "jama", "byaaj",
-            "haar", "chain", "angoothi", "ring", "payal", "kangan", "mangalsutra",
-            "tola", "gram", "sona", "chandi", "girvi", "bhav", "rate"
+        private const val MODEL_DIR = "vosk-hi"
+        private const val MODEL_VER = "small-hi-0.22"
+
+        /** Roman shabd -> model jo Hindi me sunta hai */
+        val HI: Map<String, List<String>> = linkedMapOf(
+            "paisa" to listOf("पैसा", "पैसे"),
+            "paise" to listOf("पैसे"),
+            "rupaye" to listOf("रुपये", "रुपया", "रूपये", "रुपए"),
+            "rupay" to listOf("रुपये", "रुपया", "रूपये", "रुपए"),
+            "payment" to listOf("पेमेंट"),
+            "cash" to listOf("कैश", "केश"),
+            "online" to listOf("ऑनलाइन", "ओनलाइन"),
+            "gpay" to listOf("गूगल पे"),
+            "phonepe" to listOf("फोनपे", "फोन पे"),
+            "paytm" to listOf("पेटीएम"),
+            "upi" to listOf("यूपीआई"),
+            "scan" to listOf("स्कैन"),
+            "transfer" to listOf("ट्रांसफर"),
+            "bill" to listOf("बिल"),
+            "udhari" to listOf("उधारी", "उधार"),
+            "jama" to listOf("जमा"),
+            "byaaj" to listOf("ब्याज"),
+            "girvi" to listOf("गिरवी"),
+            "hazaar" to listOf("हजार", "हज़ार"),
+            "lakh" to listOf("लाख"),
+            "bhav" to listOf("भाव"),
+            "rate" to listOf("रेट"),
+            "tola" to listOf("तोला"),
+            "gram" to listOf("ग्राम"),
+            "carat" to listOf("कैरेट"),
+            "hallmark" to listOf("हॉलमार्क"),
+            "sona" to listOf("सोना", "सोने"),
+            "chandi" to listOf("चांदी", "चाँदी"),
+            "haar" to listOf("हार"),
+            "necklace" to listOf("नेकलेस"),
+            "chain" to listOf("चेन", "चैन"),
+            "pendant" to listOf("पेंडेंट"),
+            "angoothi" to listOf("अंगूठी"),
+            "ring" to listOf("रिंग"),
+            "payal" to listOf("पायल"),
+            "kangan" to listOf("कंगन"),
+            "kada" to listOf("कड़ा"),
+            "mangalsutra" to listOf("मंगलसूत्र"),
+            "jhumka" to listOf("झुमका", "झुमके"),
+            "bali" to listOf("बाली"),
+            "nath" to listOf("नथ")
         )
+
+        /** Aam bolchaal - inhe sunkar clip NAHI banti; ye bas galat pakad kam karte hain */
+        private val FILLER = ("है का के की में नहीं हाँ हां क्या और तो यह ये वो दो दे लो ले कितना कितने " +
+                "भैया जी अच्छा ठीक कैसा आप हम मैं तुम कर करो दिखाओ देखो एक बस अभी यहाँ वहाँ पर से " +
+                "को भी था थी हो गया आज कल नया पुराना बड़ा छोटा लेकिन मतलब बात काम घर दुकान वाला " +
+                "वाली चाहिए दीजिए बताओ बोलो सुनो चलो आओ जाओ रखो दिया लिया").split(" ")
+
+        val DEFAULT_WORDS = listOf(
+            "paisa", "rupaye", "payment", "cash", "online", "gpay", "phonepe", "paytm", "upi",
+            "bill", "udhari", "jama", "byaaj", "girvi", "hazaar", "lakh", "bhav", "rate",
+            "tola", "gram", "sona", "chandi", "haar", "chain", "angoothi", "payal", "kangan",
+            "mangalsutra", "jhumka"
+        )
+
         fun words(c: Context): List<String> {
             val s = Prefs.sp(c).getString("words", null)
             return if (s.isNullOrBlank()) DEFAULT_WORDS
@@ -32,109 +95,175 @@ class VoiceTrigger(private val ctx: Context, private val onWord: (String) -> Uni
         fun setWords(c: Context, csv: String) = Prefs.sp(c).edit().putString("words", csv).apply()
         fun enabled(c: Context) = Prefs.sp(c).getBoolean("voiceOn", false)
         fun setEnabled(c: Context, v: Boolean) = Prefs.sp(c).edit().putBoolean("voiceOn", v).apply()
+
+        private fun isHindi(s: String) = s.any { it in 'ऀ'..'ॿ' }
+
+        /** Ek shabd ke Hindi roop (Hindi me likha ho to wahi) */
+        fun forms(w: String): List<String> = when {
+            isHindi(w) -> listOf(w)
+            else -> HI[w] ?: emptyList()
+        }
+
+        /** Model ke shabd-kosh me ye shabd hai? (CI ne vosk-words.txt banaya hai) */
+        @Volatile private var vocab: HashSet<String>? = null
+        fun known(c: Context, hindi: String): Boolean? {
+            if (vocab == null) try {
+                val set = HashSet<String>(200_000)
+                c.assets.open("vosk-words.txt").bufferedReader().forEachLine { set.add(it.trim()) }
+                vocab = set
+            } catch (e: Exception) { return null }
+            return hindi.split(" ").all { it in vocab!! }
+        }
+
+        /** Jo shabd model nahi samajh sakta (UI me dikhane ke liye) */
+        fun unknown(c: Context): List<String> = words(c).filter { w ->
+            val f = forms(w)
+            f.isEmpty() || f.none { known(c, it) != false }
+        }
     }
 
-    private var sr: SpeechRecognizer? = null
     @Volatile private var alive = false
     @Volatile var lastHeard = ""
     @Volatile var lastErr = ""
+    @Volatile var state = "band"
     @Volatile var hits = 0
     @Volatile var heardCount = 0
     private var lastFire = 0L
-    private var offlineOk = true
-    private var noMatch = 0
+    private var thread: Thread? = null
+    private val q = ArrayBlockingQueue<ShortArray>(60)          // ~6 second
+    private val feed: (ShortArray, Int) -> Unit = { b, n -> q.offer(b.copyOf(n)) }
 
     fun start() {
         if (alive) return
-        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO)
-            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            lastErr = "mic ki permission nahi di gayi"; return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
-            lastErr = "is phone me aawaz pehchanne ka system nahi hai"; return
-        }
+        if (!AudioHub.allowed(ctx)) { lastErr = "mic ki permission nahi di gayi"; return }
         alive = true
-        android.os.Handler(android.os.Looper.getMainLooper()).post { make() }
+        thread = Thread({ run() }, "VoiceTrigger").apply { start() }
     }
 
     fun stop() {
         alive = false
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            try { sr?.destroy() } catch (e: Exception) {}
-            sr = null
-        }
+        AudioHub.unlisten(feed)
+        try { thread?.interrupt() } catch (e: Exception) {}
+        state = "band"
     }
 
-    private fun restart(delay: Long = 600) {
-        if (!alive) return
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            if (alive) { try { sr?.destroy() } catch (e: Exception) {}; sr = null; make() }
-        }, delay)
-    }
-
-    private fun make() {
-        if (!alive) return
-        try {
-            val s = SpeechRecognizer.createSpeechRecognizer(ctx)
-            sr = s
-            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                // Pehle bina net; wo na chale to net se (phone me Hindi pack na ho to yahi bachata hai)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offlineOk)
+    /** assets se model ek baar phone me utaar do */
+    private fun modelPath(): File? {
+        val dst = File(ctx.filesDir, MODEL_DIR)
+        val mark = File(dst, ".ok-$MODEL_VER")
+        if (mark.exists()) return dst
+        state = "Hindi model taiyaar ho raha hai (sirf pehli baar, 1 minute)…"
+        dst.deleteRecursively(); dst.mkdirs()
+        fun copy(a: String, d: File) {
+            val kids = ctx.assets.list(a) ?: emptyArray()
+            if (kids.isEmpty()) {
+                ctx.assets.open(a).use { i -> d.outputStream().use { o -> i.copyTo(o, 64 * 1024) } }
+            } else {
+                d.mkdirs()
+                for (k in kids) copy("$a/$k", File(d, k))
             }
-            s.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(b: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(e: Int) {
-                    lastErr = errName(e)
-                    // bar-bar kuch na samajh aaye to net wala tarika aazmao
-                    if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        noMatch++
-                        if (noMatch == 12 && offlineOk) { offlineOk = false; lastErr = "net se sun raha hai" }
-                    }
-                    restart(if (e == SpeechRecognizer.ERROR_NO_MATCH) 300 else 1500)
-                }
-                override fun onPartialResults(b: Bundle?) { check(b) }
-                override fun onResults(b: Bundle?) { check(b); restart(300) }
-                override fun onEvent(t: Int, b: Bundle?) {}
-            })
-            s.startListening(i)
+        }
+        return try {
+            copy(MODEL_DIR, dst); mark.writeText("ok"); dst
         } catch (e: Exception) {
-            Log.w("VoiceTrigger", "mic", e); restart(2000)
+            lastErr = "model nahi utra: " + (e.message ?: ""); null
         }
     }
 
-    private fun errName(e: Int) = when (e) {
-        SpeechRecognizer.ERROR_AUDIO -> "mic ki dikkat"
-        SpeechRecognizer.ERROR_CLIENT -> "client"
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "mic ki permission nahi hai"
-        SpeechRecognizer.ERROR_NETWORK -> "net nahi"
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "net slow"
-        SpeechRecognizer.ERROR_NO_MATCH -> "kuch samajh nahi aaya"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "busy"
-        SpeechRecognizer.ERROR_SERVER -> "server"
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "chup"
-        else -> "galti $e"
-    }
+    private fun run() {
+        var model: Model? = null
+        var rec: Recognizer? = null
+        try {
+            val dir = modelPath() ?: return
+            state = "model khul raha hai…"
+            model = Model(dir.absolutePath)
 
-    private fun check(b: Bundle?) {
-        val list = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
-        val text = list.joinToString(" ").lowercase()
-        if (text.isBlank()) return
-        lastHeard = text.take(60); heardCount++; noMatch = 0
-        val now = System.currentTimeMillis()
-        if (now - lastFire < 25_000) return        // ek baar me baar-baar nahi
-        for (w in words(ctx)) {
-            if (text.contains(w)) {
-                lastFire = now; hits++
-                onWord(w)
-                return
+            // phrase -> roman shabd
+            val want = LinkedHashMap<String, String>()
+            for (w in words(ctx)) for (f in forms(w)) {
+                if (known(ctx, f) != false) want.putIfAbsent(f, w)
             }
+            if (want.isEmpty()) { lastErr = "list me koi shabd model nahi jaanta"; state = "band"; return }
+            val gram = org.json.JSONArray()
+            for (p in want.keys) gram.put(p)
+            for (f in FILLER) if (f !in want && known(ctx, f) != false) gram.put(f)
+            gram.put("[unk]")
+            rec = Recognizer(model, AudioHub.RATE.toFloat(), gram.toString())
+            rec.setWords(true)
+
+            AudioHub.listen(feed)
+            state = "sun raha hai (" + want.size + " shabd)"
+            lastErr = ""
+            var partWord = ""; var partCount = 0
+
+            while (alive) {
+                val b = q.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                if (rec.acceptWaveForm(b, b.size)) {
+                    // poora vakya khatam
+                    val j = JSONObject(rec.result)
+                    val text = j.optString("text").trim()
+                    partWord = ""; partCount = 0
+                    if (text.isEmpty() || text == "[unk]") continue
+                    heardCount++
+                    val toks = j.optJSONArray("result")
+                    val words = ArrayList<Pair<String, Double>>()
+                    if (toks != null) for (i in 0 until toks.length()) {
+                        val t = toks.getJSONObject(i)
+                        words.add(t.optString("word") to t.optDouble("conf", 0.0))
+                    }
+                    lastHeard = words.joinToString(" ") {
+                        it.first + (if (it.first in want) " (" + (it.second * 100).toInt() + "%)" else "")
+                    }.take(80)
+                    for ((p, roman) in want) {
+                        val conf = phraseConf(words, p) ?: continue
+                        if (conf >= 0.60) { fire(roman, p, conf); break }
+                    }
+                } else {
+                    // beech ka andaza - shabd 3 baar tika rahe to pakka maano
+                    val part = JSONObject(rec.partialResult).optString("partial").trim()
+                    if (part.isEmpty()) { partWord = ""; partCount = 0; continue }
+                    val hit = want.keys.firstOrNull { (" $part ").contains(" $it ") }
+                    if (hit == null) { partWord = ""; partCount = 0; continue }
+                    if (hit == partWord) partCount++ else { partWord = hit; partCount = 1 }
+                    if (partCount >= 3) {
+                        lastHeard = "$part …"
+                        heardCount++
+                        if (fire(want[hit]!!, hit, -1.0)) { rec.reset(); partWord = ""; partCount = 0 }
+                    }
+                }
+            }
+        } catch (e: InterruptedException) {
+        } catch (e: Throwable) {
+            lastErr = "shabd wala system: " + (e.message ?: e.javaClass.simpleName)
+            Log.e("VoiceTrigger", "run", e)
+        } finally {
+            AudioHub.unlisten(feed)
+            try { rec?.close() } catch (e: Throwable) {}
+            try { model?.close() } catch (e: Throwable) {}
+            if (!alive) state = "band" else state = "ruk gaya"
         }
+    }
+
+    private fun phraseConf(words: List<Pair<String, Double>>, phrase: String): Double? {
+        val p = phrase.split(" ")
+        for (i in 0..words.size - p.size) {
+            var ok = true; var c = 1.0
+            for (k in p.indices) {
+                if (words[i + k].first != p[k]) { ok = false; break }
+                c = minOf(c, words[i + k].second)
+            }
+            if (ok) return c
+        }
+        return null
+    }
+
+    /** true = clip ka hukm diya */
+    private fun fire(roman: String, hindi: String, conf: Double): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastFire < 25_000) return false          // ek baar me baar-baar nahi
+        lastFire = now; hits++
+        Log.i("VoiceTrigger", "pakda: $roman ($hindi) conf=$conf")
+        onWord(roman)
+        return true
     }
 }

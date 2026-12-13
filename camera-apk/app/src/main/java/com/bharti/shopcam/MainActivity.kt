@@ -135,7 +135,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         col.addView(vo)
-        col.addView(body("Shor me ye har baar sahi nahi pakdega — kabhi bina baat clip banegi, kabhi chook jayegi."))
+        col.addView(body("Phone ke andar ka Hindi model sunta hai — internet nahi, beep nahi. " +
+                "Shor me har baar sahi nahi pakdega; counter ke paas rakha phone sabse achha sunta hai."))
         col.addView(btn("Sunne wale shabd badlo") { editWords() })
 
         col.addView(spinner("Dukaan khaali ka alert", listOf("3 min", "5 min", "10 min", "20 min", "Band"),
@@ -242,7 +243,7 @@ class MainActivity : AppCompatActivity() {
         val need = ArrayList<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.CAMERA)
-        if (Prefs.audio(this) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        if ((Prefs.audio(this) || VoiceTrigger.enabled(this)) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -273,12 +274,13 @@ class MainActivity : AppCompatActivity() {
             else if (!Vision.ready && CamService.running) "AI taiyar ho rahi hai… " + Vision.lastErr
             else "Abhi dikh rahe hain: " + CamService.people + " log" +
                  (if (Prefs.zone(this) != null) "   (counter ka ilaaka tay hai)" else "   (counter ka ilaaka nahi tay)")) +
-            (if (CamService.aiPaused) "\n(live dekhte waqt AI ruki hui hai — screen band karo to chalu)" else "") +
             (if (VoiceTrigger.enabled(this)) {
                 val v = CamService.voice0
-                "\n🎤 suna: " + (v?.lastHeard?.ifBlank { "—" } ?: "—") +
+                "\n🎤 " + (v?.state ?: "band") + "  ·  awaaz " + "▮".repeat((AudioHub.level / 10).coerceIn(0, 10)) +
+                "\n   suna: " + (v?.lastHeard?.ifBlank { "—" } ?: "—") +
                 "   (" + (v?.heardCount ?: 0) + " baar, " + (v?.hits ?: 0) + " clip)" +
-                (if (!v?.lastErr.isNullOrBlank()) "\n   " + v?.lastErr else "")
+                (if (!v?.lastErr.isNullOrBlank()) "\n   ⚠️ " + v?.lastErr else "") +
+                (if (AudioHub.err.isNotBlank()) "\n   ⚠️ " + AudioHub.err else "")
             } else "")
         statT.text = Stats.summary(this)
         listL.removeAllViews()

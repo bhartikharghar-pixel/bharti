@@ -39,8 +39,17 @@ object Clips {
         if (j.exists()) JSONObject(j.readText()) else JSONObject()
     } catch (e: Exception) { JSONObject() }
 
+    /** Clip ki chhoti photo (entry ke pal ki) */
+    fun thumb(mp4: File) = File(mp4.parentFile, mp4.nameWithoutExtension + ".jpg")
+    fun saveThumb(mp4: File, b: android.graphics.Bitmap) {
+        try {
+            thumb(mp4).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, it) }
+        } catch (e: Exception) {}
+    }
+
     fun delete(mp4: File) {
         File(mp4.parentFile, mp4.nameWithoutExtension + ".json").delete()
+        thumb(mp4).delete()
         mp4.delete()
     }
 

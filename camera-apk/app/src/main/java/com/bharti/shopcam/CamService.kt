@@ -90,6 +90,8 @@ class CamService : LifecycleService() {
     private var provider: ProcessCameraProvider? = null
     @Volatile private var live = false
     private var lastShown = 0L
+    private val segStart = java.util.concurrent.ConcurrentHashMap<String, Long>()   // tukda -> asli shuru (nanoTime)
+    private var trigPic: Bitmap? = null                  // entry ke pal ki tasveer (Telegram + clip ki photo)
 
     // entry ke baad kitne tukde aur chahiye
     private var pendingAfter = 0
@@ -107,6 +109,8 @@ class CamService : LifecycleService() {
         Clips.segDir(this).listFiles()?.forEach { it.delete() }
         startCamera()
         server = LanServer(this).also { it.start() }
+        // mic ka ek hi malik - clip ki awaaz aur shabd dono isi se
+        if ((Prefs.audio(this) || VoiceTrigger.enabled(this)) && AudioHub.allowed(this)) AudioHub.start(this)
         if (VoiceTrigger.enabled(this)) {
             voice = VoiceTrigger(this) { w ->
                 voiceMsg = "suna: " + w
@@ -132,6 +136,7 @@ class CamService : LifecycleService() {
         try { server?.stop() } catch (e: Exception) {}
         try { voice?.stop() } catch (e: Exception) {}
         voice0 = null
+        try { AudioHub.stop() } catch (e: Exception) {}
         try { Vision.close() } catch (e: Exception) {}
         super.onDestroy()
     }
@@ -191,13 +196,11 @@ class CamService : LifecycleService() {
         curFile = f
         val opts = FileOutputOptions.Builder(f).build()
         try {
-            var pending = vc.output.prepareRecording(this, opts)
-            if (Prefs.audio(this) &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED) {
-                pending = pending.withAudioEnabled()
-            }
+            // video me awaaz NAHI - awaaz AudioHub se lagataar aati hai, clip banate waqt judti hai
+            val pending = vc.output.prepareRecording(this, opts)
+            segStart[f.name] = System.nanoTime()
             rec = pending.start(ContextCompat.getMainExecutor(this)) { ev ->
+                if (ev is VideoRecordEvent.Start) segStart[f.name] = System.nanoTime()
                 if (ev is VideoRecordEvent.Finalize) {
                     segRunning = false
                     onSegmentDone(f)
@@ -222,7 +225,7 @@ class CamService : LifecycleService() {
             }
             while (ready.size > keepSegs && pendingAfter == 0 && pendingBefore.isEmpty()) {
                 val old = ready.pollFirst()
-                old?.delete()
+                if (old != null) { segStart.remove(old.name); old.delete() }
             }
         } else f.delete()
         if (running) nextSegment()
@@ -234,16 +237,16 @@ class CamService : LifecycleService() {
         try {
             val now = System.currentTimeMillis()
             val wantAi = Prefs.aiOn(this) && Vision.ready && now - lastAi >= 1000
-            val wantShow = live && now - lastShown >= 120        // app khuli ho to ~8 frame/sec
+            // app khuli ho to ~8 frame/sec, warna second me ek (Telegram aur clip ki photo ke liye)
+            val wantShow = now - lastShown >= (if (live) 120L else 1000L)
             if (!wantAi && !wantShow) { img.close(); return }
 
             val bmp = toBitmap(img) ?: run { img.close(); return }
 
             if (wantShow) {
                 lastShown = now
-                val old = frame
+                // purana recycle nahi karte - screen ya Telegram abhi use kar rahe ho sakte hain
                 frame = bmp.copy(Bitmap.Config.ARGB_8888, false)
-                try { old?.recycle() } catch (e: Exception) {}
             }
             if (!wantAi) { bmp.recycle(); return }
 
@@ -291,10 +294,10 @@ class CamService : LifecycleService() {
             if (zone != null) {
                 val lim = Prefs.loiterMin(this) * 60_000L
                 for (p in seen) {
-                    if (p.inZoneMs >= lim && p.id !in loiterAlerted) {
+                    if (p.outZoneMs >= lim && p.id !in loiterAlerted) {
                         loiterAlerted.add(p.id)
-                        alert("Counter par zyada der",
-                            "${p.inZoneMs / 60000} minute se counter ke paas khada hai", "loiter")
+                        alert("Customer zyada der se",
+                            "Counter ke bahar ek customer ${p.outZoneMs / 60000} minute se hai", "loiter")
                     }
                 }
             }
@@ -316,7 +319,7 @@ class CamService : LifecycleService() {
         b.copyPixelsFromBuffer(img.planes[0].buffer)
         val rot = img.imageInfo.rotationDegrees
         // AI ke liye chhoti tasveer kaafi hai - phone par bojh kam
-        val sc = (if (live) 480f else 320f) / maxOf(b.width, b.height)
+        val sc = minOf(1f, 640f / maxOf(b.width, b.height))
         val m = Matrix().apply { if (rot != 0) postRotate(rot.toFloat()); postScale(sc, sc) }
         val out = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
         if (out !== b) b.recycle()
@@ -360,6 +363,7 @@ class CamService : LifecycleService() {
         pendingBefore = ready.toList()          // jo ab tak hai = pehle ka hissa
         pendingReason = reason
         pendingBill = bill
+        trigPic = frame
         pendingAfter = (Prefs.AFTER_SEC / Prefs.SEG_SEC) + 1
         note("Clip ban raha hai…")
     }
@@ -371,14 +375,42 @@ class CamService : LifecycleService() {
         val at = System.currentTimeMillis()
         val out = File(Clips.clipDir(this), "clip_${Clips.stamp(at)}.mp4")
         val reason = pendingReason; val bill = pendingBill
+        val pic = trigPic; trigPic = null
+        // har tukde ka asli shuru; na mile to pichle ke baad SEG_SEC
+        val parts = ArrayList<Joiner.Part>()
+        var guess = 0L
+        for (f in all) {
+            val st = segStart[f.name] ?: (if (guess > 0) guess else System.nanoTime())
+            parts.add(Joiner.Part(f, st))
+            guess = st + Prefs.SEG_SEC * 1_000_000_000L
+        }
+        val withAudio = Prefs.audio(this) && AudioHub.running
         Thread {
-            val ok = Joiner.join(all, out)
+            var audio: ShortArray? = null
+            if (withAudio && parts.isNotEmpty()) {
+                try { Thread.sleep(400) } catch (e: Exception) {}       // aakhri awaaz aa jaye
+                audio = AudioHub.slice(parts.minOf { it.startNs }, System.nanoTime())
+            }
+            val ok = Joiner.join(parts, out, audio)
             if (ok && out.exists()) {
                 Clips.writeInfo(this, out, at, reason, bill, null)
+                if (pic != null) Clips.saveThumb(out, pic)
                 clipsMade++
                 lastClip = out.name
                 Clips.cleanup(this)
                 h.post { note("Clip save: " + out.name) }
+                if (Prefs.tgClips(this) && Tg.on(this)) {
+                    val t = java.text.SimpleDateFormat("dd/MM  hh:mm a", java.util.Locale.US).format(java.util.Date(at))
+                    val why = when {
+                        reason.startsWith("bola") -> "🗣 " + reason
+                        reason == "aadmi dikha" -> "🚶 aadmi dikha"
+                        else -> "🧾 entry: " + reason
+                    }
+                    try {
+                        Tg.photo(this, "🎬 Clip bani\n" + why + (if (bill.isNotBlank()) "  ·  Bill " + bill else "") +
+                                "\n" + t + "  ·  " + Prefs.camName(this), pic)
+                    } catch (e: Exception) {}
+                }
             } else {
                 h.post { note("Clip nahi bana") }
             }
@@ -413,7 +445,12 @@ class CamService : LifecycleService() {
     }
 
     private fun startForegroundSafe(text: String) {
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 30 && AudioHub.allowed(this) &&
+            (Prefs.audio(this) || VoiceTrigger.enabled(this))) {
+            // mic bhi - warna screen band hone par Android mic chup kar deta hai
+            startForeground(NOTIF_ID, build(text),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, build(text), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
         } else {
             startForeground(NOTIF_ID, build(text))

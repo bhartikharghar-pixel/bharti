@@ -7,14 +7,15 @@ import android.graphics.RectF
  * ye wahi aadmi hai jo pehle tha - isse "kitni der ruka" nikalta hai.
  * Camera ek jagah tika ho to theek kaam karta hai.
  */
-class Tracker(private val gapMs: Long = 4000) {
+class Tracker(private val gapMs: Long = 12_000) {   // 12 s tak chhup jaye to bhi wahi aadmi
 
     data class P(
         val id: Int,
         var box: RectF,
         val since: Long,
         var lastSeen: Long,
-        var inZoneMs: Long = 0,
+        var inZoneMs: Long = 0,        // counter ke andar (staff)
+        var outZoneMs: Long = 0,       // counter ke bahar (customer)
         var wasInZone: Boolean = false
     )
 
@@ -58,7 +59,7 @@ class Tracker(private val gapMs: Long = 4000) {
                 val cx = (p.box.left + p.box.right) / 2
                 val cy = p.box.bottom          // pair ke paas ka point
                 val inZ = zone.contains(cx, cy)
-                if (inZ) p.inZoneMs += dtMs
+                if (inZ) p.inZoneMs += dtMs else p.outZoneMs += dtMs
                 p.wasInZone = inZ
             }
         }
