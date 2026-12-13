@@ -15,7 +15,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.camera.core.Preview
+import androidx.camera.view.PreviewView
 import androidx.core.content.FileProvider
+import android.widget.FrameLayout
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -29,6 +32,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var listL: LinearLayout
     private lateinit var aiT: TextView
     private lateinit var statT: TextView
+    private lateinit var preview: PreviewView
+    private lateinit var overlay: Overlay
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); h.postDelayed(this, 3000) }
@@ -45,6 +50,33 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
 
         col.addView(title("📹 Dukaan Camera"))
+
+        // Live camera + uske upar AI ke dabbe
+        preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        overlay = Overlay(this).apply {
+            zone = Prefs.zone(this@MainActivity)
+            onZone = { r ->
+                Prefs.setZone(this@MainActivity, r)
+                drawMode = false
+                toast("Counter ka ilaaka save ho gaya")
+                refresh()
+            }
+        }
+        val camBox = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260))
+            addView(preview, FrameLayout.LayoutParams(-1, -1))
+            addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        }
+        col.addView(camBox)
+        val zrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        zrow.addView(btn("✏️ Counter ka ilaaka banao") {
+            overlay.drawMode = true; overlay.invalidate(); toast("Ab preview par ungli kheencho")
+        }, 1f)
+        zrow.addView(btn("Ilaaka hatao") {
+            Prefs.setZone(this, null); overlay.zone = null; overlay.invalidate(); refresh()
+        }, 1f)
+        col.addView(zrow)
+
         statusT = body("…"); col.addView(statusT)
 
         col.addView(title("Jodne ka code"))
@@ -96,7 +128,6 @@ class MainActivity : AppCompatActivity() {
             listOf("3", "5", "10", "20", "9999"), Prefs.emptyMin(this).toString()) { Prefs.setEmptyMin(this, it.toInt()) })
         col.addView(spinner("Counter par zyada der ka alert", listOf("5 min", "10 min", "15 min", "30 min", "Band"),
             listOf("5", "10", "15", "30", "9999"), Prefs.loiterMin(this).toString()) { Prefs.setLoiterMin(this, it.toInt()) })
-        col.addView(btn("Counter ka ilaaka tay karo") { pickZone() })
 
         col.addView(title("📊 Aaj ka hisaab"))
         statT = body("…"); col.addView(statT)
@@ -127,8 +158,14 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
-    override fun onResume() { super.onResume(); h.post(tick) }
-    override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
+    override fun onResume() {
+        super.onResume(); h.post(tick)
+        CamService.svc?.attachPreview(preview.surfaceProvider)
+    }
+    override fun onPause() {
+        super.onPause(); h.removeCallbacks(tick)
+        CamService.svc?.detachPreview()
+    }
 
     private fun restartIfRunning() {
         if (CamService.running) { CamService.stop(this); h.postDelayed({ CamService.start(this) }, 900) }
@@ -160,11 +197,21 @@ class MainActivity : AppCompatActivity() {
                 "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
                 "\nWiFi port: " + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
+        overlay.boxes = CamService.boxes
+        overlay.zone = Prefs.zone(this)
+        overlay.invalidate()
+        if (CamService.running && CamService.svc != null && !preview.isAttachedToWindow) { }
         aiT.text = (if (!Prefs.aiOn(this)) "AI band hai"
             else if (!Vision.ready && CamService.running) "AI taiyar ho rahi hai… " + Vision.lastErr
             else "Abhi dikh rahe hain: " + CamService.people + " log" +
                  (if (Prefs.zone(this) != null) "   (counter ka ilaaka tay hai)" else "   (counter ka ilaaka nahi tay)")) +
-            (if (VoiceTrigger.enabled(this)) "\nMic: " + (CamService.voiceMsg.ifBlank { "sun raha hai…" }) else "")
+            (if (CamService.aiPaused) "\n(live dekhte waqt AI ruki hui hai — screen band karo to chalu)" else "") +
+            (if (VoiceTrigger.enabled(this)) {
+                val v = CamService.voice0
+                "\n🎤 suna: " + (v?.lastHeard?.ifBlank { "—" } ?: "—") +
+                "   (" + (v?.heardCount ?: 0) + " baar, " + (v?.hits ?: 0) + " clip)" +
+                (if (!v?.lastErr.isNullOrBlank()) "\n   " + v?.lastErr else "")
+            } else "")
         statT.text = Stats.summary(this)
         listL.removeAllViews()
         val fmt = SimpleDateFormat("dd/MM  hh:mm a", Locale.US)
@@ -207,30 +254,6 @@ class MainActivity : AppCompatActivity() {
             .setView(inp)
             .setPositiveButton("Save") { _, _ -> VoiceTrigger.setWords(this, inp.text.toString()); restartIfRunning() }
             .setNeutralButton("Pehle jaise") { _, _ -> VoiceTrigger.setWords(this, ""); restartIfRunning() }
-            .setNegativeButton("Rehne do", null).show()
-    }
-
-    /** Counter ka ilaaka: 0-100 me chaar number (left, top, right, bottom) */
-    private fun pickZone() {
-        val z = Prefs.zone(this)
-        val inp = EditText(this).apply {
-            hint = "left, top, right, bottom (0-100)"
-            setText(if (z == null) "0, 50, 100, 100"
-                    else "%.0f, %.0f, %.0f, %.0f".format(z.left*100, z.top*100, z.right*100, z.bottom*100))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Counter ka ilaaka")
-            .setMessage("Tasveer ko 100x100 maano. Upar-bayan kona 0,0 hai.\nNeeche ka aadha hissa = 0, 50, 100, 100")
-            .setView(inp)
-            .setPositiveButton("Save") { _, _ ->
-                val p = inp.text.toString().split(",").mapNotNull { it.trim().toFloatOrNull() }
-                if (p.size == 4) {
-                    Prefs.setZone(this, android.graphics.RectF(p[0]/100f, p[1]/100f, p[2]/100f, p[3]/100f))
-                    toast("Ilaaka save ho gaya")
-                } else toast("Chaar number daalo")
-                refresh()
-            }
-            .setNeutralButton("Hata do") { _, _ -> Prefs.setZone(this, null); refresh() }
             .setNegativeButton("Rehne do", null).show()
     }
 

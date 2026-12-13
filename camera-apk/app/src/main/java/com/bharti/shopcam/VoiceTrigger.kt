@@ -37,13 +37,21 @@ class VoiceTrigger(private val ctx: Context, private val onWord: (String) -> Uni
     private var sr: SpeechRecognizer? = null
     @Volatile private var alive = false
     @Volatile var lastHeard = ""
+    @Volatile var lastErr = ""
     @Volatile var hits = 0
+    @Volatile var heardCount = 0
     private var lastFire = 0L
+    private var offlineOk = true
+    private var noMatch = 0
 
     fun start() {
         if (alive) return
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            lastErr = "mic ki permission nahi di gayi"; return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
-            lastHeard = "is phone me aawaz pehchanne ka system nahi hai"; return
+            lastErr = "is phone me aawaz pehchanne ka system nahi hai"; return
         }
         alive = true
         android.os.Handler(android.os.Looper.getMainLooper()).post { make() }
@@ -73,7 +81,8 @@ class VoiceTrigger(private val ctx: Context, private val onWord: (String) -> Uni
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)   // net ke bina
+                // Pehle bina net; wo na chale to net se (phone me Hindi pack na ho to yahi bachata hai)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offlineOk)
             }
             s.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(b: Bundle?) {}
@@ -81,7 +90,15 @@ class VoiceTrigger(private val ctx: Context, private val onWord: (String) -> Uni
                 override fun onRmsChanged(v: Float) {}
                 override fun onBufferReceived(b: ByteArray?) {}
                 override fun onEndOfSpeech() {}
-                override fun onError(e: Int) { restart(if (e == SpeechRecognizer.ERROR_NO_MATCH) 300 else 1500) }
+                override fun onError(e: Int) {
+                    lastErr = errName(e)
+                    // bar-bar kuch na samajh aaye to net wala tarika aazmao
+                    if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        noMatch++
+                        if (noMatch == 12 && offlineOk) { offlineOk = false; lastErr = "net se sun raha hai" }
+                    }
+                    restart(if (e == SpeechRecognizer.ERROR_NO_MATCH) 300 else 1500)
+                }
                 override fun onPartialResults(b: Bundle?) { check(b) }
                 override fun onResults(b: Bundle?) { check(b); restart(300) }
                 override fun onEvent(t: Int, b: Bundle?) {}
@@ -92,11 +109,24 @@ class VoiceTrigger(private val ctx: Context, private val onWord: (String) -> Uni
         }
     }
 
+    private fun errName(e: Int) = when (e) {
+        SpeechRecognizer.ERROR_AUDIO -> "mic ki dikkat"
+        SpeechRecognizer.ERROR_CLIENT -> "client"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "mic ki permission nahi hai"
+        SpeechRecognizer.ERROR_NETWORK -> "net nahi"
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "net slow"
+        SpeechRecognizer.ERROR_NO_MATCH -> "kuch samajh nahi aaya"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "busy"
+        SpeechRecognizer.ERROR_SERVER -> "server"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "chup"
+        else -> "galti $e"
+    }
+
     private fun check(b: Bundle?) {
         val list = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
         val text = list.joinToString(" ").lowercase()
         if (text.isBlank()) return
-        lastHeard = text.take(60)
+        lastHeard = text.take(60); heardCount++; noMatch = 0
         val now = System.currentTimeMillis()
         if (now - lastFire < 25_000) return        // ek baar me baar-baar nahi
         for (w in words(ctx)) {

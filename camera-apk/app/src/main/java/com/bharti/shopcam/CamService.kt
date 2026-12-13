@@ -18,6 +18,7 @@ import android.graphics.Matrix
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -50,8 +51,14 @@ class CamService : LifecycleService() {
         @Volatile var clipsMade = 0
         @Volatile var status = "band"
         @Volatile var people = 0            // abhi kitne log dikh rahe hain
+        @Volatile var staff = 0
+        @Volatile var customers = 0
+        @Volatile var boxes: List<android.graphics.RectF> = emptyList()
+        @Volatile var aiPaused = false      // live dekhte waqt kuch phone AI nahi jhel paate
+        @Volatile var svc: CamService? = null
         @Volatile var aiMsg = ""
         @Volatile var voiceMsg = ""
+        @Volatile var voice0: VoiceTrigger? = null
 
         fun start(c: Context) {
             val i = Intent(c, CamService::class.java)
@@ -80,6 +87,8 @@ class CamService : LifecycleService() {
     private var emptyAlerted = false
     private var loiterAlerted = HashSet<Int>()
     private var statDay = Stats.today()
+    private var provider: ProcessCameraProvider? = null
+    private var previewUC: Preview? = null
 
     // entry ke baad kitne tukde aur chahiye
     private var pendingAfter = 0
@@ -93,6 +102,7 @@ class CamService : LifecycleService() {
         super.onCreate()
         notifChannel()
         startForegroundSafe("Camera chalu ho raha hai…")
+        svc = this
         Clips.segDir(this).listFiles()?.forEach { it.delete() }
         startCamera()
         server = LanServer(this).also { it.start() }
@@ -101,6 +111,7 @@ class CamService : LifecycleService() {
                 voiceMsg = "suna: " + w
                 h.post { onTrigger("bola: " + w, "") }
             }.also { it.start() }
+            voice0 = voice
         }
         running = true
     }
@@ -115,10 +126,11 @@ class CamService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        running = false; status = "band"
+        running = false; status = "band"; svc = null; boxes = emptyList()
         try { rec?.stop() } catch (e: Exception) {}
         try { server?.stop() } catch (e: Exception) {}
         try { voice?.stop() } catch (e: Exception) {}
+        voice0 = null
         try { Vision.close() } catch (e: Exception) {}
         super.onDestroy()
     }
@@ -137,6 +149,7 @@ class CamService : LifecycleService() {
         fut.addListener({
             try {
                 val provider = fut.get()
+                this.provider = provider
                 // phone jo na jhel sake to apne aap neeche wali quality
                 val qs = QualitySelector.fromOrderedList(
                     listOf(qualityOf(), Quality.FHD, Quality.HD, Quality.SD)
@@ -153,11 +166,9 @@ class CamService : LifecycleService() {
                         .build()
                     an.setAnalyzer(java.util.concurrent.Executors.newSingleThreadExecutor()) { img -> onFrame(img) }
                     analysis = an
-                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc, an)
-                } else {
-                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc)
                 }
                 capture = vc
+                rebind()
                 status = "chalu"
                 nextSegment()
             } catch (e: Exception) {
@@ -166,6 +177,46 @@ class CamService : LifecycleService() {
                 note(status)
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /** Camera ko dobara jodo: recording + AI + (jab app khuli ho to) live preview */
+    private fun rebind() {
+        val p = provider ?: return
+        val vc = capture ?: return
+        val sel = CameraSelector.DEFAULT_BACK_CAMERA
+        val an = analysis
+        val pv = previewUC
+        try { p.unbindAll() } catch (e: Exception) {}
+        aiPaused = false
+        try {
+            when {
+                pv != null && an != null -> p.bindToLifecycle(this, sel, vc, an, pv)
+                pv != null -> p.bindToLifecycle(this, sel, vc, pv)
+                an != null -> p.bindToLifecycle(this, sel, vc, an)
+                else -> p.bindToLifecycle(this, sel, vc)
+            }
+        } catch (e: Exception) {
+            // Teeno ek saath na jhel paye to live dekhte waqt AI thodi der band
+            try {
+                if (pv != null) { aiPaused = an != null; p.bindToLifecycle(this, sel, vc, pv) }
+                else p.bindToLifecycle(this, sel, vc)
+            } catch (e2: Exception) {
+                status = "camera nahi chala: " + (e2.message ?: "")
+            }
+        }
+    }
+
+    /** App khuli to live dikhao */
+    fun attachPreview(sp: Preview.SurfaceProvider) {
+        h.post {
+            val pv = Preview.Builder().build().also { it.setSurfaceProvider(sp) }
+            previewUC = pv
+            rebind()
+        }
+    }
+
+    fun detachPreview() {
+        h.post { previewUC = null; rebind() }
     }
 
     /** Ek naya tukda shuru karo; SEG_SEC baad apne aap agla */
@@ -223,13 +274,19 @@ class CamService : LifecycleService() {
             lastAi = now
 
             val bmp = toBitmap(img) ?: run { img.close(); return }
-            val boxes = Vision.people(bmp)
+            val found = Vision.people(bmp)
             bmp.recycle()
 
-            people = boxes.size
+            people = found.size
             val zone = Prefs.zone(this)
-            val seen = tracker.update(boxes, zone, now, dt)
-            aiMsg = "abhi " + people + " log"
+            CamService.boxes = found
+            if (zone != null) {
+                var st = 0
+                for (b in found) if (zone.contains((b.left + b.right) / 2, b.bottom)) st++
+                staff = st; customers = people - st
+            } else { staff = 0; customers = people }
+            val seen = tracker.update(found, zone, now, dt)
+            aiMsg = if (zone != null) "staff " + staff + " · customer " + customers else "abhi " + people + " log"
 
             if (statDay != Stats.today()) { statDay = Stats.today(); tracker.reset(); loiterAlerted.clear() }
             Stats.noteHour(this, people)
