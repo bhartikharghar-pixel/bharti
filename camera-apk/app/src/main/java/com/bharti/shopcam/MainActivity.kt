@@ -26,6 +26,7 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var statusT: TextView
+    private lateinit var tgT: TextView
     private lateinit var codeT: TextView
     private lateinit var listL: LinearLayout
     private lateinit var aiT: TextView
@@ -79,12 +80,16 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
         val zrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         zrow.addView(btn("✏️ Counter ka ilaaka banao") {
-            overlay.drawMode = true; overlay.invalidate(); toast("Ab preview par ungli kheencho")
+            overlay.startDraw()
+            toast("Counter ke do kone dabao — pehle baaya-upar, phir daaya-niche")
         }, 1f)
         zrow.addView(btn("Ilaaka hatao") {
             Prefs.setZone(this, null); overlay.zone = null; overlay.invalidate(); refresh()
         }, 1f)
         col.addView(zrow)
+        col.addView(body("Ilaaka banane ke do tarike: tasveer par ungli kheencho, " +
+                "ya counter ke do kone dabao (baaya-upar, phir daaya-niche). " +
+                "Is waqt page scroll nahi hoga."))
 
         statusT = body("…"); col.addView(statusT)
 
@@ -141,6 +146,59 @@ class MainActivity : AppCompatActivity() {
         col.addView(title("📊 Aaj ka hisaab"))
         statT = body("…"); col.addView(statT)
         col.addView(btn("Purane din dekho") { showDays() })
+
+        col.addView(title("Alert mere phone par (Telegram)"))
+        col.addView(body("Dukaan khaali ya counter par zyada der — alert tumhare phone par " +
+                "Telegram se aayega, tasveer ke saath. Kahin se bhi, mufat.\n" +
+                "1) Telegram me @BotFather kholo, /newbot likho, naam do\n" +
+                "2) Jo token mile wo yahan paste karo\n" +
+                "3) Apne naye bot ko Telegram me 'hi' bhejo\n" +
+                "4) Niche 'Chat ID lao' dabao"))
+        val tkn = EditText(this).apply {
+            hint = "Bot token (123456:AAE…)"; setText(Prefs.tgToken(this@MainActivity)); setSingleLine()
+        }
+        col.addView(tkn)
+        val cht = EditText(this).apply {
+            hint = "Chat ID"; setText(Prefs.tgChat(this@MainActivity)); setSingleLine()
+        }
+        col.addView(cht)
+        tgT = body("…"); col.addView(tgT)
+        val trow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        trow.addView(btn("Save") {
+            Prefs.setTg(this, tkn.text.toString(), cht.text.toString())
+            toast("Save ho gaya"); refresh()
+        }, 1f)
+        trow.addView(btn("Chat ID lao") {
+            Prefs.setTg(this, tkn.text.toString(), cht.text.toString())
+            tgT.text = "Dhoondh raha hoon…"
+            Thread {
+                val id = Tg.findChat(this)
+                h.post {
+                    if (id.isNotBlank()) {
+                        cht.setText(id)
+                        Prefs.setTg(this, tkn.text.toString(), id)
+                        toast("Mil gaya: " + id)
+                    } else toast("Nahi mila: " + Tg.lastErr)
+                    refresh()
+                }
+            }.start()
+        }, 1f)
+        trow.addView(btn("Test") {
+            Prefs.setTg(this, tkn.text.toString(), cht.text.toString())
+            tgT.text = "Bhej raha hoon…"
+            Thread {
+                val ok = Tg.photo(this, "✅ Test — " + Prefs.camName(this) + " jud gaya",
+                    CamService.frame)
+                h.post { toast(if (ok) "Telegram par pahunch gaya ✅" else "Nahi gaya: " + Tg.lastErr); refresh() }
+            }.start()
+        }, 1f)
+        col.addView(trow)
+        val tc = CheckBox(this).apply {
+            text = "Har clip par bhi message bhejo (sirf alert nahi)"
+            isChecked = Prefs.tgClips(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setTgClips(this@MainActivity, v) }
+        }
+        col.addView(tc)
 
         col.addView(title("Settings"))
         col.addView(spinner("Video quality", listOf("4K (UHD)", "1080p (FHD)", "720p (HD)", "SD"),
@@ -207,6 +265,10 @@ class MainActivity : AppCompatActivity() {
                 "\nWiFi port: " + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
         overlay.zone = Prefs.zone(this)
+        tgT.text = if (!Tg.on(this)) "⚠️ Telegram chalu nahi — token aur chat ID bharo"
+            else "✅ Telegram chalu" +
+                (if (Tg.sent > 0) "  ·  " + Tg.sent + " message gaye" else "") +
+                (if (Tg.lastErr.isNotBlank()) "\n⚠️ " + Tg.lastErr else "")
         aiT.text = (if (!Prefs.aiOn(this)) "AI band hai"
             else if (!Vision.ready && CamService.running) "AI taiyar ho rahi hai… " + Vision.lastErr
             else "Abhi dikh rahe hain: " + CamService.people + " log" +

@@ -21,6 +21,7 @@ class Overlay(c: Context) : View(c) {
 
     private var sx = 0f; private var sy = 0f
     private var cur: RectF? = null
+    private var c1x = -1f; private var c1y = -1f      // pehla kona (tap wala tarika)
 
     private val pStaff = Paint().apply { color = Color.parseColor("#1b5e20"); style = Paint.Style.STROKE; strokeWidth = 6f }
     private val pCust = Paint().apply { color = Color.parseColor("#1565c0"); style = Paint.Style.STROKE; strokeWidth = 6f }
@@ -48,8 +49,13 @@ class Overlay(c: Context) : View(c) {
         val msg = if (zone == null) "Log: ${boxes.size}" else "Staff $staff  ·  Customer $cust"
         cv.drawRect(0f, 0f, pTxt.measureText(msg) + 24, 56f, pTxtBg)
         cv.drawText(msg, 12f, 40f, pTxt)
+        if (drawMode && c1x >= 0f) {
+            cv.drawCircle(c1x * w, c1y * h, 16f, pZone)
+            cv.drawCircle(c1x * w, c1y * h, 5f, pFill)
+        }
         if (drawMode && cur == null) {
-            val t = "Ungli kheench kar counter ka ilaaka banao"
+            val t = if (c1x >= 0f) "Ab doosra kona (daaya-niche) dabao"
+                    else "Ungli kheencho, ya counter ke do kone dabao"
             cv.drawRect(0f, h - 60, pTxt.measureText(t) + 24, h, pTxtBg)
             cv.drawText(t, 12f, h - 20, pTxt)
         }
@@ -58,19 +64,49 @@ class Overlay(c: Context) : View(c) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!drawMode) return false
         val w = width.toFloat(); val h = height.toFloat()
-        when (e.action) {
-            MotionEvent.ACTION_DOWN -> { sx = e.x / w; sy = e.y / h; cur = RectF(sx, sy, sx, sy) }
+        if (w < 1f || h < 1f) return false
+        val x = (e.x / w).coerceIn(0f, 1f)
+        val y = (e.y / h).coerceIn(0f, 1f)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // page ko scroll karne se roko, warna ungli page kheench leta hai
+                parent?.requestDisallowInterceptTouchEvent(true)
+                sx = x; sy = y; cur = RectF(x, y, x, y)
+                invalidate()
+            }
             MotionEvent.ACTION_MOVE -> {
-                cur = RectF(minOf(sx, e.x / w), minOf(sy, e.y / h), maxOf(sx, e.x / w), maxOf(sy, e.y / h))
+                cur = RectF(minOf(sx, x), minOf(sy, y), maxOf(sx, x), maxOf(sy, y))
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
                 val r = cur
                 cur = null
-                if (r != null && (r.width() > 0.05f && r.height() > 0.05f)) { zone = r; onZone?.invoke(r) }
+                if (r != null && r.width() > 0.08f && r.height() > 0.08f) {
+                    // kheench kar bana
+                    c1x = -1f; c1y = -1f
+                    zone = r; onZone?.invoke(r)
+                } else {
+                    // chhota - matlab tap. do tap = do kone
+                    if (c1x < 0f) { c1x = x; c1y = y }
+                    else {
+                        val z = RectF(minOf(c1x, x), minOf(c1y, y), maxOf(c1x, x), maxOf(c1y, y))
+                        c1x = -1f; c1y = -1f
+                        if (z.width() > 0.08f && z.height() > 0.08f) { zone = z; onZone?.invoke(z) }
+                    }
+                }
                 invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                cur = null; invalidate()
             }
         }
         return true
+    }
+
+    /** "Ilaaka banao" dabane par naya shuru */
+    fun startDraw() {
+        drawMode = true; cur = null; c1x = -1f; c1y = -1f; invalidate()
     }
 }

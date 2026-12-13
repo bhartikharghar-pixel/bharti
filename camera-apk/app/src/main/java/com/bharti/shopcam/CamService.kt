@@ -339,6 +339,18 @@ class CamService : LifecycleService() {
                 .build()
             getSystemService(NotificationManager::class.java).notify(kind.hashCode(), n)
         } catch (e: Exception) {}
+        // Telegram par bhi - malik ke phone tak, kahin se bhi
+        if (Tg.on(this)) {
+            val pic = frame
+            val when_ = java.text.SimpleDateFormat("dd/MM  hh:mm a", java.util.Locale.US)
+                .format(java.util.Date())
+            Thread {
+                try {
+                    Tg.photo(this, "⚠️ " + title + "\n" + text + "\n" + when_ +
+                            "  ·  " + Prefs.camName(this), pic)
+                } catch (e: Exception) {}
+            }.start()
+        }
     }
 
     // ---------- entry par clip ----------

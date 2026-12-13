@@ -77,4 +77,14 @@ object Prefs {
 
     fun camName(c: Context): String = sp(c).getString("camName", "Dukaan Camera") ?: "Dukaan Camera"
     fun setCamName(c: Context, v: String) = sp(c).edit().putString("camName", v).apply()
+
+    /** Telegram alert (@BotFather se bot ka token) */
+    fun tgToken(c: Context): String = sp(c).getString("tgToken", "") ?: ""
+    fun tgChat(c: Context): String = sp(c).getString("tgChat", "") ?: ""
+    fun setTg(c: Context, t: String, ch: String) =
+        sp(c).edit().putString("tgToken", t.trim()).putString("tgChat", ch.trim()).apply()
+
+    /** Entry/clip banne par bhi Telegram bhejein? (alert to hamesha jata hai) */
+    fun tgClips(c: Context): Boolean = sp(c).getBoolean("tgClips", false)
+    fun setTgClips(c: Context, v: Boolean) = sp(c).edit().putBoolean("tgClips", v).apply()
 }
