@@ -4,25 +4,31 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '17' }
-      - name: aar API
-        run: |
-          mkdir aar && cd aar
-          curl -sSfL -o v.aar https://repo1.maven.org/maven2/com/alphacephei/vosk-android/0.3.47/vosk-android-0.3.47.aar
-          unzip -q v.aar && ls -la && unzip -l classes.jar | grep class
-          find . -name "*.so" -exec ls -l {} \;
-          javap -cp classes.jar -public org.vosk.Model org.vosk.Recognizer || true
-          cat AndroidManifest.xml
-          curl -sSfL https://repo1.maven.org/maven2/com/alphacephei/vosk-android/0.3.47/vosk-android-0.3.47.pom | grep -A3 "<dependency>" || true
       - name: model words
         run: |
           curl -sSfL -o m.zip https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip
-          ls -l m.zip && unzip -q m.zip && du -sh vosk-model-small-hi-0.22 && find vosk-model-small-hi-0.22 -type f -exec ls -l {} \;
-          W=vosk-model-small-hi-0.22/graph/words.txt
-          wc -l $W
-          for w in पैसा पैसे रुपये रुपया रूपये रुपए पेमेंट कैश केश जीपे गूगल पे फोनपे फ़ोनपे पेटीएम यूपीआई बिल उधारी उधार जमा ब्याज हार चेन चैन अंगूठी रिंग पायल कंगन मंगलसूत्र तोला ग्राम सोना सोने चांदी चाँदी गिरवी भाव रेट हजार हज़ार लाख स्कैन ट्रांसफर ऑनलाइन ओनलाइन झुमका झुमके बाली नथ कड़ा कैरेट हॉलमार्क पेमेंट नेकलेस है का के में नहीं हाँ हां क्या और तो यह वो दो दे लो ले कितना कितने भैया जी अच्छा ठीक; do
-            if grep -qx "$w [0-9]*" $W; then echo "HAI   $w"; else echo "NAHI  $w"; fi
-          done
-          echo "--- latin words in vocab:"; grep -cE "^[a-z]" $W || true
-          grep -E "^(payment|cash|gpay|upi|bill|paytm|phonepe) " $W || true
+          unzip -q m.zip
+          pip install -q vosk
+          cat > p.py <<'PY'
+          import struct, json, vosk
+          M = "vosk-model-small-hi-0.22"
+          data = open(M + "/graph/Gr.fst", "rb").read()
+          W = "पैसा पैसे रुपये रुपया रूपये रुपए पेमेंट कैश केश जीपे गूगल पे फोनपे फ़ोनपे फोन पेटीएम यूपीआई बिल उधारी उधार जमा ब्याज हार चेन चैन अंगूठी रिंग पायल कंगन मंगलसूत्र तोला ग्राम सोना सोने चांदी चाँदी गिरवी भाव रेट हजार हज़ार लाख स्कैन ट्रांसफर ऑनलाइन ओनलाइन झुमका झुमके बाली नथ कड़ा कैरेट हॉलमार्क नेकलेस पेंडेंट है का के में नहीं हाँ हां क्या और तो यह वो दो दे लो ले कितना कितने भैया जी अच्छा ठीक कैसा".split()
+          for w in W:
+              b = w.encode()
+              i, ok = 0, False
+              while True:
+                  i = data.find(b, i)
+                  if i < 0: break
+                  if i >= 4 and struct.unpack("<i", data[i-4:i])[0] == len(b): ok = True; break
+                  i += 1
+              print("HAI " if ok else "NAHI", w)
+          # latin words?
+          import re
+          lat = set(m.group().decode() for m in re.finditer(rb"[a-z]{3,12}", data[:0]))
+          vosk.SetLogLevel(0)
+          m = vosk.Model(M)
+          r = vosk.KaldiRecognizer(m, 16000, json.dumps(W + ["[unk]"], ensure_ascii=False))
+          print("grammar recognizer bana")
+          PY
+          python3 p.py 2>&1 | grep -v "^LOG" | head -120
