@@ -486,6 +486,24 @@ service cloud.firestore {
             </div>
         </div>
 
+    <div class="card" id="camCard" style="display:none; border-top:4px solid #6a1b9a;">
+        <h3 style="color:#4a148c;"><i class="fas fa-video"></i> Dukaan ka Camera</h3>
+        <p style="font-size:.9rem;color:#555;margin:6px 0 10px;">
+            Purane phone me <b>Dukaan Camera</b> app daalo aur usi WiFi par rakho.
+            Us app me jo <b>6-ank ka code</b> dikhe, wo yahan daalo. Phir har entry par
+            <b>30 second ka clip</b> (15 sec pehle + 15 sec baad) us phone me khud ban jayega.
+            Video us phone me hi rehta hai — kahin bheja nahi jaata.
+        </p>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="tel" id="camCode" maxlength="6" placeholder="6-ank ka code"
+                   style="width:150px;font-size:1.2rem;letter-spacing:3px;text-align:center;">
+            <button class="btn" onclick="camSave()"><i class="fas fa-link"></i> Jodo</button>
+            <button class="btn" onclick="camCheck()"><i class="fas fa-sync"></i> Jaanch</button>
+            <button class="btn" onclick="camTest()"><i class="fas fa-circle"></i> Test clip</button>
+        </div>
+        <div id="camStatus" style="margin-top:10px;font-size:.9rem;"></div>
+    </div>
+
         <div class="card" id="driveCard" style="display:none; border-top:4px solid #1a73e8;">
             <h3 style="color:#1a73e8;"><i class="fas fa-cloud-upload-alt"></i> Google Drive Auto Backup</h3>
             <p style="font-size:0.85rem; color:#555; margin-bottom:12px;">Roz raat 2 baje poora data apne aap Drive ke <b>"Bharti Backup"</b> folder me chala jata hai. Phone on aur internet chalu hona chahiye. Aakhri 30 backup rakhe jate hain.</p>
@@ -1335,5 +1353,53 @@ service cloud.firestore {
     }
 </script>
 <script src="bottom-nav.js?v=2" defer></script>
+
+<script>
+    // ---- Dukaan ka camera (purana phone, isi WiFi par) ----
+    function _camA() { const A = window.AndroidInterface; return (A && typeof A.camStatus === 'function') ? A : null; }
+
+    function camSave() {
+        const A = _camA(); if (!A) return;
+        const v = (document.getElementById('camCode').value || '').trim();
+        if (v.length !== 6) { showToast('6-ank ka code daalo', 'error'); return; }
+        A.camPair(v); showToast('Code save ho gaya'); camCheck();
+    }
+
+    function camCheck() {
+        const A = _camA(); if (!A) return;
+        const box = document.getElementById('camStatus');
+        box.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Camera dhoondh rahe hain…';
+        setTimeout(() => {
+            let j = {};
+            try { j = JSON.parse(A.camStatus() || '{}'); } catch (e) {}
+            if (j.found && j.cam) {
+                const c = j.cam;
+                box.innerHTML = '<b style="color:#1b5e20;">✅ Camera mil gaya</b><br>' +
+                    (c.name || 'Camera') + ' — ' + (c.running ? 'chalu' : '<b style="color:#c62828;">band hai, us phone me "Chalu karo" dabao</b>') +
+                    '<br>Ab tak bane clip: ' + (c.clips || 0);
+            } else if (!j.paired) {
+                box.innerHTML = '<b style="color:#c62828;">Code nahi daala</b>';
+            } else {
+                box.innerHTML = '<b style="color:#c62828;">❌ Camera nahi mila</b><br>' +
+                    'Dekho: dono phone ek hi WiFi par hain? Camera app chalu hai?<br>' +
+                    '<span style="color:#777;font-size:.85rem;">' + (j.msg || '') + '</span>';
+            }
+        }, 300);
+    }
+
+    function camTest() {
+        const A = _camA(); if (!A) return;
+        A.camSnap('test', 'TEST');
+        showToast('Camera ko bheja — us phone me 20 second me clip aayegi');
+    }
+
+    (function camInit() {
+        const A = _camA(); if (!A) return;
+        const card = document.getElementById('camCard');
+        if (card) card.style.display = '';
+        try { if (A.camPaired && A.camPaired()) setTimeout(camCheck, 800); } catch (e) {}
+    })();
+</script>
+
 </body>
 </html>

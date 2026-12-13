@@ -270,6 +270,20 @@ function _bjSmBlock(storeName, kind) {
     if (kind === 'delete') return true;
     return !BJ_SM_WRITE.includes(storeName);
 }
+// ---- Dukaan ka camera ----
+// In khaano me entry hone par camera wale phone ko "clip banao" ka sandesh jaata hai.
+// Video us phone me hi rehta hai; yahan se sirf sandesh jaata hai.
+const CAM_STORES = ['sales', 'loans', 'purchases', 'cashflow', 'orders', 'repairs',
+    'schemes', 'oldgold', 'merchantTxns', 'jangad'];
+function _camSnap(storeName, data, id) {
+    const A = window.AndroidInterface;
+    if (!A || typeof A.camSnap !== 'function') return;      // browser me kuch nahi
+    if (CAM_STORES.indexOf(storeName) < 0) return;
+    const bill = (data && (data.invoiceNo || data.loanNo || data.purchaseNo ||
+                           data.orderNo || data.billNo)) || id || '';
+    A.camSnap(storeName, String(bill));
+}
+
 async function addItem(storeName, data) {
     if (!data) throw new Error("No data provided to addItem");
     if (_bjSmBlock(storeName, 'write')) throw new Error('Salesman ko ye kaam allowed nahi: ' + storeName);
@@ -291,6 +305,9 @@ async function addItem(storeName, data) {
     await db.collection(storeName).doc(id).set(data);
     // Kanoon wali chetawani (sirf dikhati hai, kuch rokti nahi)
     if (!window.BJ_SALESMAN) { try { await _complianceWarnings(storeName, data); } catch (e) { console.warn('compliance check', e); } }
+
+    // Dukaan ka camera: entry hone par 30 second ka clip (sirf APK me, aur jab camera juda ho)
+    try { _camSnap(storeName, data, id); } catch (e) {}
     return id;
 }
 

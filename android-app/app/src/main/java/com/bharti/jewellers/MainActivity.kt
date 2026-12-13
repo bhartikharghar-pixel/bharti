@@ -640,6 +640,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // ---- Dukaan ka camera (purana phone, isi WiFi par) ----
+        @JavascriptInterface
+        fun camPair(code: String) { ShopCam.setCode(this@MainActivity, code) }
+
+        @JavascriptInterface
+        fun camPaired(): Boolean = ShopCam.enabled(this@MainActivity)
+
+        /** Settings me dikhane ke liye - camera mila ya nahi */
+        @JavascriptInterface
+        fun camStatus(): String = ShopCam.status(this@MainActivity)
+
+        /** Entry hone par clip banao (chup-chaap, app par koi asar nahi) */
+        @JavascriptInterface
+        fun camSnap(reason: String, bill: String) { ShopCam.snap(this@MainActivity, reason, bill) }
+
         @JavascriptInterface
         fun shareText(text: String) {
             runOnUiThread {
