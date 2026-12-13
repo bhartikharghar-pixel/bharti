@@ -524,13 +524,22 @@
                 if(o.status === 'cancelled' && o.oldGoldReturned) return; 
                 if(o.oldGoldValue > 0) {
                     const c = allCustomers.find(x => x.id == o.customerId);
-                    combinedLedger.push({
+                    const sNet = parseFloat(o.oldSilverNet) || 0, sVal = parseFloat(o.oldSilverValue) || 0;
+                    const gNet = parseFloat(o.oldGoldNet) || 0;
+                    // Order me purani chandi alag (oldSilver*), purana sona oldGold* me
+                    if (gNet > 0 || !sNet) combinedLedger.push({
                         rawId: o.id, source: 'ORDER', date: o.orderDate,
                         customerName: c ? c.name : 'Unknown', customerPhone: c ? c.mobile : '',
                         description: `Order Adv - ${o.description}`, purity: o.oldGoldPurity,
-                        netWt: parseFloat(o.oldGoldNet), rate: o.oldGoldRate,
-                        amount: parseFloat(o.oldGoldValue),
+                        netWt: gNet, rate: o.oldGoldRate,
+                        amount: parseFloat(o.oldGoldValue) - sVal,
                         isSilverItem: /^[0-9.]+%$/.test(String(o.oldGoldPurity || '')) ? false : checkIsSilver(o.oldGoldPurity)
+                    });
+                    if (sNet > 0) combinedLedger.push({
+                        rawId: o.id, source: 'ORDER', date: o.orderDate,
+                        customerName: c ? c.name : 'Unknown', customerPhone: c ? c.mobile : '',
+                        description: `Order Adv (Chandi) - ${o.description}`, purity: o.oldSilverPurity || 'Silver',
+                        netWt: sNet, rate: 0, amount: sVal, isSilverItem: true
                     });
                 }
             });
