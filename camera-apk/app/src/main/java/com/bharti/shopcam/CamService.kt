@@ -59,6 +59,7 @@ class CamService : LifecycleService() {
         @Volatile var aiMsg = ""
         @Volatile var voiceMsg = ""
         @Volatile var voice0: VoiceTrigger? = null
+        @Volatile var lensMsg = ""
         /** Viewer app se kitne log abhi live dekh rahe hain */
         val viewers = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -130,6 +131,7 @@ class CamService : LifecycleService() {
             voice0 = voice
         }
         running = true
+        h.postDelayed(lensTick, 60_000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -143,6 +145,7 @@ class CamService : LifecycleService() {
 
     override fun onDestroy() {
         running = false; status = "band"; svc = null; boxes = emptyList()
+        h.removeCallbacks(lensTick)
         try { rec?.stop() } catch (e: Exception) {}
         try { server?.stop() } catch (e: Exception) {}
         try { voice?.stop() } catch (e: Exception) {}
@@ -186,7 +189,33 @@ class CamService : LifecycleService() {
                     analysis = an
                 }
                 capture = vc
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc, analysis!!)
+                val wide = wantWide()
+                wideNow = wide
+                val alt = if (wide) widestBack(provider) else null
+                val sel = if (alt != null) CameraSelector.Builder().addCameraFilter { l -> l.filter { it == alt } }.build()
+                          else CameraSelector.DEFAULT_BACK_CAMERA
+                var altOk = alt != null
+                val cam = try { provider.bindToLifecycle(this, sel, vc, analysis!!) }
+                          catch (e: Exception) {
+                              altOk = false
+                              // alag wala lens is quality par nahi chala - normal par wapas
+                              provider.unbindAll()
+                              provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc, analysis!!)
+                          }
+                if (!wide) lensMsg = "Normal (1x)"
+                else if (altOk) lensMsg = "✅ Wide lens chalu (alag camera)"
+                else {
+                    // kai phone ek hi "camera" me 0.6x zoom dete hain
+                    h.postDelayed({
+                        try {
+                            val zmin = cam.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
+                            if (zmin < 0.99f) {
+                                cam.cameraControl.setZoomRatio(zmin)
+                                lensMsg = "✅ Wide chalu (" + String.format(java.util.Locale.US, "%.1f", zmin) + "x)"
+                            } else lensMsg = "❌ Is phone me wide lens apps ko nahi milta — Normal chal raha hai"
+                        } catch (e: Exception) { lensMsg = "❌ Wide nahi laga: " + (e.message ?: "") }
+                    }, 1500)
+                }
                 status = "chalu"
                 nextSegment()
             } catch (e: Exception) {
@@ -195,6 +224,41 @@ class CamService : LifecycleService() {
                 note(status)
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    // ---------- lens (0.6x wide) ----------
+
+    private var wideNow = false
+
+    private fun wantWide(): Boolean = when (Prefs.lens(this)) {
+        "wide" -> true
+        "auto" -> guard?.nightNow() != true       // raat me normal - andhere me wide kamzor
+        else -> false
+    }
+
+    /** Peeche ke camera me sabse chauda (sabse chhoti focal length) - agar default se alag ho */
+    @androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
+    private fun widestBack(p: ProcessCameraProvider): androidx.camera.core.CameraInfo? = try {
+        fun focal(i: androidx.camera.core.CameraInfo): Float =
+            androidx.camera.camera2.interop.Camera2CameraInfo.from(i)
+                .getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.minOrNull() ?: 99f
+        val backs = p.availableCameraInfos.filter { it.lensFacing == CameraSelector.LENS_FACING_BACK }
+        val def = CameraSelector.DEFAULT_BACK_CAMERA.filter(backs).firstOrNull()
+        val best = backs.minByOrNull { focal(it) }
+        if (best != null && def != null && best != def && focal(best) < focal(def) - 0.3f) best else null
+    } catch (e: Exception) { null }
+
+    /** "Apne aap" me din/raat badalne par lens badlo */
+    private val lensTick = object : Runnable {
+        override fun run() {
+            if (!running) return
+            if (Prefs.lens(this@CamService) == "auto" && wantWide() != wideNow) {
+                lensMsg = "Lens badal raha hai…"
+                startCamera()
+            }
+            h.postDelayed(this, 60_000)
+        }
     }
 
     /** App khuli hai ya nahi - khuli ho to har frame dikhate hain */

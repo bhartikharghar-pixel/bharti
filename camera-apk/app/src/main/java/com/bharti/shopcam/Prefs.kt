@@ -121,6 +121,10 @@ object Prefs {
         e.apply()
     }
 
+    /** Lens: "normal" (1x) / "wide" (0.6x) / "auto" (din me wide, raat ke pehre me normal) */
+    fun lens(c: Context): String = sp(c).getString("lens", "normal") ?: "normal"
+    fun setLens(c: Context, v: String) = sp(c).edit().putString("lens", v).apply()
+
     fun camName(c: Context): String = sp(c).getString("camName", "Dukaan Camera") ?: "Dukaan Camera"
     fun setCamName(c: Context, v: String) = sp(c).edit().putString("camName", v).apply()
 

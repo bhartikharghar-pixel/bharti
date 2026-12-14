@@ -271,6 +271,10 @@ class MainActivity : AppCompatActivity() {
         col.addView(title("Settings"))
         col.addView(spinner("Video quality", listOf("4K (UHD)", "1080p (FHD)", "720p (HD)", "SD"),
             listOf("UHD", "FHD", "HD", "SD"), Prefs.quality(this)) { Prefs.setQuality(this, it); restartIfRunning() })
+        col.addView(spinner("Lens", listOf("Normal (1x)", "Wide (0.6x)", "Apne aap (din Wide, raat Normal)"),
+            listOf("normal", "wide", "auto"), Prefs.lens(this)) { Prefs.setLens(this, it); restartIfRunning() })
+        col.addView(body("Wide me dukaan zyada dikhti hai, par andhere me picture kamzor aur kai phone par 4K nahi milta. " +
+                "Lens ki haalat upar camera ki jaankari me dikhegi."))
         col.addView(spinner("Kitne din rakhein", listOf("7 din", "15 din", "30 din", "60 din", "90 din"),
             listOf("7", "15", "30", "60", "90"), Prefs.keepDays(this).toString()) { Prefs.setKeepDays(this, it.toInt()); Clips.cleanup(this); refresh() })
         col.addView(spinner("Zyada se zyada jagah", listOf("20 GB", "50 GB", "100 GB", "200 GB"),
@@ -332,6 +336,7 @@ class MainActivity : AppCompatActivity() {
                 "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
                 "\nWiFi: " + (LanServer.myIp() ?: "—") + ":" + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
                 (if (CamService.viewers.get() > 0) "   👁 dekh rahe: " + CamService.viewers.get() else "") +
+                (if (CamService.lensMsg.isNotEmpty()) "\nLens: " + CamService.lensMsg else "") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
         overlay.zone = Prefs.zone(this)
         val op = Prefs.opens(this).optString(Stats.today(), "")
