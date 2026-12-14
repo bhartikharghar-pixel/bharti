@@ -263,7 +263,8 @@ class MainActivity : AppCompatActivity() {
         val n = Clips.list(this).size
         statusT.text = (if (CamService.running) "✅ Chalu — " + CamService.status else "⛔ Band") +
                 "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
-                "\nWiFi port: " + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
+                "\nWiFi: " + (LanServer.myIp() ?: "—") + ":" + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
+                (if (CamService.viewers.get() > 0) "   👁 dekh rahe: " + CamService.viewers.get() else "") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
         overlay.zone = Prefs.zone(this)
         tgT.text = if (!Tg.on(this)) "⚠️ Telegram chalu nahi — token aur chat ID bharo"

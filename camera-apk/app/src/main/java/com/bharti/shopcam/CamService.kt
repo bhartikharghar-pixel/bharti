@@ -59,6 +59,8 @@ class CamService : LifecycleService() {
         @Volatile var aiMsg = ""
         @Volatile var voiceMsg = ""
         @Volatile var voice0: VoiceTrigger? = null
+        /** Viewer app se kitne log abhi live dekh rahe hain */
+        val viewers = java.util.concurrent.atomic.AtomicInteger(0)
 
         fun start(c: Context) {
             val i = Intent(c, CamService::class.java)
@@ -238,10 +240,11 @@ class CamService : LifecycleService() {
             val now = System.currentTimeMillis()
             val wantAi = Prefs.aiOn(this) && Vision.ready && now - lastAi >= 1000
             // app khuli ho to ~8 frame/sec, warna second me ek (Telegram aur clip ki photo ke liye)
-            val wantShow = now - lastShown >= (if (live) 120L else 1000L)
+            val watching = viewers.get() > 0
+            val wantShow = now - lastShown >= (if (watching) 90L else if (live) 120L else 1000L)
             if (!wantAi && !wantShow) { img.close(); return }
 
-            val bmp = toBitmap(img) ?: run { img.close(); return }
+            val bmp = toBitmap(img, if (watching) 960f else 640f) ?: run { img.close(); return }
 
             if (wantShow) {
                 lastShown = now
@@ -314,12 +317,13 @@ class CamService : LifecycleService() {
         return if (o <= c) hNow in o until c else (hNow >= o || hNow < c)
     }
 
-    private fun toBitmap(img: ImageProxy): Bitmap? = try {
+    private fun toBitmap(img: ImageProxy, maxSide: Float = 640f): Bitmap? = try {
         val b = Bitmap.createBitmap(img.width, img.height, Bitmap.Config.ARGB_8888)
         b.copyPixelsFromBuffer(img.planes[0].buffer)
         val rot = img.imageInfo.rotationDegrees
         // AI ke liye chhoti tasveer kaafi hai - phone par bojh kam
-        val sc = minOf(1f, 640f / maxOf(b.width, b.height))
+        // viewer dekh raha ho to thodi badi (960), warna 640
+        val sc = minOf(1f, maxSide / maxOf(b.width, b.height))
         val m = Matrix().apply { if (rot != 0) postRotate(rot.toFloat()); postScale(sc, sc) }
         val out = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
         if (out !== b) b.recycle()
