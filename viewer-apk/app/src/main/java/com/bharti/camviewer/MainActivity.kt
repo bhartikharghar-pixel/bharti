@@ -82,6 +82,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tabLive: TextView
     private lateinit var tabClips: TextView
+    private lateinit var tabCam: TextView
+    private lateinit var camSet: CamSettings
+    private lateinit var zoneView: ZoneView
     private var tab = "live"
     private var connected = false
     private var searching = false
@@ -203,6 +206,7 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (fullScreen) { setFull(false); return }
+        if (::zoneView.isInitialized && zoneView.drawing.isNotEmpty()) { zoneView.cancel(); liveBtns.visibility = View.VISIBLE; return }
         @Suppress("DEPRECATION")
         super.onBackPressed()
     }
@@ -236,7 +240,10 @@ class MainActivity : AppCompatActivity() {
         content = FrameLayout(this)
         root.addView(content, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        buildLive(); buildClips(); buildFind()
+        buildLive(); buildClips()
+        camSet = CamSettings(this) { z, g -> setZones(z, g) }
+        content.addView(camSet.view, FrameLayout.LayoutParams(-1, -1))
+        buildFind()
 
         // neeche ke do tab
         bottom = LinearLayout(this).apply {
@@ -246,8 +253,10 @@ class MainActivity : AppCompatActivity() {
         }
         tabLive = tabView("📹  Live") { showTab("live") }
         tabClips = tabView("🎞  Clips") { showTab("clips") }
+        tabCam = tabView("⚙  Camera") { showTab("cam") }
         bottom.addView(tabLive, Ui.lp(0, dp(58), 1f))
         bottom.addView(tabClips, Ui.lp(0, dp(58), 1f))
+        bottom.addView(tabCam, Ui.lp(0, dp(58), 1f))
         root.addView(bottom)
 
         setContentView(root)
@@ -261,7 +270,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun paintTabs() {
-        for ((v, name) in listOf(tabLive to "live", tabClips to "clips")) {
+        for ((v, name) in listOf(tabLive to "live", tabClips to "clips", tabCam to "cam")) {
             val sel = tab == name
             v.setTextColor(if (sel) Ui.MAROON else Ui.MUTED)
             v.background = if (sel) Ui.round(Color.parseColor("#F3E4E6"), 0f) else null
@@ -275,6 +284,12 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { setFull(!fullScreen) }
         }
         livePanel.addView(liveImg, FrameLayout.LayoutParams(-1, -1))
+        zoneView = ZoneView(this) { imgRect() }
+        zoneView.onDone = { which, r ->
+            camSet.set(which, String.format(Locale.US, "%.4f,%.4f,%.4f,%.4f", r.left, r.top, r.right, r.bottom))
+            liveBtns.visibility = View.VISIBLE
+        }
+        livePanel.addView(zoneView, FrameLayout.LayoutParams(-1, -1))
 
         liveMsg = Ui.text(this, "Jud raha hai…", 16f, Color.WHITE).apply { gravity = Gravity.CENTER }
         livePanel.addView(liveMsg, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
@@ -290,6 +305,8 @@ class MainActivity : AppCompatActivity() {
 
         liveBtns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
         val semi = Color.parseColor("#99000000")
+        liveBtns.addView(Ui.pill(this, "▭ Dabba", semi) { zoneMenu() })
+        liveBtns.addView(View(this), Ui.lp(dp(10), 1))
         liveBtns.addView(Ui.pill(this, "📷 Photo", semi) { savePhoto() })
         liveBtns.addView(View(this), Ui.lp(dp(10), 1))
         liveBtns.addView(Ui.pill(this, "⛶ Bada", semi) { setFull(!fullScreen) })
@@ -342,12 +359,56 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- dhoondhna / jodna ----------------
 
+    /** Live picture asal me ImageView ke kis hisse me dikh rahi hai */
+    private fun imgRect(): android.graphics.RectF? {
+        val d = liveImg.drawable ?: return null
+        val r = android.graphics.RectF(0f, 0f, d.intrinsicWidth.toFloat(), d.intrinsicHeight.toFloat())
+        if (r.width() <= 0f || r.height() <= 0f) return null
+        liveImg.imageMatrix.mapRect(r)
+        r.offset(liveImg.paddingLeft.toFloat(), liveImg.paddingTop.toFloat())
+        return r
+    }
+
+    private fun parseR(s: String): android.graphics.RectF? {
+        val p = s.split(",").mapNotNull { it.trim().toFloatOrNull() }
+        return if (p.size == 4) android.graphics.RectF(p[0], p[1], p[2], p[3]) else null
+    }
+
+    private fun setZones(z: String, g: String) {
+        zoneView.counter = parseR(z); zoneView.galla = parseR(g); zoneView.invalidate()
+    }
+
+    /** Camera se dabbe lao (live par dikhane ke liye) */
+    private fun fetchZones() {
+        Thread {
+            val j = Cam.getJson(Cam.url(this, "/settings"), 5000) ?: return@Thread
+            if (!j.has("items")) return@Thread
+            h.post { setZones(j.optString("zone"), j.optString("galla")) }
+        }.start()
+    }
+
+    private fun zoneMenu() {
+        if (lastFrame == null) { toast("Pehle picture aane do"); return }
+        val items = arrayOf("💰 Galla ka dabba banao", "🟨 Counter ka dabba banao", "Galla ka dabba hatao", "Counter ka dabba hatao")
+        AlertDialog.Builder(this).setTitle("Dabba")
+            .setItems(items) { _, w ->
+                when (w) {
+                    0 -> { liveBtns.visibility = View.GONE; zoneView.start("galla") }
+                    1 -> { liveBtns.visibility = View.GONE; zoneView.start("zone") }
+                    2 -> { zoneView.galla = null; zoneView.invalidate(); camSet.set("galla", "") }
+                    3 -> { zoneView.counter = null; zoneView.invalidate(); camSet.set("zone", "") }
+                }
+            }
+            .setNegativeButton("Rehne do", null).show()
+    }
+
     private fun showFind(msg: String, buttons: Boolean) {
         findMsg.text = msg
         findBtns.visibility = if (buttons) View.VISIBLE else View.GONE
         findPanel.visibility = View.VISIBLE
         livePanel.visibility = View.GONE
         clipsPanel.visibility = View.GONE
+        camSet.view.visibility = View.GONE
     }
 
     private fun search() {
@@ -368,6 +429,7 @@ class MainActivity : AppCompatActivity() {
                 camName = name ?: ""
                 connected = true
                 loadCfg()
+                fetchZones()
                 subTitle.text = "● " + (if (camName.isNotEmpty()) camName else "Camera") + "  ·  " + hp.substringBefore(":")
                 showTab(tab)
             }
@@ -378,16 +440,12 @@ class MainActivity : AppCompatActivity() {
         tab = t; paintTabs()
         if (!connected) return
         findPanel.visibility = View.GONE
-        if (t == "live") {
-            clipsPanel.visibility = View.GONE
-            livePanel.visibility = View.VISIBLE
-            startLive()
-        } else {
-            stopLive()
-            livePanel.visibility = View.GONE
-            clipsPanel.visibility = View.VISIBLE
-            loadClips()
-        }
+        livePanel.visibility = if (t == "live") View.VISIBLE else View.GONE
+        clipsPanel.visibility = if (t == "clips") View.VISIBLE else View.GONE
+        camSet.view.visibility = if (t == "cam") View.VISIBLE else View.GONE
+        if (t == "live") startLive() else { stopLive(); zoneView.cancel(); liveBtns.visibility = View.VISIBLE }
+        if (t == "clips") loadClips()
+        if (t == "cam") camSet.load() else camSet.stopPoll()
     }
 
     /** Har 10 second camera ka haal (upar ki patti me) */

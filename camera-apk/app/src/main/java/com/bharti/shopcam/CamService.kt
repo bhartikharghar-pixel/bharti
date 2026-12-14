@@ -116,21 +116,10 @@ class CamService : LifecycleService() {
         startCamera()
         server = LanServer(this).also { it.start() }
         guard = Guard(this) { kind, text -> onGuard(kind, text) }
-        // mic ka ek hi malik - clip ki awaaz aur shabd dono isi se
-        if ((Prefs.audio(this) || VoiceTrigger.enabled(this) || Prefs.talkOn(this)) && AudioHub.allowed(this)) AudioHub.start(this)
         galla = Galla(this) { h.post { onTrigger("galla khula", "") } }
-        if (Prefs.talkOn(this)) {
-            if (AudioHub.running) talk = Talk(this) { dukaanKhuli() && guard?.nightNow() != true }.also { it.start() }
-            else Talk.msg = "mic nahi chala: " + AudioHub.err
-        }
-        if (VoiceTrigger.enabled(this)) {
-            voice = VoiceTrigger(this) { w ->
-                voiceMsg = "suna: " + w
-                h.post { onTrigger("bola: " + w, "") }
-            }.also { it.start() }
-            voice0 = voice
-        }
+        reloadAudio()
         running = true
+        Prefs.sp(this).edit().putBoolean("autoStart", true).apply()
         h.postDelayed(lensTick, 60_000)
     }
 
@@ -225,6 +214,47 @@ class CamService : LifecycleService() {
             }
         }, ContextCompat.getMainExecutor(this))
     }
+
+    /** Mic wale kaam (clip ki awaaz, shabd sunna, baatein) - settings badalne par bina service roke */
+    fun reloadAudio() {
+        // mic ka ek hi malik - clip ki awaaz aur shabd dono isi se
+        val need = Prefs.audio(this) || VoiceTrigger.enabled(this) || Prefs.talkOn(this)
+        if (need && AudioHub.allowed(this)) AudioHub.start(this)
+        // baatein
+        try { talk?.stop() } catch (e: Exception) {}
+        talk = null
+        if (Prefs.talkOn(this)) {
+            if (AudioHub.running) talk = Talk(this) { dukaanKhuli() && guard?.nightNow() != true }.also { it.start() }
+            else Talk.msg = "mic nahi chala: " + AudioHub.err
+        } else Talk.msg = ""
+        // shabd sunna
+        if (VoiceTrigger.enabled(this)) {
+            if (voice == null) {
+                voice = VoiceTrigger(this) { w ->
+                    voiceMsg = "suna: " + w
+                    h.post { onTrigger("bola: " + w, "") }
+                }.also { it.start() }
+                voice0 = voice
+            }
+        } else {
+            try { voice?.stop() } catch (e: Exception) {}
+            voice = null; voice0 = null
+        }
+        if (!need) try { AudioHub.stop() } catch (e: Exception) {}
+    }
+
+    /** Viewer se setting badli: "camera" = dobara bind (lens/quality/AI), "audio" = mic wale kaam */
+    fun reload(what: String) {
+        h.post {
+            try {
+                if (what == "camera") { lensMsg = "badal raha hai…"; startCamera() }
+                if (what == "audio") reloadAudio()
+            } catch (e: Exception) { Log.w("CamService", "reload", e) }
+        }
+    }
+
+    /** Test clip / Viewer se */
+    fun triggerNow(reason: String) { h.post { onTrigger(reason, "") } }
 
     // ---------- lens (0.6x wide) ----------
 
@@ -551,8 +581,8 @@ class CamService : LifecycleService() {
     }
 
     private fun startForegroundSafe(text: String) {
-        if (Build.VERSION.SDK_INT >= 30 && AudioHub.allowed(this) &&
-            (Prefs.audio(this) || VoiceTrigger.enabled(this) || Prefs.talkOn(this))) {
+        // mic ki ijazat ho to hamesha mic bhi - taaki baad me Viewer se awaaz wale kaam chalu ho sakein
+        if (Build.VERSION.SDK_INT >= 30 && AudioHub.allowed(this)) {
             // mic bhi - warna screen band hone par Android mic chup kar deta hai
             startForeground(NOTIF_ID, build(text),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)

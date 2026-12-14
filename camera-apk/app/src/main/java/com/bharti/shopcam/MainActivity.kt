@@ -122,7 +122,10 @@ class MainActivity : AppCompatActivity() {
         col.addView(title("Camera"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(btn("Chalu karo") { ensurePermsThenStart() }, 1f)
-        row.addView(btn("Band karo") { CamService.stop(this); h.postDelayed({ refresh() }, 600) }, 1f)
+        row.addView(btn("Band karo") {
+            Prefs.sp(this).edit().putBoolean("autoStart", false).apply()
+            CamService.stop(this); h.postDelayed({ refresh() }, 600)
+        }, 1f)
         col.addView(row)
         col.addView(btn("Abhi ek clip banao (test)") {
             if (CamService.running) { CamService.trigger(this, "test", "") ; toast("Clip ban raha hai… 20 second") }
@@ -295,6 +298,9 @@ class MainActivity : AppCompatActivity() {
         col.addView(listL)
 
         refresh()
+        // pehle chalu tha (phone restart / update) to khulte hi apne aap chalu
+        if (!CamService.running && Prefs.sp(this).getBoolean("autoStart", false)) ensurePermsThenStart()
+        try { getSystemService(android.app.NotificationManager::class.java).cancel(77) } catch (e: Exception) {}
     }
 
     override fun onResume() {
@@ -314,8 +320,12 @@ class MainActivity : AppCompatActivity() {
         val need = ArrayList<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.CAMERA)
-        if ((Prefs.audio(this) || VoiceTrigger.enabled(this)) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        // mic ek baar maang lo (Viewer se baad me awaaz wale kaam chalu ho sakein); mana kiya to bhi camera chalega
+        val micMissing = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        if (micMissing && (need.isNotEmpty() || !Prefs.sp(this).getBoolean("askedMic", false))) {
+            Prefs.sp(this).edit().putBoolean("askedMic", true).apply()
             need.add(Manifest.permission.RECORD_AUDIO)
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.POST_NOTIFICATIONS)

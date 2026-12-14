@@ -150,6 +150,14 @@ class LanServer(private val ctx: Context) {
                     .put("guardOn", Prefs.guardOn(ctx)).put("guard", Guard.state)
                     .put("opens", Prefs.opens(ctx))
 
+            // Viewer se poori settings
+            "/settings" -> if (!ok) JSONObject().put("err", "galat code") else Cfg.get(ctx)
+            "/set" -> if (!ok) JSONObject().put("err", "galat code") else {
+                val warn = Cfg.set(ctx, q["k"] ?: "", q["v"] ?: "")
+                JSONObject().put("ok", true).put("warn", warn)
+            }
+            "/act" -> if (!ok) JSONObject().put("err", "galat code") else Cfg.act(ctx, q["a"] ?: "")
+
             "/stats" -> if (!ok) JSONObject().put("err", "galat code") else
                 JSONObject().put("ok", true).put("today", Stats.get(ctx))
                     .put("text", Stats.summary(ctx)).put("people", CamService.people)
