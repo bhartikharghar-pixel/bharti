@@ -63,6 +63,37 @@ object Tg {
         } catch (e: Exception) { lastErr = e.message ?: "net ki galti"; false }
     }
 
+    /**
+     * File bhejo: method = sendAudio / sendVideo, field = audio / video
+     */
+    fun file(c: Context, method: String, field: String, f: java.io.File, mime: String, caption: String,
+             extra: Map<String, String> = emptyMap()): Boolean {
+        if (!on(c)) { lastErr = "token / chat id nahi bhara"; return false }
+        return try {
+            val bd = "bjcam" + System.currentTimeMillis()
+            val cn = URL("https://api.telegram.org/bot" + Prefs.tgToken(c) + "/" + method)
+                .openConnection() as HttpURLConnection
+            cn.requestMethod = "POST"; cn.doOutput = true
+            cn.connectTimeout = 15000; cn.readTimeout = 90000
+            cn.setChunkedStreamingMode(64 * 1024)
+            cn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$bd")
+            val o = DataOutputStream(cn.outputStream)
+            fun fieldW(n: String, v: String) {
+                o.writeBytes("--$bd\r\nContent-Disposition: form-data; name=\"$n\"\r\n\r\n")
+                o.write(v.toByteArray(Charsets.UTF_8)); o.writeBytes("\r\n")
+            }
+            fieldW("chat_id", Prefs.tgChat(c))
+            fieldW("caption", caption)
+            for ((k, v) in extra) fieldW(k, v)
+            o.writeBytes("--$bd\r\nContent-Disposition: form-data; name=\"$field\"; " +
+                    "filename=\"" + f.name + "\"\r\nContent-Type: $mime\r\n\r\n")
+            f.inputStream().use { it.copyTo(o) }
+            o.writeBytes("\r\n--$bd--\r\n")
+            o.flush(); o.close()
+            done(cn)
+        } catch (e: Exception) { lastErr = e.message ?: "net ki galti"; false }
+    }
+
     /** Bot ko ek message bhejne ke baad chat id khud dhoondh lo */
     fun findChat(c: Context): String {
         val t = Prefs.tgToken(c)

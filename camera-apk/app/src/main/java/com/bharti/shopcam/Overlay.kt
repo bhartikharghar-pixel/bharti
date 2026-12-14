@@ -18,6 +18,9 @@ class Overlay(c: Context) : View(c) {
     var zone: RectF? = null                   // 0..1 me
     var drawMode = false
     var onZone: ((RectF?) -> Unit)? = null
+    var galla: RectF? = null                  // paise ka draw, 0..1 me
+    var target = "counter"                    // abhi kaunsa dabba ban raha hai
+    var onGalla: ((RectF) -> Unit)? = null
 
     private var sx = 0f; private var sy = 0f
     private var cur: RectF? = null
@@ -27,12 +30,20 @@ class Overlay(c: Context) : View(c) {
     private val pCust = Paint().apply { color = Color.parseColor("#1565c0"); style = Paint.Style.STROKE; strokeWidth = 6f }
     private val pZone = Paint().apply { color = Color.parseColor("#f9a825"); style = Paint.Style.STROKE; strokeWidth = 5f }
     private val pFill = Paint().apply { color = Color.parseColor("#33f9a825"); style = Paint.Style.FILL }
+    private val pGalla = Paint().apply { color = Color.parseColor("#e53935"); style = Paint.Style.STROKE; strokeWidth = 5f }
+    private val pGallaF = Paint().apply { color = Color.parseColor("#33e53935"); style = Paint.Style.FILL }
     private val pTxt = Paint().apply { color = Color.WHITE; textSize = 34f; isFakeBoldText = true }
     private val pTxtBg = Paint().apply { color = Color.parseColor("#99000000") }
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        val z = cur ?: zone
+        val g = if (target == "galla" && cur != null) cur else galla
+        if (g != null) {
+            val r = RectF(g.left * w, g.top * h, g.right * w, g.bottom * h)
+            cv.drawRect(r, pGallaF); cv.drawRect(r, pGalla)
+            cv.drawText("galla", r.left + 8, r.top + 38, pTxt)
+        }
+        val z = if (target == "galla") zone else (cur ?: zone)
         if (z != null) {
             val r = RectF(z.left * w, z.top * h, z.right * w, z.bottom * h)
             cv.drawRect(r, pFill); cv.drawRect(r, pZone)
@@ -82,17 +93,18 @@ class Overlay(c: Context) : View(c) {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 val r = cur
                 cur = null
-                if (r != null && r.width() > 0.08f && r.height() > 0.08f) {
+                val minS = if (target == "galla") 0.04f else 0.08f
+                if (r != null && r.width() > minS && r.height() > minS) {
                     // kheench kar bana
                     c1x = -1f; c1y = -1f
-                    zone = r; onZone?.invoke(r)
+                    done(r)
                 } else {
                     // chhota - matlab tap. do tap = do kone
                     if (c1x < 0f) { c1x = x; c1y = y }
                     else {
                         val z = RectF(minOf(c1x, x), minOf(c1y, y), maxOf(c1x, x), maxOf(c1y, y))
                         c1x = -1f; c1y = -1f
-                        if (z.width() > 0.08f && z.height() > 0.08f) { zone = z; onZone?.invoke(z) }
+                        if (z.width() > minS && z.height() > minS) done(z)
                     }
                 }
                 invalidate()
@@ -105,8 +117,14 @@ class Overlay(c: Context) : View(c) {
         return true
     }
 
-    /** "Ilaaka banao" dabane par naya shuru */
-    fun startDraw() {
+    private fun done(r: RectF) {
+        if (target == "galla") { galla = r; drawMode = false; target = "counter"; onGalla?.invoke(r) }
+        else { zone = r; onZone?.invoke(r) }
+    }
+
+    /** "Ilaaka banao" dabane par naya shuru; what = "counter" ya "galla" */
+    fun startDraw(what: String = "counter") {
+        target = what
         drawMode = true; cur = null; c1x = -1f; c1y = -1f; invalidate()
     }
 }

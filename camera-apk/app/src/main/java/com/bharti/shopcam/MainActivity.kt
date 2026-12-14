@@ -88,6 +88,22 @@ class MainActivity : AppCompatActivity() {
             Prefs.setZone(this, null); overlay.zone = null; overlay.invalidate(); refresh()
         }, 1f)
         col.addView(zrow)
+        overlay.galla = Prefs.galla(this)
+        overlay.onGalla = { r ->
+            Prefs.setGalla(this, r)
+            toast("Galla ka dabba save ho gaya 💰")
+            refresh()
+        }
+        val grow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        grow2.addView(btn("💰 Galla ka dabba banao") {
+            overlay.startDraw("galla")
+            toast("Galle (paise ke draw) ke upar ungli kheencho — chhota dabba bhi chalega")
+        }, 1f)
+        grow2.addView(btn("Galla hatao") {
+            Prefs.setGalla(this, null); overlay.galla = null; overlay.invalidate(); refresh()
+        }, 1f)
+        col.addView(grow2)
+        col.addView(body("Galle ke dabbe me haath ya draw hila to: poori clip phone me + chhoti clip Telegram par."))
         col.addView(body("Ilaaka banane ke do tarike: tasveer par ungli kheencho, " +
                 "ya counter ke do kone dabao (baaya-upar, phir daaya-niche). " +
                 "Is waqt page scroll nahi hoga."))
@@ -178,6 +194,22 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }, 1f)
         col.addView(grow)
+
+        col.addView(title("🗣 Baatein Telegram par (awaaz)"))
+        val tk = CheckBox(this).apply {
+            text = "Dukaan khuli ho tab baatein record karke Telegram par bhejo"
+            isChecked = Prefs.talkOn(this@MainActivity)
+            setOnCheckedChangeListener { _, v ->
+                Prefs.setTalkOn(this@MainActivity, v)
+                if (v) ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 6)
+                restartIfRunning()
+            }
+        }
+        col.addView(tk)
+        col.addView(spinner("Kitni awaaz pakde", listOf("Kam (sirf saaf/tez baat)", "Medium", "Zyada (dheemi baat bhi)"),
+            listOf("25", "15", "8"), Prefs.talkThr(this).toString()) { Prefs.setTalkThr(this, it.toInt()) })
+        col.addView(body("Sirf bolne wala hissa jata hai (khaamoshi nahi), ek tukda zyada se zyada 1 minute. " +
+                "Staff ko bata dena ki dukaan me camera aur mic chalu hai."))
 
         col.addView(title("📊 Aaj ka hisaab"))
         statT = body("…"); col.addView(statT)
@@ -304,6 +336,8 @@ class MainActivity : AppCompatActivity() {
         overlay.zone = Prefs.zone(this)
         val op = Prefs.opens(this).optString(Stats.today(), "")
         guardT.text = (if (Guard.state.isNotEmpty()) Guard.state + "\n" else "") +
+                (if (Prefs.talkOn(this)) "🗣 Baatein: " + Talk.msg.ifEmpty { "—" } + "\n" else "") +
+                (if (Prefs.galla(this) != null) "💰 Galla: aaj ${Galla.count} baar" + (if (Galla.msg.isNotEmpty()) " · " + Galla.msg else "") + "\n" else "") +
                 (if (op.isNotEmpty()) "Aaj khuli: $op\n" else "") +
                 (if (!Remote.on(this)) "⚠️ Firebase link nahi — alarm sirf Telegram par jayega"
                  else if (Remote.lastErr.isNotEmpty()) "⚠️ Firebase: " + Remote.lastErr

@@ -102,6 +102,25 @@ object Prefs {
     fun rtdbUrl(c: Context): String = sp(c).getString("rtdb", "") ?: ""
     fun setRtdbUrl(c: Context, v: String) = sp(c).edit().putString("rtdb", v.trim().trimEnd('/')).apply()
 
+    // ---- Baatein (awaaz Telegram par) ----
+    fun talkOn(c: Context): Boolean = sp(c).getBoolean("talkOn", false)
+    fun setTalkOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("talkOn", v).apply()
+    /** kitni tez awaaz ko "baat" maanein (0..100, kam = zyada sunega) */
+    fun talkThr(c: Context): Int = sp(c).getInt("talkThr", 15)
+    fun setTalkThr(c: Context, v: Int) = sp(c).edit().putInt("talkThr", v).apply()
+
+    // ---- Galla (paise ka draw) ----
+    fun galla(c: Context): android.graphics.RectF? {
+        val s = sp(c).getString("galla", null) ?: return null
+        val p = s.split(",").mapNotNull { it.toFloatOrNull() }
+        return if (p.size == 4) android.graphics.RectF(p[0], p[1], p[2], p[3]) else null
+    }
+    fun setGalla(c: Context, r: android.graphics.RectF?) {
+        val e = sp(c).edit()
+        if (r == null) e.remove("galla") else e.putString("galla", "${r.left},${r.top},${r.right},${r.bottom}")
+        e.apply()
+    }
+
     fun camName(c: Context): String = sp(c).getString("camName", "Dukaan Camera") ?: "Dukaan Camera"
     fun setCamName(c: Context, v: String) = sp(c).edit().putString("camName", v).apply()
 

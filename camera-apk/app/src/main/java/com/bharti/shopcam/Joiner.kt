@@ -126,6 +126,31 @@ object Joiner {
         }
     }
 
+    /** Sirf awaaz: 16 kHz PCM -> .m4a file (Telegram par baatein bhejne ke liye) */
+    fun audioM4a(pcm: ShortArray, out: File): Boolean {
+        var mx: MediaMuxer? = null
+        return try {
+            val aac = ArrayList<Aac>()
+            val f = encode(pcm, aac) ?: return false
+            if (aac.isEmpty()) return false
+            val m = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            mx = m
+            val t = m.addTrack(f)
+            m.start()
+            val info = MediaCodec.BufferInfo()
+            for (a in aac) {
+                info.set(0, a.data.size, a.ptsUs, a.flags)
+                m.writeSampleData(t, ByteBuffer.wrap(a.data), info)
+            }
+            m.stop()
+            out.exists() && out.length() > 0
+        } catch (e: Exception) {
+            Log.w("Joiner", "m4a", e); false
+        } finally {
+            try { mx?.release() } catch (e: Exception) {}
+        }
+    }
+
     /** 16 kHz mono PCM -> AAC. Output format lautata hai. */
     private fun encode(pcm: ShortArray, out: ArrayList<Aac>): MediaFormat? {
         val rate = AudioHub.RATE

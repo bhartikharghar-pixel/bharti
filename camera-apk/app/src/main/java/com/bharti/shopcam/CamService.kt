@@ -94,7 +94,9 @@ class CamService : LifecycleService() {
     private var lastShown = 0L
     private val segStart = java.util.concurrent.ConcurrentHashMap<String, Long>()   // tukda -> asli shuru (nanoTime)
     private var trigPic: Bitmap? = null
-    private var guard: Guard? = null                  // entry ke pal ki tasveer (Telegram + clip ki photo)
+    private var guard: Guard? = null
+    private var talk: Talk? = null
+    private var galla: Galla? = null                  // entry ke pal ki tasveer (Telegram + clip ki photo)
 
     // entry ke baad kitne tukde aur chahiye
     private var pendingAfter = 0
@@ -114,7 +116,12 @@ class CamService : LifecycleService() {
         server = LanServer(this).also { it.start() }
         guard = Guard(this) { kind, text -> onGuard(kind, text) }
         // mic ka ek hi malik - clip ki awaaz aur shabd dono isi se
-        if ((Prefs.audio(this) || VoiceTrigger.enabled(this)) && AudioHub.allowed(this)) AudioHub.start(this)
+        if ((Prefs.audio(this) || VoiceTrigger.enabled(this) || Prefs.talkOn(this)) && AudioHub.allowed(this)) AudioHub.start(this)
+        galla = Galla(this) { h.post { onTrigger("galla khula", "") } }
+        if (Prefs.talkOn(this)) {
+            if (AudioHub.running) talk = Talk(this) { dukaanKhuli() && guard?.nightNow() != true }.also { it.start() }
+            else Talk.msg = "mic nahi chala: " + AudioHub.err
+        }
         if (VoiceTrigger.enabled(this)) {
             voice = VoiceTrigger(this) { w ->
                 voiceMsg = "suna: " + w
@@ -139,6 +146,7 @@ class CamService : LifecycleService() {
         try { rec?.stop() } catch (e: Exception) {}
         try { server?.stop() } catch (e: Exception) {}
         try { voice?.stop() } catch (e: Exception) {}
+        try { talk?.stop() } catch (e: Exception) {}
         voice0 = null
         try { AudioHub.stop() } catch (e: Exception) {}
         try { Vision.close() } catch (e: Exception) {}
@@ -245,7 +253,11 @@ class CamService : LifecycleService() {
             val watching = viewers.get() > 0
             val g = guard
             val gFast = g != null && g.fast()
-            val wantShow = now - lastShown >= (if (watching) 90L else if (live) 120L else if (gFast) 500L else 1000L)
+            val gl = galla
+            val gW = gl?.wanted() ?: 0L
+            var every = if (watching) 90L else if (live) 120L else if (gFast) 500L else 1000L
+            if (gW > 0L && gW < every) every = gW
+            val wantShow = now - lastShown >= every
             if (!wantAi && !wantShow) { img.close(); return }
 
             val bmp = toBitmap(img, if (watching) 960f else 640f) ?: run { img.close(); return }
@@ -255,6 +267,7 @@ class CamService : LifecycleService() {
                 // purana recycle nahi karte - screen ya Telegram abhi use kar rahe ho sakte hain
                 frame = bmp.copy(Bitmap.Config.ARGB_8888, false)
             }
+            if (gl != null && gW > 0L) { try { gl.step(bmp) } catch (e: Exception) {} }
             if (!wantAi) {
                 if (g != null && (gFast || now - lastGuard >= 1000)) { lastGuard = now; try { g.step(bmp, -1) } catch (e: Exception) {} }
                 bmp.recycle(); return
@@ -475,7 +488,7 @@ class CamService : LifecycleService() {
 
     private fun startForegroundSafe(text: String) {
         if (Build.VERSION.SDK_INT >= 30 && AudioHub.allowed(this) &&
-            (Prefs.audio(this) || VoiceTrigger.enabled(this))) {
+            (Prefs.audio(this) || VoiceTrigger.enabled(this) || Prefs.talkOn(this))) {
             // mic bhi - warna screen band hone par Android mic chup kar deta hai
             startForeground(NOTIF_ID, build(text),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
