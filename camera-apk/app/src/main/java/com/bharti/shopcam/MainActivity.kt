@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity() {
         overlay = Overlay(this).apply {
             zone = Prefs.zone(this@MainActivity)
             onZone = { r ->
-                Prefs.setZone(this@MainActivity, r)
+                Prefs.addZone(this@MainActivity, r)
                 drawMode = false
                 toast("Counter ka ilaaka save ho gaya")
                 refresh()
@@ -80,27 +80,27 @@ class MainActivity : AppCompatActivity() {
         col.addView(camBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
         val zrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        zrow.addView(btn("✏️ Counter ka ilaaka banao") {
+        zrow.addView(btn("＋ Counter dabba jodo") {
             overlay.startDraw()
             toast("Counter ke do kone dabao — pehle baaya-upar, phir daaya-niche")
         }, 1f)
-        zrow.addView(btn("Ilaaka hatao") {
-            Prefs.setZone(this, null); overlay.zone = null; overlay.invalidate(); refresh()
+        zrow.addView(btn("Counter dabbe hatao") {
+            Prefs.clearZone(this); overlay.zone = null; overlay.invalidate(); refresh()
         }, 1f)
         col.addView(zrow)
-        overlay.galla = Prefs.galla(this)
+        overlay.galla = Prefs.gallas(this)
         overlay.onGalla = { r ->
-            Prefs.setGalla(this, r)
+            Prefs.addGalla(this, r)
             toast("Galla ka dabba save ho gaya 💰")
             refresh()
         }
         val grow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        grow2.addView(btn("💰 Galla ka dabba banao") {
+        grow2.addView(btn("＋ Galla dabba jodo") {
             overlay.startDraw("galla")
             toast("Galle (paise ke draw) ke upar ungli kheencho — chhota dabba bhi chalega")
         }, 1f)
-        grow2.addView(btn("Galla hatao") {
-            Prefs.setGalla(this, null); overlay.galla = null; overlay.invalidate(); refresh()
+        grow2.addView(btn("Galla dabbe hatao") {
+            Prefs.clearGalla(this); overlay.galla = emptyList(); overlay.invalidate(); refresh()
         }, 1f)
         col.addView(grow2)
         col.addView(body("Galle ke dabbe me haath ya draw hila to: poori clip phone me + chhoti clip Telegram par."))
@@ -349,10 +349,11 @@ class MainActivity : AppCompatActivity() {
                 (if (CamService.lensMsg.isNotEmpty()) "\nLens: " + CamService.lensMsg else "") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
         overlay.zone = Prefs.zone(this)
+        overlay.galla = Prefs.gallas(this)
         val op = Prefs.opens(this).optString(Stats.today(), "")
         guardT.text = (if (Guard.state.isNotEmpty()) Guard.state + "\n" else "") +
                 (if (Prefs.talkOn(this)) "🗣 Baatein: " + Talk.msg.ifEmpty { "—" } + "\n" else "") +
-                (if (Prefs.galla(this) != null) "💰 Galla: aaj ${Galla.count} baar" + (if (Galla.msg.isNotEmpty()) " · " + Galla.msg else "") + "\n" else "") +
+                (if (Prefs.gallas(this).isNotEmpty()) "💰 Galla: aaj ${Galla.count} baar" + (if (Galla.msg.isNotEmpty()) " · " + Galla.msg else "") + "\n" else "") +
                 (if (op.isNotEmpty()) "Aaj khuli: $op\n" else "") +
                 (if (!Remote.on(this)) "⚠️ Firebase link nahi — alarm sirf Telegram par jayega"
                  else if (Remote.lastErr.isNotEmpty()) "⚠️ Firebase: " + Remote.lastErr

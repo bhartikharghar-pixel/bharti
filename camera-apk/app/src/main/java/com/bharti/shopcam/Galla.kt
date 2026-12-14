@@ -27,7 +27,7 @@ import kotlin.math.abs
  *  - Telegram ke liye chhoti clip: pichhle 6 second + agle 10 second ki
  *    chhoti tasveerein (640px) jodkar 1-2 MB ki mp4 - asli 4K clip phone me alag banti hai
  */
-class Galla(private val c: Context, private val onOpen: () -> Unit) {
+class Galla(private val c: Context, private val onOpen: (String) -> Unit) {
 
     companion object {
         const val BEFORE_MS = 6_000L
@@ -38,8 +38,10 @@ class Galla(private val c: Context, private val onOpen: () -> Unit) {
 
     private class Fr(val t: Long, val jpg: ByteArray)
 
-    private var prev: IntArray? = null
-    private var hits = 0
+    private val prev = HashMap<Int, IntArray>()       // har galle ki pichli tasveer
+    private val hits = HashMap<Int, Int>()
+    private var sig = ""
+    private var which = ""
     private var lastOpen = 0L
     private val ring = ArrayDeque<Fr>()
     @Volatile private var recordingUntil = 0L
@@ -49,14 +51,17 @@ class Galla(private val c: Context, private val onOpen: () -> Unit) {
 
     /** Is waqt tasveer jaldi chahiye? (galla bana ho to 3/sec, clip ke waqt 8/sec) */
     fun wanted(): Long = when {
-        Prefs.galla(c) == null -> 0L
+        Prefs.gallas(c).isEmpty() -> 0L
         System.currentTimeMillis() < recordingUntil -> 120L
         else -> 300L
     }
 
     /** Har nayi tasveer par (main thread nahi) */
     fun step(bmp: Bitmap) {
-        val z = Prefs.galla(c) ?: run { prev = null; return }
+        val zs = Prefs.gallas(c)
+        if (zs.isEmpty()) { prev.clear(); hits.clear(); return }
+        val sg = Prefs.rectsStr(zs)
+        if (sg != sig) { sig = sg; prev.clear(); hits.clear() }      // dabbe badle
         val now = System.currentTimeMillis()
 
         // chhoti JPEG ring me (Telegram wali clip ke liye)
@@ -71,21 +76,27 @@ class Galla(private val c: Context, private val onOpen: () -> Unit) {
         if (recordingUntil in 1 until now) finishClip()
 
         // galle ke dabbe me halchal
-        val moved = zoneMotion(bmp, z)
-        hits = if (moved) hits + 1 else 0
-        if (hits >= 2 && now - lastOpen > 60_000 && recordingUntil == 0L) {
-            lastOpen = now; hits = 0
+        var hit = -1
+        for ((i, z) in zs.withIndex()) {
+            val moved = zoneMotion(bmp, z, i)
+            val n = if (moved) (hits[i] ?: 0) + 1 else 0
+            hits[i] = n
+            if (n >= 2 && hit < 0) hit = i
+        }
+        if (hit >= 0 && now - lastOpen > 60_000 && recordingUntil == 0L) {
+            lastOpen = now; hits.clear()
+            which = if (zs.size > 1) "Galla " + (hit + 1) else "Galla"
             count++
             openedAt = now
             before = ring.toList(); ring.clear()
             after = ArrayList()
             recordingUntil = now + AFTER_MS
-            msg = "galla khula " + SimpleDateFormat("hh:mm a", Locale.US).format(Date(now))
-            onOpen()
+            msg = which.lowercase() + " khula " + SimpleDateFormat("hh:mm a", Locale.US).format(Date(now))
+            onOpen(which)
         }
     }
 
-    private fun zoneMotion(bmp: Bitmap, z: RectF): Boolean {
+    private fun zoneMotion(bmp: Bitmap, z: RectF, idx: Int): Boolean {
         val r = Rect((z.left * bmp.width).toInt(), (z.top * bmp.height).toInt(),
             (z.right * bmp.width).toInt(), (z.bottom * bmp.height).toInt())
         if (r.width() < 8 || r.height() < 8) return false
@@ -102,7 +113,7 @@ class Galla(private val c: Context, private val onOpen: () -> Unit) {
             val p = px[i]
             px[i] = (Color.red(p) * 3 + Color.green(p) * 6 + Color.blue(p)) / 10
         }
-        val old = prev; prev = px
+        val old = prev[idx]; prev[idx] = px
         if (old == null) return false
         var changed = 0
         for (i in px.indices) if (abs(px[i] - old[i]) > 28) changed++
@@ -124,6 +135,7 @@ class Galla(private val c: Context, private val onOpen: () -> Unit) {
         val frames = before + after
         before = emptyList(); after = ArrayList()
         val at = openedAt
+        val wh = which
         if (frames.size < 3) return
         Thread {
             try {
@@ -132,7 +144,7 @@ class Galla(private val c: Context, private val onOpen: () -> Unit) {
                 val f = File(dir, "galla_" + SimpleDateFormat("HH-mm-ss", Locale.US).format(Date(at)) + ".mp4")
                 if (!encode(frames, at, f)) { msg = "chhoti clip nahi bani"; return@Thread }
                 if (Tg.on(c)) {
-                    val cap = "💰 Galla khula — " + SimpleDateFormat("hh:mm a", Locale.US).format(Date(at)) +
+                    val cap = "💰 $wh khula — " + SimpleDateFormat("hh:mm a", Locale.US).format(Date(at)) +
                             "  ·  " + Prefs.camName(c) + "\n(chhoti clip; poori clip camera phone / Viewer me)"
                     val ok = Tg.file(c, "sendVideo", "video", f, "video/mp4", cap, mapOf("supports_streaming" to "true"))
                     msg = if (ok) "galla clip Telegram par gayi" else "Telegram: " + Tg.lastErr
@@ -205,7 +217,7 @@ class Galla(private val c: Context, private val onOpen: () -> Unit) {
                 try {
                     cv.drawColor(Color.BLACK)
                     cv.drawBitmap(bmp, null, Rect(0, 0, w, h), paint)
-                    val label = tf.format(Date(fr.t)) + if (fr.t >= markAt) "  ● galla" else ""
+                    val label = tf.format(Date(fr.t)) + if (fr.t >= markAt) "  ● " + which.lowercase() else ""
                     cv.drawText(label, 12f, h - 16f, tp)
                 } finally { surf.unlockCanvasAndPost(cv) }
                 bmp.recycle()

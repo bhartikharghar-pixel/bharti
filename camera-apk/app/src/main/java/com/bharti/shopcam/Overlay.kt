@@ -15,10 +15,10 @@ import android.view.View
 class Overlay(c: Context) : View(c) {
 
     var boxes: List<RectF> = emptyList()      // 0..1 me
-    var zone: RectF? = null                   // 0..1 me
+    var zone: Area? = null                    // 0..1 me, kai dabbe
     var drawMode = false
     var onZone: ((RectF?) -> Unit)? = null
-    var galla: RectF? = null                  // paise ka draw, 0..1 me
+    var galla: List<RectF> = emptyList()      // paise ke draw, 0..1 me
     var target = "counter"                    // abhi kaunsa dabba ban raha hai
     var onGalla: ((RectF) -> Unit)? = null
 
@@ -37,14 +37,14 @@ class Overlay(c: Context) : View(c) {
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        val g = if (target == "galla" && cur != null) cur else galla
-        if (g != null) {
+        val gl = galla + (if (target == "galla" && cur != null) listOf(cur!!) else emptyList())
+        for ((i, g) in gl.withIndex()) {
             val r = RectF(g.left * w, g.top * h, g.right * w, g.bottom * h)
             cv.drawRect(r, pGallaF); cv.drawRect(r, pGalla)
-            cv.drawText("galla", r.left + 8, r.top + 38, pTxt)
+            cv.drawText(if (gl.size > 1) "galla " + (i + 1) else "galla", r.left + 8, r.top + 38, pTxt)
         }
-        val z = if (target == "galla") zone else (cur ?: zone)
-        if (z != null) {
+        val zl = (zone?.rects ?: emptyList()) + (if (target != "galla" && cur != null) listOf(cur!!) else emptyList())
+        for (z in zl) {
             val r = RectF(z.left * w, z.top * h, z.right * w, z.bottom * h)
             cv.drawRect(r, pFill); cv.drawRect(r, pZone)
             cv.drawText("counter", r.left + 8, r.top + 38, pTxt)
@@ -118,8 +118,9 @@ class Overlay(c: Context) : View(c) {
     }
 
     private fun done(r: RectF) {
-        if (target == "galla") { galla = r; drawMode = false; target = "counter"; onGalla?.invoke(r) }
-        else { zone = r; onZone?.invoke(r) }
+        if (target == "galla") { galla = galla + r; onGalla?.invoke(r) }
+        else { zone = Area((zone?.rects ?: emptyList()) + r); onZone?.invoke(r) }
+        drawMode = false; target = "counter"
     }
 
     /** "Ilaaka banao" dabane par naya shuru; what = "counter" ya "galla" */

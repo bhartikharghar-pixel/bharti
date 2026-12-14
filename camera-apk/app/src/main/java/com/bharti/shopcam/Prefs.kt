@@ -63,17 +63,26 @@ object Prefs {
     fun closeHour(c: Context): Int = sp(c).getInt("closeHour", 22)
     fun setHours(c: Context, o: Int, cl: Int) = sp(c).edit().putInt("openHour", o).putInt("closeHour", cl).apply()
 
-    /** Counter ka ilaaka (0..1 me), "l,t,r,b" */
-    fun zone(c: Context): android.graphics.RectF? {
-        val s = sp(c).getString("zone", null) ?: return null
-        val p = s.split(",").mapNotNull { it.toFloatOrNull() }
-        return if (p.size == 4) android.graphics.RectF(p[0], p[1], p[2], p[3]) else null
+    /** Kai dabbe, 0..1 me: "l,t,r,b;l,t,r,b" (purana ek dabba bhi isi me padh jata hai) */
+    fun rects(c: Context, key: String): List<android.graphics.RectF> = parseRects(sp(c).getString(key, "") ?: "")
+    fun parseRects(s: String): List<android.graphics.RectF> = s.split(";").mapNotNull { one ->
+        val p = one.split(",").mapNotNull { it.trim().toFloatOrNull() }
+        if (p.size == 4) android.graphics.RectF(p[0].coerceIn(0f, 1f), p[1].coerceIn(0f, 1f), p[2].coerceIn(0f, 1f), p[3].coerceIn(0f, 1f))
+            .takeIf { it.width() > 0.02f && it.height() > 0.02f } else null
+    }.take(6)
+    fun rectsStr(l: List<android.graphics.RectF>): String = l.joinToString(";") {
+        String.format(java.util.Locale.US, "%.4f,%.4f,%.4f,%.4f", it.left, it.top, it.right, it.bottom)
     }
-    fun setZone(c: Context, r: android.graphics.RectF?) {
+    fun setRects(c: Context, key: String, l: List<android.graphics.RectF>) {
         val e = sp(c).edit()
-        if (r == null) e.remove("zone") else e.putString("zone", "${r.left},${r.top},${r.right},${r.bottom}")
+        if (l.isEmpty()) e.remove(key) else e.putString(key, rectsStr(l))
         e.apply()
     }
+
+    /** Counter (staff wali jagah) - kai dabbe, jaise L-shape */
+    fun zone(c: Context): Area? = rects(c, "zone").let { if (it.isEmpty()) null else Area(it) }
+    fun addZone(c: Context, r: android.graphics.RectF) = setRects(c, "zone", rects(c, "zone") + r)
+    fun clearZone(c: Context) = setRects(c, "zone", emptyList())
 
     // ---- Pehra (raat ka alarm) aur subah khulna ----
     fun guardOn(c: Context): Boolean = sp(c).getBoolean("guardOn", true)
@@ -110,16 +119,9 @@ object Prefs {
     fun setTalkThr(c: Context, v: Int) = sp(c).edit().putInt("talkThr", v).apply()
 
     // ---- Galla (paise ka draw) ----
-    fun galla(c: Context): android.graphics.RectF? {
-        val s = sp(c).getString("galla", null) ?: return null
-        val p = s.split(",").mapNotNull { it.toFloatOrNull() }
-        return if (p.size == 4) android.graphics.RectF(p[0], p[1], p[2], p[3]) else null
-    }
-    fun setGalla(c: Context, r: android.graphics.RectF?) {
-        val e = sp(c).edit()
-        if (r == null) e.remove("galla") else e.putString("galla", "${r.left},${r.top},${r.right},${r.bottom}")
-        e.apply()
-    }
+    fun gallas(c: Context): List<android.graphics.RectF> = rects(c, "galla")
+    fun addGalla(c: Context, r: android.graphics.RectF) = setRects(c, "galla", gallas(c) + r)
+    fun clearGalla(c: Context) = setRects(c, "galla", emptyList())
 
     /** Lens: "normal" (1x) / "wide" (0.6x) / "auto" (din me wide, raat ke pehre me normal) */
     fun lens(c: Context): String = sp(c).getString("lens", "normal") ?: "normal"

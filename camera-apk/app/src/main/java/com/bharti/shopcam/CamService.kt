@@ -116,7 +116,7 @@ class CamService : LifecycleService() {
         startCamera()
         server = LanServer(this).also { it.start() }
         guard = Guard(this) { kind, text -> onGuard(kind, text) }
-        galla = Galla(this) { h.post { onTrigger("galla khula", "") } }
+        galla = Galla(this) { w -> h.post { onTrigger(w.lowercase() + " khula", "") } }
         reloadAudio()
         running = true
         Prefs.sp(this).edit().putBoolean("autoStart", true).apply()

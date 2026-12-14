@@ -285,8 +285,8 @@ class MainActivity : AppCompatActivity() {
         }
         livePanel.addView(liveImg, FrameLayout.LayoutParams(-1, -1))
         zoneView = ZoneView(this) { imgRect() }
-        zoneView.onDone = { which, r ->
-            camSet.set(which, String.format(Locale.US, "%.4f,%.4f,%.4f,%.4f", r.left, r.top, r.right, r.bottom))
+        zoneView.onChanged = { which ->
+            camSet.set(which, zoneView.str(if (which == "galla") zoneView.galla else zoneView.counter))
             liveBtns.visibility = View.VISIBLE
         }
         livePanel.addView(zoneView, FrameLayout.LayoutParams(-1, -1))
@@ -369,13 +369,16 @@ class MainActivity : AppCompatActivity() {
         return r
     }
 
-    private fun parseR(s: String): android.graphics.RectF? {
-        val p = s.split(",").mapNotNull { it.trim().toFloatOrNull() }
-        return if (p.size == 4) android.graphics.RectF(p[0], p[1], p[2], p[3]) else null
+    private fun parseR(s: String): List<android.graphics.RectF> = s.split(";").mapNotNull { one ->
+        val p = one.split(",").mapNotNull { it.trim().toFloatOrNull() }
+        if (p.size == 4) android.graphics.RectF(p[0], p[1], p[2], p[3]) else null
     }
 
     private fun setZones(z: String, g: String) {
-        zoneView.counter = parseR(z); zoneView.galla = parseR(g); zoneView.invalidate()
+        if (zoneView.drawing.isNotEmpty()) return
+        zoneView.counter.clear(); zoneView.counter.addAll(parseR(z))
+        zoneView.galla.clear(); zoneView.galla.addAll(parseR(g))
+        zoneView.invalidate()
     }
 
     /** Camera se dabbe lao (live par dikhane ke liye) */
@@ -389,14 +392,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun zoneMenu() {
         if (lastFrame == null) { toast("Pehle picture aane do"); return }
-        val items = arrayOf("💰 Galla ka dabba banao", "🟨 Counter ka dabba banao", "Galla ka dabba hatao", "Counter ka dabba hatao")
+        val items = arrayOf(
+            "🟨  ＋ Counter dabba jodo  (abhi " + zoneView.counter.size + ")",
+            "💰  ＋ Galla dabba jodo  (abhi " + zoneView.galla.size + ")",
+            "✕  Ek dabba hatao (us par tap karke)",
+            "Counter ke sab dabbe hatao",
+            "Galle ke sab dabbe hatao")
         AlertDialog.Builder(this).setTitle("Dabba")
             .setItems(items) { _, w ->
                 when (w) {
-                    0 -> { liveBtns.visibility = View.GONE; zoneView.start("galla") }
-                    1 -> { liveBtns.visibility = View.GONE; zoneView.start("zone") }
-                    2 -> { zoneView.galla = null; zoneView.invalidate(); camSet.set("galla", "") }
-                    3 -> { zoneView.counter = null; zoneView.invalidate(); camSet.set("zone", "") }
+                    0 -> { liveBtns.visibility = View.GONE; zoneView.start("zone") }
+                    1 -> { liveBtns.visibility = View.GONE; zoneView.start("galla") }
+                    2 -> {
+                        if (zoneView.counter.isEmpty() && zoneView.galla.isEmpty()) toast("Koi dabba nahi hai")
+                        else { liveBtns.visibility = View.GONE; zoneView.start("delete") }
+                    }
+                    3 -> { zoneView.counter.clear(); zoneView.invalidate(); camSet.set("zone", "") }
+                    4 -> { zoneView.galla.clear(); zoneView.invalidate(); camSet.set("galla", "") }
                 }
             }
             .setNegativeButton("Rehne do", null).show()

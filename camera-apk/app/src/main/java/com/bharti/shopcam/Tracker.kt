@@ -36,7 +36,7 @@ class Tracker(private val gapMs: Long = 12_000) {   // 12 s tak chhup jaye to bh
     }
 
     /** Naye frame ke dabbe do; jo log abhi dikh rahe hain wo wapas milte hain */
-    fun update(boxes: List<RectF>, zone: RectF?, now: Long, dtMs: Long): List<P> {
+    fun update(boxes: List<RectF>, zone: Area?, now: Long, dtMs: Long): List<P> {
         val used = HashSet<Int>()
         for (b in boxes) {
             var best: P? = null; var bestV = 0.25f

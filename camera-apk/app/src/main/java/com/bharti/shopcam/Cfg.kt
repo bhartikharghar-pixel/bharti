@@ -82,7 +82,6 @@ object Cfg {
             }
             arr.put(o)
         }
-        fun rect(r: android.graphics.RectF?) = if (r == null) "" else "${r.left},${r.top},${r.right},${r.bottom}"
         val used = Clips.usedBytes(c) / (1024.0 * 1024 * 1024)
         val st = JSONObject()
             .put("running", CamService.running).put("status", CamService.status)
@@ -95,14 +94,14 @@ object Cfg {
             .put("clips", Clips.list(c).size).put("usedGb", String.format(java.util.Locale.US, "%.1f", used))
             .put("ip", LanServer.myIp() ?: "").put("people", CamService.people).put("ai", CamService.aiMsg)
         return JSONObject().put("ok", true).put("items", arr).put("st", st)
-            .put("zone", rect(Prefs.zone(c))).put("galla", rect(Prefs.galla(c)))
+            .put("zone", Prefs.rectsStr(Prefs.rects(c, "zone"))).put("galla", Prefs.rectsStr(Prefs.gallas(c)))
     }
 
     /** Ek setting badlo. Lautata hai: khaali = theek, warna chetawani */
     fun set(c: Context, k: String, v: String): String {
         if (k == "zone" || k == "galla") {
-            val r = parseRect(v)
-            if (k == "zone") Prefs.setZone(c, r) else Prefs.setGalla(c, r)
+            // poori list aati hai: "l,t,r,b;l,t,r,b" (khaali = sab hatao)
+            Prefs.setRects(c, k, Prefs.parseRects(v))
             return ""
         }
         val item = items.firstOrNull { x -> x.k == k } ?: return "ye setting nahi hai"
