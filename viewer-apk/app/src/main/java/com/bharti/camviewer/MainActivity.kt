@@ -83,6 +83,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabLive: TextView
     private lateinit var tabClips: TextView
     private lateinit var tabCam: TextView
+    private lateinit var updBar: TextView
+    private var camVersion = 0
     private lateinit var camSet: CamSettings
     private lateinit var zoneView: ZoneView
     private var tab = "live"
@@ -100,6 +102,7 @@ class MainActivity : AppCompatActivity() {
         if (Cam.code(this).isEmpty()) askCode(first = true) else search()
         WatchService.start(this)
         askPerms()
+        SelfUpdate.check { banner() }
     }
 
     /** Alarm ke liye: notification ki ijazat, battery wali rok hatana, poori screen alarm */
@@ -236,6 +239,11 @@ class MainActivity : AppCompatActivity() {
         }
         top.addView(gear)
         root.addView(top)
+        updBar = Ui.text(this, "", 14f, Ui.MAROON_DARK, true).apply {
+            setBackgroundColor(Ui.GOLD); gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8)); visibility = View.GONE
+        }
+        root.addView(updBar)
 
         content = FrameLayout(this)
         root.addView(content, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -381,12 +389,33 @@ class MainActivity : AppCompatActivity() {
         zoneView.invalidate()
     }
 
+    /** Naya update ho to upar peeli patti */
+    private fun banner() {
+        when {
+            SelfUpdate.viewerLatest > SelfUpdate.current() -> {
+                updBar.text = "📲 Viewer ka naya update hai — yahan dabao"
+                updBar.setOnClickListener { SelfUpdate.run(this) }
+                updBar.visibility = View.VISIBLE
+            }
+            camVersion > 0 && SelfUpdate.cameraLatest > camVersion -> {
+                updBar.text = "📲 Camera app ka naya update hai — yahan dabao"
+                updBar.setOnClickListener { showTab("cam") }
+                updBar.visibility = View.VISIBLE
+            }
+            else -> updBar.visibility = View.GONE
+        }
+    }
+
     /** Camera se dabbe lao (live par dikhane ke liye) */
     private fun fetchZones() {
         Thread {
             val j = Cam.getJson(Cam.url(this, "/settings"), 5000) ?: return@Thread
             if (!j.has("items")) return@Thread
-            h.post { setZones(j.optString("zone"), j.optString("galla")) }
+            h.post {
+                setZones(j.optString("zone"), j.optString("galla"))
+                camVersion = j.optJSONObject("st")?.optInt("version") ?: 0
+                banner()
+            }
         }.start()
     }
 

@@ -142,20 +142,21 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
         val u = card()
         u.addView(head("📲 Update"))
         val latest = st.optInt("latest")
+        val camLatest = maxOf(latest, SelfUpdate.cameraLatest)
         u.addView(Ui.text(a, "Camera app: version " + st.optInt("version") +
-                (if (latest > 0) "   ·   GitHub par: $latest" else ""), 14f))
+                (if (camLatest > 0) "   ·   naya: $camLatest" else "") +
+                (if (camLatest > st.optInt("version")) "  📲" else "  ✅"), 14f))
+        u.addView(Ui.text(a, "Viewer app: version " + SelfUpdate.current() +
+                (if (SelfUpdate.viewerLatest > 0) "   ·   naya: " + SelfUpdate.viewerLatest else "") +
+                (if (SelfUpdate.viewerLatest > SelfUpdate.current()) "  📲" else "  ✅"), 14f))
         val um = st.optString("update")
         if (um.isNotEmpty()) u.addView(Ui.text(a, um, 14f, Ui.MAROON, true).apply { setPadding(0, dp(4), 0, 0) })
         u.addView(Ui.text(a, "Camera phone khud naya APK utaarega. Android ke niyam se wahan ek baar \"Install\" dabana padega.",
             12f, Ui.MUTED).apply { setPadding(0, dp(4), 0, dp(6)) })
         u.addView(Ui.pill(a, "📲 Camera app update karo", Ui.MAROON) { act("update"); startPoll() },
             LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) })
-        u.addView(Ui.pill(a, "📱 Is Viewer app ka update", Color.parseColor("#8A7F7B")) {
-            try {
-                a.startActivity(Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/bhartikharghar-pixel/bharti/releases/download/viewer-apk-latest/BhartiCamViewer.apk")))
-            } catch (e: Exception) { toast("Browser nahi khula") }
-        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) })
+        u.addView(Ui.pill(a, "📱 Is Viewer app ka update", Color.parseColor("#8A7F7B")) { SelfUpdate.run(a) },
+            LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) })
         addCard(u)
 
         // update khatam ho gaya to haal dekhna band
