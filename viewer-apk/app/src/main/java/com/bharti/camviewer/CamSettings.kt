@@ -163,7 +163,8 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
         view.post { view.scrollTo(0, y) }
     }
 
-    private fun row(it: JSONObject): View {
+    private fun row(item: JSONObject): View {
+        val it = item
         val k = it.optString("k"); val type = it.optString("type")
         val label = it.optString("label"); val v = it.optString("v"); val help = it.optString("help")
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
@@ -181,7 +182,7 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
                 else -> if (v.isEmpty()) "— bharo" else if (k == "tgToken") v.take(8) + "…" else v
             }
             r.addView(Ui.text(a, "$shown  ›", 14f, Ui.MAROON, true).apply { maxWidth = dp(190); maxLines = 2; gravity = Gravity.END })
-            r.setOnClickListener { if (type == "choice") pick(it) else edit(k, label, v, help) }
+            r.setOnClickListener { if (type == "choice") pick(item) else edit(k, label, v, help) }
             box.addView(r)
         }
         if (help.isNotEmpty() && type != "text") box.addView(Ui.text(a, help, 12f, Ui.MUTED).apply { setPadding(0, dp(2), 0, 0) })
