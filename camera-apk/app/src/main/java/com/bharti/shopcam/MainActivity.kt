@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
             onZone = { r ->
                 Prefs.addZone(this@MainActivity, r)
                 drawMode = false
-                toast("Counter ka ilaaka save ho gaya")
+                toast("Counter dabba jud gaya")
                 refresh()
             }
         }

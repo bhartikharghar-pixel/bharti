@@ -17,7 +17,7 @@ class Overlay(c: Context) : View(c) {
     var boxes: List<RectF> = emptyList()      // 0..1 me
     var zone: Area? = null                    // 0..1 me, kai dabbe
     var drawMode = false
-    var onZone: ((RectF?) -> Unit)? = null
+    var onZone: ((RectF) -> Unit)? = null
     var galla: List<RectF> = emptyList()      // paise ke draw, 0..1 me
     var target = "counter"                    // abhi kaunsa dabba ban raha hai
     var onGalla: ((RectF) -> Unit)? = null
