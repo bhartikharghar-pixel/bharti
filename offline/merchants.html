@@ -451,7 +451,7 @@
             <div class="grab"></div>
             <button type="button" onclick="khDo(() => openMismatchModal(currentReportMeta.id))"><i class="fas fa-sliders-h" style="color:#7e22ce;"></i> Mismatch jodo</button>
             <button type="button" onclick="khDo(() => clearMerchantAccount(currentReportMeta.id))"><i class="fas fa-broom" style="color:#ea580c;"></i> Hisab Clear (Zero)</button>
-            <button type="button" onclick="khToggleHistory()"><i class="fas fa-eye" style="color:#0369a1;"></i> <span id="khHistLbl">Purana cleared hisaab dikhao</span></button>
+            <button type="button" onclick="khDo(() => openOldEntryModal(currentReportMeta.id))"><i class="fas fa-history" style="color:#7c3aed;"></i> Purani Entry Daalo (form)</button>
             <div class="sh-hr"></div>
             <button type="button" onclick="khDo(() => editMerchant(currentReportMeta.id))"><i class="fas fa-pen" style="color:#d97706;"></i> Party Edit</button>
             <button type="button" onclick="khDo(() => downloadCSV())"><i class="fas fa-file-csv" style="color:#059669;"></i> Excel / CSV</button>
@@ -727,7 +727,7 @@
             <div class="report-body-area">
                 <div class="kh-head-card no-print">
                     <div class="kh-bal-row" id="khBalRow"></div>
-                    <button type="button" class="kh-old" onclick="openOldEntryModal(currentReportMeta.id)">📜 Purani Entry</button>
+                    <button type="button" class="kh-old" id="khHistBtn" onclick="khToggleHistory()">🕘 Purana Hisaab Dekho</button>
                     <div class="kh-btns">
                         <button type="button" class="kh-btn-j" onclick="openPay(currentReportMeta.id, 'IN')"><i class="fas fa-arrow-down"></i> Aaya <small>(Jama)</small></button>
                         <button type="button" class="kh-btn-n" onclick="openPay(currentReportMeta.id, 'OUT')"><i class="fas fa-arrow-up"></i> Gaya <small>(Nama)</small></button>
@@ -2317,7 +2317,7 @@
         }
         function closeKhSheet() { document.getElementById('khSheet').style.display = 'none'; }
         function khDo(fn) { closeKhSheet(); try { fn(); } catch (e) { console.error(e); } }
-        function khToggleHistory() { const c = document.getElementById('chkShowAllHistory'); c.checked = !c.checked; closeKhSheet(); renderPaperPage(); }
+        function khToggleHistory() { const c = document.getElementById('chkShowAllHistory'); c.checked = !c.checked; closeKhSheet(); renderPaperPage(); if (c.checked) setTimeout(() => { const el = document.getElementById('khCards'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }
         function khFmt(val, isCash) {
             let v = Math.abs(val) || 0;
             if (isCash ? v < 0.5 : v < 0.0005) return { n: isCash ? '₹0' : '0.000 g', d: 'Saaf', c: '#94a3b8' };
@@ -2325,6 +2325,12 @@
         }
         function khRender(rows, openG, openS, openC, isFresh) {
             window._khView = { rows, openG, openS, openC, isFresh };
+            const hb = document.getElementById('khHistBtn');
+            if (hb) {
+                const on = document.getElementById('chkShowAllHistory').checked;
+                hb.style.display = currentReportMeta.hasClear ? '' : 'none';
+                hb.innerText = on ? '🙈 Purana Hisaab Chhupao' : '🕘 Purana Hisaab Dekho';
+            }
             const cat = currentReportMeta.category || 'Both';
             const showG = cat !== 'Silver', showS = cat !== 'Gold';
             const last = rows.length ? rows[rows.length - 1] : null;
@@ -2345,21 +2351,25 @@
             rows.forEach(t => { if (t.isClearEntry) return; if (t.cash > 0) jC += t.cash; else nC -= t.cash || 0; if (t.gold > 0) jG += t.gold; else nG -= t.gold || 0; if (t.silver > 0) jS += t.silver; else nS -= t.silver || 0; });
             const totTxt = (c, g, sv) => [c >= 0.5 ? '₹' + Math.round(c).toLocaleString('en-IN') : '', showG && g >= 0.0005 ? g.toFixed(3) + ' g Sona' : '', showS && sv >= 0.0005 ? sv.toFixed(3) + ' g Chandi' : ''].filter(Boolean).join(' · ') || '—';
             let h = `<div class="kh-jn-head"><div class="j">⬇ JAMA (Aaya)<small>${totTxt(jC, jG, jS)}</small></div><div class="n">⬆ NAMA (Gaya)<small>${totTxt(nC, nG, nS)}</small></div></div>`;
+            let khLastClr = -1; rows.forEach((t, i) => { if (t.isClearEntry) khLastClr = i; });
+            const khLockedSet = new Set(rows.slice(0, khLastClr + 1));
             rows.slice().reverse().forEach(t => {
                 const d = new Date(t.date); const ds = isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-                if (t.isClearEntry) { h += `<div class="kh-sep">— ${ds} ko hisaab saaf (Neel) —</div>`; return; }
+                if (t.isClearEntry) { h += `<div class="kh-sep">— ${ds} ko hisaab saaf (Neel) — upar naya, neeche purana —</div>`; return; }
                 const amts = (showG ? chip(t.gold, false, 'Sona') : '') + (showS ? chip(t.silver, false, 'Chandi') : '') + chip(t.cash, true, '');
                 const pend = t.pendingGross ? pill('dena', `${t.pendingGross.toFixed(3)} g purity baaki`) : '';
                 const fx = (t.fx || []).filter(f => f.wt > 0).map(f => pill('saaf', `${parseFloat(f.wt).toFixed(3)} g bhav kata ₹${f.rate}/g`)).join('');
                 const anyJ = t.gold > 0 || t.silver > 0 || t.cash > 0, anyN = t.gold < 0 || t.silver < 0 || t.cash < 0;
                 const side = anyJ && anyN ? 'm' : anyJ ? 'j' : anyN ? 'n' : 'x';
-                const delId = t.payId ? 'p:' + t.payId : (t.oldId ? 'o:' + t.oldId : '');
+                const delId = khLockedSet.has(t) ? '' : (t.payId ? 'p:' + t.payId : (t.oldId ? 'o:' + t.oldId : '')); // saaf ho chuke hisaab ki entry delete nahi
                 const del = delId ? `<button type="button" class="kh-del" title="Delete" onclick="khDelAsk('${delId.replace(/[^A-Za-z0-9_:.-]/g, '')}')"><i class="fas fa-trash-alt"></i></button>` : '';
                 h += `<div class="kh-jn-row"><div class="kh-e ${side}"><div class="kh-e-top"><div class="kh-e-desc">${t.desc || ''}<div style="margin-top:3px;"><span class="badge ${t.badge || ''}">${t.type || ''}</span></div></div><div class="kh-e-date">${ds}</div></div>
                     <div class="kh-e-amts">${amts}${pend}${fx}</div><div class="kh-e-foot"><div class="kh-e-bal" style="flex:1; min-width:0;">Iske baad: ${balTxt(t)}</div>${del}</div></div></div>`;
             });
             h += `<div class="kh-sep">${isFresh ? 'Opening (saaf hone ke baad)' : 'Opening'}: ${balTxt({ runCash: openC, runGold: openG, runSilver: openS })}</div>`;
-            if (!rows.length) h = `<div class="mc-empty">Abhi koi entry nahi. Upar "Aaya" ya "Gaya" dabao.</div>`;
+            if (!rows.length) h = currentReportMeta.hasClear && !document.getElementById('chkShowAllHistory').checked
+                ? `<div class="mc-empty">Hisaab saaf (clear) ho chuka hai. Pehle ki entries dekhne ke liye upar "🕘 Purana Hisaab Dekho" dabao.</div>`
+                : `<div class="mc-empty">Abhi koi entry nahi. Upar "Aaya" ya "Gaya" dabao.</div>`;
             document.getElementById('khCards').innerHTML = h;
         }
 
