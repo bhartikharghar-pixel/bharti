@@ -86,6 +86,8 @@ class MainActivity : AppCompatActivity() {
     private var connected = false
     private var searching = false
     private var camName = ""
+    private var opens: JSONObject? = null
+    private lateinit var opensBox: LinearLayout
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -93,6 +95,97 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = Ui.MAROON_DARK
         build()
         if (Cam.code(this).isEmpty()) askCode(first = true) else search()
+        WatchService.start(this)
+        askPerms()
+    }
+
+    /** Alarm ke liye: notification ki ijazat, battery wali rok hatana, poori screen alarm */
+    private fun askPerms() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5)
+        }
+    }
+
+    private fun batteryOk(): Boolean = try {
+        (getSystemService(POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName)
+    } catch (e: Exception) { true }
+
+    private fun fullScreenOk(): Boolean = if (Build.VERSION.SDK_INT >= 34) try {
+        getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+    } catch (e: Exception) { true } else true
+
+    /** Raat ka alarm theek se bajega? jo kami ho wo theek karwao */
+    private fun alarmSetup() {
+        val lines = ArrayList<String>()
+        val rt = Cam.rtdb(this)
+        lines.add(if (rt.startsWith("https://")) "✅ Firebase link mil gaya" else "❌ Firebase link nahi — camera phone me bharo, phir yahan dukaan ke WiFi par ek baar kholo")
+        lines.add(if (Cam.alarmOn(this)) "✅ Alarm chalu" else "⛔ Alarm band hai")
+        lines.add("Haal: " + WatchService.status)
+        lines.add(if (batteryOk()) "✅ Battery ki rok nahi" else "❌ Battery bachat app ko sula degi — \"Theek karo\" dabao")
+        lines.add(if (fullScreenOk()) "✅ Poori screen alarm ki ijazat" else "❌ Poori screen alarm ki ijazat nahi")
+        val d = AlertDialog.Builder(this).setTitle("🔔 Raat ka alarm")
+            .setMessage(lines.joinToString("\n\n"))
+            .setPositiveButton(if (Cam.alarmOn(this)) "Alarm band karo" else "Alarm chalu karo") { _, _ ->
+                Cam.setAlarmOn(this, !Cam.alarmOn(this))
+                if (Cam.alarmOn(this)) WatchService.start(this) else WatchService.stop(this)
+                toast(if (Cam.alarmOn(this)) "Alarm chalu" else "Alarm band")
+            }
+            .setNeutralButton("Theek karo") { _, _ -> fixAlarm() }
+            .setNegativeButton("Firebase link") { _, _ -> askRtdb() }
+        d.show()
+    }
+
+    private fun fixAlarm() {
+        try {
+            if (!batteryOk()) {
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:$packageName")))
+                return
+            }
+            if (!fullScreenOk() && Build.VERSION.SDK_INT >= 34) {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    android.net.Uri.parse("package:$packageName")))
+                return
+            }
+            toast("Sab theek hai ✅")
+        } catch (e: Exception) { toast("Settings nahi khuli") }
+    }
+
+    private fun askRtdb() {
+        val et = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            hint = "https://xxxx-default-rtdb.firebaseio.com"
+            setText(Cam.rtdb(this@MainActivity)); textSize = 14f
+        }
+        val box = FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(et) }
+        AlertDialog.Builder(this).setTitle("Firebase link")
+            .setMessage("Camera phone me jo link bhara hai wahi. Dukaan ke WiFi par app kholne se ye apne aap aa jata hai.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                Cam.setRtdb(this, et.text.toString())
+                WatchService.stop(this); h.postDelayed({ WatchService.start(this) }, 800)
+            }
+            .setNegativeButton("Rehne do", null).show()
+    }
+
+    /** Camera se settings lao (Firebase link, khulne ke samay) */
+    private fun loadCfg() {
+        Thread {
+            val j = Cam.getJson(Cam.url(this, "/cfg"), 3000) ?: return@Thread
+            if (j.has("err")) return@Thread
+            h.post {
+                val rt = j.optString("rtdb")
+                if (rt.startsWith("https://") && rt != Cam.rtdb(this)) {
+                    Cam.setRtdb(this, rt)
+                    WatchService.stop(this); h.postDelayed({ WatchService.start(this) }, 800)
+                    toast("🔔 Raat ka alarm jud gaya")
+                } else WatchService.start(this)
+                opens = j.optJSONObject("opens")
+                openHourCfg = j.optInt("open", 9)
+                if (tab == "clips") renderOpens()
+            }
+        }.start()
     }
 
     override fun onResume() {
@@ -216,6 +309,8 @@ class MainActivity : AppCompatActivity() {
         head.addView(clipsHead, Ui.lp(0, -2, 1f))
         head.addView(Ui.pill(this, "↻ Taaza", Ui.MAROON) { loadClips() })
         clipsPanel.addView(head)
+        opensBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), 0) }
+        clipsPanel.addView(opensBox)
         val sc = ScrollView(this)
         clipsList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -272,6 +367,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 camName = name ?: ""
                 connected = true
+                loadCfg()
                 subTitle.text = "● " + (if (camName.isNotEmpty()) camName else "Camera") + "  ·  " + hp.substringBefore(":")
                 showTab(tab)
             }
@@ -466,11 +562,42 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Clips ----------------
 
+    /** Pichle 7 din dukaan kab khuli */
+    private fun renderOpens() {
+        opensBox.removeAllViews()
+        val o = opens ?: return
+        val keys = o.keys().asSequence().toList().sortedDescending().take(7)
+        if (keys.isEmpty()) return
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = Ui.round(Color.parseColor("#FFF6E5"), dp(12).toFloat(), dp(1), Ui.GOLD)
+        }
+        card.addView(Ui.text(this, "🔓 Dukaan kab khuli", 14f, Ui.MAROON, true))
+        val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        for (k in keys) {
+            val d = try { inFmt.parse(k) } catch (e: Exception) { null }
+            val lbl = if (d != null) dayLabel(d.time) else k
+            val t = o.optString(k)
+            val late = lateOf(t)
+            card.addView(Ui.text(this, lbl + "  —  " + t + (if (late) "  ⏰ late" else ""), 14f,
+                if (late) Ui.RED else Ui.TEXT).apply { setPadding(0, dp(3), 0, 0) })
+        }
+        opensBox.addView(card)
+    }
+
+    private var openHourCfg = 9
+    private fun lateOf(t: String): Boolean = try {
+        val d = SimpleDateFormat("hh:mm a", Locale.US).parse(t)!!
+        val c = Calendar.getInstance().apply { time = d }
+        c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE) > openHourCfg * 60 + 15
+    } catch (e: Exception) { false }
+
     private fun loadClips() {
         clipsHead.text = "Clips  ·  la raha hai…"
         Thread {
             val j = Cam.getJson(Cam.url(this, "/clips"), 4000)
-            h.post { showClips(j) }
+            h.post { showClips(j); renderOpens() }
         }.start()
     }
 
@@ -595,7 +722,8 @@ class MainActivity : AppCompatActivity() {
         val items = arrayOf(
             "🔑  Code badlo  (abhi: " + Cam.code(this).ifEmpty { "—" } + ")",
             "🔍  Camera dobara dhoondho",
-            "✏️  Camera ka IP khud daalo" + (if (hp.isNotEmpty()) "  (abhi: " + hp.substringBefore(":") + ")" else "")
+            "✏️  Camera ka IP khud daalo" + (if (hp.isNotEmpty()) "  (abhi: " + hp.substringBefore(":") + ")" else ""),
+            "🔔  Raat ka alarm" + (if (WatchService.running) "  (chalu)" else "  (band)")
         )
         AlertDialog.Builder(this).setTitle("Settings")
             .setItems(items) { _, w ->
@@ -603,6 +731,7 @@ class MainActivity : AppCompatActivity() {
                     0 -> askCode(false)
                     1 -> { Cam.setManual(this, false); Cam.setHost(this, ""); search() }
                     2 -> askIp()
+                    3 -> alarmSetup()
                 }
             }.setNegativeButton("Band", null).show()
     }

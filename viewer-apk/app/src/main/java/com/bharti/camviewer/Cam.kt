@@ -34,6 +34,15 @@ object Cam {
     fun manual(c: Context): Boolean = sp(c).getBoolean("manual", false)
     fun setManual(c: Context, v: Boolean) = sp(c).edit().putBoolean("manual", v).apply()
 
+    /** Raat ka alarm (Firebase se, ghar par bhi) */
+    fun alarmOn(c: Context): Boolean = sp(c).getBoolean("alarmOn", true)
+    fun setAlarmOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("alarmOn", v).apply()
+    fun rtdb(c: Context): String = sp(c).getString("rtdb", "") ?: ""
+    fun setRtdb(c: Context, v: String) = sp(c).edit().putString("rtdb", v.trim().trimEnd('/')).apply()
+    /** aakhri dekhi hui khabar ka samay - dobara alarm na baje */
+    fun seenAt(c: Context): Long = sp(c).getLong("seenAt", 0L)
+    fun setSeenAt(c: Context, v: Long) = sp(c).edit().putLong("seenAt", v).apply()
+
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     fun url(c: Context, path: String, extra: String = ""): String =

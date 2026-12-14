@@ -140,8 +140,15 @@ class LanServer(private val ctx: Context) {
             // jodne se pehle bhi chalega, taaki app camera dhoondh sake
             "/ping" -> JSONObject().put("app", "bjcam").put("name", Prefs.camName(ctx))
                 .put("running", CamService.running).put("clips", CamService.clipsMade)
-                .put("status", CamService.status).put("live", true).put("viewers", CamService.viewers.get())
+                .put("status", CamService.status).put("live", true).put("viewers", CamService.viewers.get()).put("guard", Guard.state)
                 .put("people", CamService.people).put("ai", CamService.aiMsg)
+
+            // Viewer app ko settings: Firebase link (raat ka alarm) aur khulne ke samay
+            "/cfg" -> if (!ok) JSONObject().put("err", "galat code") else
+                JSONObject().put("ok", true).put("rtdb", Prefs.rtdbUrl(ctx))
+                    .put("open", Prefs.openHour(ctx)).put("close", Prefs.closeHour(ctx))
+                    .put("guardOn", Prefs.guardOn(ctx)).put("guard", Guard.state)
+                    .put("opens", Prefs.opens(ctx))
 
             "/stats" -> if (!ok) JSONObject().put("err", "galat code") else
                 JSONObject().put("ok", true).put("today", Stats.get(ctx))

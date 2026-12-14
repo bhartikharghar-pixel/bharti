@@ -93,7 +93,8 @@ class CamService : LifecycleService() {
     @Volatile private var live = false
     private var lastShown = 0L
     private val segStart = java.util.concurrent.ConcurrentHashMap<String, Long>()   // tukda -> asli shuru (nanoTime)
-    private var trigPic: Bitmap? = null                  // entry ke pal ki tasveer (Telegram + clip ki photo)
+    private var trigPic: Bitmap? = null
+    private var guard: Guard? = null                  // entry ke pal ki tasveer (Telegram + clip ki photo)
 
     // entry ke baad kitne tukde aur chahiye
     private var pendingAfter = 0
@@ -111,6 +112,7 @@ class CamService : LifecycleService() {
         Clips.segDir(this).listFiles()?.forEach { it.delete() }
         startCamera()
         server = LanServer(this).also { it.start() }
+        guard = Guard(this) { kind, text -> onGuard(kind, text) }
         // mic ka ek hi malik - clip ki awaaz aur shabd dono isi se
         if ((Prefs.audio(this) || VoiceTrigger.enabled(this)) && AudioHub.allowed(this)) AudioHub.start(this)
         if (VoiceTrigger.enabled(this)) {
@@ -241,7 +243,9 @@ class CamService : LifecycleService() {
             val wantAi = Prefs.aiOn(this) && Vision.ready && now - lastAi >= 1000
             // app khuli ho to ~8 frame/sec, warna second me ek (Telegram aur clip ki photo ke liye)
             val watching = viewers.get() > 0
-            val wantShow = now - lastShown >= (if (watching) 90L else if (live) 120L else 1000L)
+            val g = guard
+            val gFast = g != null && g.fast()
+            val wantShow = now - lastShown >= (if (watching) 90L else if (live) 120L else if (gFast) 500L else 1000L)
             if (!wantAi && !wantShow) { img.close(); return }
 
             val bmp = toBitmap(img, if (watching) 960f else 640f) ?: run { img.close(); return }
@@ -251,11 +255,15 @@ class CamService : LifecycleService() {
                 // purana recycle nahi karte - screen ya Telegram abhi use kar rahe ho sakte hain
                 frame = bmp.copy(Bitmap.Config.ARGB_8888, false)
             }
-            if (!wantAi) { bmp.recycle(); return }
+            if (!wantAi) {
+                if (g != null && (gFast || now - lastGuard >= 1000)) { lastGuard = now; try { g.step(bmp, -1) } catch (e: Exception) {} }
+                bmp.recycle(); return
+            }
 
             val dt = if (lastAi == 0L) 1000L else now - lastAi
             lastAi = now
             val found = Vision.people(bmp)
+            if (g != null) { lastGuard = now; try { g.step(bmp, found.size) } catch (e: Exception) {} }
             bmp.recycle()
 
             people = found.size
@@ -331,6 +339,23 @@ class CamService : LifecycleService() {
     } catch (e: Exception) { null }
 
     private var lastPersonClip = 0L
+    private var lastGuard = 0L
+
+    /** Pehredaar ki khabar: Telegram + ghar wala Viewer phone (Firebase) + clip */
+    private fun onGuard(kind: String, text: String) {
+        val pic = frame
+        val full = text + "\n" + Prefs.camName(this)
+        if (kind == "alarm") {
+            h.post { onTrigger("pehra alarm", "") }
+            alert("🚨 Raat me halchal", text, "pehra")      // notification + Telegram photo
+        }
+        Thread {
+            try { Remote.push(this, kind, text, pic) } catch (e: Exception) {}
+            if (kind != "alarm" && Tg.on(this)) {
+                try { if (kind == "arm") Tg.text(this, full) else Tg.photo(this, full, pic) } catch (e: Exception) {}
+            }
+        }.start()
+    }
 
     private fun alert(title: String, text: String, kind: String) {
         Stats.addAlert(this, kind)

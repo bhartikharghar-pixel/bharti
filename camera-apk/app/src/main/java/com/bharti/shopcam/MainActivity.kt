@@ -27,6 +27,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var statusT: TextView
     private lateinit var tgT: TextView
+    private lateinit var guardT: TextView
     private lateinit var codeT: TextView
     private lateinit var listL: LinearLayout
     private lateinit var aiT: TextView
@@ -143,6 +144,40 @@ class MainActivity : AppCompatActivity() {
             listOf("3", "5", "10", "20", "9999"), Prefs.emptyMin(this).toString()) { Prefs.setEmptyMin(this, it.toInt()) })
         col.addView(spinner("Counter par zyada der ka alert", listOf("5 min", "10 min", "15 min", "30 min", "Band"),
             listOf("5", "10", "15", "30", "9999"), Prefs.loiterMin(this).toString()) { Prefs.setLoiterMin(this, it.toInt()) })
+
+        col.addView(title("🛡 Dukaan ka samay aur raat ka pehra"))
+        val hrsShow = (0..23).map { hr -> String.format(Locale.US, "%d:00 %s", if (hr % 12 == 0) 12 else hr % 12, if (hr < 12) "AM" else "PM") }
+        val hrsVal = (0..23).map { it.toString() }
+        col.addView(spinner("Dukaan khulti hai", hrsShow, hrsVal, Prefs.openHour(this).toString()) {
+            Prefs.setHours(this, it.toInt(), Prefs.closeHour(this)); refresh() })
+        col.addView(spinner("Dukaan band hoti hai", hrsShow, hrsVal, Prefs.closeHour(this).toString()) {
+            Prefs.setHours(this, Prefs.openHour(this), it.toInt()); refresh() })
+        val gd = CheckBox(this).apply {
+            text = "Raat ka pehra chalu (band ke baad halchal = alarm)"; isChecked = Prefs.guardOn(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setGuardOn(this@MainActivity, v) }
+        }
+        col.addView(gd)
+        col.addView(body("Band hone ke baad 5 minute sab shaant raha to pehra chalu hota hai. " +
+                "Phir koi halchal, torch/light ya tez awaaz hui to: Telegram + ghar wale Viewer phone me alarm. " +
+                "Subah khulne se 1 ghanta pehle pehra hat jata hai; pehli halchal = \"Dukaan khuli\" ka message " +
+                "(khulne ke samay se 15 min baad = Late)."))
+        col.addView(body("Ghar tak alarm ke liye Firebase Realtime Database ka link (https://…firebaseio.com ya …firebasedatabase.app):"))
+        val rt = EditText(this).apply {
+            hint = "https://xxxx-default-rtdb.firebaseio.com"; setText(Prefs.rtdbUrl(this@MainActivity)); setSingleLine()
+        }
+        col.addView(rt)
+        guardT = body("…"); col.addView(guardT)
+        val grow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        grow.addView(btn("Save") { Prefs.setRtdbUrl(this, rt.text.toString()); toast("Save ho gaya"); refresh() }, 1f)
+        grow.addView(btn("Test alarm bhejo") {
+            Prefs.setRtdbUrl(this, rt.text.toString())
+            guardT.text = "Bhej raha hoon…"
+            Thread {
+                val ok = Remote.push(this, "alarm", "🧪 TEST ALARM — sab theek hai", CamService.frame)
+                h.post { toast(if (ok) "Bhej diya ✅ — Viewer phone me alarm bajna chahiye" else "Nahi gaya: " + Remote.lastErr); refresh() }
+            }.start()
+        }, 1f)
+        col.addView(grow)
 
         col.addView(title("📊 Aaj ka hisaab"))
         statT = body("…"); col.addView(statT)
@@ -267,6 +302,12 @@ class MainActivity : AppCompatActivity() {
                 (if (CamService.viewers.get() > 0) "   👁 dekh rahe: " + CamService.viewers.get() else "") +
                 "\nQuality: " + Prefs.quality(this) + "   rakhna: " + Prefs.keepDays(this) + " din"
         overlay.zone = Prefs.zone(this)
+        val op = Prefs.opens(this).optString(Stats.today(), "")
+        guardT.text = (if (Guard.state.isNotEmpty()) Guard.state + "\n" else "") +
+                (if (op.isNotEmpty()) "Aaj khuli: $op\n" else "") +
+                (if (!Remote.on(this)) "⚠️ Firebase link nahi — alarm sirf Telegram par jayega"
+                 else if (Remote.lastErr.isNotEmpty()) "⚠️ Firebase: " + Remote.lastErr
+                 else "✅ Firebase link bhara hai")
         tgT.text = if (!Tg.on(this)) "⚠️ Telegram chalu nahi — token aur chat ID bharo"
             else "✅ Telegram chalu" +
                 (if (Tg.sent > 0) "  ·  " + Tg.sent + " message gaye" else "") +

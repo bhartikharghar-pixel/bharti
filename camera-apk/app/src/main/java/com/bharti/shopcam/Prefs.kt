@@ -59,8 +59,8 @@ object Prefs {
     fun setLoiterMin(c: Context, v: Int) = sp(c).edit().putInt("loiterMin", v).apply()
 
     /** Dukaan ka samay (24 ghante ke hisaab se) - iske bahar alert nahi */
-    fun openHour(c: Context): Int = sp(c).getInt("openHour", 10)
-    fun closeHour(c: Context): Int = sp(c).getInt("closeHour", 21)
+    fun openHour(c: Context): Int = sp(c).getInt("openHour", 9)
+    fun closeHour(c: Context): Int = sp(c).getInt("closeHour", 22)
     fun setHours(c: Context, o: Int, cl: Int) = sp(c).edit().putInt("openHour", o).putInt("closeHour", cl).apply()
 
     /** Counter ka ilaaka (0..1 me), "l,t,r,b" */
@@ -74,6 +74,33 @@ object Prefs {
         if (r == null) e.remove("zone") else e.putString("zone", "${r.left},${r.top},${r.right},${r.bottom}")
         e.apply()
     }
+
+    // ---- Pehra (raat ka alarm) aur subah khulna ----
+    fun guardOn(c: Context): Boolean = sp(c).getBoolean("guardOn", true)
+    fun setGuardOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("guardOn", v).apply()
+
+    /** Aaj dukaan khul chuki? (din me ek hi baar "khuli" ka message) */
+    fun openedToday(c: Context): Boolean = sp(c).getString("openedDay", "") == Stats.today()
+    /** time khaali = camera din me chalu hua, asli samay pata nahi */
+    fun setOpened(c: Context, day: String, time: String) {
+        val e = sp(c).edit().putString("openedDay", day)
+        if (time.isNotEmpty()) {
+            val j = try { org.json.JSONObject(sp(c).getString("opens", "{}") ?: "{}") } catch (x: Exception) { org.json.JSONObject() }
+            j.put(day, time)
+            // sirf aakhri 40 din
+            val keys = j.keys().asSequence().toList().sorted()
+            for (k in keys.dropLast(40)) j.remove(k)
+            e.putString("opens", j.toString())
+        }
+        e.apply()
+    }
+    /** din -> khulne ka samay */
+    fun opens(c: Context): org.json.JSONObject =
+        try { org.json.JSONObject(sp(c).getString("opens", "{}") ?: "{}") } catch (x: Exception) { org.json.JSONObject() }
+
+    /** Firebase Realtime Database ka link - isi se raat ka alarm ghar tak jaata hai */
+    fun rtdbUrl(c: Context): String = sp(c).getString("rtdb", "") ?: ""
+    fun setRtdbUrl(c: Context, v: String) = sp(c).edit().putString("rtdb", v.trim().trimEnd('/')).apply()
 
     fun camName(c: Context): String = sp(c).getString("camName", "Dukaan Camera") ?: "Dukaan Camera"
     fun setCamName(c: Context, v: String) = sp(c).edit().putString("camName", v).apply()
