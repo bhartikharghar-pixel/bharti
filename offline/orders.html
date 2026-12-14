@@ -250,6 +250,22 @@
         #newJobModal .photo-preview-img { max-height: 260px; }
         #newOrderPhotoPreviewWrap .photo-action-btn:not([onclick*='clearNewOrderPhoto']) { display: none; }
         #newOrderPhotoPreviewWrap .photo-action-btn { padding: 6px 12px; font-size: .78rem; border-radius: 999px; }
+        /* Advance: kai mode ki lines + Edit Order */
+        .pay-line { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#e8f5e9; border:1px solid #a5d6a7; border-radius:8px; padding:7px 10px; margin-bottom:6px; font-weight:700; font-size:0.9rem; }
+        .pay-line .pl-mode { font-size:0.75rem; background:#fff; border:1px solid #81c784; color:#2e7d32; border-radius:20px; padding:2px 8px; margin-left:6px; }
+        .pay-line button { border:none; background:none; color:#c62828; font-size:1.1rem; cursor:pointer; padding:0 4px; }
+        .pay-add-row { display:flex; gap:8px; align-items:center; }
+        .pay-add-row input { flex:1 1 auto !important; min-width:0 !important; width:auto !important; padding:8px; }
+        .pay-add-row select { width:84px !important; flex:0 0 84px !important; min-width:0 !important; padding:8px; }
+        .pay-add-row button { flex:0 0 auto; margin:0; width:auto; padding:9px 14px; background:#2e7d32; color:#fff; border:none; border-radius:8px; font-weight:800; cursor:pointer; }
+        .pay-note { font-size:0.72rem; color:#8d6e63; font-weight:600; margin-top:6px; }
+        .oi-edit-btn { border:none; background:none; color:#1976d2; font-size:1rem; cursor:pointer; padding:2px 4px; }
+        #newJobModal.nj-og-ro #oOldGoldSection .nj-item-box, #newJobModal.nj-og-ro #oOldGoldSection #ogMetalSeg, #newJobModal.nj-og-ro #ogTableBody .remove-btn { display:none !important; }
+        #newJobModal.nj-editing #njPhBtn, #newJobModal.nj-editing #njPhotoSec, #newJobModal.nj-editing .nj-stock { display:none !important; }
+        .eh-entry { border:1px solid #e2e8f0; border-left:4px solid #1976d2; border-radius:8px; padding:8px 10px; margin-bottom:8px; background:#f8fafc; font-size:0.85rem; }
+        .eh-entry .eh-head { font-weight:800; color:#0f172a; margin-bottom:4px; font-size:0.8rem; }
+        .eh-entry ul { margin:0; padding-left:18px; color:#334155; }
+        .eh-entry li { margin:2px 0; overflow-wrap:anywhere; }
     </style>
     <link rel="stylesheet" href="menu-colors.css?v=2">
     <link rel="stylesheet" href="mobile-fix.css?v=3">
@@ -336,7 +352,8 @@
     <div id="newJobModal" class="modal">
         <div class="modal-content">
             <button class="close-btn" onclick="closeModal('newJobModal')">&times;</button>
-            <h3 style="margin-top:0;"><i class="fas fa-hammer"></i> New Custom Order</h3>
+            <h3 style="margin-top:0;" id="njTitle"><i class="fas fa-hammer"></i> New Custom Order</h3>
+            <div id="njEditNote" style="display:none; background:#e3f2fd; border:1px solid #90caf9; color:#0d47a1; border-radius:8px; padding:8px 10px; font-size:0.8rem; font-weight:700; margin-bottom:10px;"></div>
 
             <div class="form-section nj-sec">
                 <div id="existingCustSection" class="form-group" style="margin:0;">
@@ -484,6 +501,7 @@
             <!-- MULTIPLE OLD GOLD ITEMS -->
             <div class="form-section" id="oOldGoldSection" style="border-left: 4px solid var(--old-gold); background: #fdfaf6;">
                 <div class="form-section-title" style="color: var(--old-gold); border-color: #e1bee7;">Purana maal liya (Exchange)</div>
+                <div id="ogRoNote" style="display:none; font-size:0.78rem; font-weight:700; color:#6a1b9a; background:#fff; border:1px dashed #ce93d8; border-radius:6px; padding:6px 8px; margin-bottom:8px;"></div>
                 <div id="ogMetalSeg" style="display:flex; gap:8px; margin-bottom:10px;">
                     <button type="button" data-m="Gold" onclick="setOgMetal('Gold')" style="flex:1; min-width:0; padding:9px; border-radius:10px; font-weight:800; cursor:pointer;">🟡 Purana Sona</button>
                     <button type="button" data-m="Silver" onclick="setOgMetal('Silver')" style="flex:1; min-width:0; padding:9px; border-radius:10px; font-weight:800; cursor:pointer;">⚪ Purani Chandi</button>
@@ -572,16 +590,20 @@
                     </select>
                 </div>
 
-                <div class="summary-row" style="margin-top:10px; align-items:center; background:rgba(0,0,0,0.05); padding:10px; border-radius:6px;">
-                    <span style="color:#555; font-size:0.85rem; font-weight:bold;">Advance Paid (₹)</span>
-                    <div style="display:flex; gap:10px;">
-                        <input type="number" id="oAdv" placeholder="0" style="width:100px; padding:8px;" oninput="calcOrderGrandTotal()">
-                        <select id="oPayMode" style="width:90px; padding:8px;">
+                <div id="njPaySec" style="margin-top:10px; background:rgba(0,0,0,0.05); padding:10px; border-radius:6px;">
+                    <div style="color:#555; font-size:0.85rem; font-weight:bold; margin-bottom:8px;">Advance (₹) <small style="font-weight:600; color:#777;">— Cash / UPI alag-alag jodo</small></div>
+                    <div id="njPayList"></div>
+                    <div class="pay-add-row">
+                        <input type="number" id="oAdv" placeholder="Rakam ₹" inputmode="numeric" oninput="calcOrderGrandTotal()">
+                        <select id="oPayMode">
                             <option value="Cash">Cash</option>
                             <option value="UPI">UPI</option>
                         </select>
+                        <button type="button" onclick="njAddPayLine()"><i class="fas fa-plus"></i> Add</button>
                     </div>
+                    <div class="pay-note">🔒 Order save hone ke baad payment badli ya hatayi nahi ja sakti.</div>
                 </div>
+                <div id="njEditPayBox" style="display:none; margin-top:10px; background:#e8f5e9; border:1px solid #a5d6a7; padding:10px; border-radius:6px;"></div>
 
                 <div class="summary-row" style="margin-top:10px; border-top:2px solid #ddd; padding-top:10px; font-size:1.1rem; font-weight:bold;">
                     <span id="oPendingLabel">Est. Net Due:</span>
@@ -589,7 +611,7 @@
                 </div>
             </div>
 
-            <button type="button" class="btn-primary" onclick="saveJob()"><i class="fas fa-lock"></i> Create Order & Print Receipt</button>
+            <button type="button" class="btn-primary" id="njSaveBtn" onclick="saveJob()"><i class="fas fa-lock"></i> Create Order & Print Receipt</button>
         </div>
     </div>
 
@@ -695,17 +717,21 @@
             </div>
 
             <div id="addPaySection" style="margin-bottom:20px; border-bottom:1px solid #eee; padding-bottom:15px;">
-                <h4 style="margin:0 0 10px 0; font-size:0.9rem;">Receive Additional Advance</h4>
-                <div style="display:flex; gap:10px;">
-                    <input type="number" id="vNewPay" placeholder="Amount (₹)" style="flex:1;">
-                    <select id="vNewPayMode" style="width:100px;"><option value="Cash">Cash</option><option value="UPI">UPI</option></select>
-                    <button type="button" class="btn-primary" style="width:auto; margin:0; padding:10px 20px; background:#2e7d32;" onclick="addAdvance()">Add</button>
+                <h4 style="margin:0 0 10px 0; font-size:0.9rem;">Aur Advance Jama Karein <small style="font-weight:600; color:#777;">(Cash / UPI alag-alag)</small></h4>
+                <div class="pay-add-row">
+                    <input type="number" id="vNewPay" placeholder="Rakam ₹" inputmode="numeric">
+                    <select id="vNewPayMode"><option value="Cash">Cash</option><option value="UPI">UPI</option></select>
+                    <button type="button" onclick="addAdvance()"><i class="fas fa-plus"></i> Jama</button>
                 </div>
+                <div class="pay-note">🔒 Jama hone ke baad payment badli ya hatayi nahi ja sakti. Dusre mode ki rakam ke liye phir se Jama dabayein.</div>
             </div>
 
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
                 <button type="button" class="btn-primary btn-outline" style="margin-top:0;" id="btnWhatsApp" onclick="sendWhatsApp()"><i class="fab fa-whatsapp"></i> Status Update</button>
                 <button type="button" class="btn-primary btn-outline" style="margin-top:0;" id="btnPrintCustomerReceipt" onclick="printReceiptEngine()"><i class="fas fa-print"></i> Print Receipt</button>
+
+                <button type="button" class="btn-primary" id="btnEditOrder" style="background:#1565c0; margin-top:0; display:none;" onclick="openEditOrder()"><i class="fas fa-pen"></i> Edit Order</button>
+                <button type="button" class="btn-primary btn-outline" id="btnEditHistory" style="margin-top:0; display:none; border-color:#1565c0; color:#1565c0;" onclick="openEditHistory()"><i class="fas fa-history"></i> History</button>
 
                 <button type="button" class="btn-primary" style="background:var(--merchant-orange); margin-top:0; grid-column: span 2;" id="btnForwardMerchant" onclick="openAssignModal()"><i class="fas fa-truck-loading"></i> Assign to Karigar</button>
                 <button type="button" class="btn-primary btn-outline" style="margin-top:0; grid-column: span 2; border-color:var(--merchant-orange); color:var(--merchant-orange);" id="btnPrintKarigarSlip" onclick="printKarigarSlip()"><i class="fas fa-file-invoice"></i> Print Karigar Slip</button>
@@ -721,6 +747,15 @@
 
                 <button type="button" class="btn-primary" id="btnDeleteDirect" style="background:#b71c1c; margin-top:0; grid-column: span 2;" onclick="deleteOrderDirectly()"><i class="fas fa-trash-alt"></i> Delete Order (No Impact)</button>
             </div>
+        </div>
+    </div>
+
+    <!-- ORDER EDIT HISTORY -->
+    <div id="editHistModal" class="modal" style="z-index:5000;">
+        <div class="modal-content" style="max-width:460px;">
+            <button class="close-btn" onclick="closeModal('editHistModal')">&times;</button>
+            <h3 style="margin-top:0; color:#1565c0;"><i class="fas fa-history"></i> Edit History <span id="ehInv" style="color:#c62828;"></span></h3>
+            <div id="ehList"></div>
         </div>
     </div>
 
@@ -1300,6 +1335,10 @@
         let newOrderItems = []; 
         let newOldGoldItems = []; 
         let newOrderPhotoBase64 = '';
+        let njPayLines = [];      // naye order ki advance lines (save se pehle hata sakte hain)
+        let njEditId = null;      // Edit Order chal raha ho to us order ki id
+        let njEditOrig = null;    // edit se pehle ka order (history ke liye)
+        let njOgEditable = true;  // edit me purana sona badal sakte hain ya nahi
 
         let billingPayments = []; 
         let extraBillingItems = []; 
@@ -1785,6 +1824,7 @@
 
             document.getElementById('oApplyGST').checked = false;
             document.getElementById('oAdv').value = '';
+            njPayLines = []; njRenderPayLines(); njSetEditMode(false);
             document.getElementById('oMakingAdj').value = '';
             document.getElementById('oRoundOff').value = '';
             document.getElementById('oiMakingVal').value = '12';
@@ -1954,7 +1994,7 @@
                         <td>${i.netWt}g <br><small>(${i.purity})</small></td>
                         <td>₹${i.rate}/g</td>
                         <td>₹${Math.round(i.baseTotal + (i.stoneAmt || 0)).toLocaleString()}<br><small>(+₹${Math.round(i.makingTotal)} Mk${i.stoneAmt ? ', +₹' + i.stoneAmt + ' Stone' : ''})</small></td>
-                        <td><button type="button" class="remove-btn" onclick="removeOrderItem('${i.id}')"><i class="fas fa-times-circle"></i></button></td>
+                        <td style="white-space:nowrap;">${(i.fromStock || i.stockId) ? (njEditId ? '<small title="Stock item - Stock se badlo se badlein">🔒</small>' : `<button type="button" class="remove-btn" onclick="removeOrderItem('${i.id}')"><i class="fas fa-times-circle"></i></button>`) : `<button type="button" class="oi-edit-btn" title="Badlo" onclick="editOrderItemRow('${i.id}')"><i class="fas fa-pen"></i></button><button type="button" class="remove-btn" onclick="removeOrderItem('${i.id}')"><i class="fas fa-times-circle"></i></button>`}</td>
                     </tr>
                 `;
             });
@@ -2144,7 +2184,7 @@
             if (mkAdj < 0 && -mkAdj > totalMk) { warnEl.style.display = 'block'; warnEl.innerText = `Dhyan dein: Making (₹${Math.round(totalMk).toLocaleString()}) se zyada kam ho raha hai, sone ke bhav se neeche bech rahe ho`; }
             else warnEl.style.display = 'none';
 
-            const adv = parseFloat(document.getElementById('oAdv').value) || 0;
+            const adv = njAdvForCalc();
             const pending = grandTotal - totalOG - adv;
 
             const pendingEl = document.getElementById('oPendingDisplay');
@@ -2182,6 +2222,7 @@
         }
 
         async function saveJob() {
+            if (njEditId) return saveOrderEdit();
             if(newOrderItems.length === 0) return showToast("Please add at least one Order Item", "error");
 
             try {
@@ -2227,7 +2268,8 @@
                 tBase += stoneSum;
                 const gst = parseFloat(document.getElementById('oGstAmountVal').value) || 0;
                 const grand = tBase + gst + roundOff;
-                const adv = parseFloat(document.getElementById('oAdv').value) || 0;
+                const payLines = njCollectPayLines();
+                const adv = payLines.reduce((a, p) => a + p.amount, 0);
 
                 const inputOrderDate = document.getElementById('oDate').value;
                 const finalOrderDate = inputOrderDate ? new Date(inputOrderDate).toISOString() : new Date().toISOString();
@@ -2270,7 +2312,7 @@
 
                     status: allFromStock ? 'completed' : 'pending', 
                     advancePaid: adv,
-                    payments: adv > 0 ? [{ date: new Date().toISOString(), amount: adv, mode: document.getElementById('oPayMode').value }] : []
+                    payments: payLines.map(p => ({ date: new Date().toISOString(), amount: p.amount, mode: p.mode }))
                 };
 
                 const orderId = await addItem('orders', jobObj);
@@ -2298,8 +2340,8 @@
                     o.orderItems = newOrderItems; // loose maal ka hissa alag hua to naya stockId
                     await updateItem('orders', o);
 
-                    if(jobObj.advancePaid > 0) {
-                        await addItem('cashflow', { date: finalOrderDate, type: 'IN', mode: document.getElementById('oPayMode').value, category: 'Order Advance', amount: jobObj.advancePaid, note: `Adv for ${invoiceNo}`, orderId: orderId });
+                    for (const p of payLines) { // har mode ki alag entry (Cash alag, UPI alag)
+                        await addItem('cashflow', { date: finalOrderDate, type: 'IN', mode: p.mode, category: 'Order Advance', amount: p.amount, note: `Adv for ${invoiceNo}`, orderId: orderId });
                     }
 
                     showToast(allFromStock ? `Stock Transferred to Order Box & Marked Ready!` : `Order Logged Successfully!`, "success"); 
@@ -2564,6 +2606,15 @@
             toggleDisplay('btnSwapStock', (['pending', 'in_progress', 'with_karigar', 'completed', 'ready'].includes(o.status) && !o.isDeleted && (o.orderItems || []).some(i => !i.fromStock && !i.stockId)) ? 'flex' : 'none');
             toggleDisplay('btnCancel', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'block');
             toggleDisplay('btnDeleteDirect', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'flex');
+            {
+                const canEdit = !njEditBlockReason(o), hasHist = (o.editHistory || []).length > 0;
+                const be = document.getElementById('btnEditOrder'), bh = document.getElementById('btnEditHistory');
+                be.style.display = canEdit ? 'block' : 'none';
+                bh.style.display = hasHist ? 'block' : 'none';
+                bh.innerHTML = `<i class="fas fa-history"></i> History (${(o.editHistory || []).length})`;
+                be.style.gridColumn = hasHist ? '' : 'span 2';
+                bh.style.gridColumn = canEdit ? '' : 'span 2';
+            }
 
             if (isDone) {
                 toggleDisplay('btnForwardMerchant', 'none'); 
@@ -2617,25 +2668,314 @@
             }
         }
 
+        let advSaving = false;
         async function addAdvance() {
+            if (advSaving) return;
             const id = document.getElementById('vId').value;
-            const amt = parseFloat(document.getElementById('vNewPay').value);
+            const amt = Math.round(parseFloat(document.getElementById('vNewPay').value) || 0);
             const mode = document.getElementById('vNewPayMode').value;
-            if(!amt || amt <= 0) return showToast("Enter valid amount", "error");
+            if(!amt || amt <= 0) return showToast("Sahi rakam likhein", "error");
 
             const o = await getItem('orders', id);
-            if(o) {
+            if(!o) return;
+            if (['billed', 'delivered', 'cancelled', 'deleted'].includes(o.status) || o.isDeleted) return showToast("Is order me ab advance nahi jud sakta", "error");
+            if (!confirm(`₹${amt.toLocaleString('en-IN')} ${mode} jama karein?\n\nJama hone ke baad ye payment badli ya hatayi nahi ja sakti.`)) return;
+            advSaving = true;
+            try {
                 const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
+                const nowIso = new Date().toISOString();
+                // Pehle Cashbook (din lock ho aur Cancel kiya to order me bhi na jude)
+                await addItem('cashflow', { date: nowIso, type: 'IN', mode: mode, category: 'Order Payment', amount: amt, note: `Payment for ${invoiceNo}`, orderId: id });
                 o.advancePaid = (o.advancePaid || 0) + amt;
                 if(!o.payments) o.payments = [];
-                o.payments.push({ date: new Date().toISOString(), amount: amt, mode: mode });
+                o.payments.push({ date: nowIso, amount: amt, mode: mode });
                 await updateItem('orders', o);
-                await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: mode, category: 'Order Payment', amount: amt, note: `Payment for ${invoiceNo}`, orderId: id });
-                showToast("Advance Added!", "success"); 
-                document.getElementById('vNewPay').value = ''; 
-                closeModal('viewJobModal'); 
+                showToast(`₹${amt.toLocaleString('en-IN')} ${mode} jama ho gaya`, "success");
+                document.getElementById('vNewPay').value = '';
                 await loadOrders();
+                openViewModal(id); // modal khula rahe - dusre mode ki rakam turant jod sakein
+            } catch (e) {
+                console.error('addAdvance', e); showToast('Payment nahi judi: ' + (e.message || ''), 'error');
+            } finally { advSaving = false; }
+        }
+
+        // ==================== ADVANCE LINES (naya order) ====================
+        function njAddPayLine() {
+            const el = document.getElementById('oAdv');
+            const amt = Math.round(parseFloat(el.value) || 0);
+            if (amt <= 0) return showToast("Rakam likhein", "error");
+            njPayLines.push({ amount: amt, mode: document.getElementById('oPayMode').value });
+            el.value = '';
+            njRenderPayLines();
+            calcOrderGrandTotal();
+        }
+        function njRemovePayLine(k) { njPayLines.splice(k, 1); njRenderPayLines(); calcOrderGrandTotal(); }
+        function njRenderPayLines() {
+            const box = document.getElementById('njPayList');
+            if (!box) return;
+            if (!njPayLines.length) { box.innerHTML = ''; return; }
+            const tot = njPayLines.reduce((a, p) => a + p.amount, 0);
+            box.innerHTML = njPayLines.map((p, k) => `<div class="pay-line"><span>₹${p.amount.toLocaleString('en-IN')}<span class="pl-mode">${p.mode}</span></span><button type="button" title="Hatao" onclick="njRemovePayLine(${k})"><i class="fas fa-times-circle"></i></button></div>`).join('')
+                + (njPayLines.length > 1 ? `<div style="text-align:right; font-weight:800; color:#2e7d32; margin:-2px 2px 8px; font-size:0.88rem;">Kul advance: ₹${tot.toLocaleString('en-IN')}</div>` : '');
+        }
+        // Lines + jo rakam box me likhi hai par Add nahi dabaya (wo bhi gini jaye)
+        function njCollectPayLines() {
+            const lines = njPayLines.map(p => ({ ...p }));
+            const typed = Math.round(parseFloat(document.getElementById('oAdv').value) || 0);
+            if (typed > 0) lines.push({ amount: typed, mode: document.getElementById('oPayMode').value });
+            return lines;
+        }
+        function njAdvForCalc() {
+            if (njEditId && njEditOrig) return parseFloat(njEditOrig.advancePaid) || 0;
+            return njCollectPayLines().reduce((a, p) => a + p.amount, 0);
+        }
+
+        // ==================== EDIT ORDER ====================
+        function njEditBlockReason(o) {
+            if (!o) return 'Order nahi mila';
+            if (o.isDeleted || o.status === 'deleted') return 'Delete hua order edit nahi hota.';
+            if (o.status === 'cancelled') return 'Cancel hua order edit nahi hota.';
+            if (o.status === 'billed' || o.status === 'delivered') return 'Is order ka bill ban chuka hai, ab edit nahi hoga.';
+            if (o.status === 'completed' || o.status === 'ready') return 'Maal aa chuka hai (Ready). Ab item / rakam ka badlav "Finalize & Bill" karte waqt hoga.';
+            return '';
+        }
+        function njLocalDay(v) {
+            const d = v ? new Date(v) : new Date();
+            if (isNaN(d.getTime())) return '';
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+        // Purana sona sirf usi din badle jis din order bana, aur din lock na ho (warna Quick Book ka locked hisab bigde)
+        async function njCanEditOldGold(o) {
+            const today = njLocalDay();
+            if (njLocalDay(o.orderDate) !== today) return false;
+            try { if (typeof _getLockedDays === 'function' && (await _getLockedDays()).includes(today)) return false; } catch (e) {}
+            return true;
+        }
+        function njSetEditMode(on, o) {
+            const m = document.getElementById('newJobModal');
+            m.classList.toggle('nj-editing', !!on);
+            m.classList.remove('nj-og-ro');
+            if (!on) { njEditId = null; njEditOrig = null; njOgEditable = true; }
+            const inv = o ? (o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0')) : '';
+            document.getElementById('njTitle').innerHTML = on ? `<i class="fas fa-pen"></i> Edit Order <span style="color:#c62828;">${escHtmlV(inv)}</span>` : '<i class="fas fa-hammer"></i> New Custom Order';
+            document.getElementById('njSaveBtn').innerHTML = on ? '<i class="fas fa-save"></i> Save Changes' : '<i class="fas fa-lock"></i> Create Order & Print Receipt';
+            document.getElementById('oDate').disabled = !!on;
+            document.getElementById('oRateLock').disabled = !!on;
+            document.getElementById('njPaySec').style.display = on ? 'none' : 'block';
+            document.getElementById('njEditPayBox').style.display = on ? 'block' : 'none';
+            document.getElementById('njEditNote').style.display = on ? 'block' : 'none';
+            document.getElementById('ogRoNote').style.display = 'none';
+        }
+        async function openEditOrder() {
+            const o0 = activeJobData;
+            const why = njEditBlockReason(o0);
+            if (why) return alert('🔒 ' + why);
+            let o = null;
+            try { o = await getItem('orders', o0.id); } catch (e) {}
+            if (!o) o = JSON.parse(JSON.stringify(o0));
+            if (!o.id) o.id = o0.id;
+            if (!o.orderItems || !o.orderItems.length) o.orderItems = JSON.parse(JSON.stringify(o0.orderItems || []));
+            if (!o.oldGoldItems && o0.oldGoldItems) o.oldGoldItems = JSON.parse(JSON.stringify(o0.oldGoldItems));
+            const why2 = njEditBlockReason(o);
+            if (why2) return alert('🔒 ' + why2);
+
+            closeModal('viewJobModal');
+            await openNewJobModal();
+            njEditId = o.id;
+            njEditOrig = JSON.parse(JSON.stringify(o));
+            njSetEditMode(true, o);
+
+            // Customer
+            const c = allCustomers.find(x => String(x.id) === String(o.customerId));
+            if (c) {
+                document.getElementById('selectedCustId').value = c.id;
+                const inp = document.getElementById('custSearchInput');
+                inp.value = c.name; inp.style.display = 'none';
+                { const bx = inp.closest('.nj-cust-box'); if (bx) bx.style.display = 'none'; }
+                const disp = document.getElementById('selectedCustDisplay');
+                disp.style.display = 'flex';
+                disp.innerHTML = `<span><i class="fas fa-check-circle"></i> Selected: ${escHtmlV(c.name)}</span> <button type="button" class="btn-outline" style="margin:0; padding:2px 6px; font-size:0.8rem; border:none; background:white;" onclick="resetCustSearch('custSearchInput', 'selectedCustId', 'selectedCustDisplay')">Change</button>`;
             }
+            document.getElementById('oDate').value = njLocalDay(o.orderDate);
+            if (o.dueDate) document.getElementById('oDue').value = njLocalDay(o.dueDate);
+
+            newOrderItems = JSON.parse(JSON.stringify(o.orderItems || []));
+            newOldGoldItems = JSON.parse(JSON.stringify(o.oldGoldItems || []));
+            document.getElementById('oApplyGST').checked = (parseFloat(o.gstAmount) || 0) > 0;
+            document.getElementById('oRoundOff').value = parseFloat(o.roundOff) ? o.roundOff : '';
+            document.getElementById('oMakingAdj').value = '';
+            document.getElementById('oRateLock').value = o.rateLock === 'delivery' ? 'delivery' : 'locked';
+            setOrderMetal(newOrderItems.length && newOrderItems.every(i => itemIsSilver(i)) ? 'Silver' : 'Gold', true);
+            renderOrderItems();
+            renderOldGoldItems();
+
+            // Purana sona
+            njOgEditable = await njCanEditOldGold(o);
+            if (!njOgEditable) {
+                document.getElementById('newJobModal').classList.add('nj-og-ro');
+                const rn = document.getElementById('ogRoNote');
+                rn.style.display = 'block';
+                rn.innerText = `🔒 Purana sona/chandi order ke din (${new Date(o.orderDate).toLocaleDateString('en-IN')}) ke hisaab me chadh chuka hai, yahan nahi badlega. Badalna ho to "Finalize & Bill" karte waqt badlein.`;
+            }
+
+            // Payment sirf dikhegi
+            const pays = o.payments || [];
+            document.getElementById('njEditPayBox').innerHTML = `<div style="font-weight:800; color:#2e7d32; font-size:0.88rem; margin-bottom:6px;"><i class="fas fa-lock"></i> Advance jama (badlega nahi)</div>`
+                + (pays.length ? pays.map(p => `<div class="pay-line" style="background:#fff;"><span>₹${(parseFloat(p.amount) || 0).toLocaleString('en-IN')}<span class="pl-mode">${escHtmlV(p.mode || '')}</span></span><small style="color:#555;">${fmtPayDate(p, o, false)}</small></div>`).join('') : '<div style="font-size:0.82rem; color:#777;">Abhi koi advance nahi</div>')
+                + `<div style="text-align:right; font-weight:800; color:#2e7d32; font-size:0.9rem;">Kul: ₹${(parseFloat(o.advancePaid) || 0).toLocaleString('en-IN')}</div>`
+                + `<div class="pay-note">Naya advance order kholkar "Aur Advance Jama Karein" se jodein.</div>`;
+
+            const withK = ['in_progress', 'with_karigar'].includes(o.status) || (parseFloat(o.issuedGrossWt) || 0) > 0;
+            document.getElementById('njEditNote').innerHTML = (withK ? '⚠️ Ye order karigar ke paas hai — item ka sona/chandi, purity ya wazan badla to karigar ko bhi batana hoga.<br>' : '')
+                + 'Item badalne ke liye ✏️ dabayein — wo upar box me aa jayega, badal kar "Add Item" dabayein. Fixed bhav aur order date yahan nahi badlenge.';
+            calcOrderGrandTotal();
+        }
+        // List me jo item hai use upar box me wapas lao (badalne ke liye)
+        function editOrderItemRow(id) {
+            const i = newOrderItems.find(x => x.id === id);
+            if (!i || i.fromStock || i.stockId) return;
+            const desc = document.getElementById('oiDesc'), gross = document.getElementById('oiGross');
+            if ((desc.value.trim() || (parseFloat(gross.value) || 0) > 0) && !confirm('Upar item box me pehle se kuch likha hai, wo hat jayega. Aage badhein?')) return;
+            setOrderMetal(itemIsSilver(i) ? 'Silver' : 'Gold', true);
+            const setSel = (elId, v) => { const el = document.getElementById(elId); if (v == null || v === '') return; if (![...el.options].some(op => op.value == v)) el.add(new Option(v, v)); el.value = v; };
+            setSel('oiCat', i.category);
+            desc.value = i.description || '';
+            document.getElementById('oiSize').value = i.size || '';
+            setSel('oiPurity', i.purity);
+            document.getElementById('oiRate').value = i.rate;
+            const net = parseFloat(i.netWt) || 0, st = parseFloat(i.stoneWt) || 0;
+            gross.value = parseFloat(i.grossWt) || (net + st);
+            document.getElementById('oiStone').value = st;
+            document.getElementById('oiNet').value = net;
+            oiWtMode = 'gross';
+            // Making: pehle ka Final Amount badla tha to making ₹/g me rakho taaki rakam wahi rahe
+            let mkType = i.makingType || 'pct', mkVal = parseFloat(i.makingVal) || 0;
+            const mkCalc = mkType === 'pct' ? net * (parseFloat(i.rate) || 0) * mkVal / 100 : net * mkVal;
+            if (net > 0 && Math.abs(mkCalc - (parseFloat(i.makingTotal) || 0)) >= 1) { mkType = 'per_gram'; mkVal = parseFloat(((parseFloat(i.makingTotal) || 0) / net).toFixed(2)); }
+            document.getElementById('oiMakingType').value = mkType;
+            document.getElementById('oiMakingVal').value = mkVal;
+            document.getElementById('oiStoneOwner').value = i.stoneOwner || 'customer';
+            document.getElementById('oiStonePcs').value = i.custStonePcs || '';
+            document.getElementById('oiStoneDesc').value = i.custStoneDesc || '';
+            document.getElementById('oiStoneAmt').value = i.stoneAmt || 0;
+            calcOIItem();
+            newOrderItems = newOrderItems.filter(x => x.id !== id);
+            renderOrderItems();
+            calcOrderGrandTotal();
+            desc.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            showToast('Item upar box me aa gaya — badal kar "Add Item" dabayein', 'success');
+        }
+        // History ke liye order ka saar
+        function njOrderSummary(o) {
+            const c = allCustomers.find(x => String(x.id) === String(o.customerId));
+            const f3 = v => (parseFloat(v) || 0).toFixed(3);
+            const rs = v => '₹' + Math.round(parseFloat(v) || 0).toLocaleString('en-IN');
+            return {
+                'Customer': c ? c.name : String(o.customerId || ''),
+                'Delivery date': o.dueDate ? new Date(o.dueDate).toLocaleDateString('en-IN') : '',
+                'Item': (o.orderItems || []).map(i => `${i.category}${i.description ? ' (' + i.description + ')' : ''} ${i.purity || ''} ${f3(i.netWt)}g @₹${i.rate}/g, making ${rs(i.makingTotal)}${i.size ? ', size ' + i.size : ''}${(parseFloat(i.stoneWt) || 0) > 0 ? ', stone ' + f3(i.stoneWt) + 'g' : ''}${i.stoneAmt ? ' ' + rs(i.stoneAmt) : ''}`),
+                'Purana maal': (o.oldGoldItems || []).map(i => `${i.description || 'Old Gold'} ${f3(i.netWt)}g @${i.purity} = ${rs(i.value)}`),
+                'GST': rs(o.gstAmount),
+                'Round off': rs(o.roundOff),
+                'Final Amount': rs((parseFloat(o.grandTotal) || 0) - (parseFloat(o.oldGoldValue) || 0))
+            };
+        }
+        function njDiff(a, b) {
+            const out = [];
+            Object.keys(a).forEach(k => {
+                if (Array.isArray(a[k])) {
+                    const left = [...a[k]], right = [...b[k]];
+                    b[k].forEach(x => { const j = left.indexOf(x); if (j >= 0) { left.splice(j, 1); right.splice(right.indexOf(x), 1); } });
+                    left.forEach(x => out.push(`${k} hataya/badla: ${x}`));
+                    right.forEach(x => out.push(`${k} joda/naya: ${x}`));
+                } else if (String(a[k]) !== String(b[k])) out.push(`${k}: ${a[k] || '-'} → ${b[k] || '-'}`);
+            });
+            return out;
+        }
+        function njMetalChanged(a, b) {
+            const key = arr => (arr || []).filter(i => !i.fromStock && !i.stockId).map(i => `${i.purity}|${(parseFloat(i.netWt) || 0).toFixed(3)}`).sort().join(';');
+            return key(a) !== key(b);
+        }
+        let njEditSaving = false;
+        async function saveOrderEdit() {
+            if (njEditSaving) return;
+            if (!newOrderItems.length) return showToast("Kam se kam ek item rakhein", "error");
+            const id = njEditId;
+            njEditSaving = true;
+            try {
+                const o = await getItem('orders', id);
+                if (!o) return showToast('Order nahi mila', 'error');
+                if (!o.id) o.id = id;
+                const why = njEditBlockReason(o);
+                if (why) return alert('🔒 ' + why);
+                if (!o.orderItems || !o.orderItems.length) o.orderItems = njEditOrig.orderItems;
+                if (!o.oldGoldItems && njEditOrig.oldGoldItems) o.oldGoldItems = njEditOrig.oldGoldItems;
+
+                let custId = document.getElementById('selectedCustId').value;
+                if (document.getElementById('isNewCustomer').value === 'true') {
+                    const newName = document.getElementById('newCustName').value.trim();
+                    const newMob = document.getElementById('newCustMobile').value.trim();
+                    if (!newName || !newMob) return showToast("Naye customer ka naam aur mobile bharein", "error");
+                    const nc = { name: newName, mobile: newMob, address: '', dateAdded: new Date().toISOString() };
+                    custId = await addItem('customers', nc); nc.id = custId; allCustomers.push(nc);
+                }
+                if (!custId) return showToast("Customer chunein", "error");
+                const dueVal = document.getElementById('oDue').value;
+                if (!dueVal) return showToast("Delivery date bharein", "error");
+
+                const items = JSON.parse(JSON.stringify(newOrderItems));
+                const mkAdj = parseFloat(document.getElementById('oMakingAdj').value) || 0;
+                if (mkAdj !== 0) {
+                    items[0].makingTotal = (items[0].makingTotal || 0) + mkAdj;
+                    items[0].baseTotal = items[0].baseTotal + mkAdj;
+                    if (items[0].fromStock) items[0].finalMaking = items[0].makingTotal;
+                }
+                const roundOff = parseFloat(document.getElementById('oRoundOff').value) || 0;
+                const totals = orderTotalsFromItems(items, document.getElementById('oApplyGST').checked, roundOff);
+
+                const withK = ['in_progress', 'with_karigar'].includes(o.status) || (parseFloat(o.issuedGrossWt) || 0) > 0;
+                if (withK && njMetalChanged(o.orderItems, items) && !confirm('⚠️ Ye order karigar ke paas hai aur item ka purity / wazan badal raha hai.\n\nKarigar ko bhi batana hoga (karigar khate me jo sona diya wo nahi badlega).\n\nSave karein?')) return;
+
+                const before = njOrderSummary(o);
+                o.customerId = custId;
+                o.dueDate = new Date(dueVal).toISOString();
+                o.orderItems = items;
+                Object.assign(o, totals);
+                o.roundOff = roundOff;
+                o.metal = metalOfItems(items);
+                if (njOgEditable) {
+                    const ogs = JSON.parse(JSON.stringify(newOldGoldItems));
+                    o.oldGoldItems = ogs;
+                    Object.assign(o, ogOrderFields(ogs));
+                    const f = ogOrderFields(ogs);
+                    o.oldGoldAtOrder = { value: ogs.reduce((a, i) => a + (parseFloat(i.value) || 0), 0), net: f.oldGoldNet, gross: f.oldGoldGross, stone: f.oldGoldStone, purity: ogs.some(i => i.metal !== 'Silver') ? f.oldGoldPurity : '', silverNet: f.oldSilverNet };
+                }
+                // advancePaid / payments ko haath nahi lagate
+                const changes = njDiff(before, njOrderSummary(o));
+                if (!changes.length) return showToast('Kuch nahi badla', 'error');
+                const nowIso = new Date().toISOString();
+                o.editHistory = [...(o.editHistory || []), { date: nowIso, by: (window.BJ_SALESMAN && window.BJ_SALESMAN.name) ? window.BJ_SALESMAN.name : 'Owner', changes }];
+                o.lastEditedAt = nowIso;
+                await updateItem('orders', o);
+
+                showToast('Order badal gaya ✅', 'success');
+                closeModal('newJobModal');
+                njSetEditMode(false);
+                await loadOrders();
+                openViewModal(id);
+                if (confirm('Order save ho gaya.\n\nNayi receipt print karein?')) printReceiptEngine(id);
+            } catch (e) {
+                console.error('saveOrderEdit', e); showToast('ERROR: ' + (e.message || 'Save nahi hua'), 'error');
+            } finally { njEditSaving = false; }
+        }
+        function openEditHistory() {
+            const o = activeJobData;
+            if (!o) return;
+            setText('ehInv', o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0')));
+            const hist = (o.editHistory || []).slice().reverse();
+            document.getElementById('ehList').innerHTML = hist.length ? hist.map(h => `<div class="eh-entry"><div class="eh-head">${new Date(h.date).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${escHtmlV(h.by || '')}</div><ul>${(h.changes || []).map(c => `<li>${escHtmlV(c)}</li>`).join('')}</ul></div>`).join('')
+                : '<div style="color:#777;">Is order me abhi tak koi edit nahi hua.</div>';
+            openModal('editHistModal');
         }
 
         // ==================== KARIGAR / ASSIGN ====================
