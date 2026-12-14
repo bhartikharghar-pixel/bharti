@@ -346,6 +346,14 @@
            🖨️ DUAL PRINT LAYOUT (BAHI-KHATA ROJMEL vs QUICK SALE INVOICE)
            ===================================================================== */
         #printBahiKhataContainer { display: none; }
+        #printLockMsg { display: none; text-align: center; font-family: Arial, sans-serif; font-size: 20pt; font-weight: 800; padding: 40mm 10mm; color: #000; }
+        /* 👁 Day Book Preview (sirf dekhne ke liye, print nahi) */
+        #dayBookPreview { display: none; position: fixed; inset: 0; z-index: 99999; background: #475569; flex-direction: column; }
+        #dayBookPreview .dbp-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #0f172a; color: #fff; font-weight: 800; font-size: 0.9rem; }
+        #dayBookPreview .dbp-bar span { flex: 1; min-width: 0; }
+        #dayBookPreview .dbp-bar small { display: block; color: #fbbf24; font-size: 0.72rem; font-weight: 700; }
+        #dayBookPreview .dbp-bar button { border: none; border-radius: 8px; padding: 8px 12px; font-weight: 800; cursor: pointer; font-family: inherit; }
+        #dayBookPreview iframe { flex: 1; width: 100%; border: none; background: #fff; display: block; }
         #invoice-area { display: none; background: white; padding: 10px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #000; }
         .print-page { width: 210mm; padding: 10mm; margin: 0 auto; box-sizing: border-box; background: white; position: relative; }
         .print-border-maroon { border: 1px solid #6c1122; }
@@ -389,9 +397,12 @@
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
-            .app-header, .sidebar-drawer, .sidebar-overlay, .menu-toggle, .master-container, .pin-modal-overlay, .modal, #toast {
+            .app-header, .sidebar-drawer, .sidebar-overlay, .menu-toggle, .master-container, .pin-modal-overlay, .modal, #toast, #dayBookPreview {
                 display: none !important;
             }
+            /* 🔒 Din lock nahi hai to Day Book kaagaz par nahi chhapegi (Ctrl+P / phone print menu se bhi) */
+            body.bk-unlocked:not(.printing-invoice) #printBahiKhataContainer { display: none !important; }
+            body.bk-unlocked:not(.printing-invoice) #printLockMsg { display: block !important; }
 
             body:not(.printing-invoice) #printBahiKhataContainer {
                 display: block !important;
@@ -677,7 +688,7 @@
         @media print { .action-grid { gap: 20px !important; } }
     </style>
 </head>
-<body class="hide-empty">
+<body class="hide-empty bk-unlocked">
 
     <div id="sidebar-overlay" class="sidebar-overlay" onclick="toggleSidebar()"></div>
 
@@ -773,9 +784,12 @@
                     <i class="fas fa-lock"></i> <span id="milanLockBtnText">Save & Permanent Lock Day</span>
                 </button>
             </div>
-            <button type="button" id="milanPrintOnlyBtn" onclick="printWithoutMilan()" style="display:none; width:100%; margin-top:8px; padding:8px; border:1px solid #94a3b8; background:#fff; color:#475569; border-radius:8px; font-weight:700; cursor:pointer; font-family:inherit;">
-                <i class="fas fa-print"></i> बिना मिलान के सिर्फ़ Print करें
+            <button type="button" id="milanPreviewBtn" onclick="openDayBookPreview()" style="display:none; width:100%; margin-top:8px; padding:8px; border:1px solid #94a3b8; background:#fff; color:#475569; border-radius:8px; font-weight:700; cursor:pointer; font-family:inherit;">
+                <i class="fas fa-eye"></i> Preview देखें (Print जैसा — Print नहीं होगा)
             </button>
+            <div id="milanPrintNote" style="display:none; margin-top:6px; text-align:center; font-size:0.74rem; color:#b45309; font-weight:700;">
+                🔒 Print सिर्फ़ Lock हुए दिन का होगा — पहले मिलान करके Lock करें
+            </div>
 
             <div id="milanLockedActions" style="display:none; gap:10px;">
                 <button type="button" class="pin-btn-cancel" onclick="closeModal('cashMilanModal')">बंद करें (Close)</button>
@@ -783,7 +797,7 @@
                     <i class="fas fa-unlock-alt"></i> PIN डालकर Unlock करें
                 </button>
             </div>
-            <button type="button" onclick="closeModal('cashMilanModal'); doPrintRojmel();" style="width:100%; margin-top:8px; padding:9px; border:none; background:#1d4ed8; color:#fff; border-radius:8px; font-weight:800; cursor:pointer; font-family:inherit;">
+            <button type="button" id="milanLockedPrintBtn" onclick="closeModal('cashMilanModal'); doPrintRojmel();" style="display:none; width:100%; margin-top:8px; padding:9px; border:none; background:#1d4ed8; color:#fff; border-radius:8px; font-weight:800; cursor:pointer; font-family:inherit;">
                 <i class="fas fa-print"></i> Print करें
             </button>
         </div>
@@ -1380,6 +1394,15 @@
 <!-- =====================================================================
      🖨️ TRADITIONAL BAHI-KHATA PRINT CONTAINER (1 A4 PAGE)
      ===================================================================== -->
+<div id="printLockMsg">🔒 Din LOCK nahi hai<br><span style="font-size:13pt;">Pehle Quick Book me Day-End Cash Milan karke Lock karein, phir Print karein.</span></div>
+<div id="dayBookPreview">
+    <div class="dbp-bar">
+        <span>👁 Day Book Preview<small>सिर्फ़ देखने के लिए — दिन Lock नहीं है, Print नहीं होगा</small></span>
+        <button type="button" style="background:#059669; color:#fff;" onclick="closeDayBookPreview(); openCashMilanModal(true);"><i class="fas fa-lock"></i> Lock</button>
+        <button type="button" style="background:#e2e8f0; color:#0f172a;" onclick="closeDayBookPreview()">✕ बंद</button>
+    </div>
+    <iframe id="dayBookPreviewFrame" title="Day Book Preview"></iframe>
+</div>
 <div id="printBahiKhataContainer">
     <div class="bk-top-shri">
         <span>॥ श्री महालक्ष्मी जी प्रसन्न: ॥</span>
@@ -1546,9 +1569,22 @@
             hindiPrint('printBahiKhataContainer', list);
         } catch (e) { console.warn('Hindi print', e); }
     }
-    window.addEventListener('beforeprint', () => { if (!document.body.classList.contains('printing-invoice')) printToHindi(); });
+    // Din lock hai ya nahi - body par class, taaki print CSS unlocked din ki Day Book na chhape
+    function syncPrintLockClass() {
+        const sel = (document.getElementById('selectedDate') || {}).value || getTodayLocalStr();
+        let locked = false;
+        try { locked = isDayLocked(sel); } catch (e) {}
+        document.body.classList.toggle('bk-unlocked', !locked);
+        return locked;
+    }
+    window.addEventListener('beforeprint', () => { syncPrintLockClass(); if (!document.body.classList.contains('printing-invoice')) printToHindi(); });
     function doPrintRojmel() {
         document.body.classList.remove('printing-invoice');
+        if (!syncPrintLockClass()) {
+            alert('🔒 Ye din abhi LOCK nahi hai.\n\nPrint sirf Lock hue din ka hoga. Pehle Day-End Cash Milan karke Lock karein.\nSirf dekhna ho to "Preview" dabayein.');
+            openCashMilanModal(true);
+            return;
+        }
         const sp = document.getElementById('printStockPage');
         const on = document.getElementById('chkPrintStock');
         if (sp) sp.classList.toggle('stk-off', !(on && on.checked));
@@ -1582,10 +1618,44 @@
         if (isDayLocked(selDate)) { doPrintRojmel(); return; }
         openCashMilanModal(true);
     }
-    function printWithoutMilan() {
+    // 👁 Print jaisa Preview - sirf screen par, isme Print ka koi button nahi
+    function openDayBookPreview() {
         printAfterMilan = false;
         closeModal('cashMilanModal');
-        doPrintRojmel();
+        const sp = document.getElementById('printStockPage');
+        const on = document.getElementById('chkPrintStock');
+        if (sp) sp.classList.toggle('stk-off', !(on && on.checked));
+        printToHindi();
+        const src = document.getElementById('printBahiKhataContainer');
+        let css = '';
+        document.querySelectorAll('style').forEach(st => { css += st.textContent.replace(/@media\s+print/g, '@media all') + '\n'; });
+        const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(l => `<link rel="stylesheet" href="${l.href}">`).join('');
+        const html = `<!DOCTYPE html><html><head><meta charset="utf-8">${links}<style>${css}
+            html, body { background:#fff !important; margin:0 !important; padding:0 !important; overflow-x:hidden !important; }
+            #bkPrevPage { width:194mm; padding:4mm 0; margin:0 auto; box-sizing:border-box; }
+            #printBahiKhataContainer { display:block !important; }
+            .bk-stock-page { border-top:2px dashed #94a3b8; margin-top:6mm; }
+            .bk-stock-page.stk-off { display:none !important; }
+            </style></head><body><div id="bkPrevPage"><div id="printBahiKhataContainer">${src.innerHTML}</div></div></body></html>`;
+        const box = document.getElementById('dayBookPreview');
+        const fr = document.getElementById('dayBookPreviewFrame');
+        box.style.display = 'flex';
+        fr.onload = () => {
+            try {
+                const d = fr.contentDocument, pg = d.getElementById('bkPrevPage');
+                const fit = () => { pg.style.zoom = ''; const w = fr.clientWidth, pw = pg.offsetWidth; pg.style.zoom = (pw > w ? (w / pw) : 1).toFixed(3); };
+                fit();
+                fr.contentWindow.addEventListener('resize', fit);
+                // Preview frame se print na ho sake
+                fr.contentWindow.print = function () { alert('🔒 Preview se Print nahi hota. Pehle din Lock karein.'); };
+                fr.contentWindow.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); fr.contentWindow.print(); } });
+            } catch (e) { console.warn('preview fit', e); }
+        };
+        fr.srcdoc = html;
+    }
+    function closeDayBookPreview() {
+        document.getElementById('dayBookPreview').style.display = 'none';
+        document.getElementById('dayBookPreviewFrame').srcdoc = '';
     }
 
     let myExpenseCategories = JSON.parse(localStorage.getItem('my_expense_cats')) || ['Tea & Snacks', 'Petrol', 'Shop Rent', 'Electricity Bill', 'Packaging', ' Puja & Temple'];
@@ -1697,7 +1767,9 @@
         let savedDenom = record.denoms || {};
         let locked = isDayLocked(selDate);
         printAfterMilan = (forPrint === true) && !locked;
-        document.getElementById('milanPrintOnlyBtn').style.display = printAfterMilan ? 'block' : 'none';
+        document.getElementById('milanPreviewBtn').style.display = locked ? 'none' : 'block';
+        document.getElementById('milanPrintNote').style.display = (forPrint === true && !locked) ? 'block' : 'none';
+        document.getElementById('milanLockedPrintBtn').style.display = locked ? 'block' : 'none';
         document.getElementById('milanLockBtnText').innerText = printAfterMilan ? 'Lock करें और Print करें' : 'Save & Permanent Lock Day';
         const directEl = document.getElementById('milanDirectTotal');
         directEl.value = (savedDenom.directTotal !== undefined && savedDenom.directTotal !== null) ? savedDenom.directTotal : '';
@@ -4210,6 +4282,7 @@
             await loadCashMilanHistory();
 
             const dayIsLocked = isDayLocked(today);
+            document.body.classList.toggle('bk-unlocked', !dayIsLocked);
 
             const lockedSnap = getLockedSnapshot(today);
             const prevLockInfo = getLatestLockedSnapshotBefore(today);
