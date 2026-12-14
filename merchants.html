@@ -201,6 +201,7 @@
         .pay-preview.out { background:#fef2f2; color:#991b1b; border:1px solid #fecaca; }
         .pay-preview small { display:block; font-weight:600; color:#334155; margin-top:4px; }
         .kh-e-amts .mc-b { white-space:normal; max-width:100%; box-sizing:border-box; overflow-wrap:anywhere; }
+        .kh-eq { grid-column:1 / span 2; background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; font-size:.78rem; color:#334155; line-height:1.6; overflow-wrap:anywhere; }
         .kh-jn2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; width:100%; margin-top:4px; }
         .kh-jn2 > div { border-radius:10px; padding:8px 9px; min-width:0; overflow-wrap:anywhere; }
         .kh-jn2 .j { background:#ecfdf5; border:1px solid #a7f3d0; } .kh-jn2 .n { background:#fef2f2; border:1px solid #fecaca; }
@@ -381,7 +382,8 @@
             .app-header, .sidebar-drawer, .sidebar-overlay, .fab, .btn-block, .search-box, .stats-grid, .section-title, .merch-list-wrapper, .report-header-area, .paper-pagination, .no-print, .mc-wrap, #khCards, .kh-head-card, #khSheet { display: none !important; }
             #reportModal .paper-letterhead, #reportModal .paper-meta-row, #reportModal .table-responsive { display: block !important; }
             .app-container { padding: 0; }
-            .modal { position: static; background: white; display: block !important; height: auto; padding:0;}
+            .modal { display: none !important; }
+            #reportModal.modal { position: static; background: white; display: block !important; height: auto; padding:0;}
             .modal-content.large { box-shadow: none; max-width: 100%; width: 100%; padding: 0; border: none; background: white;}
             .report-body-area { padding: 0; overflow: visible; }
             .paper-sheet { box-shadow: none; border: none; border-left: none; padding: 0; max-width: 100%; background: white; }
@@ -2359,7 +2361,7 @@
             let jC = 0, nC = 0, jG = 0, nG = 0, jS = 0, nS = 0;
             rows.forEach(t => { if (t.isClearEntry) return; if (t.cash > 0) jC += t.cash; else nC -= t.cash || 0; if (t.gold > 0) jG += t.gold; else nG -= t.gold || 0; if (t.silver > 0) jS += t.silver; else nS -= t.silver || 0; });
             const totTxt = (c, g, sv) => [c >= 0.5 ? '₹' + Math.round(c).toLocaleString('en-IN') : '', showG && g >= 0.0005 ? g.toFixed(3) + ' g Sona' : '', showS && sv >= 0.0005 ? sv.toFixed(3) + ' g Chandi' : ''].filter(Boolean).join(' · ') || '—';
-            let h = `<div class="kh-jn-head"><div class="j">⬇ JAMA (Aaya)<small>${totTxt(jC, jG, jS)}</small></div><div class="n">⬆ NAMA (Gaya)<small>${totTxt(nC, nG, nS)}</small></div></div>`;
+            let h = `<div class="kh-jn-head"><div class="j">⬇ JAMA (Aaya)<small>${totTxt(jC, jG, jS)}</small></div><div class="n">⬆ NAMA (Gaya)<small>${totTxt(nC, nG, nS)}</small></div>${rows.length && !rows.some(t => t.isClearEntry) ? `<div class="kh-eq">${khEqLines({ c: openC, g: openG, s: openS }, { c: jC, g: jG, s: jS }, { c: nC, g: nG, s: nS }, { c: fC, g: fG, s: fS }, showG, showS).join('<br>')}</div>` : ''}</div>`;
             let khLastClr = -1; rows.forEach((t, i) => { if (t.isClearEntry) khLastClr = i; });
             const khLockedSet = new Set(rows.slice(0, khLastClr + 1));
             rows.slice().reverse().forEach(t => {
@@ -2541,6 +2543,17 @@
             }
         }
 
+        // Opening + Jama − Nama = Baaki (har cheez ki ek line)
+        function khEqLines(o, J, N, f, showG, showS) {
+            const cw = v => Math.abs(v) < 0.5 ? '₹0 Saaf' : `₹${Math.round(Math.abs(v)).toLocaleString('en-IN')} ${v > 0 ? 'Dena' : 'Lena'}`;
+            const mw = v => Math.abs(v) < 0.0005 ? '0 Saaf' : `${Math.abs(v).toFixed(3)} g ${v > 0 ? 'Dena' : 'Lena'}`;
+            const r = n => '₹' + Math.round(n).toLocaleString('en-IN'), g = n => n.toFixed(3) + ' g';
+            const L = [`<b>Paisa:</b> Opening ${cw(o.c)} + Jama ${r(J.c)} − Nama ${r(N.c)} = <b>${cw(f.c)}</b>`];
+            if (showG) L.push(`<b>Sona:</b> Opening ${mw(o.g)} + Jama ${g(J.g)} − Nama ${g(N.g)} = <b>${mw(f.g)}</b>`);
+            if (showS) L.push(`<b>Chandi:</b> Opening ${mw(o.s)} + Jama ${g(J.s)} − Nama ${g(N.s)} = <b>${mw(f.s)}</b>`);
+            return L;
+        }
+
         // Bhav kata (rate cut): sona/chandi ka hisaab paise me (ya paisa sone me) badla — maal/paisa aaya-gaya nahi
         function rcInfo(t) {
             const isS = t.rcSilver || (Math.abs(t.silver || 0) > 0.0005 && Math.abs(t.gold || 0) < 0.0005);
@@ -2557,7 +2570,7 @@
             return { isS, mN, toCash, wt, amt, amtTxt, wtTxt,
                 line: `${wtTxt}${rateOnly ? ' @ ' + rateOnly : ''} = ${amtTxt}`,
                 jamaV: toCash ? amtTxt : wtTxt, jamaS: toCash ? `${mN} ke badle paisa` : `paise ke badle ${mN.toLowerCase()}`,
-                namaV: toCash ? wtTxt : amtTxt, namaS: toCash ? `bhav kata${rateOnly ? ' @ ' + rateOnly : ''}` : `${mN.toLowerCase()} kharida${rateOnly ? ' @ ' + rateOnly : ''}`,
+                namaV: toCash ? wtTxt : amtTxt, namaS: toCash ? `bhav kata${rateOnly ? ' @ ' + rateOnly : ''}` : `${amtTxt} ka ${(t.runCash !== undefined && (t.runCash - cv) > 0.5) ? 'dena' : 'hisaab'} ${mN.toLowerCase()} me badla${rateOnly ? ' @ ' + rateOnly : ''}`,
                 head: toCash ? `${mN} → Paisa` : `Paisa → ${mN}`,
                 calc: `${wt.toFixed(3)} g ${mN}${rateTxt} = ₹${Math.round(amt).toLocaleString('en-IN')}`,
                 metalBA: runM !== undefined ? `${mN}: ${fm(runM - mv)} → ${fm(runM)}` : '',
@@ -2617,7 +2630,7 @@
             const fC = last ? last.runCash : v.openC, fG = last ? last.runGold : v.openG, fS = last ? last.runSilver : v.openS;
             body += `<tr class="gt"><td colspan="2">Grand Total</td><td class="r">${sideCell(tJ.c, tJ.g, tJ.s) || '0'}</td><td class="r">${sideCell(tN.c, tN.g, tN.s) || '0'}</td><td class="r">${balCell(fC, fG, fS).replace(/class="(dn|ln)"/g, '')}</td></tr>`;
             const metLine = (g, sv) => [showG && Math.abs(g) >= 0.0005 ? 'Sona ' + gs(g) : '', showS && Math.abs(sv) >= 0.0005 ? 'Chandi ' + gs(sv) : ''].filter(Boolean).join(' · ');
-            const netWho = (c) => Math.abs(c) < 0.5 ? 'Hisaab saaf' : (c > 0 ? '(Bharti Jewellers denge)' : `(${mcEsc(currentReportMeta.name)} denge)`);
+            const netWho = (c) => { const x = Math.abs(c) >= 0.5 ? c : (showG && Math.abs(fG) >= 0.0005 ? fG : (showS && Math.abs(fS) >= 0.0005 ? fS : 0)); return x === 0 ? 'Hisaab saaf' : (x > 0 ? '(Bharti Jewellers denge)' : `(${mcEsc(currentReportMeta.name)} denge)`); };
             const netMet = [showG && Math.abs(fG) >= 0.0005 ? `Sona ${gs(fG)} ${fG > 0 ? 'Dena' : 'Lena'}` : '', showS && Math.abs(fS) >= 0.0005 ? `Chandi ${gs(fS)} ${fS > 0 ? 'Dena' : 'Lena'}` : ''].filter(Boolean).join(' · ');
             const range = firstD && !isNaN(firstD.getTime()) ? `${firstD.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} - ${lastD.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}` : 'Koi entry nahi';
             const now = new Date();
@@ -2625,11 +2638,12 @@
                 <div class="st-head"><div class="b">BHARTI JEWELLERS</div><div class="s">${mcEsc(currentReportMeta.name)}${currentReportMeta.mobile ? '<br>' + mcEsc(currentReportMeta.mobile) : ''}</div></div>
                 <div class="st-title"><h2>${mcEsc(currentReportMeta.name)} ka Khata Statement</h2><div>(${range})</div></div>
                 <div class="st-sum">
-                    <div><div class="l">Opening Balance</div><div class="v">${Math.abs(v.openC) < 0.5 ? '₹0' : rs(v.openC) + (v.openC > 0 ? ' Dena' : ' Lena')}</div><div class="m">${metLine(v.openG, v.openS)}</div></div>
+                    <div><div class="l">Opening Balance</div><div class="v">${Math.abs(v.openC) < 0.5 ? '₹0' : rs(v.openC) + (v.openC > 0 ? ' Dena' : ' Lena')}</div><div class="m">${[showG && Math.abs(v.openG) >= 0.0005 ? `Sona ${gs(v.openG)} ${v.openG > 0 ? 'Dena' : 'Lena'}` : '', showS && Math.abs(v.openS) >= 0.0005 ? `Chandi ${gs(v.openS)} ${v.openS > 0 ? 'Dena' : 'Lena'}` : ''].filter(Boolean).join(' · ')}</div></div>
                     <div><div class="l">Kul Jama (+) <small>aaya</small></div><div class="v" style="color:#047857;">${rs(tJ.c)}</div><div class="m">${metLine(tJ.g, tJ.s)}</div></div>
                     <div><div class="l">Kul Nama (−) <small>gaya</small></div><div class="v" style="color:#b91c1c;">${rs(tN.c)}</div><div class="m">${metLine(tN.g, tN.s)}</div></div>
                     <div><div class="l">Net Balance</div><div class="v" style="color:${Math.abs(fC) < 0.5 ? '#64748b' : fC > 0 ? '#b91c1c' : '#047857'};">${Math.abs(fC) < 0.5 ? '₹0 Saaf' : rs(fC) + (fC > 0 ? ' Dena' : ' Lena')}</div><div class="m">${netMet}</div><div class="h">${netWho(fC)}</div></div>
                 </div>
+                ${rows.length && !rows.some(t => t.isClearEntry) ? `<div class="st-cnt" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:6px 10px; line-height:1.6;">${khEqLines({ c: v.openC, g: v.openG, s: v.openS }, tJ, tN, { c: fC, g: fG, s: fS }, showG, showS).join('<br>')}</div>` : ''}
                 <div class="st-cnt">No. of Entries: <b>${n}</b>${v.isFresh ? ' (hisaab saaf hone ke baad)' : ''}</div>
                 <table class="st-tbl"><colgroup><col style="width:13%"><col style="width:35%"><col style="width:16%"><col style="width:16%"><col style="width:20%"></colgroup>
                     <thead><tr><th>Date</th><th>Details</th><th class="r">Jama (+)<br><small>Aaya</small></th><th class="r">Nama (−)<br><small>Gaya</small></th><th class="r">Balance</th></tr></thead>
