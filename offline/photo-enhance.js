@@ -6,6 +6,14 @@
 
 (function (root) {
     if (typeof root.document === 'undefined') return;
+    // Malik ka switch: "Salesman photo badal sake" (settings/salesman_photo). Band = sirf khaali gehne me photo.
+    root.BJ_SM_PHOTO = false;
+    root.bjCanEditPhoto = () => !root.BJ_SALESMAN || root.BJ_SM_PHOTO === true;
+    root.bjLoadSmPhoto = async function () {
+        if (!root.BJ_SALESMAN) return true;
+        try { root.BJ_SM_PHOTO = (await root.getSetting('salesman_photo')) === true; } catch (e) { /* net nahi: pichhla hi */ }
+        return root.BJ_SM_PHOTO;
+    };
     function loadImg(src) {
         return new Promise((res, rej) => {
             const img = new Image();
@@ -110,7 +118,13 @@
                 await updateItem('inventory', String(it.id), { image: orig, imageUrl: orig, photoEnhanced: false });
             }
             if (!left && root.localStorage) localStorage.setItem('bj_unenh_v1', new Date().toISOString());
-            if (list.length) console.log('[photo] asli photo wapas lagayi:', list.length - left);
+            if (list.length - left > 0) {
+                console.log('[photo] asli photo wapas lagayi:', list.length - left);
+                const d = document.createElement('div');
+                d.textContent = `✅ ${list.length - left} photo asli par wapas aa gayi`;
+                d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2e7d32;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px Poppins,Arial,sans-serif;z-index:99999;box-shadow:0 4px 14px rgba(0,0,0,.25);max-width:90vw;text-align:center;';
+                document.body.appendChild(d); setTimeout(() => d.remove(), 5000);
+            }
         } catch (e) { console.warn('[photo] asli wapas nahi hui', e); }
     }
     root.bjUndoEnhanced = undoEnhanced;

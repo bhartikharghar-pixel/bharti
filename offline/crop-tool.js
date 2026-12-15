@@ -45,11 +45,11 @@
             const ov = document.createElement('div');
             ov.style.cssText = 'position:fixed;inset:0;background:#111;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-family:Poppins,Arial,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;';
             ov.innerHTML = `
-                <div style="color:#fff;font-weight:700;font-size:.95rem;padding:10px 12px;text-align:center;">✂️ Kone kheench ke sirf gahna rakho</div>
+                <div style="color:#fff;font-weight:700;font-size:.95rem;padding:10px 12px;text-align:center;">${opts.square ? '✂️ Chaukor dabba: gahna beech me rakho' : '✂️ Kone kheench ke sirf gahna rakho'}</div>
                 <canvas style="touch-action:none;max-width:100%;"></canvas>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:10px 10px 16px;width:100%;box-sizing:border-box;">
                     <button data-a="rot" style="padding:12px 14px;border:none;border-radius:10px;background:#424242;color:#fff;font-weight:800;font-size:.95rem;">⟳ Ghumao</button>
-                    <button data-a="full" style="padding:12px 14px;border:none;border-radius:10px;background:#616161;color:#fff;font-weight:700;font-size:.9rem;">Poori photo rakho</button>
+                    ${opts.square ? '' : '<button data-a="full" style="padding:12px 14px;border:none;border-radius:10px;background:#616161;color:#fff;font-weight:700;font-size:.9rem;">Poori photo rakho</button>'}
                     ${opts.onRetake ? '<button data-a="retake" style="padding:12px 14px;border:none;border-radius:10px;background:#795548;color:#fff;font-weight:700;font-size:.9rem;">📷 Dobara lo</button>' : ''}
                     <button data-a="ok" style="padding:12px 18px;border:none;border-radius:10px;background:#2e7d32;color:#fff;font-weight:800;font-size:1rem;">✓ Crop karke rakho</button>
                 </div>`;
@@ -63,11 +63,16 @@
                 scale = Math.min(maxW / work.width, maxH / work.height);
                 cv.width = Math.round(work.width * scale);
                 cv.height = Math.round(work.height * scale);
-                if (!rect) {
-                    const ix = work.width * 0.06, iy = work.height * 0.06;
-                    rect = { x: ix, y: iy, w: work.width - 2 * ix, h: work.height - 2 * iy };
-                }
+                if (!rect) rect = startRect();
                 draw();
+            }
+            function startRect() {
+                if (opts.square) {
+                    const s = Math.min(work.width, work.height) * 0.9;
+                    return { x: (work.width - s) / 2, y: (work.height - s) / 2, w: s, h: s };
+                }
+                const ix = work.width * 0.06, iy = work.height * 0.06;
+                return { x: ix, y: iy, w: work.width - 2 * ix, h: work.height - 2 * iy };
             }
             function draw() {
                 g.clearRect(0, 0, cv.width, cv.height);
@@ -109,6 +114,14 @@
                 if (drag.mode === 'move') {
                     r.x = Math.min(Math.max(0, r.x + dx), work.width - r.w);
                     r.y = Math.min(Math.max(0, r.y + dy), work.height - r.h);
+                } else if (opts.square) {
+                    // chaukor: saamne wala kona tika rahe, dono taraf barabar
+                    const m = drag.mode, ax = m.includes('l') ? r.x + r.w : r.x, ay = m.includes('t') ? r.y + r.h : r.y;
+                    const sx = m.includes('l') ? -1 : 1, sy = m.includes('t') ? -1 : 1;
+                    const cx = (m.includes('l') ? r.x : r.x + r.w) + dx, cy = (m.includes('t') ? r.y : r.y + r.h) + dy;
+                    const room = Math.min(sx > 0 ? work.width - ax : ax, sy > 0 ? work.height - ay : ay);
+                    const s = Math.max(Math.min(MIN, room), Math.min(room, Math.max((cx - ax) * sx, (cy - ay) * sy)));
+                    r.w = r.h = s; r.x = sx > 0 ? ax : ax - s; r.y = sy > 0 ? ay : ay - s;
                 } else {
                     let x1 = r.x, y1 = r.y, x2 = r.x + r.w, y2 = r.y + r.h;
                     if (drag.mode.includes('l')) x1 = Math.min(Math.max(0, x1 + dx), x2 - MIN);
@@ -120,7 +133,7 @@
                 rect = r; draw();
                 e.preventDefault();
             });
-            const end = () => { drag = null; if (rect.w < 20 || rect.h < 20) { rect = { x: 0, y: 0, w: work.width, h: work.height }; draw(); } };
+            const end = () => { drag = null; if (rect.w < 20 || rect.h < 20) { rect = opts.square ? startRect() : { x: 0, y: 0, w: work.width, h: work.height }; draw(); } };
             cv.addEventListener('pointerup', end);
             cv.addEventListener('pointercancel', end);
 
