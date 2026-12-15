@@ -1,0 +1,42 @@
+name: Aaj ka bhav (din me 2 baar)
+
+# All India Bullion se 24K aur Chaandi ka bhav laakar "bhav" branch me rates.json rakhta hai.
+# App (live + offline) wahi file padh kar bhav apne-aap bharta hai.
+# Samay IST: subah 10:00 aur shaam 4:00 (GitHub kabhi-kabhi 10-30 min der se chalata hai).
+on:
+  schedule:
+    - cron: '30 4 * * *'    # 10:00 AM IST
+    - cron: '30 10 * * *'   # 4:00 PM IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bhav
+  cancel-in-progress: false
+
+jobs:
+  bhav:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Site se rate laao
+        run: python3 tools/fetch_bhav.py /tmp/rates.json
+
+      - name: bhav branch me rakho
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin bhav >/dev/null; then
+            git fetch --depth 1 origin bhav
+            git checkout -B bhav FETCH_HEAD
+          else
+            git checkout --orphan bhav
+            git rm -rf -q --cached .
+          fi
+          cp /tmp/rates.json rates.json
+          git add rates.json
+          git commit -m "bhav: $(python3 -c 'import json;d=json.load(open("rates.json"));print("24K",d["rate24k"],"Chaandi",d["rateSilver"])')"
+          git push origin bhav
