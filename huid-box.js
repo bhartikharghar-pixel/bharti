@@ -11,7 +11,8 @@
     let onlyMissing = false;
     let NEW_PHOTO = '';       // abhi chuni hui nayi photo (save se pehle) = NEW_ENH ya NEW_RAW
     let NEW_RAW = '';         // crop ke baad asli
-    const AI_CACHE = {};      // item id -> AI photo (dobara padhna na pade)
+    const AI_CACHE = {};      // item id -> [model, gehna] (dobara padhna na pade)
+    let AI_NEW = null;        // { id, parts:[model, gehna] } save se pehle
     let NEW_ENH = '';         // saaf ki hui (photo-enhance.js)
     let NEW_BGW = false;      // background safed hua?
     let USE_ENH = true;       // kaunsi rakhni hai
@@ -73,7 +74,8 @@
 #huidModal .hb-ai{border:1px dashed #C5A059;background:#fffbeb;border-radius:10px;padding:8px 10px;margin:0 0 10px;}
 #huidModal .hb-ai-t{font-weight:800;color:#6c1122;font-size:0.88rem;margin-bottom:4px;}
 #huidModal .hb-ai-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
-#huidModal .hb-ai img{width:84px;height:84px;object-fit:contain;background:#fff;border-radius:8px;border:1px solid #eadfcd;cursor:pointer;}
+#huidModal .hb-ai-p{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:0.72rem;color:#6c1122;font-weight:700;}
+#huidModal .hb-ai img{width:96px;height:96px;object-fit:cover;background:#fff;border-radius:8px;border:1px solid #eadfcd;cursor:pointer;}
 #huidModal .hb-ai button{padding:8px 10px;border-radius:8px;border:1px solid #6c1122;background:#fff;color:#6c1122;font-weight:700;cursor:pointer;font-size:0.84rem;}
 #huidModal .hb-ai button.pri{background:#6c1122;color:#fff;}
 #huidModal .hb-ai-n{font-size:0.74rem;color:#64748b;margin-top:4px;}
@@ -132,7 +134,7 @@
         document.getElementById('hbList').addEventListener('click', e => {
             const r = e.target.closest('.hb-row'); if (!r) return;
             const it = (ALL || []).find(x => String(x.id) === r.dataset.id);
-            if (it) { NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; USE_ENH = true; renderItem(it); }
+            if (it) { NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; USE_ENH = false; AI_NEW = null; renderItem(it); }
         });
         load().then(renderList).catch(err => {
             document.getElementById('hbList').innerHTML = `<div class="hb-empty">Stock nahi khula: ${esc(err.message || err)}</div>`;
@@ -198,24 +200,10 @@
         return compressPhoto(out);
     }
 
-    // Nayi photo lagao aur phone me hi saaf karo (bina internet)
+    // Nayi photo lagao (saaf karne wala feature hata diya)
     async function setNewPhoto(raw, typed) {
-        const item = CUR;
-        NEW_RAW = raw; NEW_ENH = ''; NEW_BGW = false; USE_ENH = true; NEW_PHOTO = raw;
-        if (typeof window.bjEnhancePhoto === 'function') {
-            ENH_BUSY = true; renderItem(item, '', typed);
-            let enh = '', bgw = false;
-            try {
-                const r = await window.bjEnhancePhoto(raw, { maxSide: 1280, quality: 0.8 });
-                enh = await compressPhoto(r.dataUrl); bgw = !!r.bgWhite;
-            } catch (e) { console.warn('[huid] photo saaf nahi hui', e); }
-            ENH_BUSY = false;
-            if (CUR !== item || NEW_RAW !== raw) return;   // beech me wapas / doosri photo
-            NEW_ENH = enh; NEW_BGW = bgw;
-            NEW_PHOTO = NEW_ENH || NEW_RAW;
-            typed = (document.getElementById('hbH') || {}).value || typed;
-        }
-        if (CUR === item) renderItem(item, '', typed);
+        NEW_RAW = raw; NEW_ENH = ''; NEW_BGW = false; USE_ENH = false; NEW_PHOTO = raw;
+        if (CUR) renderItem(CUR, '', typed);
     }
     async function onPhotoPicked(e) {
         const f = e.target.files && e.target.files[0];
@@ -234,32 +222,34 @@
         }
     }
 
-    // Gemini jaisi app se banayi photo: crop karke seedha save (grahak page par yahi dikhegi)
+    // Gemini wali ek photo (ek taraf model, doosri taraf gehna): beech se kaat kar do photo, save se pehle dikhao
     async function onAiPicked(e) {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
         const item = CUR;
-        if (!f || !item || !window.bjAiPhoto) return;
-        LAST_INPUT = 'hbAiIn';
+        if (!f || !item || !window.bjSplitPhoto) return;
         const er = document.getElementById('hbAiErr');
         try {
-            let out = f;
-            if (window.BJCrop && typeof window.BJCrop.open === 'function') {
-                out = await window.BJCrop.open(f, { onRetake: () => { const inp = document.getElementById('hbAiIn'); if (inp) inp.click(); } });
-                if (!out) return;
-            }
-            if (er) { er.style.color = '#64748b'; er.textContent = 'AI photo save ho rahi hai...'; }
-            const img = await compressPhoto(out, 1080, 1440, 0.82);
-            const by = window.BJ_SALESMAN ? (window.BJ_SALESMAN.name || 'Salesman') : 'Malik';
-            const patch = await window.bjAiPhoto.save(item.id, img, by);
-            Object.assign(item, patch);
-            const a = (ALL || []).find(x => String(x.id) === String(item.id)); if (a && a !== item) Object.assign(a, patch);
-            AI_CACHE[String(item.id)] = img;
-            if (CUR === item) renderItem(item, 'AI photo lag gayi. Shopping page par ab yahi dikhegi.', (document.getElementById('hbH') || {}).value);
+            if (er) { er.style.color = '#64748b'; er.textContent = 'Photo do hisso me kaat rahe hain...'; }
+            const parts = await window.bjSplitPhoto(f, { maxSide: 1080, quality: 0.82 });
+            if (CUR !== item) return;
+            AI_NEW = { id: String(item.id), parts };
+            renderItem(item, '', (document.getElementById('hbH') || {}).value);
         } catch (err) {
             const el = document.getElementById('hbAiErr');
-            if (el) { el.style.color = ''; el.textContent = 'AI photo nahi lagi: ' + (err.message || err); }
+            if (el) { el.style.color = ''; el.textContent = 'Photo nahi kati: ' + (err.message || err); }
         }
+    }
+    async function aiSave(item, parts, msg) {
+        const er = document.getElementById('hbAiErr');
+        if (er) { er.style.color = '#64748b'; er.textContent = 'Save ho raha hai...'; }
+        const by = window.BJ_SALESMAN ? (window.BJ_SALESMAN.name || 'Salesman') : 'Malik';
+        const patch = await window.bjAiPhoto.save(item.id, parts, by);
+        Object.assign(item, patch);
+        const a = (ALL || []).find(x => String(x.id) === String(item.id)); if (a && a !== item) Object.assign(a, patch);
+        AI_CACHE[String(item.id)] = parts.slice();
+        AI_NEW = null;
+        if (CUR === item) renderItem(item, msg, (document.getElementById('hbH') || {}).value);
     }
 
     async function recrop() {
@@ -280,6 +270,53 @@
         if (!z || !src) return;
         z.querySelector('img').src = src;
         z.style.display = 'flex';
+    }
+
+    function aiHtml(i) {
+        const pend = AI_NEW && AI_NEW.id === String(i.id) ? AI_NEW.parts : null;
+        const imgs = (pend ? [0, 1] : (i.aiPhoto ? [0, 1] : [])).map(n =>
+            `<div class="hb-ai-p"><img id="hbAiImg${n}" alt=""><span>${n === 0 ? '1. Pehle (model)' : '2. Fir (gehna)'}</span></div>`).join('');
+        let btns, note;
+        if (pend) {
+            btns = '<button id="hbAiSwap">🔁 Ulta karo</button><button class="pri" id="hbAiOk">✅ Save karo</button><button id="hbAiNo">Cancel</button>';
+            note = 'Photo do hisso me kati. Model wali pehle honi chahiye, ulti ho to "Ulta karo" dabao.';
+        } else if (i.aiPhoto) {
+            btns = '<button id="hbAiSwap">🔁 Ulta karo</button><button id="hbAiAdd">📷 Nayi photo</button><button id="hbAiDel">🗑️ Hatao</button>';
+            note = 'Shopping page par pehle model wali, fir slide karke gehne wali photo dikhti hai.';
+        } else {
+            btns = '<button class="pri" id="hbAiAdd">👩 Model wali photo daalo</button>';
+            note = 'Gemini ki ek photo daalo jisme ek taraf model aur doosri taraf gehna ho. App use beech se kaat kar do photo bana dega.';
+        }
+        return `<div class="hb-ai"><div class="hb-ai-t">👩 Grahak ke liye model + gehna photo</div>${imgs ? `<div class="hb-ai-row">${imgs}</div>` : ''}<div class="hb-ai-row" style="margin-top:6px;">${btns}</div><div class="hb-ai-n">${note}</div><div class="hb-err" id="hbAiErr"></div></div>`;
+    }
+    function wireAi(i, typedNow) {
+        const k = String(i.id);
+        const pend = AI_NEW && AI_NEW.id === k ? AI_NEW.parts : null;
+        const show = parts => [0, 1].forEach(n => { const el = document.getElementById('hbAiImg' + n); if (el && parts[n]) { el.src = parts[n]; el.onclick = () => zoom(el.src); } });
+        if (pend) show(pend);
+        else if (i.aiPhoto) {
+            if (AI_CACHE[k]) show(AI_CACHE[k]);
+            else window.bjAiPhoto.load(i).then(p => { AI_CACHE[k] = p; if (CUR === i) show(p); });
+        }
+        const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+        const fail = err => { const el = document.getElementById('hbAiErr'); if (el) { el.style.color = ''; el.textContent = 'Nahi hua: ' + (err.message || err); } };
+        on('hbAiAdd', () => document.getElementById('hbAiIn').click());
+        on('hbAiNo', () => { AI_NEW = null; renderItem(i, '', typedNow()); });
+        on('hbAiOk', () => aiSave(i, pend, 'Photo save ho gayi. Shopping page par pehle model, fir gehna dikhega.').catch(fail));
+        on('hbAiSwap', async () => {
+            if (pend) { AI_NEW.parts = [pend[1], pend[0]]; renderItem(i, '', typedNow()); return; }
+            const p = AI_CACHE[k] || await window.bjAiPhoto.load(i);
+            if (p.length < 2) return fail(new Error('doosri photo nahi mili'));
+            aiSave(i, [p[1], p[0]], 'Ulta kar diya').catch(fail);
+        });
+        on('hbAiDel', async () => {
+            if (!confirm('Model wali photo hatayein? Shopping page par fir asli photo dikhegi.')) return;
+            try {
+                const patch = await window.bjAiPhoto.remove(i.id);
+                Object.assign(i, patch); delete AI_CACHE[k];
+                if (CUR === i) renderItem(i, 'Model wali photo hata di', typedNow());
+            } catch (err) { fail(err); }
+        });
     }
 
     function renderItem(i, okMsg, typedHuid) {
@@ -303,13 +340,11 @@
 ${okMsg ? `<div style="color:#2e7d32; font-weight:700; margin-bottom:8px;">✅ ${esc(okMsg)}</div>` : ''}
 <div class="hb-ph">
   ${hadPh ? `<div><img id="hbCurImg" src="${esc(cur)}" alt="Photo"><div class="hb-ph-lbl">Abhi ki photo</div></div>` : ''}
-  ${NEW_PHOTO ? `<div><img id="hbNewImg" src="${NEW_PHOTO}" alt="Nayi photo"><div class="hb-ph-lbl" style="color:#2e7d32;">${ENH_BUSY ? 'Saaf ho rahi hai...' : (NEW_ENH && USE_ENH ? '✨ Saaf photo' : 'Nayi photo')}</div></div>${ORIG_PHOTO ? '<button class="hb-pbtn" id="hbCropBtn">✂️ Crop</button>' : ''}` : ''}
-  ${!NEW_PHOTO && hadPh && isOwner() && /^data:image/.test(cur) ? (i.photoEnhanced ? '<button class="hb-pbtn" id="hbOrigBtn">↩️ Asli photo wapas</button>' : '<button class="hb-pbtn" id="hbEnhBtn">✨ Saaf karo</button>') : ''}
+  ${NEW_PHOTO ? `<div><img id="hbNewImg" src="${NEW_PHOTO}" alt="Nayi photo"><div class="hb-ph-lbl" style="color:#2e7d32;">Nayi photo</div></div>${ORIG_PHOTO ? '<button class="hb-pbtn" id="hbCropBtn">✂️ Crop</button>' : ''}` : ''}
   ${photoLocked ? '<div class="hb-sm" style="flex:1; min-width:140px;">Photo lagi hai. Badalni ho to malik se kaho.</div>'
             : `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="hb-pbtn" id="hbCamBtn">📷 Camera</button><button class="hb-pbtn" id="hbGalBtn">🖼️ Gallery</button></div>`}
 </div>
-${NEW_ENH && !ENH_BUSY ? `<div class="hb-enh"><button id="hbUseEnh" class="${USE_ENH ? 'on' : ''}">✨ Saaf photo rakho</button><button id="hbUseRaw" class="${USE_ENH ? '' : 'on'}">Asli photo rakho</button><div class="hb-enh-n">${NEW_BGW ? 'Roshni, rang theek kiye aur peeche ka background safed kiya.' : 'Roshni aur rang theek kiye. Background bhara hua tha, use nahi chheda.'} Photo par dabake bada dekho.</div></div>` : ''}
-${isOwner() && window.bjAiPhoto ? `<div class="hb-ai"><div class="hb-ai-t">🤖 Grahak ke liye AI photo</div><div class="hb-ai-row">${i.aiPhoto ? '<img id="hbAiImg" alt="AI photo">' : ''}<button class="pri" id="hbAiAdd">${i.aiPhoto ? '🔁 AI photo badlo' : '🤖 AI photo daalo'}</button>${i.aiPhoto ? '<button id="hbAiDel">🗑️ Hatao</button>' : ''}</div><div class="hb-ai-n">${i.aiPhoto ? 'Shopping page par asli ki jagah ye photo dikhti hai.' : 'Gemini me banayi photo yahan daalo. Shopping page par asli ki jagah wahi dikhegi.'}</div><div class="hb-err" id="hbAiErr"></div></div>` : ''}
+${isOwner() && window.bjAiPhoto ? aiHtml(i) : ''}
 <div class="hb-err" id="hbPErr"></div>
 ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item me HUID pehle se bhara hai. Badalna ho to malik se kaho.</div>')
             : `<input class="hb-in hb-huid" id="hbH" maxlength="6" placeholder="HUID (A1B2C3)" autocomplete="off" value="${esc(huidVal)}">`}
@@ -323,31 +358,8 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
         const cb = document.getElementById('hbCamBtn'); if (cb) cb.onclick = () => document.getElementById('hbCam').click();
         const gb = document.getElementById('hbGalBtn'); if (gb) gb.onclick = () => document.getElementById('hbGal').click();
         const kb = document.getElementById('hbCropBtn'); if (kb) kb.onclick = recrop;
-        const aa = document.getElementById('hbAiAdd'); if (aa) aa.onclick = () => document.getElementById('hbAiIn').click();
-        const ai = document.getElementById('hbAiImg');
-        if (ai) {
-            ai.onclick = () => { if (ai.src) zoom(ai.src); };
-            const k = String(i.id);
-            if (AI_CACHE[k]) ai.src = AI_CACHE[k];
-            else window.bjAiPhoto.load(i).then(u => { AI_CACHE[k] = u; if (u && document.getElementById('hbAiImg') === ai) ai.src = u; });
-        }
-        const ad = document.getElementById('hbAiDel'); if (ad) ad.onclick = async () => {
-            if (!confirm('AI photo hatayein? Shopping page par fir asli photo dikhegi.')) return;
-            try {
-                const patch = await window.bjAiPhoto.remove(i.id);
-                Object.assign(i, patch); delete AI_CACHE[String(i.id)];
-                if (CUR === i) renderItem(i, 'AI photo hata di', typedNow());
-            } catch (err) { const el = document.getElementById('hbAiErr'); if (el) el.textContent = 'Nahi hata: ' + (err.message || err); }
-        };
         const typedNow = () => (document.getElementById('hbH') || {}).value || '';
-        const ue = document.getElementById('hbUseEnh'); if (ue) ue.onclick = () => { USE_ENH = true; NEW_PHOTO = NEW_ENH; renderItem(CUR, '', typedNow()); };
-        const ur = document.getElementById('hbUseRaw'); if (ur) ur.onclick = () => { USE_ENH = false; NEW_PHOTO = NEW_RAW; renderItem(CUR, '', typedNow()); };
-        const eb = document.getElementById('hbEnhBtn'); if (eb) eb.onclick = () => { ORIG_PHOTO = null; setNewPhoto(cur, typedNow()); };
-        const ob = document.getElementById('hbOrigBtn'); if (ob) ob.onclick = async () => {
-            const orig = window.bjPhotoOrig ? await window.bjPhotoOrig.load(i) : '';
-            if (!orig) { const pe = document.getElementById('hbPErr'); if (pe) pe.textContent = 'Asli photo nahi mili'; return; }
-            ORIG_PHOTO = null; NEW_RAW = orig; NEW_ENH = ''; USE_ENH = false; NEW_PHOTO = orig; renderItem(CUR, '', typedNow());
-        };
+        wireAi(i, typedNow);
         const h = document.getElementById('hbH');
         if (h) {
             h.addEventListener('input', () => {
@@ -423,7 +435,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
 
     function openHuidBox() {
         shell();
-        CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = '';
+        CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; AI_NEW = null;
         renderSearch();
         if (typeof openModal === 'function') openModal('huidModal'); else document.getElementById('huidModal').style.display = 'flex';
     }
@@ -433,6 +445,6 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
 
     window.openHuidBox = openHuidBox;
     window.closeHuidBox = closeHuidBox;
-    window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; renderSearch(); };
+    window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; AI_NEW = null; renderSearch(); };
     window.huidBoxSave = save;
 })();

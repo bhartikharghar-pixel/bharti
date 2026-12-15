@@ -32,10 +32,14 @@ html.phone .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .card{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 8px rgba(108,17,34,.08);border:1px solid #efe4d2;display:flex;flex-direction:column;min-width:0;height:100%}
 .ph{position:relative;width:100%;aspect-ratio:1/1;background:#fff;cursor:pointer;overflow:hidden;border-bottom:1px solid #f1e8da;flex:none}
 .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;padding:6%;display:block}
-.ph.ai img{object-fit:cover;padding:0}
-.aitag{position:absolute;right:6px;bottom:6px;background:rgba(255,255,255,.88);color:#6c1122;border:1px solid #e6cf9a;font-size:.6rem;font-weight:700;padding:1px 6px;border-radius:8px;pointer-events:none}
-.bigwrap{position:relative}
-.bigwrap .aitag{right:10px;bottom:10px;font-size:.7rem}
+.sl{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.sl::-webkit-scrollbar{display:none}
+.sl img{position:relative;inset:auto;flex:0 0 100%;width:100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;object-fit:cover;padding:0}
+.dots{position:absolute;left:0;right:0;bottom:6px;display:flex;justify-content:center;gap:5px;pointer-events:none}
+.dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.65);box-shadow:0 0 0 1px rgba(108,17,34,.35)}
+.dots i.on{background:var(--mr)}
+.bigwrap{position:relative;width:100%;aspect-ratio:1/1;max-height:62vh;background:#fff;border-bottom:1px solid #f1e8da}
+.bigwrap .sl img{object-fit:contain}
 .kt{position:absolute;top:7px;left:7px;background:var(--mr);color:#fff;font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:10px;box-shadow:0 0 0 1px var(--gd2)}
 .body{padding:8px 9px 10px;display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .nm{font-weight:700;font-size:.84rem;line-height:1.3;height:2.6em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;color:var(--ink)}
@@ -93,7 +97,7 @@ html.phone .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 <div class="modal" id="modal" onclick="if(event.target===this)closeItem()">
     <div class="sheet" style="position:relative;">
         <button class="x" onclick="closeItem()" aria-label="Band karo">×</button>
-        <div class="bigwrap"><img class="big" id="mImg" alt=""><span class="aitag" id="mAi" style="display:none;">AI photo</span></div>
+        <div class="bigwrap"><div class="sl" id="mSl"><img id="mImg" alt=""><img id="mImg2" alt="" style="display:none;"></div><div class="dots" id="mDots"></div></div>
         <div class="in" id="mBody"></div>
     </div>
 </div>
@@ -184,7 +188,9 @@ function renderGrid() {
     msg.style.display = 'none';
     grid.innerHTML = list.map(it => `
         <div class="card">
-            <div class="ph${it.ai ? ' ai' : ''}" data-id="${esc(it.id)}"><img loading="lazy" src="${esc(it.thumb)}" alt="${esc(title(it))}"><span class="kt">${esc(it.karat)}</span>${it.ai ? '<span class="aitag">AI photo</span>' : ''}</div>
+            <div class="ph${it.thumb2 ? ' two' : ''}" data-id="${esc(it.id)}">${it.thumb2
+                ? `<div class="sl"><img loading="lazy" src="${esc(it.thumb)}" alt="${esc(title(it))}"><img loading="lazy" src="${esc(it.thumb2)}" alt="${esc(title(it))}"></div><div class="dots"><i class="on"></i><i></i></div>`
+                : `<img loading="lazy" src="${esc(it.thumb)}" alt="${esc(title(it))}">`}<span class="kt">${esc(it.karat)}</span></div>
             <div class="body">
                 <div class="nm">${esc(title(it))}</div>
                 <div class="wt">${esc(weightLine(it))}</div>
@@ -193,6 +199,7 @@ function renderGrid() {
             </div>
         </div>`).join('');
     grid.querySelectorAll('.ph').forEach(p => p.onclick = () => openItem(p.dataset.id));
+    grid.querySelectorAll('.sl').forEach(dotsFor);
 }
 
 async function openItem(id) {
@@ -200,8 +207,11 @@ async function openItem(id) {
     if (!it) return;
     if (location.hash !== '#i=' + encodeURIComponent(id)) history.replaceState(null, '', '#i=' + encodeURIComponent(id));
     const img = document.getElementById('mImg');
+    const img2 = document.getElementById('mImg2'), sl = document.getElementById('mSl');
     img.src = it.thumb; img.alt = title(it);
-    document.getElementById('mAi').style.display = it.ai ? '' : 'none';
+    img2.style.display = it.thumb2 ? '' : 'none'; img2.src = it.thumb2 || ''; img2.alt = title(it);
+    document.getElementById('mDots').innerHTML = it.thumb2 ? '<i class="on"></i><i></i>' : '';
+    sl.scrollLeft = 0; dotsFor(sl);
     const g = parseFloat(it.grossWt) || 0, n = parseFloat(it.netWt) || 0;
     document.getElementById('mBody').innerHTML = `
         <div class="nm">${esc(title(it))}</div>
@@ -217,9 +227,22 @@ async function openItem(id) {
     document.body.style.overflow = 'hidden';
     try {
         const d = await fs.collection('catalog_photos').doc(String(id)).get();
-        const full = d.exists ? (d.data() || {}).data : '';
-        if (full && document.getElementById('modal').classList.contains('on')) img.src = full;
+        const x = d.exists ? (d.data() || {}) : {};
+        if (document.getElementById('modal').classList.contains('on')) {
+            if (x.data) img.src = x.data;
+            if (it.thumb2 && x.data2) img2.src = x.data2;
+        }
     } catch (e) { /* chhoti photo hi sahi */ }
+}
+// Slide karte hi neeche ke bindu badlo
+function dotsFor(sl) {
+    const dots = sl.parentNode.querySelector('.dots');
+    if (!dots || sl._dw) return;
+    sl._dw = true;
+    sl.addEventListener('scroll', () => {
+        const n = Math.round(sl.scrollLeft / Math.max(1, sl.clientWidth));
+        dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === n));
+    }, { passive: true });
 }
 function closeItem() {
     document.getElementById('modal').classList.remove('on');

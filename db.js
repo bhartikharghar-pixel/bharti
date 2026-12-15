@@ -606,20 +606,27 @@ async function bjCatalogSyncItem(id, item, existing) {
         const cur = existing !== undefined ? existing : ((await db.collection(BJ_CAT).doc(id).get()).data() || null);
         const same = cur && cur.phSig === sig && cur.thumb && ['tag', 'name', 'category', 'metal', 'karat', 'rk', 'grossWt', 'netWt', 'pieces', 'pct'].every(k => (cur[k] === undefined ? null : cur[k]) === (pub[k] === undefined ? null : pub[k]));
         if (same) return 'same';
+        // Model + gehna (Gemini wali photo ke do hisse): pehle model, fir gehna
+        let photo2 = '';
         if ((!cur || cur.phSig !== sig || !cur.thumb) && sig.startsWith('ai:')) {
-            let ai = '';
-            try { const d = await db.collection('photos').doc('inv_ai_' + id).get(); ai = d.exists ? String((d.data() || {}).data || '') : ''; } catch (e) {}
-            if (/^data:image/.test(ai)) photo = ai; else sig = _bjCatSig(photo);
+            let x = {};
+            try { const d = await db.collection('photos').doc('inv_ai_' + id).get(); x = d.exists ? (d.data() || {}) : {}; } catch (e) {}
+            if (/^data:image/.test(String(x.data || ''))) { photo = x.data; if (/^data:image/.test(String(x.data2 || ''))) photo2 = x.data2; }
+            else sig = _bjCatSig(photo);
         }
-        pub.ai = sig.startsWith('ai:');
         if (!cur || cur.phSig !== sig || !cur.thumb) {
             const thumb = await _bjCatResize(photo, 420, 0.7);
             if (!thumb) return 'skip';
             let full = photo.length > 350000 ? await _bjCatResize(photo, 1000, 0.8) : photo;
             if (!full) full = thumb;
-            await db.collection(BJ_CAT_PH).doc(id).set({ id, data: full, savedAt: new Date().toISOString() });
-            pub.thumb = thumb; pub.phSig = sig;
-        } else { pub.thumb = cur.thumb; pub.phSig = sig; }
+            let thumb2 = '', full2 = '';
+            if (photo2) {
+                thumb2 = (await _bjCatResize(photo2, 420, 0.7)) || '';
+                full2 = photo2.length > 350000 ? ((await _bjCatResize(photo2, 1000, 0.8)) || thumb2) : photo2;
+            }
+            await db.collection(BJ_CAT_PH).doc(id).set({ id, data: full, data2: full2, savedAt: new Date().toISOString() });
+            pub.thumb = thumb; pub.thumb2 = thumb2; pub.phSig = sig;
+        } else { pub.thumb = cur.thumb; pub.thumb2 = cur.thumb2 || ''; pub.phSig = sig; }
         pub.addedAt = (cur && cur.addedAt) || it.addedDate || new Date().toISOString();
         pub.updatedAt = new Date().toISOString();
         await db.collection(BJ_CAT).doc(id).set(pub);

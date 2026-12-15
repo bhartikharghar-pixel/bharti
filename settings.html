@@ -424,15 +424,7 @@
                 </div>
                 <div id="scState" style="margin-top:8px; font-size:0.82rem; color:#334155;"></div>
             </div>
-            <div style="margin-top:12px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px; font-size:0.85rem;">
-                <div style="font-weight:800; color:#92400e; margin-bottom:4px;">✨ Photo saaf karo (phone me hi, free)</div>
-                <div style="color:#555; line-height:1.45;">Roshni aur rang theek, aur saada background safed. HUID box me nayi photo daalte hi ye apne-aap hota hai. Purani photos ke liye neeche wala button. Asli photo sambhal ke rakhi jaati hai.</div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
-                    <button type="button" onclick="scEnhanceAll()" id="scEnhBtn" style="flex:2; min-width:150px; padding:10px; background:#b45309; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;">✨ Saari purani photo saaf karo</button>
-                    <button type="button" onclick="scRestoreAll()" id="scRestBtn" style="flex:1; min-width:120px; padding:10px; background:#fff; color:#b45309; border:1px solid #b45309; border-radius:8px; font-weight:700; cursor:pointer;">↩️ Sab asli wapas</button>
-                </div>
-                <div id="scEnhState" style="margin-top:8px; font-size:0.82rem; color:#334155;"></div>
-            </div>
+
             <div style="font-size:0.78rem; color:#7c2d12; background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:8px 10px; margin-top:10px;">
                 <b>Pehli baar ek kaam:</b> console.firebase.google.com &gt; project <b>THEgoldflow</b> (thegoldflow-c0826) &gt; Firestore Database &gt; Rules. Purana text sambhal lo, phir sab hata ke ye text paste karo aur <b>Publish</b> dabao. Isme app ka baaki sab pehle jaisa rehta hai, sirf grahak page ke 3 khaane sabke liye khulte hain (sirf padhna).
             </div>
@@ -611,8 +603,8 @@ service cloud.firestore {
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="db.js?v=88"></script>
-<script src="photo-enhance.js?v=2"></script>
+<script src="db.js?v=89"></script>
+<script src="photo-enhance.js?v=3"></script>
 <script src="review-link.js?v=3"></script>
 <script src="thermal-print.js?v=5"></script>
 <script src="photo-store.js?v=1"></script>
@@ -964,64 +956,6 @@ service cloud.firestore {
             await scCount();
         } catch (e) { appAlert('Save nahi hua: ' + (e.message || e)); }
     }
-    function scShrink(src, maxW = 720, maxH = 1280, q = 0.72) {
-        return new Promise((res, rej) => {
-            const img = new Image();
-            img.onerror = () => rej(new Error('photo nahi khuli'));
-            img.onload = () => {
-                const r = Math.min(1, maxW / (img.width || 1), maxH / (img.height || 1));
-                const c = document.createElement('canvas');
-                c.width = Math.max(1, Math.round(img.width * r)); c.height = Math.max(1, Math.round(img.height * r));
-                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                res(c.toDataURL('image/jpeg', q));
-            };
-            img.src = src;
-        });
-    }
-    function scPhotoOf(i) { return String(i.image || i.imageUrl || ''); }
-    async function scEnhanceAll() {
-        const el = document.getElementById('scEnhState'), b = document.getElementById('scEnhBtn');
-        const inv = (await getAllItems('inventory')).filter(i => String(i.status || 'stock') === 'stock' && /^data:image/.test(scPhotoOf(i)) && !i.photoEnhanced);
-        if (!inv.length) { el.textContent = 'Saaf karne ko koi nayi photo nahi bachi 👍'; return; }
-        if (!(await appConfirm(`${inv.length} stock item ki photo saaf karein? Asli photo sambhal ke rakhi jayegi, "Sab asli wapas" se laut sakti hai.`))) return;
-        b.disabled = true;
-        let done = 0, bg = 0, bad = 0;
-        for (const it of inv) {
-            el.textContent = `Saaf ho rahi hai... ${done + bad + 1}/${inv.length}`;
-            try {
-                const raw = scPhotoOf(it);
-                const r = await bjEnhancePhoto(raw, { maxSide: 1280, quality: 0.8 });
-                const img = await scShrink(r.dataUrl);
-                const patch = Object.assign({ image: img, imageUrl: img, photoEnhanced: true, enhancedAt: new Date().toISOString() }, await bjPhotoOrig.save(it.id, raw));
-                await updateItem('inventory', String(it.id), patch);
-                done++; if (r.bgWhite) bg++;
-            } catch (e) { console.warn('saaf', it.id, e); bad++; }
-            await new Promise(r => setTimeout(r, 30));
-        }
-        el.textContent = 'Shopping page taaza ho raha hai...';
-        try { await bjCatalogSyncAll(); } catch (e) {}
-        el.innerHTML = `✅ ${done} photo saaf hui (${bg} me background safed)${bad ? `, ${bad} nahi hui` : ''}.`;
-        b.disabled = false; scCount();
-    }
-    async function scRestoreAll() {
-        const el = document.getElementById('scEnhState'), b = document.getElementById('scRestBtn');
-        const inv = (await getAllItems('inventory')).filter(i => i.photoEnhanced);
-        if (!inv.length) { el.textContent = 'Koi saaf ki hui photo nahi hai.'; return; }
-        if (!(await appConfirm(`${inv.length} item ki asli photo wapas lagayein?`))) return;
-        b.disabled = true;
-        let done = 0, miss = 0;
-        for (const it of inv) {
-            el.textContent = `Asli wapas... ${done + miss + 1}/${inv.length}`;
-            const orig = await bjPhotoOrig.load(it);
-            if (!orig) { miss++; continue; }
-            await updateItem('inventory', String(it.id), { image: orig, imageUrl: orig, photoEnhanced: false });
-            done++;
-        }
-        try { await bjCatalogSyncAll(); } catch (e) {}
-        el.textContent = `✅ ${done} item ki asli photo wapas${miss ? `, ${miss} ki asli nahi mili` : ''}.`;
-        b.disabled = false;
-    }
-
     function scCopyRules() {
         const t = document.getElementById('scRulesTxt'); t.select();
         (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(() => showToast('Rules copy ho gaye')).catch(() => { document.execCommand('copy'); showToast('Rules copy ho gaye'); });
