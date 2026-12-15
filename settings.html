@@ -405,6 +405,30 @@
             </div>
         </div>
 
+        <div class="card" id="shopCatCard" style="border-top:4px solid #25D366; grid-column:1/-1;">
+            <h3 style="color:#1b8a3f;"><i class="fas fa-store"></i> 🛍️ Grahak ka Shopping Page (WhatsApp order)</h3>
+            <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Ye link grahak ko bhejo. Usme <b>photo wale saare stock item</b> category ke hisab se dikhenge: photo, karat, wajan aur aaj ke bhav se daam (bhav × wajan + making + 3% GST). Bik gaya item apne-aap hat jata hai. Kharid daam, HUID ya baaki hisab grahak ko kabhi nahi dikhta.</p>
+            <div class="form-grid">
+                <div class="form-group"><label>Aapka WhatsApp number (order isi par aayega)</label><input type="tel" id="scWhatsapp" maxlength="13" inputmode="numeric" placeholder="10 ank, jaise 98XXXXXXXX"></div>
+                <div class="form-group"><label>Making % (daam me judega)</label><input type="number" id="scMaking" step="0.5" min="0" max="50" placeholder="10"></div>
+                <div class="form-group"><label>Dukaan ka naam (page par upar)</label><input type="text" id="scShopName" placeholder="Bharti Jewellers"></div>
+            </div>
+            <button onclick="scSave()" id="scSaveBtn" style="width:100%; padding:14px; background:#1b8a3f; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Save karo</button>
+            <div style="margin-top:12px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px; font-size:0.85rem; overflow-wrap:anywhere;">
+                <div style="font-weight:800; color:#166534; margin-bottom:4px;">Grahak ko bhejne ka link</div>
+                <a id="scLink" href="shop.html" target="_blank" style="color:#1565c0; word-break:break-all;">shop.html</a>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+                    <button type="button" onclick="scCopy()" style="flex:1; min-width:110px; padding:10px; background:#fff; color:#166534; border:1px solid #16a34a; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-copy"></i> Link copy</button>
+                    <button type="button" onclick="scShareWa()" style="flex:1; min-width:110px; padding:10px; background:#25D366; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fab fa-whatsapp"></i> WhatsApp pe bhejo</button>
+                    <button type="button" onclick="scSyncAll()" id="scSyncBtn" style="flex:1; min-width:110px; padding:10px; background:#fff; color:#1565c0; border:1px solid #1565c0; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-sync"></i> Abhi sab bhejo</button>
+                </div>
+                <div id="scState" style="margin-top:8px; font-size:0.82rem; color:#334155;"></div>
+            </div>
+            <div style="font-size:0.78rem; color:#7c2d12; background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:8px 10px; margin-top:10px;">
+                <b>Pehli baar ek kaam:</b> neeche Salesman wale dabbe me "Pakka taala: Firebase rules" kholo, naye rules copy karke Firebase me <b>Publish</b> karo. Tabhi grahak ko page khulega (dukaan ka baaki hisab phir bhi band rahega).
+            </div>
+        </div>
+
         <div class="card" id="smCard" style="border-top:4px solid #1b5e20; grid-column:1/-1;">
             <h3 style="color:#1b5e20;"><i class="fas fa-user-tag"></i> Salesman (sirf Bill + Loan)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Salesman apne mobile number aur password se login karega. Use sirf <b>Bill banana</b> aur <b>Loan</b> (dekhna + cash me jama) dikhega. Udhaar bill, discount, bhav badalna, bill cancel/edit aur baaki saare page band rahenge.</p>
@@ -458,6 +482,11 @@ service cloud.firestore {
     match /schemes/{id}   { allow read, update: if smActive(); }
     match /loans/{id}     { allow read, update: if smActive(); }
     match /photos/{id}    { allow read: if smActive(); }
+
+    // Grahak ka shopping page: sirf ye 3 khaane sabke liye khule (sirf padhna)
+    match /catalog/{id}        { allow read: if true; allow write: if smActive(); }
+    match /catalog_photos/{id} { allow read: if true; allow write: if smActive(); }
+    match /shop_public/{id}    { allow read: if true; }
   }
 }</textarea>
                 <button onclick="smCopyRules()" style="margin-top:8px; width:100%; padding:10px; background:#fff; color:#1b5e20; border:1px solid #1b5e20; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-copy"></i> Rules copy karo</button>
@@ -560,7 +589,7 @@ service cloud.firestore {
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="db.js?v=86"></script>
+<script src="db.js?v=87"></script>
 <script src="review-link.js?v=3"></script>
 <script src="thermal-print.js?v=5"></script>
 <script src="photo-store.js?v=1"></script>
@@ -876,6 +905,62 @@ service cloud.firestore {
         smRender();
         showToast(band ? 'Salesman band' : 'Salesman chalu', 'success');
     }
+    // ---- Grahak ka shopping page ----
+    function scUrl() { return new URL('shop.html', location.href).href.split('#')[0].split('?')[0]; }
+    async function scLoad() {
+        const a = document.getElementById('scLink'); a.href = scUrl(); a.textContent = scUrl();
+        let s = {}; try { s = (await getSetting('shop_catalog')) || {}; } catch (e) {}
+        document.getElementById('scWhatsapp').value = s.whatsapp ? String(s.whatsapp).replace(/^91(?=\d{10}$)/, '') : '';
+        document.getElementById('scMaking').value = s.makingPct === undefined || s.makingPct === '' ? 10 : s.makingPct;
+        document.getElementById('scShopName').value = s.shopName || 'Bharti Jewellers';
+        await scCount();
+    }
+    async function scCount() {
+        const el = document.getElementById('scState');
+        try {
+            const snap = await db.collection('catalog').get();
+            el.innerHTML = `✅ Page par abhi <b>${snap.size}</b> item dikh rahe hain.`;
+        } catch (e) {
+            el.innerHTML = e && e.code === 'permission-denied'
+                ? '⚠️ Firebase rules abhi purane hain. Neeche wale rules Publish karo, phir "Abhi sab bhejo" dabao.'
+                : 'Ginti nahi mili: ' + (e.message || e);
+        }
+    }
+    async function scSave() {
+        let wa = document.getElementById('scWhatsapp').value.replace(/\D/g, '');
+        if (wa.length === 12 && wa.startsWith('91')) wa = wa.slice(2);
+        if (wa.length === 11 && wa.startsWith('0')) wa = wa.slice(1);
+        if (wa && wa.length !== 10) return appAlert('WhatsApp number 10 ank ka daaliye.');
+        const mk = parseFloat(document.getElementById('scMaking').value);
+        if (isNaN(mk) || mk < 0 || mk > 50) return appAlert('Making % 0 se 50 ke beech daaliye.');
+        const value = { whatsapp: wa ? '91' + wa : '', makingPct: mk, shopName: document.getElementById('scShopName').value.trim() || 'Bharti Jewellers', city: 'Kharghar', updatedAt: new Date().toISOString() };
+        try {
+            await updateItem('settings', { key: 'shop_catalog', value });
+            const ok = await bjCatalogPushInfo();
+            showToast(ok ? 'Save ho gaya' : 'Save hua, par Firebase rules lagana baaki', ok ? 'success' : 'error');
+            await scCount();
+        } catch (e) { appAlert('Save nahi hua: ' + (e.message || e)); }
+    }
+    function scCopy() {
+        const u = scUrl();
+        (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => showToast('Link copy ho gaya')).catch(() => { prompt('Link copy karein:', u); });
+    }
+    function scShareWa() {
+        const name = document.getElementById('scShopName').value.trim() || 'Bharti Jewellers';
+        const msg = `Namaste! ${name} ke gehne dekhiye aur pasand aaye to WhatsApp par order kijiye:\n${scUrl()}`;
+        window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    }
+    async function scSyncAll() {
+        const b = document.getElementById('scSyncBtn'), el = document.getElementById('scState');
+        b.disabled = true; el.textContent = 'Bhej rahe hain...';
+        try {
+            const r = await bjCatalogSyncAll((i, n) => { el.textContent = `Bhej rahe hain... ${i}/${n}`; });
+            if (window.BJ_CAT_STATE.denied) el.innerHTML = '⚠️ Firebase rules abhi purane hain. Neeche wale rules Publish karo, phir dobara dabao.';
+            else { el.innerHTML = `✅ Ho gaya: ${r.shown} photo wale item page par. (Naye ${r.added}, badle ${r.updated}, hataye ${r.removed}${r.error ? ', galti ' + r.error : ''})`; }
+        } catch (e) { el.textContent = 'Nahi hua: ' + (e.message || e); }
+        b.disabled = false;
+    }
+
     function smCopyRules() {
         const t = document.getElementById('smRulesTxt');
         t.select();
@@ -885,6 +970,7 @@ service cloud.firestore {
     window.onload = async function() {
         try { bfInit(); } catch (e) { console.warn('bill format', e); }
         try { smLoad(); } catch (e) { console.warn('salesman', e); }
+        try { scLoad(); } catch (e) { console.warn('shop catalog', e); }
         try { tpRender(); } catch (e) { console.warn('printer', e); }
         try { a4Render(); } catch (e) { console.warn('a4 printer', e); }
         // Load Rates

@@ -308,6 +308,7 @@ async function addItem(storeName, data) {
 
     // Dukaan ka camera: entry hone par 30 second ka clip (sirf APK me, aur jab camera juda ho)
     try { _camSnap(storeName, data, id); } catch (e) {}
+    try { _bjCatAfterWrite(storeName, id); } catch (e) {}
     return id;
 }
 
@@ -454,6 +455,7 @@ async function updateItem(storeName, param1, param2) {
     if (_bjSmBlock(storeName, 'write')) throw new Error('Salesman ko ye kaam allowed nahi: ' + storeName);
 
     await db.collection(storeName).doc(id.toString()).set(data, { merge: true });
+    try { _bjCatAfterWrite(storeName, id); } catch (e) {}
     return true;
 }
 
@@ -462,6 +464,7 @@ async function deleteItem(storeName, id) {
     if (_bjSmBlock(storeName, 'delete')) throw new Error('Salesman delete nahi kar sakta');
     
     await db.collection(storeName).doc(id.toString()).delete();
+    try { _bjCatAfterWrite(storeName, id); } catch (e) {}
     return true;
 }
 
@@ -488,3 +491,215 @@ async function generateBarcode(prefix) {
     
     return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
 }
+
+// ===================== GRAHAK CATALOG (shop.html) =====================
+// Grahak wala page kabhi 'inventory' nahi padhta. Photo wale stock item ki sirf
+// khuli jaankari (photo, naam, category, karat, wajan) alag 'catalog' khaane me
+// copy hoti hai. Kharid daam, HUID, party wagaira kabhi copy nahi hote.
+// Bik gaya / hata / photo hati = catalog se apne-aap hat jata hai.
+const BJ_CAT = 'catalog', BJ_CAT_PH = 'catalog_photos', BJ_PUB = 'shop_public';
+window.BJ_CAT_STATE = { denied: false, lastErr: '' };
+let _bjCatRates = null, _bjCatRatesAt = 0;
+
+function _bjCatPhoto(it) {
+    const v = it.image || it.imageUrl || it.imageLink || it.photo || '';
+    return (typeof v === 'string' && (v.startsWith('data:image') || /^https:\/\//.test(v))) ? v : '';
+}
+function _bjCatShow(it) {
+    if (!it || !_bjCatPhoto(it)) return false;
+    if (String(it.status || 'stock') !== 'stock') return false;
+    if (it.onJangad) return false;
+    const c = String(it.category || '').toUpperCase(), b = String(it.barcode || '').toUpperCase();
+    if (c === 'MIX' || c === 'FINE' || c.includes('LOOSE') || c.includes('BULK') || b.startsWith('LOOSE') || b.includes('MIX')) return false;
+    const w = parseFloat(it.netWt !== undefined && it.netWt !== '' ? it.netWt : (it.grossWt || it.weight)) || 0;
+    return w > 0;
+}
+// Karat se kaunsa bhav lagega: g24 / g22 / g18 / s999 / s925, ya base x pct
+function _bjCatPurity(it, rates) {
+    const p = String(it.purity || '').toUpperCase().trim();
+    const c = String(it.category || '').toUpperCase(), b = String(it.barcode || '').toUpperCase();
+    const n = (String(it.name || '') + ' ' + String(it.subFolder || '')).toUpperCase();
+    const m = String(it.metal || '').toUpperCase();
+    const cs = (rates && Array.isArray(rates.customSilverPurities)) ? rates.customSilverPurities : [];
+    const cg = (rates && Array.isArray(rates.customPurities)) ? rates.customPurities : [];
+    let silver = m === 'SILVER';
+    if (!silver && m !== 'GOLD') {
+        silver = /SIL|CHANDI|92\.5/.test(p) || /SILVER|CHANDI|PAYAL/.test(c) || b.includes('SIL') || /SILVER|CHANDI|PAYAL|BICHHIYA/.test(n)
+            || cs.some(x => String(x.name).toUpperCase() === p || String(x.pct) + '%' === p);
+    }
+    const pctOf = () => { const x = parseFloat(p.replace('%', '')); return p.includes('%') && x > 0 && x <= 100 ? x : 0; };
+    if (silver) {
+        if (/92\.?5/.test(p)) return { metal: 'Silver', rk: 's925', label: '92.5 Silver' };
+        const cx = cs.find(x => String(x.name).toUpperCase() === p);
+        if (cx) return { metal: 'Silver', rk: 's999', pct: parseFloat(cx.pct) || 0, label: 'Silver ' + cx.pct + '%' };
+        const x = pctOf();
+        if (x && x < 99) return { metal: 'Silver', rk: 's999', pct: x, label: 'Silver ' + x + '%' };
+        return { metal: 'Silver', rk: 's999', label: 'Silver 99.9' };
+    }
+    if (p.includes('22')) return { metal: 'Gold', rk: 'g22', label: '22K' };
+    if (p.includes('18')) return { metal: 'Gold', rk: 'g18', label: '18K' };
+    if (p.includes('24') || p.includes('999') || p.includes('995')) return { metal: 'Gold', rk: 'g24', label: '24K' };
+    const cx = cg.find(x => String(x.name).toUpperCase() === p);
+    if (cx) return { metal: 'Gold', rk: 'g24', pct: parseFloat(cx.pct) || 0, label: cx.name };
+    const x = pctOf();
+    if (x) return { metal: 'Gold', rk: 'g24', pct: x, label: x + '%' };
+    if (/^\d{2}K$/.test(p)) { const k = parseInt(p, 10); if (k > 0 && k <= 24) return { metal: 'Gold', rk: 'g24', pct: +(k / 24 * 100).toFixed(2), label: p }; }
+    return { metal: 'Gold', rk: '', label: p || '-' };
+}
+function _bjCatResize(src, max, q) {
+    return new Promise(resolve => {
+        if (typeof document === 'undefined' || !src) return resolve('');
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            try {
+                const r = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+                const cv = document.createElement('canvas');
+                cv.width = Math.max(1, Math.round(img.width * r)); cv.height = Math.max(1, Math.round(img.height * r));
+                cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+                resolve(cv.toDataURL('image/jpeg', q));
+            } catch (e) { resolve(''); }
+        };
+        img.onerror = () => resolve('');
+        img.src = src;
+    });
+}
+function _bjCatSig(s) { s = String(s || ''); return s.length + ':' + s.slice(-40); }
+function _bjCatDenied(e) {
+    if (e && e.code === 'permission-denied') { window.BJ_CAT_STATE.denied = true; window.BJ_CAT_STATE.lastErr = 'rules'; }
+    else window.BJ_CAT_STATE.lastErr = String((e && e.message) || e || '');
+}
+async function _bjCatGetRates() {
+    if (_bjCatRates && Date.now() - _bjCatRatesAt < 60000) return _bjCatRates;
+    try { _bjCatRates = (await getSetting('gold_rates')) || {}; _bjCatRatesAt = Date.now(); } catch (e) { _bjCatRates = _bjCatRates || {}; }
+    return _bjCatRates;
+}
+function _bjCatPublicOf(it, rates) {
+    const pu = _bjCatPurity(it, rates);
+    const n3 = v => +((parseFloat(v) || 0).toFixed(3));
+    const gross = n3(it.grossWt || it.weight || it.netWt);
+    const net = n3(it.netWt !== undefined && it.netWt !== '' ? it.netWt : gross);
+    const d = {
+        id: String(it.id), tag: String(it.barcode || ''), name: String(it.name || it.category || ''),
+        category: String(it.category || 'Other'), metal: pu.metal, karat: pu.label, rk: pu.rk,
+        grossWt: gross, netWt: net, pieces: parseInt(it.pieces, 10) || 1
+    };
+    if (pu.pct) d.pct = pu.pct;
+    return d;
+}
+// Ek item ko catalog me lao / hatao. Kabhi error nahi phenkta (bill/stock ka kaam na ruke).
+async function bjCatalogSyncItem(id, item, existing) {
+    if (id === undefined || id === null || id === '') return 'skip';
+    id = String(id);
+    try {
+        const it = item || await getItem('inventory', id);
+        if (!it || !_bjCatShow(it)) {
+            const had = existing !== undefined ? !!existing : (await db.collection(BJ_CAT).doc(id).get()).exists;
+            if (had) { await db.collection(BJ_CAT).doc(id).delete(); await db.collection(BJ_CAT_PH).doc(id).delete(); return 'removed'; }
+            return 'skip';
+        }
+        const rates = await _bjCatGetRates();
+        const pub = _bjCatPublicOf(Object.assign({ id }, it), rates);
+        const photo = _bjCatPhoto(it);
+        const sig = _bjCatSig(photo);
+        const cur = existing !== undefined ? existing : ((await db.collection(BJ_CAT).doc(id).get()).data() || null);
+        const same = cur && cur.phSig === sig && cur.thumb && ['tag', 'name', 'category', 'metal', 'karat', 'rk', 'grossWt', 'netWt', 'pieces', 'pct'].every(k => (cur[k] === undefined ? null : cur[k]) === (pub[k] === undefined ? null : pub[k]));
+        if (same) return 'same';
+        if (!cur || cur.phSig !== sig || !cur.thumb) {
+            const thumb = await _bjCatResize(photo, 420, 0.7);
+            if (!thumb) return 'skip';
+            let full = photo.length > 350000 ? await _bjCatResize(photo, 1000, 0.8) : photo;
+            if (!full) full = thumb;
+            await db.collection(BJ_CAT_PH).doc(id).set({ id, data: full, savedAt: new Date().toISOString() });
+            pub.thumb = thumb; pub.phSig = sig;
+        } else { pub.thumb = cur.thumb; pub.phSig = sig; }
+        pub.addedAt = (cur && cur.addedAt) || it.addedDate || new Date().toISOString();
+        pub.updatedAt = new Date().toISOString();
+        await db.collection(BJ_CAT).doc(id).set(pub);
+        window.BJ_CAT_STATE.denied = false;
+        return cur ? 'updated' : 'added';
+    } catch (e) { _bjCatDenied(e); console.warn('[catalog] item sync', id, e); return 'error'; }
+}
+const _bjCatQ = {};
+function _bjCatQueue(id) {
+    if (id === undefined || id === null || id === '' || typeof window === 'undefined') return;
+    const k = String(id);
+    clearTimeout(_bjCatQ[k]);
+    _bjCatQ[k] = setTimeout(() => { delete _bjCatQ[k]; bjCatalogSyncItem(k); }, 1500);
+}
+// Bhav / WhatsApp number / making: grahak page ke liye khuli jaankari
+async function bjCatalogPushInfo() {
+    if (window.BJ_SALESMAN) return false;
+    try {
+        const r = (await getSetting('gold_rates')) || {};
+        const s = (await getSetting('shop_catalog')) || {};
+        const f = v => parseFloat(v) || 0;
+        const r24 = f(r.rate24k);
+        const rs = f(r.rateSilver);
+        const info = {
+            shopName: String(s.shopName || 'Bharti Jewellers'), city: String(s.city || 'Kharghar'),
+            whatsapp: String(s.whatsapp || '').replace(/\D/g, ''),
+            makingPct: s.makingPct === undefined || s.makingPct === '' ? 10 : f(s.makingPct), gstPct: 3,
+            rates: {
+                g24: +(r24 / 10).toFixed(2), g22: +((f(r.rate22k) || r24 * 0.9166) / 10).toFixed(2), g18: +((f(r.rate18k) || r24 * 0.75) / 10).toFixed(2),
+                s999: +(rs / 1000).toFixed(3), s925: +((f(r.rateSilver925) || rs * 0.925) / 1000).toFixed(3)
+            },
+            ratesAt: String(r.updatedAt || ''), updatedAt: new Date().toISOString()
+        };
+        await db.collection(BJ_PUB).doc('info').set(info);
+        window.BJ_CAT_STATE.denied = false;
+        return true;
+    } catch (e) { _bjCatDenied(e); console.warn('[catalog] info', e); return false; }
+}
+// Pura milan: saare photo wale stock item catalog me, baaki hatao. onStep(done, total)
+async function bjCatalogSyncAll(onStep) {
+    const res = { added: 0, updated: 0, removed: 0, same: 0, error: 0, shown: 0 };
+    if (window.BJ_SALESMAN) return res;
+    await bjCatalogPushInfo();
+    let cat = {};
+    try { (await db.collection(BJ_CAT).get()).docs.forEach(d => { cat[d.id] = d.data(); }); }
+    catch (e) { _bjCatDenied(e); res.error++; return res; } // rules abhi nahi lage: stock padhne ki mehnat mat karo
+    const inv = await getAllItems('inventory');
+    const ids = new Set();
+    let i = 0;
+    for (const it of inv) {
+        i++;
+        if (it.id === undefined || it.id === null) continue;
+        const id = String(it.id);
+        if (_bjCatShow(it)) { ids.add(id); res.shown++; }
+        if (!_bjCatShow(it) && !cat[id]) continue;
+        const r = await bjCatalogSyncItem(id, it, cat[id] || null);
+        if (res[r] !== undefined) res[r]++;
+        if (onStep) try { onStep(i, inv.length); } catch (e) {}
+    }
+    for (const id of Object.keys(cat)) {
+        if (ids.has(id)) continue;
+        if (inv.some(x => String(x.id) === id)) continue; // upar sambhal liya
+        try { await db.collection(BJ_CAT).doc(id).delete(); await db.collection(BJ_CAT_PH).doc(id).delete(); res.removed++; }
+        catch (e) { _bjCatDenied(e); res.error++; }
+    }
+    try { localStorage.setItem('bj_cat_sync_at', String(Date.now())); } catch (e) {}
+    return res;
+}
+function _bjCatAfterWrite(storeName, id) {
+    if (storeName === 'inventory') _bjCatQueue(id);
+    else if (storeName === 'settings' && (String(id) === 'gold_rates' || String(id) === 'shop_catalog')) {
+        clearTimeout(_bjCatQ.__info); _bjCatRates = null;
+        _bjCatQ.__info = setTimeout(() => { bjCatalogPushInfo(); }, 800);
+    }
+}
+window.bjCatalogSyncItem = bjCatalogSyncItem;
+window.bjCatalogSyncAll = bjCatalogSyncAll;
+window.bjCatalogPushInfo = bjCatalogPushInfo;
+// Malik ke Home page par har 3 ghante me ek baar chupchaap pura milan (koi aur raste se badla ho to bhi theek)
+(function () {
+    if (typeof window === 'undefined') return;
+    const pg = window.location.pathname.split('/').pop();
+    if (pg !== 'index.html' && pg !== '') return;
+    firebase.auth().onAuthStateChanged(u => {
+        if (!u || bjIsSalesmanEmail(u.email)) return;
+        let last = 0; try { last = parseInt(localStorage.getItem('bj_cat_sync_at') || '0', 10) || 0; } catch (e) {}
+        if (Date.now() - last < 3 * 3600 * 1000) return;
+        setTimeout(() => { bjCatalogSyncAll().catch(e => console.warn('[catalog] milan', e)); }, 15000);
+    });
+})();

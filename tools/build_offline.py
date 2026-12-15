@@ -24,7 +24,7 @@ OWNED = {
     'login.html',            # offline ka password login (Firebase wala nahi)
 }
 # LIVE me hain par offline me nahi chahiye
-SKIP = {'offline.html'}
+SKIP = {'offline.html', 'shop.html'}   # shop.html = grahak ka page, Firebase par hi chalta hai
 
 
 
