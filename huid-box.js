@@ -2,7 +2,7 @@
 // Bill banane ki zaroorat nahi. Sirf inventory ka huid (+ huidBy, huidAt) badalta hai,
 // wazan / pieces / status / stock kuch nahi chhuta.
 // Salesman: sirf khali HUID bhar sakta hai. Pehle se bhara HUID sirf malik badal sakta hai.
-// Photo bhi yahin: wahi stock item ki photo (image / imageUrl) jo Inventory me dikhti hai.
+// Photo bhi yahin (chunte hi crop screen, Girvi wala BJCrop): wahi stock item ki photo (image / imageUrl) jo Inventory me dikhti hai.
 // Photo ka bhi wahi niyam: salesman sirf khaali item me photo daale, lagi hui sirf malik badle.
 (function () {
     'use strict';
@@ -10,6 +10,8 @@
     let CUR = null;           // chuna hua item
     let onlyMissing = false;
     let NEW_PHOTO = '';       // abhi chuni hui nayi photo (save se pehle)
+    let ORIG_PHOTO = null;    // asli chuni hui photo (dobara crop ke liye)
+    let LAST_INPUT = 'hbGal'; // kis button se photo li (Dobara lo ke liye)
 
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const num = v => parseFloat(v) || 0;
@@ -111,7 +113,7 @@
         document.getElementById('hbList').addEventListener('click', e => {
             const r = e.target.closest('.hb-row'); if (!r) return;
             const it = (ALL || []).find(x => String(x.id) === r.dataset.id);
-            if (it) { NEW_PHOTO = ''; renderItem(it); }
+            if (it) { NEW_PHOTO = ''; ORIG_PHOTO = null; renderItem(it); }
         });
         load().then(renderList).catch(err => {
             document.getElementById('hbList').innerHTML = `<div class="hb-empty">Stock nahi khula: ${esc(err.message || err)}</div>`;
@@ -143,11 +145,9 @@
     }
 
     // Photo chhoti karo: Inventory jaisi (chaudai 720 px, JPEG 72%)
-    function compressPhoto(file, maxW = 720, maxH = 1280, q = 0.72) {
+    function compressPhoto(src, maxW = 720, maxH = 1280, q = 0.72) {
         return new Promise((resolve, reject) => {
-            const rd = new FileReader();
-            rd.onerror = () => reject(new Error('photo padh nahi paye'));
-            rd.onload = () => {
+            const go = url => {
                 const img = new Image();
                 img.onerror = () => reject(new Error('ye photo nahi khuli'));
                 img.onload = () => {
@@ -159,23 +159,55 @@
                     c.getContext('2d').drawImage(img, 0, 0, w, h);
                     resolve(c.toDataURL('image/jpeg', q));
                 };
-                img.src = rd.result;
+                img.src = url;
             };
-            rd.readAsDataURL(file);
+            if (typeof src === 'string') return go(src);
+            const rd = new FileReader();
+            rd.onerror = () => reject(new Error('photo padh nahi paye'));
+            rd.onload = () => go(rd.result);
+            rd.readAsDataURL(src);
         });
+    }
+
+    // Crop screen (Girvi / Loan wala BJCrop). null = cancel / dobara photo.
+    async function cropAndShrink(src) {
+        let out = src;
+        if (window.BJCrop && typeof window.BJCrop.open === 'function') {
+            out = await window.BJCrop.open(src, { onRetake: () => { const inp = document.getElementById(LAST_INPUT); if (inp) inp.click(); } });
+            if (!out) return null;
+        }
+        return compressPhoto(out);
     }
 
     async function onPhotoPicked(e) {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
         if (!f || !CUR) return;
+        LAST_INPUT = e.target.id;
         const typed = (document.getElementById('hbH') || {}).value || '';
         try {
-            NEW_PHOTO = await compressPhoto(f);
+            const out = await cropAndShrink(f);
+            if (!out) return;               // cancel ya "Dobara lo"
+            ORIG_PHOTO = f;
+            NEW_PHOTO = out;
             renderItem(CUR, '', typed);
         } catch (err) {
             const el = document.getElementById('hbErr') || document.getElementById('hbPErr');
             if (el) el.textContent = 'Photo nahi lagi: ' + (err.message || err);
+        }
+    }
+
+    async function recrop() {
+        if (!ORIG_PHOTO || !CUR) return;
+        const typed = (document.getElementById('hbH') || {}).value || '';
+        try {
+            const out = await cropAndShrink(ORIG_PHOTO);
+            if (!out) return;
+            NEW_PHOTO = out;
+            renderItem(CUR, '', typed);
+        } catch (err) {
+            const el = document.getElementById('hbPErr');
+            if (el) el.textContent = 'Crop nahi hua: ' + (err.message || err);
         }
     }
 
@@ -207,7 +239,7 @@
 ${okMsg ? `<div style="color:#2e7d32; font-weight:700; margin-bottom:8px;">✅ ${esc(okMsg)}</div>` : ''}
 <div class="hb-ph">
   ${hadPh ? `<div><img id="hbCurImg" src="${esc(cur)}" alt="Photo"><div class="hb-ph-lbl">Abhi ki photo</div></div>` : ''}
-  ${NEW_PHOTO ? `<div><img id="hbNewImg" src="${NEW_PHOTO}" alt="Nayi photo"><div class="hb-ph-lbl" style="color:#2e7d32;">Nayi photo</div></div>` : ''}
+  ${NEW_PHOTO ? `<div><img id="hbNewImg" src="${NEW_PHOTO}" alt="Nayi photo"><div class="hb-ph-lbl" style="color:#2e7d32;">Nayi photo</div></div>${ORIG_PHOTO ? '<button class="hb-pbtn" id="hbCropBtn">✂️ Crop</button>' : ''}` : ''}
   ${photoLocked ? '<div class="hb-sm" style="flex:1; min-width:140px;">Photo lagi hai. Badalni ho to malik se kaho.</div>'
             : `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="hb-pbtn" id="hbCamBtn">📷 Camera</button><button class="hb-pbtn" id="hbGalBtn">🖼️ Gallery</button></div>`}
 </div>
@@ -223,6 +255,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
         const ni = document.getElementById('hbNewImg'); if (ni) ni.onclick = () => zoom(ni.src);
         const cb = document.getElementById('hbCamBtn'); if (cb) cb.onclick = () => document.getElementById('hbCam').click();
         const gb = document.getElementById('hbGalBtn'); if (gb) gb.onclick = () => document.getElementById('hbGal').click();
+        const kb = document.getElementById('hbCropBtn'); if (kb) kb.onclick = recrop;
         const h = document.getElementById('hbH');
         if (h) {
             h.addEventListener('input', () => {
@@ -273,7 +306,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
             if (wantPhoto) Object.assign(patch, { image: NEW_PHOTO, imageUrl: NEW_PHOTO, photoBy: by, photoAt: now });
             await updateItem('inventory', String(fresh.id), patch);
             Object.assign(fresh, patch);
-            NEW_PHOTO = '';
+            NEW_PHOTO = ''; ORIG_PHOTO = null;
             if (wantHuid) {
                 // kaunse item ko sale form me khola hai, usme bhi dikhe
                 const hf = document.getElementById('itemHuid'), idf = document.getElementById('itemId');
@@ -293,7 +326,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
 
     function openHuidBox() {
         shell();
-        CUR = null; NEW_PHOTO = '';
+        CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null;
         renderSearch();
         if (typeof openModal === 'function') openModal('huidModal'); else document.getElementById('huidModal').style.display = 'flex';
     }
@@ -303,6 +336,6 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
 
     window.openHuidBox = openHuidBox;
     window.closeHuidBox = closeHuidBox;
-    window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; renderSearch(); };
+    window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; renderSearch(); };
     window.huidBoxSave = save;
 })();
