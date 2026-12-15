@@ -9,7 +9,12 @@
     let ALL = null;           // inventory (ek baar padha)
     let CUR = null;           // chuna hua item
     let onlyMissing = false;
-    let NEW_PHOTO = '';       // abhi chuni hui nayi photo (save se pehle)
+    let NEW_PHOTO = '';       // abhi chuni hui nayi photo (save se pehle) = NEW_ENH ya NEW_RAW
+    let NEW_RAW = '';         // crop ke baad asli
+    let NEW_ENH = '';         // saaf ki hui (photo-enhance.js)
+    let NEW_BGW = false;      // background safed hua?
+    let USE_ENH = true;       // kaunsi rakhni hai
+    let ENH_BUSY = false;
     let ORIG_PHOTO = null;    // asli chuni hui photo (dobara crop ke liye)
     let LAST_INPUT = 'hbGal'; // kis button se photo li (Dobara lo ke liye)
 
@@ -60,6 +65,10 @@
 #huidModal .hb-ph img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:2px solid #C5A059;cursor:pointer;flex:none;}
 #huidModal .hb-ph .hb-pbtn{padding:9px 12px;border-radius:8px;border:1px solid #6c1122;background:#fff;color:#6c1122;font-weight:700;cursor:pointer;font-size:0.88rem;}
 #huidModal .hb-ph-lbl{font-size:0.75rem;color:#64748b;text-align:center;}
+#huidModal .hb-enh{display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 10px;}
+#huidModal .hb-enh button{flex:1;min-width:110px;padding:8px 10px;border-radius:8px;border:1px solid #C5A059;background:#fff;color:#6c1122;font-weight:700;cursor:pointer;font-size:0.85rem;}
+#huidModal .hb-enh button.on{background:#6c1122;color:#fff;border-color:#6c1122;}
+#huidModal .hb-enh-n{font-size:0.75rem;color:#64748b;width:100%;}
 #hbZoom{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:2100;justify-content:center;align-items:center;padding:10px;box-sizing:border-box;}
 #hbZoom img{max-width:100%;max-height:90vh;border-radius:8px;object-fit:contain;}
 #huidModal .hb-empty{padding:14px;text-align:center;color:#64748b;font-size:0.85rem;}`;
@@ -113,7 +122,7 @@
         document.getElementById('hbList').addEventListener('click', e => {
             const r = e.target.closest('.hb-row'); if (!r) return;
             const it = (ALL || []).find(x => String(x.id) === r.dataset.id);
-            if (it) { NEW_PHOTO = ''; ORIG_PHOTO = null; renderItem(it); }
+            if (it) { NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; USE_ENH = true; renderItem(it); }
         });
         load().then(renderList).catch(err => {
             document.getElementById('hbList').innerHTML = `<div class="hb-empty">Stock nahi khula: ${esc(err.message || err)}</div>`;
@@ -179,6 +188,25 @@
         return compressPhoto(out);
     }
 
+    // Nayi photo lagao aur phone me hi saaf karo (bina internet)
+    async function setNewPhoto(raw, typed) {
+        const item = CUR;
+        NEW_RAW = raw; NEW_ENH = ''; NEW_BGW = false; USE_ENH = true; NEW_PHOTO = raw;
+        if (typeof window.bjEnhancePhoto === 'function') {
+            ENH_BUSY = true; renderItem(item, '', typed);
+            let enh = '', bgw = false;
+            try {
+                const r = await window.bjEnhancePhoto(raw, { maxSide: 1280, quality: 0.8 });
+                enh = await compressPhoto(r.dataUrl); bgw = !!r.bgWhite;
+            } catch (e) { console.warn('[huid] photo saaf nahi hui', e); }
+            ENH_BUSY = false;
+            if (CUR !== item || NEW_RAW !== raw) return;   // beech me wapas / doosri photo
+            NEW_ENH = enh; NEW_BGW = bgw;
+            NEW_PHOTO = NEW_ENH || NEW_RAW;
+            typed = (document.getElementById('hbH') || {}).value || typed;
+        }
+        if (CUR === item) renderItem(item, '', typed);
+    }
     async function onPhotoPicked(e) {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
@@ -189,8 +217,7 @@
             const out = await cropAndShrink(f);
             if (!out) return;               // cancel ya "Dobara lo"
             ORIG_PHOTO = f;
-            NEW_PHOTO = out;
-            renderItem(CUR, '', typed);
+            await setNewPhoto(out, typed);
         } catch (err) {
             const el = document.getElementById('hbErr') || document.getElementById('hbPErr');
             if (el) el.textContent = 'Photo nahi lagi: ' + (err.message || err);
@@ -203,8 +230,7 @@
         try {
             const out = await cropAndShrink(ORIG_PHOTO);
             if (!out) return;
-            NEW_PHOTO = out;
-            renderItem(CUR, '', typed);
+            await setNewPhoto(out, typed);
         } catch (err) {
             const el = document.getElementById('hbPErr');
             if (el) el.textContent = 'Crop nahi hua: ' + (err.message || err);
@@ -239,10 +265,12 @@
 ${okMsg ? `<div style="color:#2e7d32; font-weight:700; margin-bottom:8px;">✅ ${esc(okMsg)}</div>` : ''}
 <div class="hb-ph">
   ${hadPh ? `<div><img id="hbCurImg" src="${esc(cur)}" alt="Photo"><div class="hb-ph-lbl">Abhi ki photo</div></div>` : ''}
-  ${NEW_PHOTO ? `<div><img id="hbNewImg" src="${NEW_PHOTO}" alt="Nayi photo"><div class="hb-ph-lbl" style="color:#2e7d32;">Nayi photo</div></div>${ORIG_PHOTO ? '<button class="hb-pbtn" id="hbCropBtn">✂️ Crop</button>' : ''}` : ''}
+  ${NEW_PHOTO ? `<div><img id="hbNewImg" src="${NEW_PHOTO}" alt="Nayi photo"><div class="hb-ph-lbl" style="color:#2e7d32;">${ENH_BUSY ? 'Saaf ho rahi hai...' : (NEW_ENH && USE_ENH ? '✨ Saaf photo' : 'Nayi photo')}</div></div>${ORIG_PHOTO ? '<button class="hb-pbtn" id="hbCropBtn">✂️ Crop</button>' : ''}` : ''}
+  ${!NEW_PHOTO && hadPh && isOwner() && /^data:image/.test(cur) ? (i.photoEnhanced ? '<button class="hb-pbtn" id="hbOrigBtn">↩️ Asli photo wapas</button>' : '<button class="hb-pbtn" id="hbEnhBtn">✨ Saaf karo</button>') : ''}
   ${photoLocked ? '<div class="hb-sm" style="flex:1; min-width:140px;">Photo lagi hai. Badalni ho to malik se kaho.</div>'
             : `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="hb-pbtn" id="hbCamBtn">📷 Camera</button><button class="hb-pbtn" id="hbGalBtn">🖼️ Gallery</button></div>`}
 </div>
+${NEW_ENH && !ENH_BUSY ? `<div class="hb-enh"><button id="hbUseEnh" class="${USE_ENH ? 'on' : ''}">✨ Saaf photo rakho</button><button id="hbUseRaw" class="${USE_ENH ? '' : 'on'}">Asli photo rakho</button><div class="hb-enh-n">${NEW_BGW ? 'Roshni, rang theek kiye aur peeche ka background safed kiya.' : 'Roshni aur rang theek kiye. Background bhara hua tha, use nahi chheda.'} Photo par dabake bada dekho.</div></div>` : ''}
 <div class="hb-err" id="hbPErr"></div>
 ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item me HUID pehle se bhara hai. Badalna ho to malik se kaho.</div>')
             : `<input class="hb-in hb-huid" id="hbH" maxlength="6" placeholder="HUID (A1B2C3)" autocomplete="off" value="${esc(huidVal)}">`}
@@ -256,6 +284,15 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
         const cb = document.getElementById('hbCamBtn'); if (cb) cb.onclick = () => document.getElementById('hbCam').click();
         const gb = document.getElementById('hbGalBtn'); if (gb) gb.onclick = () => document.getElementById('hbGal').click();
         const kb = document.getElementById('hbCropBtn'); if (kb) kb.onclick = recrop;
+        const typedNow = () => (document.getElementById('hbH') || {}).value || '';
+        const ue = document.getElementById('hbUseEnh'); if (ue) ue.onclick = () => { USE_ENH = true; NEW_PHOTO = NEW_ENH; renderItem(CUR, '', typedNow()); };
+        const ur = document.getElementById('hbUseRaw'); if (ur) ur.onclick = () => { USE_ENH = false; NEW_PHOTO = NEW_RAW; renderItem(CUR, '', typedNow()); };
+        const eb = document.getElementById('hbEnhBtn'); if (eb) eb.onclick = () => { ORIG_PHOTO = null; setNewPhoto(cur, typedNow()); };
+        const ob = document.getElementById('hbOrigBtn'); if (ob) ob.onclick = async () => {
+            const orig = window.bjPhotoOrig ? await window.bjPhotoOrig.load(i) : '';
+            if (!orig) { const pe = document.getElementById('hbPErr'); if (pe) pe.textContent = 'Asli photo nahi mili'; return; }
+            ORIG_PHOTO = null; NEW_RAW = orig; NEW_ENH = ''; USE_ENH = false; NEW_PHOTO = orig; renderItem(CUR, '', typedNow());
+        };
         const h = document.getElementById('hbH');
         if (h) {
             h.addEventListener('input', () => {
@@ -303,10 +340,15 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
                 Object.assign(patch, { huid: v, huidBy: by, huidAt: now });
                 if (hasHuid(fresh)) patch.huidOld = fresh.huid;
             }
-            if (wantPhoto) Object.assign(patch, { image: NEW_PHOTO, imageUrl: NEW_PHOTO, photoBy: by, photoAt: now });
+            if (wantPhoto) {
+                Object.assign(patch, { image: NEW_PHOTO, imageUrl: NEW_PHOTO, photoBy: by, photoAt: now });
+                const enh = !!(NEW_ENH && USE_ENH && NEW_PHOTO === NEW_ENH);
+                patch.photoEnhanced = enh;
+                if (enh && window.bjPhotoOrig) Object.assign(patch, await window.bjPhotoOrig.save(fresh.id, NEW_RAW));
+            }
             await updateItem('inventory', String(fresh.id), patch);
             Object.assign(fresh, patch);
-            NEW_PHOTO = ''; ORIG_PHOTO = null;
+            NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; USE_ENH = true;
             if (wantHuid) {
                 // kaunse item ko sale form me khola hai, usme bhi dikhe
                 const hf = document.getElementById('itemHuid'), idf = document.getElementById('itemId');
@@ -326,7 +368,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
 
     function openHuidBox() {
         shell();
-        CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null;
+        CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = '';
         renderSearch();
         if (typeof openModal === 'function') openModal('huidModal'); else document.getElementById('huidModal').style.display = 'flex';
     }
@@ -336,6 +378,6 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
 
     window.openHuidBox = openHuidBox;
     window.closeHuidBox = closeHuidBox;
-    window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; renderSearch(); };
+    window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; renderSearch(); };
     window.huidBoxSave = save;
 })();
