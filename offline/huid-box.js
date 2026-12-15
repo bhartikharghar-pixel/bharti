@@ -2,11 +2,14 @@
 // Bill banane ki zaroorat nahi. Sirf inventory ka huid (+ huidBy, huidAt) badalta hai,
 // wazan / pieces / status / stock kuch nahi chhuta.
 // Salesman: sirf khali HUID bhar sakta hai. Pehle se bhara HUID sirf malik badal sakta hai.
+// Photo bhi yahin: wahi stock item ki photo (image / imageUrl) jo Inventory me dikhti hai.
+// Photo ka bhi wahi niyam: salesman sirf khaali item me photo daale, lagi hui sirf malik badle.
 (function () {
     'use strict';
     let ALL = null;           // inventory (ek baar padha)
     let CUR = null;           // chuna hua item
     let onlyMissing = false;
+    let NEW_PHOTO = '';       // abhi chuni hui nayi photo (save se pehle)
 
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const num = v => parseFloat(v) || 0;
@@ -21,6 +24,8 @@
     }
     const inStock = i => (i.status === 'stock' || i.status === 'order_reserved') && !String(i.barcode || '').toUpperCase().startsWith('LOOSE');
     const hasHuid = i => String(i.huid || '').trim() !== '';
+    const photoOf = i => String(i.image || i.imageUrl || i.imageLink || i.photo || '');
+    const hasPhoto = i => photoOf(i).trim() !== '';
     const needsHuid = i => !isSilver(i) && wtOf(i) >= 2 && !hasHuid(i);
 
     function css() {
@@ -49,6 +54,12 @@
 #huidModal .hb-btns button{flex:1;min-width:120px;padding:12px;border-radius:8px;font-weight:700;cursor:pointer;font-size:0.95rem;}
 #huidModal .hb-save{background:#6c1122;color:#fff;border:none;}
 #huidModal .hb-back{background:#fff;color:#334155;border:1px solid #cbd5e1;}
+#huidModal .hb-ph{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+#huidModal .hb-ph img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:2px solid #C5A059;cursor:pointer;flex:none;}
+#huidModal .hb-ph .hb-pbtn{padding:9px 12px;border-radius:8px;border:1px solid #6c1122;background:#fff;color:#6c1122;font-weight:700;cursor:pointer;font-size:0.88rem;}
+#huidModal .hb-ph-lbl{font-size:0.75rem;color:#64748b;text-align:center;}
+#hbZoom{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:2100;justify-content:center;align-items:center;padding:10px;box-sizing:border-box;}
+#hbZoom img{max-width:100%;max-height:90vh;border-radius:8px;object-fit:contain;}
 #huidModal .hb-empty{padding:14px;text-align:center;color:#64748b;font-size:0.85rem;}`;
         document.head.appendChild(st);
     }
@@ -60,9 +71,17 @@
         m = document.createElement('div');
         m.id = 'huidModal';
         m.className = 'modal';
-        m.innerHTML = '<div class="hb-box" id="hbBox"></div>';
+        m.innerHTML = '<div class="hb-box" id="hbBox"></div>' +
+            '<input type="file" id="hbCam" accept="image/*" capture="environment" style="display:none;">' +
+            '<input type="file" id="hbGal" accept="image/*" style="display:none;">';
         m.addEventListener('click', e => { if (e.target === m) closeHuidBox(); });
         document.body.appendChild(m);
+        ['hbCam', 'hbGal'].forEach(id => document.getElementById(id).addEventListener('change', onPhotoPicked));
+        const z = document.createElement('div');
+        z.id = 'hbZoom';
+        z.innerHTML = '<img alt="Photo">';
+        z.addEventListener('click', () => { z.style.display = 'none'; });
+        document.body.appendChild(z);
         return m;
     }
 
@@ -75,7 +94,7 @@
     function rowHtml(i) {
         const h = hasHuid(i) ? `<span class="hb-ok">HUID ${esc(i.huid)}</span>` : (isSilver(i) ? '<span class="hb-sm">Chaandi</span>' : '<span class="hb-no">No HUID</span>');
         const nm = i.name || i.category || '';
-        return `<div class="hb-row" data-id="${esc(i.id)}"><span class="hb-tag">${esc(cleanBc(i.barcode))}</span> - ${esc(nm)}<br><span class="hb-sm">${esc(i.purity || '')} | ${wtOf(i).toFixed(3)} g</span> &nbsp; ${h}</div>`;
+        return `<div class="hb-row" data-id="${esc(i.id)}"><span class="hb-tag">${esc(cleanBc(i.barcode))}</span>${hasPhoto(i) ? ' 📷' : ''} - ${esc(nm)}<br><span class="hb-sm">${esc(i.purity || '')} | ${wtOf(i).toFixed(3)} g</span> &nbsp; ${h}</div>`;
     }
 
     function renderSearch() {
@@ -92,7 +111,7 @@
         document.getElementById('hbList').addEventListener('click', e => {
             const r = e.target.closest('.hb-row'); if (!r) return;
             const it = (ALL || []).find(x => String(x.id) === r.dataset.id);
-            if (it) renderItem(it);
+            if (it) { NEW_PHOTO = ''; renderItem(it); }
         });
         load().then(renderList).catch(err => {
             document.getElementById('hbList').innerHTML = `<div class="hb-empty">Stock nahi khula: ${esc(err.message || err)}</div>`;
@@ -123,27 +142,87 @@
             : `<div class="hb-empty">${onlyMissing && !t ? 'Sab sone ke item me HUID bhara hai 👍' : 'Ye tag stock me nahi mila'}</div>`;
     }
 
-    function renderItem(i, okMsg) {
+    // Photo chhoti karo: Inventory jaisi (chaudai 720 px, JPEG 72%)
+    function compressPhoto(file, maxW = 720, maxH = 1280, q = 0.72) {
+        return new Promise((resolve, reject) => {
+            const rd = new FileReader();
+            rd.onerror = () => reject(new Error('photo padh nahi paye'));
+            rd.onload = () => {
+                const img = new Image();
+                img.onerror = () => reject(new Error('ye photo nahi khuli'));
+                img.onload = () => {
+                    let w = img.width || 1, h = img.height || 1;
+                    const r = Math.min(1, maxW / w, maxH / h);
+                    w = Math.max(1, Math.round(w * r)); h = Math.max(1, Math.round(h * r));
+                    const c = document.createElement('canvas');
+                    c.width = w; c.height = h;
+                    c.getContext('2d').drawImage(img, 0, 0, w, h);
+                    resolve(c.toDataURL('image/jpeg', q));
+                };
+                img.src = rd.result;
+            };
+            rd.readAsDataURL(file);
+        });
+    }
+
+    async function onPhotoPicked(e) {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f || !CUR) return;
+        const typed = (document.getElementById('hbH') || {}).value || '';
+        try {
+            NEW_PHOTO = await compressPhoto(f);
+            renderItem(CUR, '', typed);
+        } catch (err) {
+            const el = document.getElementById('hbErr') || document.getElementById('hbPErr');
+            if (el) el.textContent = 'Photo nahi lagi: ' + (err.message || err);
+        }
+    }
+
+    function zoom(src) {
+        const z = document.getElementById('hbZoom');
+        if (!z || !src) return;
+        z.querySelector('img').src = src;
+        z.style.display = 'flex';
+    }
+
+    function renderItem(i, okMsg, typedHuid) {
         CUR = i;
         const had = hasHuid(i);
-        const locked = had && !isOwner();
+        const huidLocked = had && !isOwner();
+        const hadPh = hasPhoto(i);
+        const photoLocked = hadPh && !isOwner();
         const box = document.getElementById('hbBox');
+        const cur = photoOf(i);
+        const huidVal = typedHuid !== undefined ? typedHuid : (had ? i.huid : '');
         box.innerHTML = `
 <div class="hb-top"><b>🏷️ ${esc(cleanBc(i.barcode))}</b><button class="hb-x" onclick="closeHuidBox()">✕</button></div>
 <div class="hb-card">
   <div><b>${esc(i.name || i.category || '')}</b> ${i.status === 'order_reserved' ? '<span class="hb-sm">(order me rakha)</span>' : ''}</div>
   <div class="hb-sm">${esc(i.category || '')} | ${esc(i.purity || '')} | Gross ${num(i.grossWt || i.weight).toFixed(3)} g | Net ${wtOf(i).toFixed(3)} g</div>
   <div style="margin-top:4px;">Abhi ka HUID: ${had ? `<span class="hb-ok">${esc(i.huid)}</span>` : '<span class="hb-no">nahi hai</span>'}</div>
-  ${i.huidBy ? `<div class="hb-sm">Bhara: ${esc(i.huidBy)}${i.huidAt ? ' | ' + esc(new Date(i.huidAt).toLocaleString('en-IN')) : ''}</div>` : ''}
+  ${i.huidBy ? `<div class="hb-sm">HUID bhara: ${esc(i.huidBy)}${i.huidAt ? ' | ' + esc(new Date(i.huidAt).toLocaleString('en-IN')) : ''}</div>` : ''}
+  ${i.photoBy ? `<div class="hb-sm">Photo daali: ${esc(i.photoBy)}${i.photoAt ? ' | ' + esc(new Date(i.photoAt).toLocaleString('en-IN')) : ''}</div>` : ''}
 </div>
 ${okMsg ? `<div style="color:#2e7d32; font-weight:700; margin-bottom:8px;">✅ ${esc(okMsg)}</div>` : ''}
-${locked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item me HUID pehle se bhara hai. Badalna ho to malik se kaho.</div>')
-            : `<input class="hb-in hb-huid" id="hbH" maxlength="6" placeholder="A1B2C3" autocomplete="off" value="${esc(had ? i.huid : '')}">
-<div class="hb-err" id="hbErr"></div>`}
+<div class="hb-ph">
+  ${hadPh ? `<div><img id="hbCurImg" src="${esc(cur)}" alt="Photo"><div class="hb-ph-lbl">Abhi ki photo</div></div>` : ''}
+  ${NEW_PHOTO ? `<div><img id="hbNewImg" src="${NEW_PHOTO}" alt="Nayi photo"><div class="hb-ph-lbl" style="color:#2e7d32;">Nayi photo</div></div>` : ''}
+  ${photoLocked ? '<div class="hb-sm" style="flex:1; min-width:140px;">Photo lagi hai. Badalni ho to malik se kaho.</div>'
+            : `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="hb-pbtn" id="hbCamBtn">📷 Camera</button><button class="hb-pbtn" id="hbGalBtn">🖼️ Gallery</button></div>`}
+</div>
+<div class="hb-err" id="hbPErr"></div>
+${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item me HUID pehle se bhara hai. Badalna ho to malik se kaho.</div>')
+            : `<input class="hb-in hb-huid" id="hbH" maxlength="6" placeholder="HUID (A1B2C3)" autocomplete="off" value="${esc(huidVal)}">`}
+<div class="hb-err" id="hbErr"></div>
 <div class="hb-btns">
   <button class="hb-back" onclick="huidBoxBack()">← Wapas</button>
-  ${locked ? '' : `<button class="hb-save" id="hbSave" onclick="huidBoxSave()">${had ? 'HUID badlo' : 'HUID save karo'}</button>`}
+  ${huidLocked && photoLocked ? '' : '<button class="hb-save" id="hbSave" onclick="huidBoxSave()">Save karo</button>'}
 </div>`;
+        const ci = document.getElementById('hbCurImg'); if (ci) ci.onclick = () => zoom(ci.src);
+        const ni = document.getElementById('hbNewImg'); if (ni) ni.onclick = () => zoom(ni.src);
+        const cb = document.getElementById('hbCamBtn'); if (cb) cb.onclick = () => document.getElementById('hbCam').click();
+        const gb = document.getElementById('hbGalBtn'); if (gb) gb.onclick = () => document.getElementById('hbGal').click();
         const h = document.getElementById('hbH');
         if (h) {
             h.addEventListener('input', () => {
@@ -152,7 +231,7 @@ ${locked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item
                 document.getElementById('hbErr').textContent = '';
             });
             h.addEventListener('keydown', e => { if (e.key === 'Enter') huidBoxSave(); });
-            setTimeout(() => h.focus(), 50);
+            if (!NEW_PHOTO && !okMsg) setTimeout(() => h.focus(), 50);
         }
     }
 
@@ -162,39 +241,59 @@ ${locked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item
         const err = document.getElementById('hbErr');
         const btn = document.getElementById('hbSave');
         const v = String(h ? h.value : '').toUpperCase().trim();
-        if (!/^[A-Z0-9]{6}$/.test(v)) { err.textContent = 'HUID 6 akshar/ank ka hota hai (jaise A1B2C3)'; return; }
+        if (v && !/^[A-Z0-9]{6}$/.test(v)) { err.textContent = 'HUID 6 akshar/ank ka hota hai (jaise A1B2C3)'; return; }
+        if (!v && !NEW_PHOTO) { err.textContent = hasHuid(CUR) ? 'Kuch naya nahi bhara' : 'HUID bharo ya photo lagao'; return; }
         if (btn) { btn.disabled = true; btn.textContent = 'Save ho raha hai...'; }
         try {
-            await load(true);   // taaza stock, taaki dusre ka bhara HUID bhi dikhe
+            await load(true);   // taaza stock, taaki dusre ka bhara HUID / photo bhi dikhe
             const fresh = ALL.find(x => String(x.id) === String(CUR.id));
             if (!fresh) throw new Error('Ye item stock me nahi mila');
-            if (hasHuid(fresh) && !isOwner()) { renderItem(fresh); return; }
-            if (String(fresh.huid || '').toUpperCase() === v) { err.textContent = 'Yahi HUID pehle se bhara hai'; return; }
-            const myBc = cleanBc(fresh.barcode).toUpperCase();
-            const dup = ALL.find(x => String(x.id) !== String(fresh.id) && String(x.huid || '').trim().toUpperCase() === v && cleanBc(x.barcode).toUpperCase() !== myBc);
-            if (dup) { err.textContent = `Ye HUID pehle se tag ${cleanBc(dup.barcode)} par laga hai (${dup.status === 'sold' ? 'bik chuka' : 'stock'}). Dobara check karo.`; return; }
+            const owner = isOwner();
+            const wantHuid = !!v && String(fresh.huid || '').toUpperCase() !== v && (owner || !hasHuid(fresh));
+            const wantPhoto = !!NEW_PHOTO && (owner || !hasPhoto(fresh));
+            if (!wantHuid && !wantPhoto) {
+                const typed = v;
+                renderItem(fresh, '', typed);
+                const e2 = document.getElementById('hbErr');
+                if (e2) e2.textContent = (v && String(fresh.huid || '').toUpperCase() === v) ? 'Yahi HUID pehle se bhara hai' : 'Ye item kisi ne abhi bhar diya hai. Badalna ho to malik se kaho.';
+                return;
+            }
+            if (wantHuid) {
+                const myBc = cleanBc(fresh.barcode).toUpperCase();
+                const dup = ALL.find(x => String(x.id) !== String(fresh.id) && String(x.huid || '').trim().toUpperCase() === v && cleanBc(x.barcode).toUpperCase() !== myBc);
+                if (dup) { err.textContent = `Ye HUID pehle se tag ${cleanBc(dup.barcode)} par laga hai (${dup.status === 'sold' ? 'bik chuka' : 'stock'}). Dobara check karo.`; return; }
+            }
             const by = window.BJ_SALESMAN ? (window.BJ_SALESMAN.name || 'Salesman') : 'Malik';
-            const patch = { huid: v, huidBy: by, huidAt: new Date().toISOString() };
-            if (hasHuid(fresh)) patch.huidOld = fresh.huid;
+            const now = new Date().toISOString();
+            const patch = {};
+            if (wantHuid) {
+                Object.assign(patch, { huid: v, huidBy: by, huidAt: now });
+                if (hasHuid(fresh)) patch.huidOld = fresh.huid;
+            }
+            if (wantPhoto) Object.assign(patch, { image: NEW_PHOTO, imageUrl: NEW_PHOTO, photoBy: by, photoAt: now });
             await updateItem('inventory', String(fresh.id), patch);
             Object.assign(fresh, patch);
-            // kaunse item ko sale form me khola hai, usme bhi dikhe
-            const hf = document.getElementById('itemHuid'), idf = document.getElementById('itemId');
-            if (hf && idf && String(idf.value) === String(fresh.id)) hf.value = v;
-            if (window.currentSelectedItem && String(window.currentSelectedItem.id) === String(fresh.id)) window.currentSelectedItem.huid = v;
-            CUR = fresh;
-            renderItem(fresh, 'HUID save ho gaya: ' + v);
+            NEW_PHOTO = '';
+            if (wantHuid) {
+                // kaunse item ko sale form me khola hai, usme bhi dikhe
+                const hf = document.getElementById('itemHuid'), idf = document.getElementById('itemId');
+                if (hf && idf && String(idf.value) === String(fresh.id)) hf.value = v;
+                if (window.currentSelectedItem && String(window.currentSelectedItem.id) === String(fresh.id)) window.currentSelectedItem.huid = v;
+            }
+            const msg = wantHuid && wantPhoto ? `HUID ${v} aur photo save ho gaye` : (wantHuid ? 'HUID save ho gaya: ' + v : 'Photo save ho gayi');
+            renderItem(fresh, msg);
         } catch (e) {
-            err.textContent = 'Save nahi hua: ' + (e.message || e);
+            const e2 = document.getElementById('hbErr');
+            if (e2) e2.textContent = 'Save nahi hua: ' + (e.message || e);
         } finally {
             const b = document.getElementById('hbSave');
-            if (b) { b.disabled = false; b.textContent = hasHuid(CUR || {}) ? 'HUID badlo' : 'HUID save karo'; }
+            if (b) { b.disabled = false; b.textContent = 'Save karo'; }
         }
     }
 
     function openHuidBox() {
         shell();
-        CUR = null;
+        CUR = null; NEW_PHOTO = '';
         renderSearch();
         if (typeof openModal === 'function') openModal('huidModal'); else document.getElementById('huidModal').style.display = 'flex';
     }
@@ -204,6 +303,6 @@ ${locked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item
 
     window.openHuidBox = openHuidBox;
     window.closeHuidBox = closeHuidBox;
-    window.huidBoxBack = () => { CUR = null; renderSearch(); };
+    window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; renderSearch(); };
     window.huidBoxSave = save;
 })();
