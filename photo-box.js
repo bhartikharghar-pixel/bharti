@@ -14,7 +14,7 @@
 
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const num = v => parseFloat(v) || 0;
-    const isOwner = () => !window.BJ_SALESMAN;
+    const isOwner = () => window.bjCanEditPhoto ? window.bjCanEditPhoto() : !window.BJ_SALESMAN;   // photo ka haq: malik, ya switch chalu ho to salesman
     const cleanBc = b => String(b || '').trim().replace(/-REM-[A-Za-z0-9]+$/i, '').replace(/-EXT-[A-Za-z0-9]+$/i, '');
     const wtOf = i => num(i.netWt !== undefined && i.netWt !== '' ? i.netWt : (i.grossWt || i.weight));
     const photoOf = i => String(i.image || i.imageUrl || i.imageLink || i.photo || '');
@@ -235,7 +235,7 @@ ${m}<div class="pb-msg" id="pbMsg_${id}"></div>
             }
             let out = f;
             if (window.BJCrop && typeof window.BJCrop.open === 'function') {
-                out = await window.BJCrop.open(f, { onRetake: () => { PICK = pk; document.getElementById('pbIn').click(); } });
+                out = await window.BJCrop.open(f, { square: true, onRetake: () => { PICK = pk; document.getElementById('pbIn').click(); } });
                 if (!out) return;
             }
             msg(i.id, 'Save ho raha hai...');
@@ -254,6 +254,7 @@ ${m}<div class="pb-msg" id="pbMsg_${id}"></div>
         document.body.style.overflow = 'hidden';
         PEND = null; SHOW = PAGE;
         try {
+            if (window.bjLoadSmPhoto) await window.bjLoadSmPhoto();
             await load(true);
             renderFilters(); renderList();
         } catch (err) {

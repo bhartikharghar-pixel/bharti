@@ -23,6 +23,7 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const num = v => parseFloat(v) || 0;
     const isOwner = () => !window.BJ_SALESMAN;
+    const canPhoto = () => window.bjCanEditPhoto ? window.bjCanEditPhoto() : isOwner();
     const cleanBc = b => String(b || '').trim().replace(/-REM-[A-Za-z0-9]+$/i, '').replace(/-EXT-[A-Za-z0-9]+$/i, '');
     const wtOf = i => num(i.netWt !== undefined && i.netWt !== '' ? i.netWt : (i.grossWt || i.weight));
     function isSilver(i) {
@@ -194,7 +195,7 @@
     async function cropAndShrink(src) {
         let out = src;
         if (window.BJCrop && typeof window.BJCrop.open === 'function') {
-            out = await window.BJCrop.open(src, { onRetake: () => { const inp = document.getElementById(LAST_INPUT); if (inp) inp.click(); } });
+            out = await window.BJCrop.open(src, { square: true, onRetake: () => { const inp = document.getElementById(LAST_INPUT); if (inp) inp.click(); } });
             if (!out) return null;
         }
         return compressPhoto(out);
@@ -324,7 +325,7 @@
         const had = hasHuid(i);
         const huidLocked = had && !isOwner();
         const hadPh = hasPhoto(i);
-        const photoLocked = hadPh && !isOwner();
+        const photoLocked = hadPh && !canPhoto();
         const box = document.getElementById('hbBox');
         const cur = photoOf(i);
         const huidVal = typedHuid !== undefined ? typedHuid : (had ? i.huid : '');
@@ -344,7 +345,7 @@ ${okMsg ? `<div style="color:#2e7d32; font-weight:700; margin-bottom:8px;">✅ $
   ${photoLocked ? '<div class="hb-sm" style="flex:1; min-width:140px;">Photo lagi hai. Badalni ho to malik se kaho.</div>'
             : `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="hb-pbtn" id="hbCamBtn">📷 Camera</button><button class="hb-pbtn" id="hbGalBtn">🖼️ Gallery</button></div>`}
 </div>
-${isOwner() && window.bjAiPhoto ? aiHtml(i) : ''}
+${canPhoto() && window.bjAiPhoto ? aiHtml(i) : ''}
 <div class="hb-err" id="hbPErr"></div>
 ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is item me HUID pehle se bhara hai. Badalna ho to malik se kaho.</div>')
             : `<input class="hb-in hb-huid" id="hbH" maxlength="6" placeholder="HUID (A1B2C3)" autocomplete="off" value="${esc(huidVal)}">`}
@@ -387,7 +388,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
             if (!fresh) throw new Error('Ye item stock me nahi mila');
             const owner = isOwner();
             const wantHuid = !!v && String(fresh.huid || '').toUpperCase() !== v && (owner || !hasHuid(fresh));
-            const wantPhoto = !!NEW_PHOTO && (owner || !hasPhoto(fresh));
+            const wantPhoto = !!NEW_PHOTO && (canPhoto() || !hasPhoto(fresh));
             if (!wantHuid && !wantPhoto) {
                 const typed = v;
                 renderItem(fresh, '', typed);
@@ -437,6 +438,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
         shell();
         CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; AI_NEW = null;
         renderSearch();
+        if (window.bjLoadSmPhoto) window.bjLoadSmPhoto();
         if (typeof openModal === 'function') openModal('huidModal'); else document.getElementById('huidModal').style.display = 'flex';
     }
     function closeHuidBox() {

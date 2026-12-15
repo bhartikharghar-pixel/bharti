@@ -447,6 +447,10 @@ service cloud.firestore {
             <h3 style="color:#1b5e20;"><i class="fas fa-user-tag"></i> Salesman (sirf Bill + Loan)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Salesman apne mobile number aur password se login karega. Use sirf <b>Bill banana</b> aur <b>Loan</b> (dekhna + cash me jama) dikhega. Udhaar bill, discount, bhav badalna, bill cancel/edit aur baaki saare page band rahenge.</p>
             <div id="smListBox" style="margin-bottom:14px;"></div>
+            <label style="display:flex; align-items:center; gap:12px; padding:12px; border:1px solid #c5e1a5; border-radius:8px; background:#fff; margin-bottom:14px; cursor:pointer;">
+                <input type="checkbox" id="smPhotoSw" onchange="smPhotoSet(this)" style="width:22px; height:22px; accent-color:#1b5e20; flex:0 0 auto;">
+                <span><b>📸 Salesman photo badal sake</b><br><span id="smPhotoTxt" style="font-size:0.8rem; color:#555;">Band: salesman sirf bina photo wale gehne me photo daal sakta hai.</span></span>
+            </label>
             <div class="form-grid">
                 <div class="form-group"><label>Salesman ka naam</label><input type="text" id="smName" placeholder="jaise Ramesh"></div>
                 <div class="form-group"><label>Mobile (isi se login)</label><input type="text" id="smMobileNew" maxlength="10" inputmode="numeric" placeholder="10 ank"></div>
@@ -604,7 +608,7 @@ service cloud.firestore {
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=89"></script>
-<script src="photo-enhance.js?v=3"></script>
+<script src="photo-enhance.js?v=4"></script>
 <script src="review-link.js?v=3"></script>
 <script src="thermal-print.js?v=5"></script>
 <script src="photo-store.js?v=1"></script>
@@ -859,6 +863,22 @@ service cloud.firestore {
     async function smLoad() {
         try { smList = (await getSetting('salesmen')) || []; } catch (e) { smList = []; }
         smRender();
+        let on = false;
+        try { on = (await getSetting('salesman_photo')) === true; } catch (e) {}
+        smPhotoShow(on);
+    }
+    function smPhotoShow(on) {
+        const sw = document.getElementById('smPhotoSw'), tx = document.getElementById('smPhotoTxt');
+        if (sw) sw.checked = on;
+        if (tx) tx.textContent = on ? 'Chalu: salesman photo daal, badal aur hata sakta hai, model photo bhi.' : 'Band: salesman sirf bina photo wale gehne me photo daal sakta hai.';
+    }
+    async function smPhotoSet(el) {
+        const on = !!el.checked;
+        try {
+            await updateItem('settings', { id: 'salesman_photo', key: 'salesman_photo', value: on });
+            smPhotoShow(on);
+            showToast(on ? 'Salesman ab photo badal sakta hai' : 'Salesman photo nahi badal sakta', 'success');
+        } catch (e) { el.checked = !on; showToast('Save nahi hua: ' + (e && e.message || e), 'error'); }
     }
     function smRender() {
         const box = document.getElementById('smListBox');
