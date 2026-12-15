@@ -27,9 +27,40 @@ const dbPromise = new Promise((resolve) => {
 });
 
 // 3. Offline Persistence
-db.enablePersistence().catch((err) => {
-    console.log("[DB] Offline mode info:", err.code);
-});
+// iPhone / iPad (Safari): gallery ya camera kholne par Safari phone wali copy ka connection band kar deta hai,
+// aur Firebase 8.10.1 "INTERNAL ASSERTION FAILED: Unexpected state" de kar ruk jata hai. Isliye wahan copy band, seedha net se.
+const BJ_IOS = (function () {
+    try {
+        const ua = navigator.userAgent || '';
+        return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    } catch (e) { return false; }
+})();
+if (!BJ_IOS) {
+    db.enablePersistence().catch((err) => {
+        console.log("[DB] Offline mode info:", err.code);
+    });
+}
+
+// Firebase andar se toot jaye (Unexpected state) to ek baar page khud reload karo. Baar baar nahi (2 minute me ek hi baar).
+function bjFsFatal(err) {
+    const m = String((err && (err.message || err.reason && err.reason.message)) || err || '');
+    if (!/INTERNAL ASSERTION FAILED/i.test(m)) return false;
+    let last = 0;
+    try { last = parseInt(sessionStorage.getItem('bj_fs_reload') || '0', 10) || 0; } catch (e) {}
+    if (Date.now() - last < 120000) return false;
+    try { sessionStorage.setItem('bj_fs_reload', String(Date.now())); } catch (e) {}
+    try {
+        const d = document.createElement('div');
+        d.textContent = '🔄 Page dobara khul raha hai...';
+        d.style.cssText = 'position:fixed;left:50%;top:40%;transform:translateX(-50%);background:#6c1122;color:#fff;padding:14px 20px;border-radius:12px;font:600 16px Poppins,Arial,sans-serif;z-index:2147483647;box-shadow:0 6px 20px rgba(0,0,0,.3);text-align:center;';
+        (document.body || document.documentElement).appendChild(d);
+    } catch (e) {}
+    setTimeout(() => location.reload(), 1200);
+    return true;
+}
+window.bjFsFatal = bjFsFatal;
+window.addEventListener('unhandledrejection', ev => { bjFsFatal(ev && ev.reason); });
+window.addEventListener('error', ev => { bjFsFatal(ev && (ev.error || ev.message)); });
 
 // ─── SALESMAN: sirf Bill (sales.html) aur Loan (loans.html) ─────────────────
 // Salesman ka login: mobile@bhartisales.in (Settings > Salesman se banta hai).

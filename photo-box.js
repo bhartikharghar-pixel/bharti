@@ -193,7 +193,7 @@ ${m}<div class="pb-msg" id="pbMsg_${id}"></div>
                 Object.assign(i, patch); MODEL[i.id] = parts.slice(); PEND = null;
                 redraw(i, 'Save ho gayi. Shopping page par pehle model, fir gehna dikhega.');
             }
-        } catch (err) { msg(i.id, 'Nahi hua: ' + (err.message || err), true); }
+        } catch (err) { if (window.bjFsFatal && window.bjFsFatal(err)) return; msg(i.id, 'Nahi hua: ' + (err.message || err), true); }
     }
 
     function shrink(src, maxW, maxH, q) {
@@ -245,7 +245,7 @@ ${m}<div class="pb-msg" id="pbMsg_${id}"></div>
             const had = hasPhoto(i);
             await patchItem(i, { image: img, imageUrl: img, photoEnhanced: false, photoBy: by(), photoAt: new Date().toISOString() });
             redraw(i, had ? 'Nayi photo lag gayi' : 'Photo lag gayi');
-        } catch (err) { msg(i.id, 'Photo nahi lagi: ' + (err.message || err), true); }
+        } catch (err) { if (window.bjFsFatal && window.bjFsFatal(err)) return; msg(i.id, 'Photo nahi lagi: ' + (err.message || err), true); }
     }
 
     async function openPhotoBox() {

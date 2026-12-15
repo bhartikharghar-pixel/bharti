@@ -300,7 +300,7 @@
             else window.bjAiPhoto.load(i).then(p => { AI_CACHE[k] = p; if (CUR === i) show(p); });
         }
         const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-        const fail = err => { const el = document.getElementById('hbAiErr'); if (el) { el.style.color = ''; el.textContent = 'Nahi hua: ' + (err.message || err); } };
+        const fail = err => { if (window.bjFsFatal && window.bjFsFatal(err)) return; const el = document.getElementById('hbAiErr'); if (el) { el.style.color = ''; el.textContent = 'Nahi hua: ' + (err.message || err); } };
         on('hbAiAdd', () => document.getElementById('hbAiIn').click());
         on('hbAiNo', () => { AI_NEW = null; renderItem(i, '', typedNow()); });
         on('hbAiOk', () => aiSave(i, pend, 'Photo save ho gayi. Shopping page par pehle model, fir gehna dikhega.').catch(fail));
@@ -426,6 +426,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
             const msg = wantHuid && wantPhoto ? `HUID ${v} aur photo save ho gaye` : (wantHuid ? 'HUID save ho gaya: ' + v : 'Photo save ho gayi');
             renderItem(fresh, msg);
         } catch (e) {
+            if (window.bjFsFatal && window.bjFsFatal(e)) return;
             const e2 = document.getElementById('hbErr');
             if (e2) e2.textContent = 'Save nahi hua: ' + (e.message || e);
         } finally {
