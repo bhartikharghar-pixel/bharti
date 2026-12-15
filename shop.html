@@ -27,10 +27,15 @@ body{font-family:Poppins,Arial,sans-serif;background:var(--cream);color:var(--in
 main{padding:12px 10px;max-width:1100px;margin:0 auto}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media(min-width:640px){.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}}
-@media(min-width:960px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:960px) and (hover:hover){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+html.phone .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .card{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 8px rgba(108,17,34,.08);border:1px solid #efe4d2;display:flex;flex-direction:column;min-width:0;height:100%}
 .ph{position:relative;width:100%;aspect-ratio:1/1;background:#fff;cursor:pointer;overflow:hidden;border-bottom:1px solid #f1e8da;flex:none}
 .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;padding:6%;display:block}
+.ph.ai img{object-fit:cover;padding:0}
+.aitag{position:absolute;right:6px;bottom:6px;background:rgba(255,255,255,.88);color:#6c1122;border:1px solid #e6cf9a;font-size:.6rem;font-weight:700;padding:1px 6px;border-radius:8px;pointer-events:none}
+.bigwrap{position:relative}
+.bigwrap .aitag{right:10px;bottom:10px;font-size:.7rem}
 .kt{position:absolute;top:7px;left:7px;background:var(--mr);color:#fff;font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:10px;box-shadow:0 0 0 1px var(--gd2)}
 .body{padding:8px 9px 10px;display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .nm{font-weight:700;font-size:.84rem;line-height:1.3;height:2.6em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;color:var(--ink)}
@@ -58,6 +63,23 @@ main{padding:12px 10px;max-width:1100px;margin:0 auto}
 </style>
 </head>
 <body>
+<script>
+// Phone par "Desktop site" chalu ho to page chhota dikhta hai: phone ki chaudai ke hisaab se bada karo, 2 gehne ek line me.
+(function () {
+    function fit() {
+        const h = document.documentElement;
+        h.style.zoom = ''; h.classList.remove('phone');
+        const sw = screen.width || 0;
+        const touch = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+        if (touch && sw && window.innerWidth > sw * 1.25) {
+            h.style.zoom = String(window.innerWidth / sw);
+            h.classList.add('phone');
+        }
+    }
+    fit();
+    window.addEventListener('orientationchange', () => setTimeout(fit, 300));
+})();
+</script>
 <div class="top">
     <div class="brand"><div class="logo">भा</div><h1 id="shopName">Bharti Jewellers<small id="shopSub">Gehne dekhiye, WhatsApp par order kijiye</small></h1></div>
     <div class="cats" id="cats"></div>
@@ -71,7 +93,7 @@ main{padding:12px 10px;max-width:1100px;margin:0 auto}
 <div class="modal" id="modal" onclick="if(event.target===this)closeItem()">
     <div class="sheet" style="position:relative;">
         <button class="x" onclick="closeItem()" aria-label="Band karo">×</button>
-        <img class="big" id="mImg" alt="">
+        <div class="bigwrap"><img class="big" id="mImg" alt=""><span class="aitag" id="mAi" style="display:none;">AI photo</span></div>
         <div class="in" id="mBody"></div>
     </div>
 </div>
@@ -162,7 +184,7 @@ function renderGrid() {
     msg.style.display = 'none';
     grid.innerHTML = list.map(it => `
         <div class="card">
-            <div class="ph" data-id="${esc(it.id)}"><img loading="lazy" src="${esc(it.thumb)}" alt="${esc(title(it))}"><span class="kt">${esc(it.karat)}</span></div>
+            <div class="ph${it.ai ? ' ai' : ''}" data-id="${esc(it.id)}"><img loading="lazy" src="${esc(it.thumb)}" alt="${esc(title(it))}"><span class="kt">${esc(it.karat)}</span>${it.ai ? '<span class="aitag">AI photo</span>' : ''}</div>
             <div class="body">
                 <div class="nm">${esc(title(it))}</div>
                 <div class="wt">${esc(weightLine(it))}</div>
@@ -179,6 +201,7 @@ async function openItem(id) {
     if (location.hash !== '#i=' + encodeURIComponent(id)) history.replaceState(null, '', '#i=' + encodeURIComponent(id));
     const img = document.getElementById('mImg');
     img.src = it.thumb; img.alt = title(it);
+    document.getElementById('mAi').style.display = it.ai ? '' : 'none';
     const g = parseFloat(it.grossWt) || 0, n = parseFloat(it.netWt) || 0;
     document.getElementById('mBody').innerHTML = `
         <div class="nm">${esc(title(it))}</div>

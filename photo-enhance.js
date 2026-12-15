@@ -196,3 +196,30 @@
         }
     };
 })(typeof window !== 'undefined' ? window : globalThis);
+
+// Gemini jaisi app se banayi "AI photo": grahak page par asli ki jagah yahi dikhti hai.
+// Photo 'photos' khaane me (inv_ai_<id>), stock record me sirf nishaan (aiPhoto, aiSig).
+(function (root) {
+    if (typeof root.document === 'undefined') return;
+    const key = id => 'inv_ai_' + String(id);
+    root.bjAiPhoto = {
+        async save(id, dataUrl, by) {
+            const now = new Date().toISOString();
+            await db.collection('photos').doc(key(id)).set({ id: key(id), kind: 'inv_ai', refId: String(id), data: dataUrl, savedAt: now });
+            const patch = { aiPhoto: true, aiSig: Date.now().toString(36), aiAt: now, aiBy: by || 'Malik' };
+            await updateItem('inventory', String(id), patch);
+            return patch;
+        },
+        async remove(id) {
+            const patch = { aiPhoto: false, aiSig: '', aiAt: new Date().toISOString() };
+            await updateItem('inventory', String(id), patch);
+            try { await db.collection('photos').doc(key(id)).set({ id: key(id), kind: 'inv_ai', refId: String(id), data: '', savedAt: patch.aiAt }); } catch (e) {}
+            return patch;
+        },
+        async load(item) {
+            if (!item || !item.aiPhoto) return '';
+            try { const d = await db.collection('photos').doc(key(item.id)).get(); return d.exists ? String((d.data() || {}).data || '') : ''; }
+            catch (e) { return ''; }
+        }
+    };
+})(typeof window !== 'undefined' ? window : globalThis);

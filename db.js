@@ -506,7 +506,7 @@ function _bjCatPhoto(it) {
     return (typeof v === 'string' && (v.startsWith('data:image') || /^https:\/\//.test(v))) ? v : '';
 }
 function _bjCatShow(it) {
-    if (!it || !_bjCatPhoto(it)) return false;
+    if (!it || !(_bjCatPhoto(it) || (it.aiPhoto && it.aiSig))) return false;
     if (String(it.status || 'stock') !== 'stock') return false;
     if (it.onJangad) return false;
     const c = String(it.category || '').toUpperCase(), b = String(it.barcode || '').toUpperCase();
@@ -600,11 +600,18 @@ async function bjCatalogSyncItem(id, item, existing) {
         }
         const rates = await _bjCatGetRates();
         const pub = _bjCatPublicOf(Object.assign({ id }, it), rates);
-        const photo = _bjCatPhoto(it);
-        const sig = _bjCatSig(photo);
+        let photo = _bjCatPhoto(it);
+        // Malik ne AI photo daali ho to grahak ko wahi dikhe (asli nahi)
+        let sig = it.aiPhoto && it.aiSig ? 'ai:' + it.aiSig : _bjCatSig(photo);
         const cur = existing !== undefined ? existing : ((await db.collection(BJ_CAT).doc(id).get()).data() || null);
         const same = cur && cur.phSig === sig && cur.thumb && ['tag', 'name', 'category', 'metal', 'karat', 'rk', 'grossWt', 'netWt', 'pieces', 'pct'].every(k => (cur[k] === undefined ? null : cur[k]) === (pub[k] === undefined ? null : pub[k]));
         if (same) return 'same';
+        if ((!cur || cur.phSig !== sig || !cur.thumb) && sig.startsWith('ai:')) {
+            let ai = '';
+            try { const d = await db.collection('photos').doc('inv_ai_' + id).get(); ai = d.exists ? String((d.data() || {}).data || '') : ''; } catch (e) {}
+            if (/^data:image/.test(ai)) photo = ai; else sig = _bjCatSig(photo);
+        }
+        pub.ai = sig.startsWith('ai:');
         if (!cur || cur.phSig !== sig || !cur.thumb) {
             const thumb = await _bjCatResize(photo, 420, 0.7);
             if (!thumb) return 'skip';
