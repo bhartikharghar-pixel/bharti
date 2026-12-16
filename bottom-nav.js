@@ -80,6 +80,36 @@
         'bottom:calc(84px + env(safe-area-inset-bottom,0px));border-right:none !important;border-left:1px solid #222;',
         'border-radius:0 0 0 16px;transition:right .3s cubic-bezier(.4,0,.2,1) !important;}',
         '.sidebar-drawer.from-right.open{right:0;left:auto !important;}',
+        /* Jama (left kona) aur Naame (right kona): menu patti ke peeche se nikalte hue tab, angoothe ki pahunch me */
+        '.bjTab{position:fixed;bottom:calc(60px + env(safe-area-inset-bottom,0px));z-index:1795;border:none;cursor:pointer;',
+        'height:40px;padding:0 16px 8px;border-radius:16px 16px 0 0;display:flex;align-items:center;gap:6px;color:#fff;',
+        'font-family:inherit;font-weight:700;font-size:.8rem;letter-spacing:.2px;-webkit-tap-highlight-color:transparent;',
+        'box-shadow:0 -3px 12px rgba(0,0,0,.18);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .22s;}',
+        '.bjTab i{font-size:.8rem;} .bjTab:active{transform:translateY(2px);}',
+        '#bjIn{left:30px;background:#15803d;} #bjOut{right:30px;background:#b91c1c;}',
+        '.bjTab.mh{transform:translateY(110%);opacity:0;pointer-events:none;}',
+        /* right kone ke mic aur laal + ko Naame tab ke upar khiskao */
+        'body.has-bjm #vhBtn{bottom:calc(112px + env(safe-area-inset-bottom,0px)) !important;}',
+        'body.has-bjm.has-bnav .fab,body.has-bjm.has-bnav .fab-container{bottom:calc(112px + env(safe-area-inset-bottom,0px)) !important;}',
+        'body.has-bjm.bj-fab #vhBtn{bottom:calc(166px + env(safe-area-inset-bottom,0px)) !important;}',
+        '#bjSheetBg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:100000;opacity:0;transition:opacity .2s;}',
+        '#bjSheetBg.on{opacity:1;}',
+        '#bjSheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;background:#fff;border-radius:20px 20px 0 0;z-index:100001;',
+        'padding:8px 16px calc(18px + env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .25s cubic-bezier(.2,.8,.2,1);font-family:inherit;}',
+        '#bjSheet.on{transform:translateY(0);}',
+        '#bjSheet .grab{width:38px;height:4px;border-radius:4px;background:#e2e8f0;margin:0 auto 10px;}',
+        '#bjSheet .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}',
+        '#bjSheet .hd b{font-size:1rem;color:#0f172a;} #bjSheet .tabs{display:flex;background:#f1f5f9;border-radius:999px;padding:3px;}',
+        '#bjSheet .tabs button{border:none;background:none;padding:6px 14px;border-radius:999px;font-weight:700;font-size:.8rem;font-family:inherit;color:#64748b;cursor:pointer;}',
+        '#bjSheet .tabs button.on.in{background:#fff;color:#15803d;box-shadow:0 1px 4px rgba(0,0,0,.08);}',
+        '#bjSheet .tabs button.on.out{background:#fff;color:#b91c1c;box-shadow:0 1px 4px rgba(0,0,0,.08);}',
+        '#bjSheet .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}',
+        '#bjSheet .grid button{text-align:left;border:1px solid #e2e8f0;background:#fff;border-radius:12px;padding:11px 12px;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;}',
+        '#bjSheet .grid button:active{background:#f8fafc;transform:scale(.98);}',
+        '#bjSheet .grid i{font-size:1rem;} #bjSheet.in .grid i{color:#15803d;} #bjSheet.out .grid i{color:#b91c1c;}',
+        '#bjSheet .grid .t{display:block;font-weight:700;font-size:.82rem;color:#0f172a;margin-top:5px;}',
+        '#bjSheet .grid .s{display:block;font-size:.68rem;color:#64748b;margin-top:1px;}',
+        '@media print{.bjTab,#bjSheet,#bjSheetBg{display:none !important;}}',
         '@media print{#bnav{display:none !important;}body.has-bnav{padding-bottom:0 !important;}}'
     ].join('');
     var st = document.createElement('style');
@@ -135,5 +165,103 @@
             }, 100);
         });
     }
-    if (document.body) ready(); else document.addEventListener('DOMContentLoaded', ready);
+    /* ---------- Jama | Naame: har page par ---------- */
+    var MONEY = {
+        IN: [
+            { id: 'customer_in', icon: 'fa-user-check', t: 'Customer', s: 'Udhari, advance' },
+            { id: 'merchant_in', icon: 'fa-truck', t: 'Vyapari', s: 'Vyapari se aaya' },
+            { id: 'girvi_jama', icon: 'fa-ring', t: 'Girvi jama', s: 'Byaaj / muddal' },
+            { id: 'bank_withdraw', icon: 'fa-university', t: 'Bank se nikala', s: 'Galle me aaya' },
+            { id: 'other_in', icon: 'fa-coins', t: 'Other aamdani', s: 'Dukaan ki kamai' },
+            { id: 'others_in', icon: 'fa-pen', t: 'Kuch aur', s: 'Amanat, narration' }
+        ],
+        OUT: [
+            { id: 'expense_out', icon: 'fa-receipt', t: 'Kharcha', s: 'Dukaan ka kharcha' },
+            { id: 'merchant_out', icon: 'fa-truck', t: 'Vyapari', s: 'Vyapari ko diya' },
+            { id: 'employee_out', icon: 'fa-user-tie', t: 'Staff / salary', s: 'Karmchari' },
+            { id: 'customer_out', icon: 'fa-hand-holding-usd', t: 'Customer', s: 'Udhari / wapas' },
+            { id: 'bank_deposit', icon: 'fa-piggy-bank', t: 'Bank me jama', s: 'Galle se bank' },
+            { id: 'others_out', icon: 'fa-pen', t: 'Kuch aur', s: 'Amanat wapas, narration' }
+        ]
+    };
+    var NO_MONEY = { 'login.html': 1, 'shop.html': 1, 'invoice.html': 1 };
+    var pill, sheet, sheetBg, curDir = 'IN';
+
+    function goMoney(dir, rid) {
+        closeSheet();
+        if (page === 'quick.html' && typeof window.openUniversalModal === 'function') {
+            window.openUniversalModal(dir, rid);
+        } else {
+            location.href = 'quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid);
+        }
+    }
+    function drawSheet() {
+        var list = MONEY[curDir], h = '';
+        list.forEach(function (r) {
+            h += '<button type="button" data-r="' + r.id + '"><i class="fas ' + r.icon + '"></i><span class="t">' + r.t + '</span><span class="s">' + r.s + '</span></button>';
+        });
+        sheet.className = (curDir === 'IN' ? 'in' : 'out') + (sheet.classList.contains('on') ? ' on' : '');
+        sheet.querySelector('.grid').innerHTML = h;
+        sheet.querySelector('.hd b').textContent = curDir === 'IN' ? 'Paisa aaya (Jama)' : 'Paisa gaya (Naame)';
+        var tb = sheet.querySelectorAll('.tabs button');
+        tb[0].className = 'in' + (curDir === 'IN' ? ' on' : '');
+        tb[1].className = 'out' + (curDir === 'OUT' ? ' on' : '');
+    }
+    function openSheet(dir) {
+        curDir = dir; drawSheet();
+        sheetBg.style.display = 'block';
+        requestAnimationFrame(function () { sheetBg.classList.add('on'); sheet.classList.add('on'); });
+    }
+    function closeSheet() {
+        if (!sheet || !sheet.classList.contains('on')) return;
+        sheet.classList.remove('on'); sheetBg.classList.remove('on');
+        setTimeout(function () { if (!sheet.classList.contains('on')) sheetBg.style.display = 'none'; }, 220);
+    }
+    function moneyReady() {
+        if (NO_MONEY[page] || document.getElementById('bjIn')) return;
+        var tIn = document.createElement('button'), tOut = document.createElement('button');
+        tIn.type = tOut.type = 'button';
+        tIn.id = 'bjIn'; tOut.id = 'bjOut'; tIn.className = tOut.className = 'bjTab';
+        tIn.setAttribute('aria-label', 'Paisa aaya (Jama)'); tOut.setAttribute('aria-label', 'Paisa gaya (Naame)');
+        tIn.innerHTML = '<i class="fas fa-arrow-down"></i>Jama';
+        tOut.innerHTML = 'Naame<i class="fas fa-arrow-up"></i>';
+        pill = { classList: { add: function (c) { tIn.classList.add(c); tOut.classList.add(c); }, remove: function (c) { tIn.classList.remove(c); tOut.classList.remove(c); } } };
+        sheetBg = document.createElement('div'); sheetBg.id = 'bjSheetBg'; sheetBg.style.display = 'none';
+        sheet = document.createElement('div'); sheet.id = 'bjSheet';
+        sheet.innerHTML = '<div class="grab"></div><div class="hd"><b></b><div class="tabs"><button type="button" data-d="IN">Jama</button><button type="button" data-d="OUT">Naame</button></div></div><div class="grid"></div>';
+        document.body.appendChild(tIn); document.body.appendChild(tOut); document.body.appendChild(sheetBg); document.body.appendChild(sheet);
+        document.body.classList.add('has-bjm');
+        if (document.querySelector('.fab,.fab-container')) document.body.classList.add('bj-fab');
+        /* menu patti chhupe to tab bhi chhupein (dono saath) */
+        var syncBar = function () { var hid = bar.classList.contains('bn-hide'); tIn.classList.toggle('mh', hid); tOut.classList.toggle('mh', hid); };
+        try { new MutationObserver(syncBar).observe(bar, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}
+        syncBar();
+        tIn.addEventListener('click', function () { openSheet('IN'); });
+        tOut.addEventListener('click', function () { openSheet('OUT'); });
+        sheetBg.addEventListener('click', closeSheet);
+        sheet.addEventListener('click', function (e) {
+            var b = e.target.closest('button'); if (!b) return;
+            if (b.hasAttribute('data-d')) { curDir = b.getAttribute('data-d'); drawSheet(); return; }
+            if (b.hasAttribute('data-r')) goMoney(curDir, b.getAttribute('data-r'));
+        });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+        /* niche scroll = chhupao, upar = dikhao; likhte waqt chhupa */
+        var lastY = window.scrollY || 0, typingNow = false;
+        window.addEventListener('scroll', function () {
+            var y = window.scrollY || 0;
+            if (!typingNow) {
+                if (y > lastY + 8 && y > 120) pill.classList.add('mh');
+                else if (y < lastY - 8 || y < 120) pill.classList.remove('mh');
+            }
+            lastY = y;
+        }, { passive: true });
+        var typing = /^(INPUT|TEXTAREA|SELECT)$/;
+        document.addEventListener('focusin', function (e) { if (typing.test(e.target.tagName)) { typingNow = true; pill.classList.add('mh'); } });
+        document.addEventListener('focusout', function () {
+            setTimeout(function () { if (!document.activeElement || !typing.test(document.activeElement.tagName)) { typingNow = false; pill.classList.remove('mh'); } }, 100);
+        });
+    }
+    window.BJMoney = { open: function (d) { if (sheet) openSheet(d === 'OUT' ? 'OUT' : 'IN'); }, close: function () { closeSheet(); } };
+
+    if (document.body) { ready(); moneyReady(); } else document.addEventListener('DOMContentLoaded', function () { ready(); moneyReady(); });
 })();
