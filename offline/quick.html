@@ -715,6 +715,13 @@
         .uchina-panel, .uchina-panel * { font-size: 0.66rem !important; }
         @media print { .action-grid { gap: 20px !important; } }
     </style>
+    <!-- Doosre page ke upar parde me khula (embed=1): sirf Jama/Naame form dikhe, baaki page chhupa -->
+    <script>try { if (/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.classList.add('bj-embed'); } catch (e) {}</script>
+    <style>
+        html.bj-embed, html.bj-embed body { background: transparent !important; }
+        html.bj-embed body { padding: 0 !important; overflow: hidden; }
+        html.bj-embed .bjx, html.bj-embed #vhBtn, html.bj-embed #bnav, html.bj-embed .bjTab { display: none !important; }
+    </style>
 </head>
 <body class="hide-empty bk-unlocked">
 
@@ -1594,6 +1601,7 @@
     }
 
     function showToast(msg, type = 'success') {
+        if (document.documentElement.classList.contains('bj-embed')) bjEmbedPost({ bjMoney: 'toast', msg: String(msg), type: type });
         const toast = document.getElementById('toast');
         if(!toast) return;
         const icon = type === 'success' ? '<i class="fas fa-check-circle"></i>' : '<i class="fas fa-exclamation-circle"></i>';
@@ -1603,7 +1611,23 @@
     }
 
     function openModal(id) { document.getElementById(id).style.display = 'flex'; }
-    function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+    function closeModal(id) {
+        document.getElementById(id).style.display = 'none';
+        if (id === 'universalModal' && document.documentElement.classList.contains('bj-embed')) bjEmbedPost({ bjMoney: 'close' });
+    }
+
+    // ── Embed (doosre page ke upar parda): parent ko batao ──
+    const BJ_EMBED = document.documentElement.classList.contains('bj-embed');
+    function bjEmbedPost(m) { try { if (window.parent && window.parent !== window) window.parent.postMessage(m, location.origin === 'null' ? '*' : location.origin); } catch (e) {} }
+    if (BJ_EMBED) {
+        // page ke pehle se bane hisse chhupao (form, toast aur baad me khulne wale dialog dikhte rahein)
+        const hideBase = () => Array.from(document.body.children).forEach(el => {
+            if (el.matches('.modal, .pin-modal-overlay, #toast, script, style') || el.id === 'uchRetBox') return;
+            el.classList.add('bjx');
+        });
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hideBase); else hideBase();
+        window.addEventListener('load', hideBase);
+    }
 
     // Print dabane par: din lock nahi hai to pehle Day-End Cash Milan, lock hote hi print
     let printAfterMilan = false;
@@ -4359,8 +4383,9 @@
             const qp = new URLSearchParams(location.search);
             const md = (qp.get('money') || '').toUpperCase();
             if (md === 'IN' || md === 'OUT') {
-                history.replaceState(null, '', location.pathname);
-                openUniversalModal(md, qp.get('r') || null, !!qp.get('r'));
+                if (!BJ_EMBED) history.replaceState(null, '', location.pathname);
+                await openUniversalModal(md, qp.get('r') || null, !!qp.get('r'));
+                if (BJ_EMBED) bjEmbedPost({ bjMoney: 'ready' });
             }
         } catch (e) { console.warn('money param', e); }
     };
@@ -6593,7 +6618,7 @@
         } catch(e) { console.error("Rojmel Error:", e); }
     }
 </script>    
-<script src="bottom-nav.js?v=3" defer></script>
+<script src="bottom-nav.js?v=4" defer></script>
 <script src="ui.js?v=3"></script>
 <script>
     // ─── Quick ke dabbe: dusre page ki jagah popup me kaam, kaam hote hi wapas ───

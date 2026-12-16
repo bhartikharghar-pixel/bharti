@@ -4,6 +4,8 @@
    Ek hi file sab pages me: <script src="bottom-nav.js" defer></script> */
 (function () {
     if (window.BNAV) return;
+    /* parde ke andar (embed) khula Quick: na menu patti, na Jama/Naame */
+    if (/[?&]embed=1(&|$)/.test(location.search)) return;
 
     var CATALOG = [
         { href: 'index.html',      icon: 'fa-home',                label: 'Home' },
@@ -193,9 +195,63 @@
         if (page === 'quick.html' && typeof window.openUniversalModal === 'function') {
             window.openUniversalModal(dir, rid, true);
         } else {
-            location.href = 'quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid);
+            openMoneyFrame(dir, rid); /* page wahi rahe (adhoora bill na hate), form upar parde me */
         }
     }
+    var frameWrap = null, frameTimer = 0;
+    function closeMoneyFrame() {
+        clearTimeout(frameTimer);
+        if (frameWrap) { frameWrap.remove(); frameWrap = null; }
+        document.documentElement.style.overflow = '';
+    }
+    function moneyToast(msg, type) {
+        var t = document.getElementById('bjMoneyToast');
+        if (!t) { t = document.createElement('div'); t.id = 'bjMoneyToast'; document.body.appendChild(t); }
+        t.textContent = msg;
+        t.style.cssText = 'position:fixed;left:50%;bottom:calc(120px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:100003;' +
+            'max-width:86%;padding:11px 16px;border-radius:12px;font:600 .85rem Poppins,sans-serif;color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);' +
+            'background:' + (type === 'error' ? '#b91c1c' : '#0f766e') + ';transition:opacity .3s;opacity:1;text-align:center;';
+        clearTimeout(t._h); t._h = setTimeout(function () { t.style.opacity = '0'; }, 3500);
+    }
+    function openMoneyFrame(dir, rid) {
+        closeMoneyFrame();
+        frameWrap = document.createElement('div');
+        frameWrap.id = 'bjMoneyFrame';
+        frameWrap.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(15,23,42,.45);';
+        frameWrap.innerHTML = '<div id="bjMfLoad" style="position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;border-radius:14px;padding:14px 18px;' +
+            'font:600 .9rem Poppins,sans-serif;color:#334155;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;align-items:center;gap:10px;">' +
+            '<i class="fas fa-circle-notch fa-spin" style="color:#0f766e;"></i> Form khul raha hai…</div>';
+        var fr = document.createElement('iframe');
+        fr.src = 'quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid) + '&embed=1';
+        fr.setAttribute('title', 'Jama Naame form');
+        fr.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;opacity:0;transition:opacity .15s;';
+        fr.setAttribute('allowtransparency', 'true');
+        frameWrap.appendChild(fr);
+        document.body.appendChild(frameWrap);
+        document.documentElement.style.overflow = 'hidden';
+        frameTimer = setTimeout(function () {
+            var l = document.getElementById('bjMfLoad');
+            if (l) l.innerHTML = 'Form nahi khula. <a href="quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid) + '" style="color:#0f766e;">Quick page par kholo</a>' +
+                ' <button type="button" style="margin-left:8px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;">Band</button>';
+            var bt = l && l.querySelector('button'); if (bt) bt.onclick = closeMoneyFrame;
+        }, 25000);
+    }
+    window.addEventListener('message', function (e) {
+        if (!frameWrap) return;
+        var fr = frameWrap.querySelector('iframe');
+        if (!fr || e.source !== fr.contentWindow) return;
+        var d = e.data || {};
+        if (d.bjMoney === 'ready') {
+            clearTimeout(frameTimer);
+            var l = document.getElementById('bjMfLoad'); if (l) l.remove();
+            frameWrap.style.background = 'transparent';
+            fr.style.opacity = '1';
+        } else if (d.bjMoney === 'close') {
+            closeMoneyFrame();
+        } else if (d.bjMoney === 'toast' && d.msg) {
+            moneyToast(String(d.msg), d.type);
+        }
+    });
     function drawSheet() {
         var list = MONEY[curDir], h = '';
         list.forEach(function (r) {
