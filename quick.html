@@ -4370,6 +4370,32 @@
         }
         try { const ps = localStorage.getItem('bj_print_stock'); if (ps === '0') document.getElementById('chkPrintStock').checked = false; } catch (e) {}
         syncStockBtn();
+        // Parde (embed) me: poora Day Book nahi, sirf form ke kaam ka data - ek saath, jaldi
+        if (BJ_EMBED) {
+            const qp0 = new URLSearchParams(location.search);
+            const md0 = (qp0.get('money') || '').toUpperCase();
+            try {
+                window.__bjEmbedLite = true;
+                const [cust, merch, emp, sales, rates, settingsData] = await Promise.all([
+                    safeGetAll('customers'), safeGetAll('merchants'), safeGetAll('employees'), safeGetAll('sales'),
+                    getSetting('gold_rates').catch(() => null), safeGetAll('settings').catch(() => []),
+                    loadCashMilanHistory(), loadUchinaRecords()
+                ]);
+                allCustomers = cust || []; allMerchants = merch || []; allEmployees = emp || []; allSalesCache = sales || [];
+                if (rates) goldRates = rates;
+                try {
+                    const g = (settingsData || []).find(x => x.id === 'gold_categories' || x.key === 'gold_categories'); if (g && g.value) goldCategories = g.value;
+                    const sv = (settingsData || []).find(x => x.id === 'silver_categories' || x.key === 'silver_categories'); if (sv && sv.value) silverCategories = sv.value;
+                } catch (e) {}
+                await openUniversalModal(md0 === 'OUT' ? 'OUT' : 'IN', qp0.get('r') || null, !!qp0.get('r'));
+                bjEmbedPost({ bjMoney: 'ready' });
+            } catch (e) {
+                console.error('embed load', e);
+                bjEmbedPost({ bjMoney: 'toast', msg: 'Form nahi khul paya. Quick page se try karein.', type: 'error' });
+                bjEmbedPost({ bjMoney: 'close' });
+            }
+            return;
+        }
         await loadUchinaRecords();
         await loadCashMilanHistory();
         await updateDashboardAndLogs();
@@ -4379,9 +4405,8 @@
             const qp = new URLSearchParams(location.search);
             const md = (qp.get('money') || '').toUpperCase();
             if (md === 'IN' || md === 'OUT') {
-                if (!BJ_EMBED) history.replaceState(null, '', location.pathname);
+                history.replaceState(null, '', location.pathname);
                 await openUniversalModal(md, qp.get('r') || null, !!qp.get('r'));
-                if (BJ_EMBED) bjEmbedPost({ bjMoney: 'ready' });
             }
         } catch (e) { console.warn('money param', e); }
     };
@@ -4690,6 +4715,7 @@
     }
 
     async function updateDashboardAndLogs() {
+        if (window.__bjEmbedLite) return; // parde me dashboard chhupa hai, poora hisaab mat chalao
         try {
             let dateEl = document.getElementById('selectedDate');
             let today = dateEl.value || getTodayLocalStr();
