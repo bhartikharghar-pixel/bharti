@@ -213,6 +213,22 @@
         .reason-pill.active-out .rp-ic { background: #dc2626; color: #fff; }
         @media (max-width: 340px) { .reason-pills { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
+        .cb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 6px; }
+        .cb-box { border: 1.5px solid #e2e8f0; border-radius: 14px; padding: 9px 11px 8px; background: #fff; transition: border-color .15s, background .15s, opacity .15s, box-shadow .15s; cursor: text; }
+        .cb-box .cb-hd { display: flex; align-items: center; gap: 7px; font-size: .74rem; font-weight: 800; color: #334155; }
+        .cb-box .cb-ic { width: 26px; height: 26px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: .8rem; }
+        .cb-box .cb-sub { display: block; font-size: .64rem; font-weight: 600; color: #64748b; margin-top: 1px; }
+        .cb-box input { width: 100%; border: none !important; outline: none; background: transparent !important; font-size: 1.45rem; font-weight: 800; padding: 6px 0 0 !important; margin: 0; color: #0f172a; box-shadow: none !important; }
+        .cb-box.cash .cb-ic { background: #fef3c7; color: #b45309; }
+        .cb-box.bank .cb-ic { background: #dbeafe; color: #1d4ed8; }
+        .cb-box.cash.on { border-color: #d97706; background: #fffbeb; box-shadow: 0 0 0 3px rgba(217,119,6,.12); }
+        .cb-box.bank.on { border-color: #2563eb; background: #eff6ff; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+        .cb-box.off { opacity: .45; }
+        .cb-box.bad { border-color: #dc2626 !important; }
+        #uniAmtHint { font-size: .76rem; color: #475569; margin: 2px 0 12px; min-height: 2px; }
+        #uniAmtHint button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 4px 10px; font-size: .74rem; font-weight: 700; margin: 4px 6px 0 0; cursor: pointer; font-family: inherit; }
+        #uniAmtHint .err { color: #b91c1c; font-weight: 700; }
+
         .form-group { margin-bottom: 13px; position: relative; }
         .form-group label { display: block; font-size: 0.8rem; color: #475569; margin-bottom: 4px; font-weight: 700; }
         .form-group input, .form-group select { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; font-family: inherit;}
@@ -851,6 +867,21 @@
                         <option value="Bank Transfer">Bank / UPI</option>
                     </select>
                 </div>
+            </div>
+
+            <!-- STEP 1b: Cash (galla) ya Bank - alag dabbe, koi pehle se chuna nahi -->
+            <div id="uniCBWrap" style="display:none;">
+                <div class="cb-grid">
+                    <label class="cb-box cash" id="cbCashBox" for="uniAmtCash">
+                        <span class="cb-hd"><span class="cb-ic"><i class="fas fa-cash-register"></i></span><span>Cash<span class="cb-sub">Galle me / galle se</span></span></span>
+                        <input type="number" inputmode="decimal" id="uniAmtCash" placeholder="0" oninput="bjSyncCB()">
+                    </label>
+                    <label class="cb-box bank" id="cbBankBox" for="uniAmtBank">
+                        <span class="cb-hd"><span class="cb-ic"><i class="fas fa-university"></i></span><span>Bank / UPI<span class="cb-sub">GPay, bank, card</span></span></span>
+                        <input type="number" inputmode="decimal" id="uniAmtBank" placeholder="0" oninput="bjSyncCB()">
+                    </label>
+                </div>
+                <div id="uniAmtHint"></div>
             </div>
 
             <!-- STEP 2: SELECT REASON / DESTINATION -->
@@ -1883,10 +1914,10 @@
         closeModal('cashMilanModal');
         if (diff < 0) {
             openUniversalModal('OUT', 'expense_out');
-            document.getElementById('uniAmt').value = Math.abs(diff);
+            bjSetCB('cash', Math.abs(diff));
         } else if (diff > 0) {
             openUniversalModal('IN', 'customer_in');
-            document.getElementById('uniAmt').value = Math.abs(diff);
+            bjSetCB('cash', Math.abs(diff));
         } else {
             openUniversalModal('IN');
         }
@@ -2670,6 +2701,42 @@
         reverseAdjustMakingFromFinalTotal(combinedTotal);
     }
 
+    // ── Cash / Bank dabbe: jisme rakam likhi wahi mode. Dono bhare = galti. ──
+    function bjCBOn() { const w = document.getElementById('uniCBWrap'); return !!(w && w.style.display !== 'none'); }
+    function bjSyncCB() {
+        const cEl = document.getElementById('uniAmtCash'), bEl = document.getElementById('uniAmtBank');
+        if (!cEl || !bEl) return;
+        const c = Math.max(0, parseNum(cEl.value)), b = Math.max(0, parseNum(bEl.value));
+        const cBox = document.getElementById('cbCashBox'), bBox = document.getElementById('cbBankBox');
+        const hint = document.getElementById('uniAmtHint');
+        cBox.classList.remove('on', 'off', 'bad'); bBox.classList.remove('on', 'off', 'bad');
+        if (c > 0 && b > 0) {
+            cBox.classList.add('bad'); bBox.classList.add('bad');
+            document.getElementById('uniAmt').value = '';
+            hint.innerHTML = '<span class="err">Ek entry me ek hi dabba bharo. Cash aur bank dono aaye hon to do alag entry karo.</span>';
+            return;
+        }
+        if (c > 0) { cBox.classList.add('on'); bBox.classList.add('off'); document.getElementById('uniAmt').value = c; document.getElementById('uniMode').value = 'Cash'; hint.innerHTML = `₹${fmtNum(c)} <b>galle</b> ka hisaab me jayega`; }
+        else if (b > 0) { bBox.classList.add('on'); cBox.classList.add('off'); document.getElementById('uniAmt').value = b; document.getElementById('uniMode').value = 'Bank Transfer'; hint.innerHTML = `₹${fmtNum(b)} <b>bank</b> ke hisaab me jayega`; }
+        else { document.getElementById('uniAmt').value = ''; if (!hint.dataset.sugg) hint.innerHTML = ''; }
+        if (c > 0 || b > 0) delete hint.dataset.sugg;
+    }
+    function bjSetCB(which, v) {
+        const cEl = document.getElementById('uniAmtCash'), bEl = document.getElementById('uniAmtBank');
+        if (!cEl) return;
+        cEl.value = which === 'cash' ? v : ''; bEl.value = which === 'bank' ? v : '';
+        bjSyncCB();
+    }
+    // Rakam ka sujhaav (jaise kul baaki): khud kisi dabbe me nahi bharte, user chune cash ya bank
+    function bjSuggestAmt(v, label) {
+        const hint = document.getElementById('uniAmtHint');
+        if (!hint || !bjCBOn()) { document.getElementById('uniAmt').value = v; return; }
+        const c = parseNum(document.getElementById('uniAmtCash').value), b = parseNum(document.getElementById('uniAmtBank').value);
+        if (c > 0 || b > 0) return; // user ne khud bhar diya
+        hint.dataset.sugg = '1';
+        hint.innerHTML = `${label || 'Rakam'}: <b>₹${fmtNum(v)}</b><br><button type="button" onclick="bjSetCB('cash', ${v})"><i class="fas fa-cash-register"></i> Cash me bharo</button><button type="button" onclick="bjSetCB('bank', ${v})"><i class="fas fa-university"></i> Bank me bharo</button>`;
+    }
+
     function onUniAmtInput() {
         const reason = document.getElementById('uniReason').value;
         if (reason === 'quick_sale') {
@@ -2698,6 +2765,8 @@
         document.getElementById('uniDirection').value = direction;
         document.getElementById('uniAmt').value = '';
         document.getElementById('uniMode').value = 'Cash';
+        { const c = document.getElementById('uniAmtCash'), b = document.getElementById('uniAmtBank'), h = document.getElementById('uniAmtHint');
+          if (c) { c.value = ''; b.value = ''; h.innerHTML = ''; delete h.dataset.sugg; ['cbCashBox', 'cbBankBox'].forEach(id => document.getElementById(id).classList.remove('on', 'off', 'bad')); } }
         document.getElementById('uniNote').value = ''; document.getElementById('uniNote').placeholder = 'e.g. Bill details, item or remark...';
         clearUniCustomer();
         clearUniMerchant();
@@ -2791,6 +2860,10 @@
         topGrid.style.gridTemplateColumns = '1.4fr 1fr';
         modeGroup.style.display = 'block';
         amtLabel.innerText = 'Amount (₹) *';
+        // Quick bill ka apna cash/bank hai; baaki sab me do dabbe (Cash | Bank)
+        topGrid.style.display = reasonId === 'quick_sale' ? 'grid' : 'none';
+        document.getElementById('uniCBWrap').style.display = reasonId === 'quick_sale' ? 'none' : 'block';
+        if (reasonId !== 'quick_sale') bjSyncCB();
 
         const saveBtn = document.getElementById('uniSaveBtn');
         saveBtn.innerHTML = `<i class="fas fa-check-circle"></i> Confirm & Save Entry`;
@@ -2933,7 +3006,7 @@
                     if (['girvi_topup', 'girvi_jama', 'girvi_close'].includes(document.getElementById('uniReason').value)) onGirviCustChange();
                     bjShowCustDue(); bjLoadCustOrders();
                     if (totalDue > 0 && !document.getElementById('uniAmt').value && document.getElementById('uniReason').value === 'customer_in' && document.getElementById('uniCustInSubType').value === 'Purani Udhari Jama') {
-                        document.getElementById('uniAmt').value = totalDue;
+                        bjSuggestAmt(totalDue, 'Baaki');
                     }
                 };
                 box.appendChild(d);
@@ -2966,7 +3039,7 @@
         const reason = document.getElementById('uniReason').value;
         if (!l || l._net === undefined) { info.innerText = ''; return; }
         info.innerText = `Abhi tak kul baki: ₹${l._net.toLocaleString('en-IN')} (isme byaaj ₹${l._int.toLocaleString('en-IN')})`;
-        if (reason === 'girvi_close') document.getElementById('uniAmt').value = Math.max(0, l._net);
+        if (reason === 'girvi_close') bjSuggestAmt(Math.max(0, l._net), 'Chhudane ka poora hisaab');
     }
     async function saveGirviJama(reason, amount, mode, dateIso) {
         const lId = document.getElementById('girviLoanSel').value;
@@ -3074,7 +3147,7 @@
         }
         // Purani udhari jama: rakam apne aap bhari thi (sirf bill wali) to poora baaki bharo
         const amtEl = document.getElementById('uniAmt');
-        if (reason === 'customer_in' && document.getElementById('uniCustInSubType').value === 'Purani Udhari Jama' && amtEl && (amtEl.value === '' || parseNum(amtEl.value) === billDue)) amtEl.value = total;
+        if (reason === 'customer_in' && document.getElementById('uniCustInSubType').value === 'Purani Udhari Jama' && amtEl) bjSuggestAmt(total, 'Kul baaki');
         box.style.background = '#fff7ed'; box.style.border = '1px solid #fed7aa'; box.style.color = '#9a3412';
         const parts = [];
         if (billDue > 0) parts.push(`Bill ki udhari: ₹${fmtNum(billDue)} (${bills.length} bill)`);
@@ -3312,6 +3385,12 @@
 
         const direction = document.getElementById('uniDirection').value;
         const reason = document.getElementById('uniReason').value;
+        if (reason !== 'quick_sale' && bjCBOn()) {
+            const c = Math.max(0, parseNum(document.getElementById('uniAmtCash').value)), b = Math.max(0, parseNum(document.getElementById('uniAmtBank').value));
+            if (c > 0 && b > 0) return showToast('Cash aur bank dono me rakam hai. Ek entry me ek hi bharo, doosri alag entry karo.', 'error');
+            if (!(c > 0) && !(b > 0)) return showToast('Rakam Cash ya Bank wale dabbe me bharo', 'error');
+            bjSyncCB();
+        }
         const amount = parseFloat(document.getElementById('uniAmt').value) || 0;
         const mode = document.getElementById('uniMode').value || 'Cash';
         const rawNote = document.getElementById('uniNote').value.trim();
