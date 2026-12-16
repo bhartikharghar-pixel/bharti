@@ -198,12 +198,8 @@
             openMoneyFrame(dir, rid); /* page wahi rahe (adhoora bill na hate), form upar parde me */
         }
     }
-    var frameWrap = null, frameTimer = 0;
-    function closeMoneyFrame() {
-        clearTimeout(frameTimer);
-        if (frameWrap) { frameWrap.remove(); frameWrap = null; }
-        document.documentElement.style.overflow = '';
-    }
+    /* Parda: page khulte hi chhupa form peeche taiyaar (warm). Dabate hi sirf dikhana. */
+    var frameWrap = null, frameEl = null, frameWarm = false, frameTimer = 0, pending = null;
     function moneyToast(msg, type) {
         var t = document.getElementById('bjMoneyToast');
         if (!t) { t = document.createElement('div'); t.id = 'bjMoneyToast'; document.body.appendChild(t); }
@@ -213,45 +209,81 @@
             'background:' + (type === 'error' ? '#b91c1c' : '#0f766e') + ';transition:opacity .3s;opacity:1;text-align:center;';
         clearTimeout(t._h); t._h = setTimeout(function () { t.style.opacity = '0'; }, 3500);
     }
-    function openMoneyFrame(dir, rid) {
-        closeMoneyFrame();
+    function loader(on, html) {
+        var l = document.getElementById('bjMfLoad');
+        if (!on) { if (l) l.style.display = 'none'; return; }
+        if (!l) {
+            l = document.createElement('div'); l.id = 'bjMfLoad';
+            l.style.cssText = 'position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;border-radius:14px;padding:14px 18px;' +
+                'font:600 .9rem Poppins,sans-serif;color:#334155;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;align-items:center;gap:10px;z-index:2;';
+            frameWrap.appendChild(l);
+        }
+        l.innerHTML = html || '<i class="fas fa-circle-notch fa-spin" style="color:#0f766e;"></i> Form khul raha hai…';
+        l.style.display = 'flex';
+    }
+    function buildFrame() {
+        if (frameWrap) return;
         frameWrap = document.createElement('div');
         frameWrap.id = 'bjMoneyFrame';
-        frameWrap.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(15,23,42,.45);';
-        frameWrap.innerHTML = '<div id="bjMfLoad" style="position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;border-radius:14px;padding:14px 18px;' +
-            'font:600 .9rem Poppins,sans-serif;color:#334155;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;align-items:center;gap:10px;">' +
-            '<i class="fas fa-circle-notch fa-spin" style="color:#0f766e;"></i> Form khul raha hai…</div>';
-        var fr = document.createElement('iframe');
-        fr.src = 'quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid) + '&embed=1';
-        fr.setAttribute('title', 'Jama Naame form');
-        fr.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;opacity:0;transition:opacity .15s;';
-        fr.setAttribute('allowtransparency', 'true');
-        frameWrap.appendChild(fr);
+        frameWrap.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(15,23,42,.45);display:none;';
+        frameEl = document.createElement('iframe');
+        frameEl.src = 'quick.html?embed=1';
+        frameEl.setAttribute('title', 'Jama Naame form');
+        frameEl.setAttribute('allowtransparency', 'true');
+        frameEl.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;opacity:0;transition:opacity .12s;';
+        frameWrap.appendChild(frameEl);
         document.body.appendChild(frameWrap);
+        frameWarm = false;
+    }
+    function hideFrame() {
+        clearTimeout(frameTimer); pending = null;
+        if (!frameWrap) return;
+        frameWrap.style.display = 'none';
+        frameEl.style.opacity = '0';
+        loader(false);
+        document.documentElement.style.overflow = '';
+    }
+    function sendOpen() {
+        if (!pending || !frameWarm) return;
+        try { frameEl.contentWindow.postMessage({ bjOpen: pending }, (/^https?:/.test(location.origin) ? location.origin : '*')); } catch (e) {}
+    }
+    function openMoneyFrame(dir, rid) {
+        buildFrame();
+        pending = { dir: dir, r: rid };
+        frameWrap.style.display = 'block';
+        frameWrap.style.background = 'rgba(15,23,42,.45)';
+        frameEl.style.opacity = '0';
         document.documentElement.style.overflow = 'hidden';
+        if (frameWarm) sendOpen(); else loader(true);
+        clearTimeout(frameTimer);
         frameTimer = setTimeout(function () {
-            var l = document.getElementById('bjMfLoad');
-            if (l) l.innerHTML = 'Form nahi khula. <a href="quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid) + '" style="color:#0f766e;">Quick page par kholo</a>' +
-                ' <button type="button" style="margin-left:8px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;">Band</button>';
-            var bt = l && l.querySelector('button'); if (bt) bt.onclick = closeMoneyFrame;
+            loader(true, 'Form nahi khula. <a href="quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid) + '" style="color:#0f766e;">Quick page par kholo</a>' +
+                ' <button type="button" style="margin-left:8px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;">Band</button>');
+            var bt = document.querySelector('#bjMfLoad button'); if (bt) bt.onclick = hideFrame;
         }, 25000);
     }
     window.addEventListener('message', function (e) {
-        if (!frameWrap) return;
-        var fr = frameWrap.querySelector('iframe');
-        if (!fr || e.source !== fr.contentWindow) return;
+        if (!frameEl || e.source !== frameEl.contentWindow) return;
         var d = e.data || {};
-        if (d.bjMoney === 'ready') {
-            clearTimeout(frameTimer);
-            var l = document.getElementById('bjMfLoad'); if (l) l.remove();
+        if (d.bjMoney === 'warm') { frameWarm = true; sendOpen(); }
+        else if (d.bjMoney === 'fail') {
+            /* data load nahi hua: agli baar naya parda bane */
+            var had = !!pending; hideFrame(); if (frameWrap) { frameWrap.remove(); frameWrap = null; frameEl = null; frameWarm = false; }
+            if (had) moneyToast('Form nahi khul paya. Internet dekho, ya Quick page se try karo.', 'error');
+        }
+        else if (d.bjMoney === 'loading') { if (pending) loader(true); }
+        else if (d.bjMoney === 'ready') {
+            clearTimeout(frameTimer); loader(false);
             frameWrap.style.background = 'transparent';
-            fr.style.opacity = '1';
+            frameEl.style.opacity = '1';
         } else if (d.bjMoney === 'close') {
-            closeMoneyFrame();
+            hideFrame();
         } else if (d.bjMoney === 'toast' && d.msg) {
             moneyToast(String(d.msg), d.type);
         }
     });
+    /* page khulne ke thodi der baad peeche taiyaar karo (page ka apna kaam pehle) */
+    function prewarm() { if (page !== 'quick.html' && !NO_MONEY[page] && !frameWrap) buildFrame(); }
     function drawSheet() {
         var list = MONEY[curDir], h = '';
         list.forEach(function (r) {
@@ -320,5 +352,6 @@
     }
     window.BJMoney = { open: function (d) { if (sheet) openSheet(d === 'OUT' ? 'OUT' : 'IN'); }, close: function () { closeSheet(); } };
 
-    if (document.body) { ready(); moneyReady(); } else document.addEventListener('DOMContentLoaded', function () { ready(); moneyReady(); });
+    function later() { setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(prewarm, { timeout: 3000 }); else prewarm(); }, 2500); }
+    if (document.body) { ready(); moneyReady(); later(); } else document.addEventListener('DOMContentLoaded', function () { ready(); moneyReady(); later(); });
 })();
