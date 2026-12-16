@@ -132,6 +132,18 @@ class MainActivity : AppCompatActivity() {
             else toast("Pehle camera chalu karo")
         })
 
+        col.addView(title("📡 Video kahan se"))
+        col.addView(spinner("Video", listOf("Is phone ka camera", "CP Plus DVR (taar wale camera)"),
+            listOf("phone", "dvr"), Prefs.source(this)) {
+            if (it != Prefs.source(this)) { Prefs.setSource(this, it); restartIfRunning(); refresh()
+                if (it == "dvr" && Prefs.dvrIp(this).isBlank()) dvrDialog() }
+        })
+        val drow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        drow.addView(btn("DVR settings bharo") { dvrDialog() }, 1f)
+        drow.addView(btn("DVR check karo") { dvrTest() }, 1f)
+        col.addView(drow)
+        col.addView(body("DVR chuna to ye phone dukaan ke TP-Link WiFi par hi rakho. Password sirf isi phone me rehta hai."))
+
         col.addView(title("🤖 AI (phone par hi, internet nahi)"))
         aiT = body("…"); col.addView(aiT)
 
@@ -312,6 +324,45 @@ class MainActivity : AppCompatActivity() {
         CamService.svc?.setLive(false); h.removeCallbacks(frameTick)
     }
 
+    /** DVR ka IP, user, password aur camera - ek baar bharna */
+    private fun dvrDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        fun et(hint: String, v: String, pass: Boolean = false) = EditText(this).apply {
+            this.hint = hint; setText(v); setSingleLine()
+            inputType = if (pass) android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        else android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val ip = et("DVR ka IP (jaise 192.168.0.100)", Prefs.dvrIp(this))
+        val us = et("User (aksar admin)", Prefs.dvrUser(this))
+        val pw = et(if (Prefs.dvrPass(this).isEmpty()) "Password" else "Password (bhara hai — badalna ho to hi likho)", "", true)
+        box.addView(ip); box.addView(us); box.addView(pw)
+        box.addView(TextView(this).apply { text = "Kaunse camera:"; setPadding(0, dp(10), 0, 0) })
+        val cur = Prefs.dvrCams(this)
+        val cbs = (1..4).map { n -> CheckBox(this).apply { text = "CAM$n"; isChecked = n in cur } }
+        val cr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (c in cbs) cr.addView(c)
+        box.addView(cr)
+        AlertDialog.Builder(this).setTitle("CP Plus DVR").setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Save") { _, _ ->
+                val cams = cbs.withIndex().filter { it.value.isChecked }.joinToString(",") { (it.index + 1).toString() }.ifEmpty { "1" }
+                val ipv = ip.text.toString().trim().substringAfter("://").substringBefore("/").substringBefore(":")
+                Prefs.setDvr(this, ipv, us.text.toString().trim().ifEmpty { "admin" },
+                    pw.text.toString().ifEmpty { null }, cams)
+                toast("Save ho gaya")
+                if (Prefs.isDvr(this)) restartIfRunning()
+                refresh()
+            }
+            .setNegativeButton("Rehne do", null).show()
+    }
+
+    private fun dvrTest() {
+        toast("DVR se jud raha hai…")
+        Thread {
+            val r = Dvr.test(this)
+            h.post { AlertDialog.Builder(this).setTitle("DVR check").setMessage(r).setPositiveButton("Theek", null).show() }
+        }.start()
+    }
+
     private fun restartIfRunning() {
         if (CamService.running) { CamService.stop(this); h.postDelayed({ CamService.start(this) }, 900) }
     }
@@ -343,6 +394,7 @@ class MainActivity : AppCompatActivity() {
         val used = Clips.usedBytes(this) / (1024.0 * 1024 * 1024)
         val n = Clips.list(this).size
         statusT.text = (if (CamService.running) "✅ Chalu — " + CamService.status else "⛔ Band") +
+                (if (Prefs.isDvr(this)) "\n📡 DVR: " + (CamService.svc?.dvrSummary() ?: Dvr.msg) else "") +
                 "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
                 "\nWiFi: " + (LanServer.myIp() ?: "—") + ":" + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
                 (if (CamService.viewers.get() > 0) "   👁 dekh rahe: " + CamService.viewers.get() else "") +

@@ -139,4 +139,25 @@ object Prefs {
     /** Entry/clip banne par bhi Telegram bhejein? (alert to hamesha jata hai) */
     fun tgClips(c: Context): Boolean = sp(c).getBoolean("tgClips", true)
     fun setTgClips(c: Context, v: Boolean) = sp(c).edit().putBoolean("tgClips", v).apply()
+
+    // ---- Video kahan se: phone ka camera ya CP Plus DVR ----
+    /** "phone" / "dvr" */
+    fun source(c: Context): String = sp(c).getString("source", "phone") ?: "phone"
+    fun isDvr(c: Context) = source(c) == "dvr"
+    fun dvrIp(c: Context): String = sp(c).getString("dvrIp", "") ?: ""
+    fun dvrUser(c: Context): String = sp(c).getString("dvrUser", "admin") ?: "admin"
+    /** Sirf isi phone me rehta hai (allowBackup band hai). Kahin bheja ya dikhaya nahi jaata. */
+    fun dvrPass(c: Context): String = sp(c).getString("dvrPass", "") ?: ""
+    /** "1", "2", "1,2" ... */
+    fun dvrCamsStr(c: Context): String = sp(c).getString("dvrCams", "1") ?: "1"
+    fun dvrCams(c: Context): List<Int> = dvrCamsStr(c).split(",").mapNotNull { it.trim().toIntOrNull() }
+        .filter { it in 1..16 }.distinct().ifEmpty { listOf(1) }
+    /** Clip kis stream se: "main" (saaf) / "sub" (halki, kam jagah) */
+    fun dvrRec(c: Context): String = sp(c).getString("dvrRec", "main") ?: "main"
+    fun setDvr(c: Context, ip: String, user: String, pass: String?, cams: String) {
+        val e = sp(c).edit().putString("dvrIp", ip.trim()).putString("dvrUser", user.trim()).putString("dvrCams", cams)
+        if (pass != null) e.putString("dvrPass", pass)
+        e.apply()
+    }
+    fun setSource(c: Context, v: String) = sp(c).edit().putString("source", v).apply()
 }

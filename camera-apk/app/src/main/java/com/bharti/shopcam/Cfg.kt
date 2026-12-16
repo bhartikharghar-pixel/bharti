@@ -20,6 +20,20 @@ object Cfg {
     }
 
     private val items = listOf(
+        It("source", "Video kahan se", "choice", "📡 Video kahan se", listOf("phone" to "Is phone ka camera",
+            "dvr" to "CP Plus DVR (taar wale camera)"), reload = "camera",
+            help = "DVR chuna to camera phone dukaan ke TP-Link WiFi par hi rehna chahiye."),
+        It("dvrIp", "DVR ka IP", "text", "📡 Video kahan se", reload = "camera", help = "jaise 192.168.0.100"),
+        It("dvrUser", "DVR user", "text", "📡 Video kahan se", reload = "camera", help = "aksar admin"),
+        It("dvrPass", "DVR password", "password", "📡 Video kahan se", reload = "camera",
+            help = "Sirf camera phone me rehta hai, kahin aur nahi jaata"),
+        It("dvrCams", "Kaunse camera", "choice", "📡 Video kahan se", listOf("1" to "CAM1", "2" to "CAM2",
+            "1,2" to "CAM1 + CAM2", "3" to "CAM3", "4" to "CAM4", "1,2,3" to "CAM1 + CAM2 + CAM3",
+            "1,2,3,4" to "Chaaron"), reload = "camera",
+            help = "Ek se zyada chuna to tasveer aamne-saamne judti hai. Badalne ke baad galla aur counter dabbe dobara banao."),
+        It("dvrRec", "DVR clip ki quality", "choice", "📡 Video kahan se", listOf("main" to "Saaf (zyada jagah)",
+            "sub" to "Halki (kam jagah)"), reload = "camera"),
+
         It("lens", "Lens", "choice", "📹 Camera", listOf("normal" to "Normal (1x)", "wide" to "Wide (0.6x)",
             "auto" to "Apne aap (din Wide, raat Normal)"), reload = "camera",
             help = "Wide me zyada dikhta hai par andhere me kamzor. Badalne ke baad dabbe dobara banao."),
@@ -56,8 +70,14 @@ object Cfg {
             listOf("20" to "20 GB", "50" to "50 GB", "100" to "100 GB", "200" to "200 GB"), int = true),
     )
 
+    /** Password kabhi wapas nahi bhejte - sirf ye nishaan ki bhara hai */
+    const val MASK = "••••••"
+
     /** Abhi ki value (Prefs ke default ke saath) */
     private fun value(c: Context, k: String): Any = when (k) {
+        "source" -> Prefs.source(c); "dvrIp" -> Prefs.dvrIp(c); "dvrUser" -> Prefs.dvrUser(c)
+        "dvrPass" -> if (Prefs.dvrPass(c).isEmpty()) "" else MASK
+        "dvrCams" -> Prefs.dvrCamsStr(c); "dvrRec" -> Prefs.dvrRec(c)
         "lens" -> Prefs.lens(c); "quality" -> Prefs.quality(c); "camName" -> Prefs.camName(c)
         "openHour" -> Prefs.openHour(c); "closeHour" -> Prefs.closeHour(c)
         "guardOn" -> Prefs.guardOn(c); "rtdb" -> Prefs.rtdbUrl(c)
@@ -85,7 +105,9 @@ object Cfg {
         val used = Clips.usedBytes(c) / (1024.0 * 1024 * 1024)
         val st = JSONObject()
             .put("running", CamService.running).put("status", CamService.status)
-            .put("lens", CamService.lensMsg).put("guard", Guard.state)
+            .put("src", if (Prefs.isDvr(c)) "DVR" else "phone")
+            .put("dvr", if (Prefs.isDvr(c)) (CamService.svc?.dvrSummary() ?: Dvr.msg) else "")
+            .put("lens", if (Prefs.isDvr(c)) "" else CamService.lensMsg).put("guard", Guard.state)
             .put("firebase", if (!Remote.on(c)) "link nahi bhara" else if (Remote.lastErr.isNotEmpty()) "⚠️ " + Remote.lastErr else "✅ theek")
             .put("telegram", if (!Tg.on(c)) "token / chat id nahi" else if (Tg.lastErr.isNotEmpty()) "⚠️ " + Tg.lastErr else "✅ theek")
             .put("talk", Talk.msg).put("galla", "aaj " + Galla.count + " baar" + (if (Galla.msg.isNotEmpty()) " · " + Galla.msg else ""))
@@ -110,13 +132,21 @@ object Cfg {
             k == "rtdb" -> { Prefs.setRtdbUrl(c, v); return "" }
             k == "tgToken" -> { Prefs.setTg(c, v, Prefs.tgChat(c)); return "" }
             k == "tgChat" -> { Prefs.setTg(c, Prefs.tgToken(c), v); return "" }
+            k == "dvrPass" -> {
+                // khaali ya nishaan wapas aaya = purana hi rakho (trim nahi - password me space ho sakta hai)
+                if (v.isEmpty() || v == MASK) return "Password nahi badla"
+                e.putString(k, v)
+            }
+            k == "dvrIp" -> e.putString(k, v.trim().substringAfter("://").substringBefore("/").substringBefore(":"))
             item.type == "bool" -> e.putBoolean(k, v == "true")
             item.int -> e.putInt(k, v.toIntOrNull() ?: return "galat number")
             else -> e.putString(k, v.trim())
         }
         e.apply()
         if (k == "keepDays" || k == "maxGb") Thread { Clips.cleanup(c) }.start()
-        if (item.reload.isNotEmpty()) CamService.svc?.reload(item.reload)
+        val dvrOnly = k.startsWith("dvr") && !Prefs.isDvr(c)
+        if (item.reload.isNotEmpty() && !dvrOnly) CamService.svc?.reload(item.reload)
+        if (k == "source" && v == "dvr" && Prefs.dvrIp(c).isBlank()) return "Ab DVR ka IP, user aur password bharo"
         if (item.reload == "audio" && v == "true" && !AudioHub.allowed(c))
             return "Mic ki ijazat nahi hai — camera phone par ek baar app kholo aur Allow karo"
         return ""
@@ -153,6 +183,10 @@ object Cfg {
             "restartcam" -> {
                 val s = CamService.svc ?: return o.put("ok", false).put("msg", "camera band hai")
                 s.reload("camera"); s.reload("audio"); o.put("msg", "Camera dobara chalu ho raha hai…")
+            }
+            "testdvr" -> {
+                val r = Dvr.test(c)
+                o.put("ok", !r.contains("❌")).put("msg", r)
             }
             "update" -> { Updater.start(c, false); o.put("msg", "Update dekh raha hai…") }
             "updateforce" -> { Updater.start(c, true); o.put("msg", "Update utar raha hai…") }

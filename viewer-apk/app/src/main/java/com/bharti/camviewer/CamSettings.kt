@@ -92,6 +92,7 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
         s.addView(head("📊 Camera ka haal"))
         fun line(t: String) = s.addView(Ui.text(a, t, 14f, Ui.TEXT).apply { setPadding(0, dp(2), 0, dp(2)) })
         line((if (st.optBoolean("running")) "✅ Chalu — " else "⛔ Band — ") + st.optString("status"))
+        if (st.optString("src") == "DVR") line("📡 DVR: " + st.optString("dvr"))
         if (st.optString("lens").isNotEmpty()) line("🔭 Lens: " + st.optString("lens"))
         if (st.optString("guard").isNotEmpty()) line(st.optString("guard"))
         line("🔔 Firebase: " + st.optString("firebase"))
@@ -134,6 +135,7 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
             b.addView(Ui.pill(a, t, color) { f() }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) })
         }
         btn("🎬 Test clip banao", Ui.MAROON) { act("testclip") }
+        if (st.optString("src") == "DVR") btn("📡 DVR check karo", Ui.GREEN) { act("testdvr") }
         btn("🚨 Test alarm bhejo", Ui.RED) { act("testalarm") }
         btn("🔄 Camera dobara chalu karo", Color.parseColor("#8A7F7B")) { act("restartcam") }
         addCard(b)
@@ -180,10 +182,11 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
             r.addView(Ui.text(a, label, 15f, Ui.TEXT), Ui.lp(0, -2, 1f))
             val shown = when (type) {
                 "choice" -> optLabel(it, v)
+                "password" -> if (v.isEmpty()) "— bharo" else "✅ bhara hai"
                 else -> if (v.isEmpty()) "— bharo" else if (k == "tgToken") v.take(8) + "…" else v
             }
             r.addView(Ui.text(a, "$shown  ›", 14f, Ui.MAROON, true).apply { maxWidth = dp(190); maxLines = 2; gravity = Gravity.END })
-            r.setOnClickListener { if (type == "choice") pick(item) else edit(k, label, v, help) }
+            r.setOnClickListener { when (type) { "choice" -> pick(item); "password" -> editPass(k, label, help); else -> edit(k, label, v, help) } }
             box.addView(r)
         }
         if (help.isNotEmpty() && type != "text") box.addView(Ui.text(a, help, 12f, Ui.MUTED).apply { setPadding(0, dp(2), 0, 0) })
@@ -218,6 +221,20 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
             .setNegativeButton("Rehne do", null).show()
     }
 
+    /** Password: chhupa hua, pehle se kuch nahi bhara, aur yahan (Viewer me) kahin save nahi hota */
+    private fun editPass(k: String, label: String, help: String) {
+        val et = EditText(a).apply {
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "naya password"
+        }
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(et) }
+        if (help.isNotEmpty()) box.addView(Ui.text(a, help, 12f, Ui.MUTED).apply { setPadding(0, dp(4), 0, 0) })
+        AlertDialog.Builder(a).setTitle(label).setView(box)
+            .setPositiveButton("Save") { _, _ -> val p = et.text.toString(); if (p.isNotEmpty()) set(k, p) }
+            .setNegativeButton("Rehne do", null).show()
+    }
+
     fun set(k: String, v: String) {
         Thread {
             val j = Cam.getJson(Cam.url(a, "/set", "&k=" + Cam.enc(k) + "&v=" + Cam.enc(v)), 6000)
@@ -239,7 +256,9 @@ class CamSettings(private val a: Activity, private val onZones: (String, String)
         Thread {
             val j = Cam.getJson(Cam.url(a, "/act", "&a=" + Cam.enc(name)), 25000)
             h.post {
-                toast(j?.optString("msg")?.ifEmpty { null } ?: "Camera tak nahi pahuncha")
+                val m = j?.optString("msg")?.ifEmpty { null } ?: "Camera tak nahi pahuncha"
+                if (name == "testdvr" && j != null) AlertDialog.Builder(a).setTitle("📡 DVR check").setMessage(m).setPositiveButton("Theek", null).show()
+                else toast(m)
                 h.postDelayed({ load() }, 1500)
             }
         }.start()
