@@ -109,6 +109,10 @@ class CamService : LifecycleService() {
     private var dvrDownAlerted = false
     private var dvrSince = 0L
     @Volatile private var curEvery = 1000L
+    // Phone + DVR saath: phone ki taaza tasveer (DVR tick isse jodta hai)
+    @Volatile private var dvrBoth = false
+    @Volatile private var phoneLatest: Bitmap? = null
+    @Volatile private var phoneAt = 0L
 
     // entry ke baad kitne tukde aur chahiye
     private var pendingAfter = 0
@@ -167,8 +171,9 @@ class CamService : LifecycleService() {
     }
 
     private fun startCamera() {
-        if (Prefs.isDvr(this)) { startDvr(); return }
+        if (Prefs.isDvr(this)) { startDvr(false); return }
         if (dvr != null) { stopDvr(); clearBuffers() }
+        if (Prefs.isBoth(this)) startDvr(true)
         val fut = ProcessCameraProvider.getInstance(this)
         fut.addListener({
             try {
@@ -348,7 +353,7 @@ class CamService : LifecycleService() {
                 if (old != null) { segStart.remove(old.name); old.delete() }
             }
         } else f.delete()
-        if (running && dvr == null) nextSegment()
+        if (running) nextSegment()
     }
 
     // ---------- AI: har second ek tasveer dekho ----------
@@ -374,6 +379,16 @@ class CamService : LifecycleService() {
     private fun onFrame(img: ImageProxy) {
         try {
             val now = System.currentTimeMillis()
+            if (dvrBoth) {
+                // tasveer DVR wali tick banati hai; yahan sirf phone ki taaza tasveer rakho
+                val every = minOf(curEvery, 1000L)
+                if (now - phoneAt >= every) {
+                    phoneAt = now
+                    // purani recycle nahi karte - tick abhi use kar raha ho sakta hai
+                    phoneLatest = toBitmap(img, if (viewers.get() > 0) 960f else 640f)
+                }
+                return
+            }
             val n = need(now) ?: return
             val bmp = toBitmap(img, n.side) ?: return
             useBitmap(bmp, now, n)
@@ -551,12 +566,14 @@ class CamService : LifecycleService() {
         for ((ch, q) in readyX) extra[ch] = ((pendingBeforeX[ch] ?: emptyList()) + q.toList()).distinct()
         pendingBeforeX = emptyMap()
         val chans = dvr?.channels ?: emptyList()
-        val tag = if (chans.size > 1) " · CAM" + chans[0] else ""
+        val tag = if (dvrBoth) " · Phone" else if (chans.size > 1) " · CAM" + chans[0] else ""
         val d0 = dvr
         val at = System.currentTimeMillis()
         val out = File(Clips.clipDir(this), "clip_${Clips.stamp(at)}.mp4")
         val reason = pendingReason; val bill = pendingBill
         val pic = trigPic; trigPic = null
+        // Phone + DVR: phone wali clip ki chhoti photo phone ki hi ho
+        val thumb = (if (dvrBoth) phoneLatest else null) ?: pic
         // har tukde ka asli shuru; na mile to pichle ke baad SEG_SEC
         fun partsOf(fs: List<File>): ArrayList<Joiner.Part> {
             val ps = ArrayList<Joiner.Part>()
@@ -591,7 +608,7 @@ class CamService : LifecycleService() {
             val ok = Joiner.join(parts, out, audio)
             if (ok && out.exists()) {
                 Clips.writeInfo(this, out, at, reason + tag, bill, null)
-                if (pic != null) Clips.saveThumb(out, pic)
+                if (thumb != null && !thumb.isRecycled) Clips.saveThumb(out, thumb)
                 clipsMade++
                 lastClip = out.name
                 Clips.cleanup(this)
@@ -624,20 +641,25 @@ class CamService : LifecycleService() {
         readyX.clear()
     }
 
-    private fun startDvr() {
-        // phone ka camera chhodo
-        try { capture = null; rec?.stop() } catch (e: Exception) {}
-        try { provider?.unbindAll() } catch (e: Exception) {}
+    /** withPhone = Phone + DVR saath: phone ka camera bhi chalta rahe */
+    private fun startDvr(withPhone: Boolean) {
         stopDvr()
-        clearBuffers()
-        lensMsg = ""
+        if (!withPhone) {
+            // phone ka camera chhodo
+            try { capture = null; rec?.stop() } catch (e: Exception) {}
+            try { provider?.unbindAll() } catch (e: Exception) {}
+            clearBuffers()
+            lensMsg = ""
+        }
+        dvrBoth = withPhone
+        phoneLatest = null; phoneAt = 0L
         if (Prefs.aiOn(this)) Vision.init(this)
         val d = Dvr(this) { ch, f, st -> onDvrSeg(ch, f, st) }
         dvr = d
         d.start()
         dvrOn = true
         dvrSince = System.currentTimeMillis(); dvrDownAlerted = false
-        status = "chalu (CP Plus DVR)"
+        status = if (withPhone) "chalu (Phone + DVR)" else "chalu (CP Plus DVR)"
         val t = Thread {
             while (dvrOn) {
                 try {
@@ -646,7 +668,10 @@ class CamService : LifecycleService() {
                     val n = need(now)
                     dd.convEvery = minOf(curEvery, 1000L)
                     dd.maxSide = if (viewers.get() > 0) 960f else 640f
-                    if (n != null) { val b = dd.grab(n.side); if (b != null) useBitmap(b, now, n) }
+                    if (n != null) {
+                        val b = dd.grab(n.side, if (withPhone) phoneLatest else null, withPhone)
+                        if (b != null) useBitmap(b, now, n)
+                    }
                     dvrWatch(now)
                 } catch (e: Exception) { Log.w("CamService", "dvr tick", e) }
                 try { Thread.sleep(40) } catch (e: InterruptedException) { break }
@@ -663,6 +688,8 @@ class CamService : LifecycleService() {
         dvrTick = null
         try { dvr?.stop() } catch (e: Exception) {}
         dvr = null
+        dvrBoth = false
+        phoneLatest = null
     }
 
     fun dvrSummary(): String = dvr?.summary() ?: Dvr.msg
@@ -673,7 +700,8 @@ class CamService : LifecycleService() {
             val d = dvr
             if (d == null || !running) { f.delete(); return@post }
             segStart[f.name] = st
-            if (ch == d.channels.firstOrNull()) onSegmentDone(f)
+            // Phone + DVR me phone ke tukde mukhya clip; DVR ke sab camera alag
+            if (!dvrBoth && ch == d.channels.firstOrNull()) onSegmentDone(f)
             else {
                 val q = readyX.getOrPut(ch) { ArrayDeque() }
                 q.addLast(f)

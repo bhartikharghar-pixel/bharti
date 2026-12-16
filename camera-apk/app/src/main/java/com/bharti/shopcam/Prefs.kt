@@ -141,9 +141,11 @@ object Prefs {
     fun setTgClips(c: Context, v: Boolean) = sp(c).edit().putBoolean("tgClips", v).apply()
 
     // ---- Video kahan se: phone ka camera ya CP Plus DVR ----
-    /** "phone" / "dvr" */
+    /** "phone" / "dvr" / "both" (phone + DVR saath) */
     fun source(c: Context): String = sp(c).getString("source", "phone") ?: "phone"
     fun isDvr(c: Context) = source(c) == "dvr"
+    fun isBoth(c: Context) = source(c) == "both"
+    fun usesDvr(c: Context) = source(c) == "dvr" || source(c) == "both"
     fun dvrIp(c: Context): String = sp(c).getString("dvrIp", "") ?: ""
     fun dvrUser(c: Context): String = sp(c).getString("dvrUser", "admin") ?: "admin"
     /** Sirf isi phone me rehta hai (allowBackup band hai). Kahin bheja ya dikhaya nahi jaata. */

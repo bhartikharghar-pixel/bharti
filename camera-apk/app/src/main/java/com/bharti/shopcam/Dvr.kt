@@ -188,21 +188,25 @@ class Dvr(
     fun latestOf(n: Int): Bitmap? = chans.firstOrNull { it.n == n }?.latest
 
     /** Sab chune hue camera ek saath (1 ho to wahi). Nayi Bitmap - lene wala recycle kar sakta hai. */
-    fun grab(side: Float): Bitmap? {
+    /** Live/AI ki ek tasveer. phone di ho to uska khaana bhi (Phone + DVR). Nayi Bitmap lautti hai. */
+    fun grab(side: Float, phone: Bitmap? = null, withPhone: Boolean = false): Bitmap? {
         val cs = chans.toList()
-        if (cs.isEmpty()) return null
+        if (cs.isEmpty() && !withPhone) return null
         val now = System.currentTimeMillis()
-        val fresh = cs.mapNotNull { it.latest }.isNotEmpty()
+        val ph = phone?.takeIf { !it.isRecycled }
+        val fresh = cs.mapNotNull { it.latest }.isNotEmpty() || ph != null
         if (!fresh) return null
-        if (cs.size == 1) {
+        if (cs.size == 1 && !withPhone) {
             val b = cs[0].latest ?: return null
             return try { b.copy(Bitmap.Config.ARGB_8888, false) } catch (e: Exception) { null }
         }
+        // khaane: DVR camera + (phone)
+        val n = cs.size + (if (withPhone) 1 else 0)
         // aamne-saamne (2) ya 2x2 (3-4)
-        val cols = if (cs.size <= 2) cs.size else 2
-        val rows = (cs.size + cols - 1) / cols
-        val ref = cs.firstNotNullOfOrNull { it.latest } ?: return null
-        val aspect = ref.width.toFloat() / ref.height
+        val cols = if (n <= 2) n else 2
+        val rows = (n + cols - 1) / cols
+        val ref = cs.firstNotNullOfOrNull { it.latest }
+        val aspect = if (ref != null) ref.width.toFloat() / ref.height else 16f / 9f
         val limit = side * 1.6f
         var cw = limit / cols
         var chh = cw / aspect
@@ -214,15 +218,25 @@ class Dvr(
         val p = Paint(Paint.FILTER_BITMAP_FLAG)
         val tp = Paint().apply { color = Color.WHITE; textSize = (H / 14f).coerceAtLeast(12f); isAntiAlias = true
             setShadowLayer(3f, 1f, 1f, Color.BLACK) }
+        // tasveer ko khaane me bina khinche bithao
+        fun fit(b: Bitmap, x: Int, y: Int) {
+            val s = minOf(W.toFloat() / b.width, H.toFloat() / b.height)
+            val w = (b.width * s).toInt(); val hh = (b.height * s).toInt()
+            val l = x + (W - w) / 2; val t = y + (H - hh) / 2
+            try { cv.drawBitmap(b, null, Rect(l, t, l + w, t + hh), p) } catch (e: Exception) {}
+        }
         for ((i, c) in cs.withIndex()) {
             val x = (i % cols) * W; val y = (i / cols) * H
             val b = c.latest
-            if (b != null && !b.isRecycled && now - c.latestAt < 30_000) {
-                try { cv.drawBitmap(b, null, Rect(x, y, x + W, y + H), p) } catch (e: Exception) {}
-            } else {
-                cv.drawText("CAM${c.n}: video nahi aa rahi", x + 10f, y + H / 2f, tp)
-            }
+            if (b != null && !b.isRecycled && now - c.latestAt < 30_000) fit(b, x, y)
+            else cv.drawText("CAM${c.n}: video nahi aa rahi", x + 10f, y + H / 2f, tp)
             cv.drawText("CAM${c.n}", x + 8f, y + tp.textSize + 4f, tp)
+        }
+        if (withPhone) {
+            val i = cs.size
+            val x = (i % cols) * W; val y = (i / cols) * H
+            if (ph != null) fit(ph, x, y) else cv.drawText("Phone: tasveer nahi aa rahi", x + 10f, y + H / 2f, tp)
+            cv.drawText("Phone", x + 8f, y + tp.textSize + 4f, tp)
         }
         return out
     }

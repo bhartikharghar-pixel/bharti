@@ -21,7 +21,7 @@ object Cfg {
 
     private val items = listOf(
         It("source", "Video kahan se", "choice", "📡 Video kahan se", listOf("phone" to "Is phone ka camera",
-            "dvr" to "CP Plus DVR (taar wale camera)"), reload = "camera",
+            "dvr" to "CP Plus DVR (taar wale camera)", "both" to "Phone + DVR (teeno saath)"), reload = "camera",
             help = "DVR chuna to camera phone dukaan ke TP-Link WiFi par hi rehna chahiye."),
         It("dvrIp", "DVR ka IP", "text", "📡 Video kahan se", reload = "camera", help = "jaise 192.168.0.100"),
         It("dvrUser", "DVR user", "text", "📡 Video kahan se", reload = "camera", help = "aksar admin"),
@@ -105,8 +105,8 @@ object Cfg {
         val used = Clips.usedBytes(c) / (1024.0 * 1024 * 1024)
         val st = JSONObject()
             .put("running", CamService.running).put("status", CamService.status)
-            .put("src", if (Prefs.isDvr(c)) "DVR" else "phone")
-            .put("dvr", if (Prefs.isDvr(c)) (CamService.svc?.dvrSummary() ?: Dvr.msg) else "")
+            .put("src", if (Prefs.usesDvr(c)) "DVR" else "phone")
+            .put("dvr", if (Prefs.usesDvr(c)) (CamService.svc?.dvrSummary() ?: Dvr.msg) else "")
             .put("lens", if (Prefs.isDvr(c)) "" else CamService.lensMsg).put("guard", Guard.state)
             .put("firebase", if (!Remote.on(c)) "link nahi bhara" else if (Remote.lastErr.isNotEmpty()) "⚠️ " + Remote.lastErr else "✅ theek")
             .put("telegram", if (!Tg.on(c)) "token / chat id nahi" else if (Tg.lastErr.isNotEmpty()) "⚠️ " + Tg.lastErr else "✅ theek")
@@ -144,9 +144,9 @@ object Cfg {
         }
         e.apply()
         if (k == "keepDays" || k == "maxGb") Thread { Clips.cleanup(c) }.start()
-        val dvrOnly = k.startsWith("dvr") && !Prefs.isDvr(c)
+        val dvrOnly = k.startsWith("dvr") && !Prefs.usesDvr(c)
         if (item.reload.isNotEmpty() && !dvrOnly) CamService.svc?.reload(item.reload)
-        if (k == "source" && v == "dvr" && Prefs.dvrIp(c).isBlank()) return "Ab DVR ka IP, user aur password bharo"
+        if (k == "source" && v != "phone" && Prefs.dvrIp(c).isBlank()) return "Ab DVR ka IP, user aur password bharo"
         if (item.reload == "audio" && v == "true" && !AudioHub.allowed(c))
             return "Mic ki ijazat nahi hai — camera phone par ek baar app kholo aur Allow karo"
         return ""

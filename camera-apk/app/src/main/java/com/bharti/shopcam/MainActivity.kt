@@ -133,10 +133,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         col.addView(title("📡 Video kahan se"))
-        col.addView(spinner("Video", listOf("Is phone ka camera", "CP Plus DVR (taar wale camera)"),
-            listOf("phone", "dvr"), Prefs.source(this)) {
+        col.addView(spinner("Video", listOf("Is phone ka camera", "CP Plus DVR (taar wale camera)", "Phone + DVR (teeno saath)"),
+            listOf("phone", "dvr", "both"), Prefs.source(this)) {
             if (it != Prefs.source(this)) { Prefs.setSource(this, it); restartIfRunning(); refresh()
-                if (it == "dvr" && Prefs.dvrIp(this).isBlank()) dvrDialog() }
+                if (it != "phone" && Prefs.dvrIp(this).isBlank()) dvrDialog() }
         })
         val drow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         drow.addView(btn("DVR settings bharo") { dvrDialog() }, 1f)
@@ -349,7 +349,7 @@ class MainActivity : AppCompatActivity() {
                 Prefs.setDvr(this, ipv, us.text.toString().trim().ifEmpty { "admin" },
                     pw.text.toString().ifEmpty { null }, cams)
                 toast("Save ho gaya")
-                if (Prefs.isDvr(this)) restartIfRunning()
+                if (Prefs.usesDvr(this)) restartIfRunning()
                 refresh()
             }
             .setNegativeButton("Rehne do", null).show()
@@ -394,7 +394,7 @@ class MainActivity : AppCompatActivity() {
         val used = Clips.usedBytes(this) / (1024.0 * 1024 * 1024)
         val n = Clips.list(this).size
         statusT.text = (if (CamService.running) "✅ Chalu — " + CamService.status else "⛔ Band") +
-                (if (Prefs.isDvr(this)) "\n📡 DVR: " + (CamService.svc?.dvrSummary() ?: Dvr.msg) else "") +
+                (if (Prefs.usesDvr(this)) "\n📡 DVR: " + (CamService.svc?.dvrSummary() ?: Dvr.msg) else "") +
                 "\nClip: $n   jagah: %.2f GB / %d GB".format(used, Prefs.maxGb(this)) +
                 "\nWiFi: " + (LanServer.myIp() ?: "—") + ":" + (if (LanServer.port > 0) LanServer.port.toString() else "—") +
                 (if (CamService.viewers.get() > 0) "   👁 dekh rahe: " + CamService.viewers.get() else "") +
