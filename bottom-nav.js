@@ -80,13 +80,18 @@
         'bottom:calc(84px + env(safe-area-inset-bottom,0px));border-right:none !important;border-left:1px solid #222;',
         'border-radius:0 0 0 16px;transition:right .3s cubic-bezier(.4,0,.2,1) !important;}',
         '.sidebar-drawer.from-right.open{right:0;left:auto !important;}',
-        /* Har page par Jama | Naame (left me, taaki page ke laal + se na takraye) */
-        '#bjMoney{position:fixed;left:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:1790;display:flex;align-items:stretch;',
-        'background:#fff;border-radius:999px;box-shadow:0 3px 14px rgba(0,0,0,.22);overflow:hidden;transition:transform .22s,opacity .22s;font-family:inherit;}',
-        '#bjMoney button{border:none;background:none;padding:9px 13px;font-weight:700;font-size:.8rem;font-family:inherit;display:flex;align-items:center;gap:5px;cursor:pointer;-webkit-tap-highlight-color:transparent;}',
-        '#bjMoney .in{color:#15803d;} #bjMoney .out{color:#b91c1c;} #bjMoney i{font-size:.85rem;}',
-        '#bjMoney .sep{width:1px;background:#e5e7eb;margin:7px 0;}',
-        '#bjMoney.mh{transform:translateY(140%);opacity:0;pointer-events:none;}',
+        /* Jama (left kona) aur Naame (right kona): menu patti ke peeche se nikalte hue tab, angoothe ki pahunch me */
+        '.bjTab{position:fixed;bottom:calc(60px + env(safe-area-inset-bottom,0px));z-index:1795;border:none;cursor:pointer;',
+        'height:40px;padding:0 16px 8px;border-radius:16px 16px 0 0;display:flex;align-items:center;gap:6px;color:#fff;',
+        'font-family:inherit;font-weight:700;font-size:.8rem;letter-spacing:.2px;-webkit-tap-highlight-color:transparent;',
+        'box-shadow:0 -3px 12px rgba(0,0,0,.18);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .22s;}',
+        '.bjTab i{font-size:.8rem;} .bjTab:active{transform:translateY(2px);}',
+        '#bjIn{left:30px;background:#15803d;} #bjOut{right:30px;background:#b91c1c;}',
+        '.bjTab.mh{transform:translateY(110%);opacity:0;pointer-events:none;}',
+        /* right kone ke mic aur laal + ko Naame tab ke upar khiskao */
+        'body.has-bjm #vhBtn{bottom:calc(112px + env(safe-area-inset-bottom,0px)) !important;}',
+        'body.has-bjm.has-bnav .fab,body.has-bjm.has-bnav .fab-container{bottom:calc(112px + env(safe-area-inset-bottom,0px)) !important;}',
+        'body.has-bjm.bj-fab #vhBtn{bottom:calc(166px + env(safe-area-inset-bottom,0px)) !important;}',
         '#bjSheetBg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:100000;opacity:0;transition:opacity .2s;}',
         '#bjSheetBg.on{opacity:1;}',
         '#bjSheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;background:#fff;border-radius:20px 20px 0 0;z-index:100001;',
@@ -104,7 +109,7 @@
         '#bjSheet .grid i{font-size:1rem;} #bjSheet.in .grid i{color:#15803d;} #bjSheet.out .grid i{color:#b91c1c;}',
         '#bjSheet .grid .t{display:block;font-weight:700;font-size:.82rem;color:#0f172a;margin-top:5px;}',
         '#bjSheet .grid .s{display:block;font-size:.68rem;color:#64748b;margin-top:1px;}',
-        '@media print{#bjMoney,#bjSheet,#bjSheetBg{display:none !important;}}',
+        '@media print{.bjTab,#bjSheet,#bjSheetBg{display:none !important;}}',
         '@media print{#bnav{display:none !important;}body.has-bnav{padding-bottom:0 !important;}}'
     ].join('');
     var st = document.createElement('style');
@@ -213,16 +218,26 @@
         setTimeout(function () { if (!sheet.classList.contains('on')) sheetBg.style.display = 'none'; }, 220);
     }
     function moneyReady() {
-        if (NO_MONEY[page] || document.getElementById('bjMoney')) return;
-        pill = document.createElement('div');
-        pill.id = 'bjMoney';
-        pill.innerHTML = '<button type="button" class="in" data-d="IN" aria-label="Paisa aaya"><i class="fas fa-arrow-down"></i>Jama</button>' +
-            '<span class="sep"></span><button type="button" class="out" data-d="OUT" aria-label="Paisa gaya"><i class="fas fa-arrow-up"></i>Naame</button>';
+        if (NO_MONEY[page] || document.getElementById('bjIn')) return;
+        var tIn = document.createElement('button'), tOut = document.createElement('button');
+        tIn.type = tOut.type = 'button';
+        tIn.id = 'bjIn'; tOut.id = 'bjOut'; tIn.className = tOut.className = 'bjTab';
+        tIn.setAttribute('aria-label', 'Paisa aaya (Jama)'); tOut.setAttribute('aria-label', 'Paisa gaya (Naame)');
+        tIn.innerHTML = '<i class="fas fa-arrow-down"></i>Jama';
+        tOut.innerHTML = 'Naame<i class="fas fa-arrow-up"></i>';
+        pill = { classList: { add: function (c) { tIn.classList.add(c); tOut.classList.add(c); }, remove: function (c) { tIn.classList.remove(c); tOut.classList.remove(c); } } };
         sheetBg = document.createElement('div'); sheetBg.id = 'bjSheetBg'; sheetBg.style.display = 'none';
         sheet = document.createElement('div'); sheet.id = 'bjSheet';
         sheet.innerHTML = '<div class="grab"></div><div class="hd"><b></b><div class="tabs"><button type="button" data-d="IN">Jama</button><button type="button" data-d="OUT">Naame</button></div></div><div class="grid"></div>';
-        document.body.appendChild(pill); document.body.appendChild(sheetBg); document.body.appendChild(sheet);
-        pill.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) openSheet(b.getAttribute('data-d')); });
+        document.body.appendChild(tIn); document.body.appendChild(tOut); document.body.appendChild(sheetBg); document.body.appendChild(sheet);
+        document.body.classList.add('has-bjm');
+        if (document.querySelector('.fab,.fab-container')) document.body.classList.add('bj-fab');
+        /* menu patti chhupe to tab bhi chhupein (dono saath) */
+        var syncBar = function () { var hid = bar.classList.contains('bn-hide'); tIn.classList.toggle('mh', hid); tOut.classList.toggle('mh', hid); };
+        try { new MutationObserver(syncBar).observe(bar, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}
+        syncBar();
+        tIn.addEventListener('click', function () { openSheet('IN'); });
+        tOut.addEventListener('click', function () { openSheet('OUT'); });
         sheetBg.addEventListener('click', closeSheet);
         sheet.addEventListener('click', function (e) {
             var b = e.target.closest('button'); if (!b) return;
