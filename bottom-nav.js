@@ -103,12 +103,13 @@
         '#bjSheet .tabs button{border:none;background:none;padding:6px 14px;border-radius:999px;font-weight:700;font-size:.8rem;font-family:inherit;color:#64748b;cursor:pointer;}',
         '#bjSheet .tabs button.on.in{background:#fff;color:#15803d;box-shadow:0 1px 4px rgba(0,0,0,.08);}',
         '#bjSheet .tabs button.on.out{background:#fff;color:#b91c1c;box-shadow:0 1px 4px rgba(0,0,0,.08);}',
-        '#bjSheet .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}',
-        '#bjSheet .grid button{text-align:left;border:1px solid #e2e8f0;background:#fff;border-radius:12px;padding:11px 12px;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;}',
+        '#bjSheet .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}',
+        '#bjSheet .grid button{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;border:1px solid #e8edf3;background:#fff;border-radius:14px;padding:12px 4px 10px;cursor:pointer;font-family:inherit;box-shadow:0 1px 2px rgba(15,23,42,.04);-webkit-tap-highlight-color:transparent;transition:transform .12s;}',
         '#bjSheet .grid button:active{background:#f8fafc;transform:scale(.98);}',
-        '#bjSheet .grid i{font-size:1rem;} #bjSheet.in .grid i{color:#15803d;} #bjSheet.out .grid i{color:#b91c1c;}',
-        '#bjSheet .grid .t{display:block;font-weight:700;font-size:.82rem;color:#0f172a;margin-top:5px;}',
-        '#bjSheet .grid .s{display:block;font-size:.68rem;color:#64748b;margin-top:1px;}',
+        '#bjSheet .grid i{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:1rem;}',
+        '#bjSheet.in .grid i{color:#15803d;background:#ecfdf3;} #bjSheet.out .grid i{color:#b91c1c;background:#fef2f2;}',
+        '#bjSheet .grid .t{display:block;font-weight:700;font-size:.76rem;color:#0f172a;}',
+        '#bjSheet .grid .s{display:block;font-size:.62rem;color:#64748b;line-height:1.2;}',
         '@media print{.bjTab,#bjSheet,#bjSheetBg{display:none !important;}}',
         '@media print{#bnav{display:none !important;}body.has-bnav{padding-bottom:0 !important;}}'
     ].join('');
@@ -190,7 +191,7 @@
     function goMoney(dir, rid) {
         closeSheet();
         if (page === 'quick.html' && typeof window.openUniversalModal === 'function') {
-            window.openUniversalModal(dir, rid);
+            window.openUniversalModal(dir, rid, true);
         } else {
             location.href = 'quick.html?money=' + encodeURIComponent(dir) + '&r=' + encodeURIComponent(rid);
         }

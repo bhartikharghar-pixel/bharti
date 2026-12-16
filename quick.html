@@ -196,15 +196,22 @@
         @keyframes slideUp { from { transform: translateY(25px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
         .close-btn { position: absolute; top: 12px; right: 16px; font-size: 1.6rem; background: none; border: none; cursor: pointer; color: #64748b; }
         
-        .reason-pills { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 15px; }
+        .reason-pills { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
         .reason-pill {
-            padding: 10px 8px; border-radius: 8px; border: 2px solid #e2e8f0; background: #f8fafc;
-            font-size: 0.82rem; font-weight: 700; color: #334155; cursor: pointer; text-align: center;
-            display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.15s;
+            display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px;
+            padding: 10px 4px 9px; border-radius: 14px; border: 1px solid #e8edf3; background: #fff;
+            font-size: 0.68rem; font-weight: 700; color: #334155; line-height: 1.15; text-align: center; cursor: pointer;
+            box-shadow: 0 1px 2px rgba(15,23,42,.04); transition: transform .12s, border-color .15s, background .15s, box-shadow .15s;
+            -webkit-tap-highlight-color: transparent; user-select: none; min-height: 66px;
         }
-        .reason-pill i { font-size: 0.95rem; }
-        .reason-pill.active-in { border-color: var(--in-green); background: #ecfdf5; color: #065f46; }
-        .reason-pill.active-out { border-color: var(--out-red); background: #fef2f2; color: #991b1b; }
+        .reason-pill:active { transform: scale(.96); }
+        .reason-pill .rp-ic { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: #f1f5f9; color: #475569; font-size: .9rem; transition: background .15s, color .15s; }
+        .reason-pill span { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+        .reason-pill.active-in { border-color: #16a34a; background: #f0fdf4; color: #14532d; box-shadow: 0 0 0 3px rgba(22,163,74,.12); }
+        .reason-pill.active-in .rp-ic { background: #16a34a; color: #fff; }
+        .reason-pill.active-out { border-color: #dc2626; background: #fef2f2; color: #7f1d1d; box-shadow: 0 0 0 3px rgba(220,38,38,.12); }
+        .reason-pill.active-out .rp-ic { background: #dc2626; color: #fff; }
+        @media (max-width: 340px) { .reason-pills { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
         .form-group { margin-bottom: 13px; position: relative; }
         .form-group label { display: block; font-size: 0.8rem; color: #475569; margin-bottom: 4px; font-weight: 700; }
@@ -1074,10 +1081,10 @@
                     <div style="font-size:0.75rem; color:#9a3412; margin-top:6px;">Ye loan Girvi (Loans) page par bhi ban jayega. Photo wahan jaake laga sakte hain.</div>
                 </div>
                 <div id="girviTopBox" style="display:none;">
-                    <label style="font-size:0.78rem;">Kis loan me paisa dena hai? *</label>
+                    <label id="girviLoanLbl" style="font-size:0.78rem;">Kis loan me paisa dena hai? *</label>
                     <select id="girviLoanSel" onchange="onGirviLoanPick()"><option value="">-- Pehle customer chunein --</option></select>
                     <div id="girviLoanInfo" style="font-size:0.8rem; font-weight:700; color:#9a3412; margin-top:4px;"></div>
-                    <div style="font-size:0.75rem; color:#9a3412; margin-top:6px;">Ye paisa us loan me Top-Up judega (Loans page par bhi), uska byaaj alag lagega.</div>
+                    <div id="girviLoanNote" style="font-size:0.75rem; color:#9a3412; margin-top:6px;">Ye paisa us loan me Top-Up judega (Loans page par bhi), uska byaaj alag lagega.</div>
                 </div>
             </div>
 
@@ -2669,7 +2676,7 @@
     // =========================================================================
     // 🔥 UNIVERSAL SMART MODAL LOGIC
     // =========================================================================
-    async function openUniversalModal(direction, defaultReason = null) {
+    async function openUniversalModal(direction, defaultReason = null, focusOnly = false) {
         let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         if (isDayLocked(selectedDate)) {
             // Lock ke baad ki entry agle khule din par (bahi ki tarah)
@@ -2712,9 +2719,19 @@
             renderReasonPills(REASONS_OUT, defaultReason || 'expense_out', 'OUT');
         }
 
+        // Jama | Naame patti se chuna: sirf wahi khaana dikhao, baaki 'Badlo' se
+        { const g = document.getElementById('uniReasonPills'); if (g && g.parentElement) g.parentElement.style.display = ''; }
+        if (focusOnly && defaultReason) bjFocusReason(direction, defaultReason);
         openModal('universalModal');
         setTimeout(() => amtInput.focus(), 100);
     }
+
+    const BJ_REASON_SHORT = {
+        customer_in: 'Customer', quick_sale: 'Quick bill', merchant_in: 'Vyapari', bank_withdraw: 'Bank se',
+        girvi_jama: 'Girvi jama', girvi_close: 'Girvi chhuda', other_in: 'Aamdani', others_in: 'Kuch aur',
+        expense_out: 'Kharcha', merchant_out: 'Vyapari', employee_out: 'Staff', customer_out: 'Customer',
+        bank_deposit: 'Bank me', girvi_new: 'Naya girvi', girvi_topup: 'Girvi extra', others_out: 'Kuch aur'
+    };
 
     function renderReasonPills(reasons, activeId, direction) {
         const container = document.getElementById('uniReasonPills');
@@ -2724,11 +2741,23 @@
             const activeCls = isAct ? (direction === 'IN' ? 'active-in' : 'active-out') : '';
             const div = document.createElement('div');
             div.className = `reason-pill ${activeCls}`;
-            div.innerHTML = `<i class="fas ${r.icon}"></i> <span>${r.label}</span>`;
+            div.title = r.label;
+            div.innerHTML = `<span class="rp-ic"><i class="fas ${r.icon}"></i></span><span>${BJ_REASON_SHORT[r.id] || r.label}</span>`;
             div.onclick = () => selectUniReason(r.id);
             container.appendChild(div);
         });
         selectUniReason(activeId);
+    }
+
+    // Jama | Naame patti se chuna: sirf usi kaam ka form (dabbe chhupe), upar usi kaam ka naam
+    function bjFocusReason(direction, reasonId) {
+        const grp = document.getElementById('uniReasonPills');
+        if (grp && grp.parentElement) grp.parentElement.style.display = 'none';
+        const list = direction === 'IN' ? REASONS_IN : REASONS_OUT;
+        const r = list.find(x => x.id === reasonId);
+        if (!r) return;
+        const col = direction === 'IN' ? 'var(--in-green)' : 'var(--out-red)';
+        document.getElementById('uniModalTitle').innerHTML = `<i class="fas ${r.icon}" style="color:${col};"></i> ${r.label} <small style="font-size:.72rem;color:#64748b;font-weight:600;">${direction === 'IN' ? '· paisa aaya' : '· paisa gaya'}</small>`;
     }
 
     function selectUniReason(reasonId) {
@@ -2808,6 +2837,8 @@
             document.getElementById('secGirvi').style.display = 'block';
             document.getElementById('girviNewBox').style.display = 'none';
             document.getElementById('girviTopBox').style.display = 'block';
+            document.getElementById('girviLoanLbl').innerText = reasonId === 'girvi_close' ? 'Kaun sa loan chhuda rahe hain? *' : 'Kis loan me jama aaya? *';
+            document.getElementById('girviLoanNote').innerText = reasonId === 'girvi_close' ? 'Ye paisa us loan me jama hoga aur loan band hoga (Loans page par bhi).' : 'Ye paisa us loan ke khaate me jama hoga (Loans page par bhi dikhega).';
             onGirviCustChange();
         }
         else if (reasonId === 'girvi_new' || reasonId === 'girvi_topup') {
@@ -2816,7 +2847,11 @@
             document.getElementById('secGirvi').style.display = 'block';
             document.getElementById('girviNewBox').style.display = reasonId === 'girvi_new' ? 'block' : 'none';
             document.getElementById('girviTopBox').style.display = reasonId === 'girvi_topup' ? 'block' : 'none';
-            if (reasonId === 'girvi_topup') onGirviCustChange();
+            if (reasonId === 'girvi_topup') {
+                document.getElementById('girviLoanLbl').innerText = 'Kis loan me paisa dena hai? *';
+                document.getElementById('girviLoanNote').innerText = 'Ye paisa us loan me Top-Up judega (Loans page par bhi), uska byaaj alag lagega.';
+                onGirviCustChange();
+            }
         }
         else if (reasonId === 'bank_deposit') {
             document.getElementById('secContraInfo').style.display = 'block';
@@ -4131,7 +4166,7 @@
             const md = (qp.get('money') || '').toUpperCase();
             if (md === 'IN' || md === 'OUT') {
                 history.replaceState(null, '', location.pathname);
-                openUniversalModal(md, qp.get('r') || null);
+                openUniversalModal(md, qp.get('r') || null, !!qp.get('r'));
             }
         } catch (e) { console.warn('money param', e); }
     };
