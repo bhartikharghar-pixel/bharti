@@ -1880,6 +1880,18 @@
             document.getElementById('aRepStockGroup').style.display = val > 0 ? 'block' : 'none';
         }
 
+        // Karigar khaata row (merchants.html jaisa): + = karigar ka jama (humein dena), − = karigar par (humein lena).
+        // Sona/chandi: 'purchases' me 'Jobwork Liability' Unfixed row (orders.html wala tarika), totalFineWeight +/−.
+        // Mazdoori: Fixed row (totalAmount = karigar ko dena). Category 'Jobwork' se daybook/report/stock me nahi ginta.
+        async function addRepKhataRow(o, side, label, row) {
+            const isSilver = o.repairMeta.metal === 'Silver';
+            return addItem('purchases', Object.assign({
+                merchantId: o.repairMeta.merchantId, date: new Date().toISOString(), type: 'Unfixed',
+                category: `Jobwork Liability (Repair ${o.invoiceNo || 'Rep #' + o.id}) - ${label}`, metal: isSilver ? 'Silver' : 'Gold',
+                totalFineWeight: 0, totalNetWeight: 0, purity: '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: side
+            }, row));
+        }
+
         async function confirmAssignOrder() {
             if(isProcessing) return;
             const mId = document.getElementById('aMerchantSelect').value;
@@ -1927,13 +1939,20 @@
                     }
                 }
 
+                const issueFine = parseFloat(metalAddedToKarigar.toFixed(3));
+                o.repairMeta.khataIssueFine = issueFine > 0 ? issueFine : 0; // issue row khaate me likh di (receive/cancel isi se milate hain)
                 await updateItem('orders', o);
 
-                if (metalAddedToKarigar > 0) {
+                if (issueFine > 0) {
+                    const sym = isSilver ? '%' : 'K';
+                    await addRepKhataRow(o, 'repair_issue', `${isSilver ? 'Chandi' : 'Sona'} Diya`, {
+                        totalFineWeight: -issueFine, totalNetWeight: parseFloat(((parseFloat(o.repairMeta.custOldWt) || 0) + sGold).toFixed(3)),
+                        purity: `Cust ${custKarat}${sym}${sGold > 0 ? ' + Shop fine ' + sGold + 'g' : ''}` });
                     const parsedMId = isNaN(mId) ? mId : parseInt(mId);
                     const m = await getItem('merchants', parsedMId);
                     if (m) {
-                        m.goldBalance = (parseFloat(m.goldBalance)||0) + metalAddedToKarigar;
+                        const fk = isSilver ? 'silverBalance' : 'goldBalance';
+                        m[fk] = parseFloat(((parseFloat(m[fk])||0) - issueFine).toFixed(3));
                         await updateItem('merchants', m);
                     }
                 }
@@ -2075,11 +2094,35 @@
                 const finWFine = finW * (workBase / fineBase);
                 const retWFine = retW * (workBase / fineBase);
                 const allowedLossFine = allowedLossWork * (workBase / fineBase);
-                const pendingLab = lab - paidNow; 
+                const pendingLab = lab - paidNow;
+                const recvFine = parseFloat((finWFine + retWFine + allowedLossFine).toFixed(3)); // ghat (allowed loss) karigar ka haq
+                const nowIso = new Date().toISOString();
+                const repRef = o.invoiceNo || 'Rep #' + o.id;
+
+                // Purana job (is fix se pehle diya): issue row khaate me nahi thi, ab likho (orders.html ki tarah dono saath)
+                let lateIssueFine = 0;
+                if (o.repairMeta.khataIssueFine === undefined) {
+                    const ck = parseFloat(o.repairMeta.custOldPurity) || (isSilver ? 92.5 : 22);
+                    lateIssueFine = parseFloat((((parseFloat(o.repairMeta.custOldWt) || 0) * (ck / fineBase)) + (parseFloat(o.repairMeta.shopGoldIssued) || 0)).toFixed(3));
+                    if (lateIssueFine > 0) {
+                        await addRepKhataRow(o, 'repair_issue', `${isSilver ? 'Chandi' : 'Sona'} Diya${o.repairMeta.issuedDate ? ' ' + new Date(o.repairMeta.issuedDate).toLocaleDateString('en-IN') : ''}`, {
+                            date: nowIso, totalFineWeight: -lateIssueFine, totalNetWeight: parseFloat(((parseFloat(o.repairMeta.custOldWt) || 0) + (parseFloat(o.repairMeta.shopGoldIssued) || 0)).toFixed(3)), purity: `Cust ${ck}${sym}` });
+                    }
+                    o.repairMeta.khataIssueFine = lateIssueFine;
+                    await updateItem('orders', o);
+                }
+                if (recvFine > 0) {
+                    await addRepKhataRow(o, 'repair_receive', 'Maal Aaya', { date: nowIso, totalFineWeight: recvFine, totalNetWeight: parseFloat((finW + retW).toFixed(3)),
+                        purity: `${workBase}${sym}${allowedLossFine > 0 ? ' + Ghaat ' + parseFloat(allowedLossFine.toFixed(3)) + 'g' : ''}` });
+                }
+                if (lab > 0) {
+                    await addRepKhataRow(o, 'repair_labour', 'Mazdoori', { date: nowIso, type: 'Fixed', totalAmount: lab });
+                }
 
                 const m = await getItem('merchants', o.repairMeta.merchantId);
                 if (m) {
-                    m.goldBalance = (parseFloat(m.goldBalance)||0) - (finWFine + retWFine + allowedLossFine); 
+                    const fk = isSilver ? 'silverBalance' : 'goldBalance';
+                    m[fk] = parseFloat(((parseFloat(m[fk])||0) + recvFine - lateIssueFine).toFixed(3));
                     m.balance = (parseFloat(m.balance)||0) + pendingLab;
                     await updateItem('merchants', m);
                 }
@@ -2092,14 +2135,10 @@
                     });
                 }
 
-                await addItem('merchant_payments', {
-                    merchantId: o.repairMeta.merchantId, amount: lab, gold: -(finWFine + retWFine + allowedLossFine), goldType: 'unfixed', metal: isSilver ? 'Silver' : 'Gold', paymentType: 'OUT',
-                    date: new Date().toISOString(), mode: 'System Audit', note: `Audit Settled ${o.invoiceNo || 'Rep #' + o.id} (Total Lab: ${lab})`
-                });
-
                 if (paidNow > 0) {
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: payMode, category: 'Karigar Repair Payment', amount: paidNow, note: `Paid to Karigar for ${o.invoiceNo || 'Rep #' + o.id}` });
-                    await addItem('merchant_payments', { merchantId: o.repairMeta.merchantId, amount: paidNow, gold: 0, goldType: 'fixed', metal: 'Cash', paymentType: 'IN', date: new Date().toISOString(), mode: payMode, note: `Cash/UPI Paid for ${o.invoiceNo || 'Rep #' + o.id}` });
+                    await addItem('cashflow', { date: nowIso, type: 'OUT', mode: payMode, category: 'Karigar Repair Payment', amount: paidNow, note: `Paid to Karigar for ${repRef}` });
+                    // OUT = humne karigar ko diya (khaate me rupaye ghatenge), orders.html jaisa
+                    await addItem('merchant_payments', { merchantId: o.repairMeta.merchantId, merchantName: m ? m.name : '', purchaseId: '', amount: paidNow, cash: paidNow, gold: 0, goldType: 'fixed', metal: 'Cash', rate: 0, paymentType: 'OUT', date: nowIso, mode: payMode, orderId: o.id, note: `Cash/UPI Paid for ${repRef}` });
                 }
 
                 showToast("Audit Complete!", "success"); closeModal('receiveModal'); await loadOrders(); resetButton(btn, origHTML);
@@ -2322,7 +2361,15 @@
                     const totalIssuedFine = custFineEquivalent + (parseFloat(o.repairMeta.shopGoldIssued) || 0);
                     
                     let m = await getItem('merchants', o.repairMeta.merchantId);
-                    if(m) { m.goldBalance = (parseFloat(m.goldBalance) || 0) - totalIssuedFine; await updateItem('merchants', m); } 
+                    const kIssue = parseFloat(o.repairMeta.khataIssueFine) || 0;
+                    if (o.repairMeta.khataIssueFine === undefined) {
+                        // purana job: issue row khaate me thi hi nahi, sirf purana stored balance ulta karo
+                        if(m) { m.goldBalance = (parseFloat(m.goldBalance) || 0) - totalIssuedFine; await updateItem('merchants', m); }
+                    } else if (kIssue > 0) {
+                        // karigar ne poora maal wapas diya: issue row ka ulta (+)
+                        await addRepKhataRow(o, 'repair_cancel', `Repair Cancel, ${isSilver ? 'chandi' : 'sona'} wapas aaya`, { date: nowIsoDate, totalFineWeight: kIssue, totalNetWeight: parseFloat(((parseFloat(o.repairMeta.custOldWt) || 0) + (parseFloat(o.repairMeta.shopGoldIssued) || 0)).toFixed(3)) });
+                        if(m) { const fk = isSilver ? 'silverBalance' : 'goldBalance'; m[fk] = parseFloat(((parseFloat(m[fk]) || 0) + kIssue).toFixed(3)); await updateItem('merchants', m); }
+                    }
                     
                     if (parseFloat(o.repairMeta.shopGoldIssued) > 0 && o.repairMeta.sourceStockId) {
                         let item = await getItem('inventory', o.repairMeta.sourceStockId);

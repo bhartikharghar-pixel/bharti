@@ -995,6 +995,7 @@
         let merchantsCache = [];
         let employeesCache = [];
         let salesCache = [];
+        let udhariGivenCache = []; // Money Out > "Customer Udhari Given": deposits me DUE_CORRECTION (source 'udhari_given'), amount = abhi ka baki
         let goldRatesCache = { rate22k: 0, rate24k: 0, rate18k: 0, rateSilver: 0, customPurities: [], customSilverPurities: [] };
         let todos = JSON.parse(localStorage.getItem('bj_todos')) || [];
         let karigarRepairs = JSON.parse(localStorage.getItem('bj_karigar_repairs')) || [];
@@ -1940,6 +1941,11 @@
             myExpenseCategories.forEach(c => { sel.innerHTML += `<option value="${c}">${c}</option>`; });
         }
 
+        // Customer ko diya hua udhar (Money Out > Customer Udhari Given) jo abhi baki hai
+        function custUdhariGivenDue(cId) {
+            return udhariGivenCache.filter(d => String(d.customerId) === String(cId)).reduce((a, d) => a + Math.max(0, getSafeNum(d.amount)), 0);
+        }
+
         // --- SEARCH AUTOCOMPLETE HELPERS ---
         function searchUniCustomer() {
             const term = document.getElementById('uniCustSearch').value.toLowerCase().trim();
@@ -1952,7 +1958,7 @@
                 box.style.display = 'block';
                 matches.forEach(c => {
                     const custSales = salesCache.filter(s => String(s.customerId) === String(c.id) && getSafeNum(s.pendingAmount) > 0 && s.status !== 'cancelled');
-                    const totalDue = custSales.reduce((acc, s) => acc + getSafeNum(s.pendingAmount), 0);
+                    const totalDue = custSales.reduce((acc, s) => acc + getSafeNum(s.pendingAmount), 0) + custUdhariGivenDue(c.id);
                     const dueBadge = totalDue > 0 ? `<span style="color:#d97706; font-weight:700; float:right;">Due: ₹${totalDue}</span>` : '';
 
                     const d = document.createElement('div');
@@ -2359,6 +2365,7 @@
 
                     let settledBillNos = [];
                     let settledSalesMeta = [];
+                    let settledUdhariMeta = [];
                     let depRefId = '';
 
                     if (subType === 'Purani Udhari Jama') {
@@ -2385,6 +2392,23 @@
                             settledSalesMeta.push({ saleId: s.id, amount: deduct, date: dateIso });
                             remToSettle -= deduct;
                         }
+
+                        // Bill ke baad bacha paisa: "Customer Udhari Given" wala udhar (purana pehle) chukao
+                        if (remToSettle > 0) {
+                            const myUdhari = (await safeFetch('deposits'))
+                                .filter(d => d && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given' && String(d.customerId) === String(cId) && getSafeNum(d.amount) > 0)
+                                .sort((a, b) => new Date(a.date) - new Date(b.date));
+                            for (let d of myUdhari) {
+                                if (remToSettle <= 0) break;
+                                const deduct = Math.min(getSafeNum(d.amount), remToSettle);
+                                d.amount = Math.round((getSafeNum(d.amount) - deduct) * 100) / 100;
+                                if (!Array.isArray(d.payments)) d.payments = [];
+                                d.payments.push({ mode: mode, amount: deduct, date: dateIso, note: 'Cashbook Udhari Recovery' });
+                                await updateItem('deposits', d);
+                                settledUdhariMeta.push({ depId: d.id, amount: deduct, date: dateIso });
+                                remToSettle -= deduct;
+                            }
+                        }
                     } 
                     else if (subType === 'Customer Deposit') {
                         depRefId = await addItem('deposits', {
@@ -2392,13 +2416,13 @@
                         });
                     }
 
-                    const billRefText = settledBillNos.length > 0 ? ` (Bill #${settledBillNos.join(', ')})` : '';
+                    const billRefText = (settledBillNos.length > 0 ? ` (Bill #${settledBillNos.join(', ')})` : '') + (settledUdhariMeta.length > 0 ? ' (Udhari Diya)' : '');
                     const finalNote = rawNote ? `${cName} - ${rawNote}${billRefText}` : `${subType} from ${cName}${billRefText}`;
 
                     await addItem('cashflow', {
                         date: dateIso, type: 'IN', mode: mode, category: subType,
                         amount: amount, customerId: cId, customerName: cName, partyName: cName,
-                        settledSales: settledSalesMeta, refId: depRefId || '',
+                        settledSales: settledSalesMeta, settledUdhari: settledUdhariMeta, refId: depRefId || '',
                         note: finalNote, isManual: true
                     });
 
@@ -2440,10 +2464,16 @@
                     const cName = custObj ? custObj.name : cSearchStr;
                     const finalNote = rawNote ? `${cName} - ${rawNote}` : `Udhari Given to ${cName}`;
 
+                    // Customer ke khate me baki (deposits: DUE_CORRECTION, cashbook me nahi gina jata). Paisa sirf neeche wali cashflow OUT row me.
+                    const udhRefId = await addItem('deposits', {
+                        date: dateIso, customerId: cId, custName: cName, type: 'DUE_CORRECTION', source: 'udhari_given',
+                        amount: amount, origAmount: amount, mode: mode, note: finalNote, payments: []
+                    });
+
                     await addItem('cashflow', {
                         date: dateIso, type: 'OUT', mode: mode, category: 'Customer Udhari Given',
                         amount: amount, customerId: cId, customerName: cName, partyName: cName,
-                        note: finalNote, isManual: true
+                        refId: udhRefId || '', note: finalNote, isManual: true
                     });
 
                     showToast(`Recorded under ${cName}!`, "success");
@@ -2454,7 +2484,11 @@
 
                 if (reason === 'employee_out') {
                     const empName = document.getElementById('uniEmpSearch').value.trim();
-                    const empId = document.getElementById('uniEmpId').value;
+                    let empId = document.getElementById('uniEmpId').value;
+                    if (!empId && empName) { // naam type kiya, list se chuna nahi: ek hi staff us naam ka ho to wahi
+                        const same = employeesCache.filter(e => e.name && e.name.trim().toLowerCase() === empName.toLowerCase());
+                        if (same.length === 1) empId = same[0].id;
+                    }
                     if (!empName) {
                         btn.innerHTML = oldHtml; btn.disabled = false;
                         return showToast("Please enter Employee / Staff Name!", "error");
@@ -2471,6 +2505,7 @@
                     await addItem('cashflow', {
                         date: dateIso, type: 'OUT', mode: mode, category: 'Salary',
                         amount: amount, partyName: empName, refId: salRefId || '',
+                        employeeId: empId || '', employeeName: empName, // eSalary page isi se staff ka paid dikhata hai
                         note: finalNote, isManual: true
                     });
 
@@ -2790,6 +2825,27 @@
                     }
                 }
 
+                // 3b. Reverse "Customer Udhari Given" recovery (Purani Udhari Jama se chukaya hua udhar wapas baki)
+                if (tx.category === 'Purani Udhari Jama' && Array.isArray(tx.settledUdhari) && tx.settledUdhari.length > 0) {
+                    for (let item of tx.settledUdhari) {
+                        try {
+                            const d = await getItem('deposits', item.depId);
+                            if (d) {
+                                d.amount = Math.round((getSafeNum(d.amount) + getSafeNum(item.amount)) * 100) / 100;
+                                if (Array.isArray(d.payments)) {
+                                    d.payments = d.payments.filter(p => !(p.date === item.date && getSafeNum(p.amount) === getSafeNum(item.amount)));
+                                }
+                                await updateItem('deposits', d);
+                            }
+                        } catch(e) {}
+                    }
+                }
+
+                // 3c. Customer Udhari Given delete -> khate wala baki bhi hatao
+                if (tx.category === 'Customer Udhari Given' && tx.refId) {
+                    try { await deleteItem('deposits', tx.refId); } catch(e) {}
+                }
+
                 // 4. Reverse Customer Deposit
                 if (tx.category === 'Customer Deposit' && tx.refId) {
                     try { await deleteItem('deposits', tx.refId); } catch(e) {}
@@ -3042,12 +3098,15 @@
                 renderLiveRates();
                 maybeAskTodayRate();
 
-                [customersCache, merchantsCache, employeesCache, salesCache] = await Promise.all([
+                let depsAll;
+                [customersCache, merchantsCache, employeesCache, salesCache, depsAll] = await Promise.all([
                     safeFetch('customers'),
                     safeFetch('merchants'),
                     safeFetch('employees'),
-                    safeFetch('sales')
+                    safeFetch('sales'),
+                    safeFetch('deposits')
                 ]);
+                udhariGivenCache = (depsAll || []).filter(d => d && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given');
 
                 const cFlows = await safeFetch('cashflow');
                 dbTransactions = cFlows.filter(t => {

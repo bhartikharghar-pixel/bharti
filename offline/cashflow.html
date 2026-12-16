@@ -2086,11 +2086,127 @@
             loadMasterLedger(); 
         }
 
+        // Contra ki dono taango ka ref (naya: contraRef field, purana: note me "[Ref: CONTRA-1234]")
+        function getContraRef(row) {
+            if (row.contraRef) return String(row.contraRef);
+            return (String(row.note || '').match(/\[Ref:\s*(CONTRA-\d+)\]/) || [])[1] || '';
+        }
+
         async function deleteManualTx(id) {
-            if(!confirm("Are you sure you want to delete this manual petty cash entry?")) return;
             let delId = isNaN(id) ? id : parseInt(id);
-            await deleteItem('cashflow', delId);
-            showToast("Entry Deleted", "success");
+            try {
+                const tx = await getItem('cashflow', delId);
+                if (!tx) { showToast("Entry nahi mili (shayad pehle hi hat chuki)", "error"); loadMasterLedger(); return; }
+
+                const sameId = (a, b) => a !== undefined && a !== null && a !== '' && String(a) === String(b);
+                const cat = String(tx.category || '');
+                const amt = getSafeNum(tx.amount);
+                const jude = [];   // jo saath me hatega / wapas hoga
+                const haath = [];  // jo haath se theek karna padega
+                let contraLeg = null, mpRow = null, depRow = null, salRow = null;
+                let handled = false;
+                const salesFix = [];
+
+                // 1. Contra: dusri taang (same ref, same samay, same raqam, ulta type)
+                if (cat === 'Contra (Transfer)') {
+                    handled = true;
+                    const ref = getContraRef(tx);
+                    const legs = ref ? (await getAllItems('cashflow')).filter(c => !sameId(c.id, tx.id)
+                        && c.category === 'Contra (Transfer)' && getContraRef(c) === ref && c.date === tx.date
+                        && getSafeNum(c.amount) === amt && c.type !== tx.type) : [];
+                    if (legs.length === 1) { contraLeg = legs[0]; jude.push('Contra dusra hissa'); }
+                    else haath.push('- Contra ka dusra hissa (Cash/Bank) nahi mila, use alag se hatayein.');
+                }
+
+                // 2. Vyapari payment: merchant_payments ki entry (refId) + party ka balance
+                if (cat === 'Vyapari Payment') {
+                    handled = true;
+                    const mp = tx.refId ? await getItem('merchant_payments', tx.refId) : null;
+                    const mpAmt = mp ? getSafeNum(mp.amount !== undefined ? mp.amount : mp.cash) : 0;
+                    if (mp && sameId(mp.id, tx.refId) && sameId(mp.merchantId, tx.merchantId) && mpAmt === amt
+                        && (mp.paymentType === 'IN' ? 'IN' : 'OUT') === tx.type && !(getSafeNum(mp.gold) > 0)
+                        && !mp.purchaseId && !mp.inventoryId && !mp.orderId && !mp.isClearEntry) {
+                        mpRow = mp; jude.push('vyapari khata');
+                    } else haath.push('- Vyapari khata ki entry Merchants page par haath se hatayein.');
+                }
+
+                // 3. Purani udhari jama: bill ka pending/paid wapas (sirf jab settledSales me poora hisaab ho)
+                if (Array.isArray(tx.settledSales) && tx.settledSales.length) {
+                    handled = true;
+                    let ok = true; const seen = {};
+                    for (const it of tx.settledSales) {
+                        const a = getSafeNum(it && it.amount);
+                        const sid = it ? it.saleId : undefined;
+                        if (sid === undefined || sid === null || seen[String(sid)] || a <= 0) { ok = false; break; }
+                        seen[String(sid)] = true;
+                        const s = await getItem('sales', sid);
+                        const pi = (s && Array.isArray(s.payments)) ? s.payments.findIndex(p => p && p.date === it.date && getSafeNum(p.amount) === a && p.note === 'Cashbook Udhari Recovery') : -1;
+                        if (!s || !sameId(s.id, sid) || pi < 0 || getSafeNum(s.paidAmount) < a) { ok = false; break; }
+                        salesFix.push({ s: s, a: a, pi: pi });
+                    }
+                    if (ok) jude.push('udhari bill ka jama');
+                    else { salesFix.length = 0; haath.push('- Udhari bill ka baaki Sales page par haath se theek karein.'); }
+                } else if (cat === 'Purani Udhari Jama' && (tx.saleId || /bill/i.test(String(tx.note || '')))) {
+                    handled = true;
+                    haath.push('- Udhari bill ka baaki Sales page par haath se theek karein.');
+                }
+
+                // 4. Customer deposit (refId -> deposits)
+                if (cat === 'Customer Deposit') {
+                    handled = true;
+                    const dep = tx.refId ? await getItem('deposits', tx.refId) : null;
+                    if (dep && sameId(dep.id, tx.refId) && sameId(dep.customerId, tx.customerId) && getSafeNum(dep.amount) === amt) {
+                        depRow = dep; jude.push('customer deposit');
+                    } else haath.push('- Customer ka deposit Deposits page par haath se hatayein.');
+                }
+
+                // 5. Staff salary (refId -> salary_payments)
+                if (cat === 'Salary') {
+                    handled = true;
+                    const sal = tx.refId ? await getItem('salary_payments', tx.refId) : null;
+                    if (sal && sameId(sal.id, tx.refId) && getSafeNum(sal.amount) === amt) {
+                        salRow = sal; jude.push('staff salary record');
+                    } else haath.push('- Staff salary ka record Salary page par haath se hatayein.');
+                }
+
+                // 6. Koi aur judi cheez jo yahan se ulti nahi ho sakti
+                if (!handled && (tx.refId || tx.saleId || tx.employeeId || /due recovery|deposit/i.test(cat))) {
+                    haath.push('- Is entry se juda hisaab (bill / deposit / staff) haath se theek karein.');
+                }
+
+                let msg = jude.length ? `Ye entry aur iska jude hue hisaab (${jude.join(' / ')}) bhi hat jayega.` : 'Ye entry delete karein?';
+                if (haath.length) msg += `\n\nDhyan dein:\n${haath.join('\n')}`;
+                if (!confirm(msg)) return;
+
+                // Pehle judi cheezein, aakhir me ye entry (beech me ruke to dobara try safe rahe)
+                for (const f of salesFix) {
+                    const s = f.s;
+                    s.pendingAmount = Math.round((getSafeNum(s.pendingAmount) + f.a) * 100) / 100;
+                    s.paidAmount = Math.round((getSafeNum(s.paidAmount) - f.a) * 100) / 100;
+                    s.payments.splice(f.pi, 1);
+                    await updateItem('sales', s);
+                }
+                if (mpRow) {
+                    await deleteItem('merchant_payments', mpRow.id);
+                    try {
+                        const m = await getItem('merchants', mpRow.merchantId);
+                        if (m) {
+                            m.balance = getSafeNum(m.balance) + (tx.type === 'OUT' ? amt : -amt);
+                            m.cashBalance = m.balance;
+                            await updateItem('merchants', m);
+                        }
+                    } catch (e) { console.warn('merchant balance', e); } // Merchants page balance khud bhi theek kar leta hai
+                }
+                if (depRow) await deleteItem('deposits', depRow.id);
+                if (salRow) await deleteItem('salary_payments', salRow.id);
+                if (contraLeg) await deleteItem('cashflow', contraLeg.id);
+                await deleteItem('cashflow', delId);
+
+                showToast(jude.length ? "Entry aur juda hisaab hat gaya" : "Entry Deleted", "success");
+            } catch (e) {
+                console.error("Delete Entry Error:", e);
+                alert('Delete nahi hua. Dobara try karein.');
+            }
             loadMasterLedger();
         }
 

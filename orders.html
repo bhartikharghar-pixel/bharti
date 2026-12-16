@@ -2526,11 +2526,13 @@
                         h += rowK('Sona diya', `${f3(o.issuedGrossWt)} g @ ${pur}`);
                         h += rowK('Fine (karigar ke khate)', o.issuedPurityPending ? (o.issuedEstPurity ? `≈ ${f3(o.issuedGrossWt * o.issuedEstPurity / 100)} g (andaaz)` : '-') : `${f3(o.issuedFineWt)} g`);
                         h += rowK('Kahan se diya', src);
-                        if ((o.metalIssues || []).length > 1) h += rowK('Alag-alag diya', o.metalIssues.map(x => `${new Date(x.date).toLocaleDateString('en-IN')}: ${f3(x.gross)} g @ ${escHtmlV(x.purity)} (${escHtmlV(x.source)})`).join('<br>'));
+                        const myIss = (o.metalIssues || []).filter(x => !x.merchantId || String(x.merchantId) === String(o.merchantId));
+                        if (myIss.length > 1) h += rowK('Alag-alag diya', myIss.map(x => `${new Date(x.date).toLocaleDateString('en-IN')}: ${f3(x.gross)} g @ ${escHtmlV(x.purity)} (${escHtmlV(x.source)})`).join('<br>'));
                     } else {
                         h += rowK('Sona diya', 'Nahi (sirf majdoori / karigar ka sona)');
                     }
                     if (o.issuedStones && o.issuedStones.given) h += rowK('Stone diye', escHtmlV(stoneGivenText(o.issuedStones)));
+                    if ((o.karigarHistory || []).length) h += rowK('Pehle karigar', o.karigarHistory.map(x => { const pk = allMerchants.find(m => String(m.id) === String(x.merchantId)); return `${escHtmlV(pk ? pk.name : 'Karigar')}${x.issuedGrossWt > 0 ? ` — ${f3(x.issuedGrossWt)} g diya (${f3(x.issuedFineWt)} g fine, unke khaate me)` : ''}`; }).join('<br>'));
                     if (o.karigarNote) h += rowK('Note', escHtmlV(o.karigarNote));
                     kb.innerHTML = h; kb.style.display = 'block';
                 } else { kb.style.display = 'none'; kb.innerHTML = ''; }
@@ -3305,11 +3307,15 @@
             if (stones === null) return showToast("Stone ke pieces ya wazan bharein (ya tick hata dein)", "error");
 
             const isChange = (o.status === 'in_progress' || o.status === 'with_karigar');
+            // Karigar badla: purane karigar ko diya maal unke khaate me hi rahega, naye karigar ka hisaab 0 se
+            const kChange = isChange && !!o.merchantId && String(mId) !== String(o.merchantId);
+            const outGross = kChange ? (parseFloat(o.issuedGrossWt) || 0) : 0;
+            if (kChange && outGross > 0 && o.issuedPurityPending) return showToast("Purane karigar ko diye sone ki purity baaki hai. Pehle wo bharo (order kholke), phir karigar badlo.", "error");
             const provideShopGold = document.getElementById('aProvideShopGold').checked;
             const issuedGrossWt = parseFloat(document.getElementById('aIssuedWt').value) || 0;
             const issuedPurity = getAssignPurity();
             const issuedFineWt = parseFloat(document.getElementById('aIssuedFineWt').value) || 0;
-            const prevGross = isChange ? (parseFloat(o.issuedGrossWt) || 0) : 0;
+            const prevGross = (isChange && !kChange) ? (parseFloat(o.issuedGrossWt) || 0) : 0;
 
             if (provideShopGold && issuedGrossWt <= 0) return showToast("Weight to Issue must be greater than zero!", "error");
             const srcId = provideShopGold ? document.getElementById('aRepSourceSelect').value : '';
@@ -3324,6 +3330,11 @@
                 if (!srcItem || srcItem.status !== 'stock') return showToast("Ye stock item ab available nahi hai", "error");
                 if (issuedGrossWt > (parseFloat(srcItem.netWt) || 0) + 0.0005) return showToast(`Stock me sirf ${(parseFloat(srcItem.netWt)||0).toFixed(3)} g hai`, "error");
             }
+            if (kChange && outGross > 0) {
+                const oldK = allMerchants.find(x => String(x.id) === String(o.merchantId)), newK = allMerchants.find(x => String(x.id) === String(mId));
+                const dh = isSilverOrder(o) ? 'chandi' : 'sona';
+                if (!confirm(`${oldK ? oldK.name : 'Purane karigar'} ko ${outGross.toFixed(3)} g ${dh} (${(parseFloat(o.issuedFineWt) || 0).toFixed(3)} g fine) diya hua hai.\n\n- Ye ${dh} unke khaate me NAAM (unse lena) rahega, jab tak wapas na mile.\n- ${newK ? newK.name : 'Naye karigar'} ke khaate me sirf ab se diya ${dh} / maal / majdoori judegi.\n\nKarigar badlein?`)) return;
+            }
 
             let splitFrom = null;
             if (!isChange && pickedIdx !== null && pickedIdx.length < assignCustomIdx(o).length) {
@@ -3336,6 +3347,25 @@
             if (!isChange) {
                 o.metal = assignMetal; // is kaam ka dhatu (karigar ka khaata isi me)
                 o.status = 'in_progress';
+                o.assignedDate = nowIso;
+                o.issuedGrossWt = 0; o.issuedFineWt = 0; o.issuedPurity = 'N/A';
+                o.sourceStockId = null; o.sourceStockBarcode = '';
+                o.issuedFromOldGold = false; o.issuedPurityPending = false; o.issuedEstPurity = null;
+            }
+            if (kChange) {
+                // Purane karigar ka diya maal unke khaate me naam (purani entries ka karigar nahi badalta)
+                const oldMid = o.merchantId, oldFine = parseFloat(o.issuedFineWt) || 0, silvK = isSilverOrder(o);
+                if (outGross > 0 && oldFine > 0.0005) {
+                    await addItem('purchases', { merchantId: oldMid, date: nowIso, type: 'Unfixed',
+                        category: `Jobwork Liability (Ord #${o.id}) - Karigar badla, ${silvK ? 'chandi' : 'sona'} karigar ke paas`, metal: silvK ? 'Silver' : 'Gold',
+                        totalFineWeight: -oldFine, totalNetWeight: outGross, purity: o.issuedPurity || '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'karigar_change' });
+                    const om = await getItem('merchants', oldMid);
+                    if (om) { const fk = silvK ? 'silverBalance' : 'goldBalance'; om[fk] = parseFloat(((parseFloat(om[fk]) || 0) - oldFine).toFixed(3)); await updateItem('merchants', om); }
+                }
+                o.karigarHistory = (o.karigarHistory || []).concat([{ merchantId: oldMid, assignedDate: o.assignedDate || null, changedDate: nowIso, newMerchantId: mId,
+                    issuedGrossWt: outGross, issuedFineWt: oldFine, issuedPurity: o.issuedPurity || '', issuedFromOldGold: !!o.issuedFromOldGold,
+                    sourceStockId: o.sourceStockId || null, sourceStockBarcode: o.sourceStockBarcode || '' }]);
+                o.metalIssues = (o.metalIssues || []).map(x => x.merchantId ? x : { ...x, merchantId: oldMid });
                 o.assignedDate = nowIso;
                 o.issuedGrossWt = 0; o.issuedFineWt = 0; o.issuedPurity = 'N/A';
                 o.sourceStockId = null; o.sourceStockBarcode = '';
@@ -3363,7 +3393,7 @@
                     o.sourceStockBarcode = srcItem ? (srcItem.barcode || '') : '';
                 }
                 o.issuedGrossWt = newGross;
-                o.metalIssues = (o.metalIssues || []).concat([{ date: nowIso, gross: issuedGrossWt, purity: pending ? 'Pending' : issuedPurity, fine: issuedFineWt, est,
+                o.metalIssues = (o.metalIssues || []).concat([{ date: nowIso, gross: issuedGrossWt, purity: pending ? 'Pending' : issuedPurity, fine: issuedFineWt, est, merchantId: mId,
                     source: fromOldGold ? 'Purana sona (Old Gold Box)' : (srcItem ? 'Stock ' + (srcItem.barcode || '') : 'Bahar se') }]);
 
                 if (srcItem) {
@@ -3385,7 +3415,7 @@
 
             await updateItem('orders', o);
             if (isChange) {
-                showToast(provideShopGold ? `Sona diya: ${issuedGrossWt.toFixed(3)} g` : "Karigar / Stone updated!", "success");
+                showToast(provideShopGold ? `Sona diya: ${issuedGrossWt.toFixed(3)} g` : (kChange ? (outGross > 0 ? "Karigar badla. Purana diya maal purane karigar ke khaate me hai." : "Karigar badla!") : "Karigar / Stone updated!"), "success");
                 closeModal('assignModal'); await loadOrders(); return;
             }
             if (splitFrom) showToast(`${o.invoiceNo} karigar ko diya. Baaki item ${splitFrom.invoiceNo || ''} me hain - unhe bhi karigar ko dena.`, "success");
@@ -3718,6 +3748,25 @@
         let billSibs = [], billSibOn = {};
         const isReadyOrd = x => (x.status === 'completed' || x.status === 'ready') && !x.isDeleted;
         function billItemOn(i) { return !i._fromOrderId || !!billSibOn[i._fromOrderId]; }
+        // Bill ka kul advance: main order + saath jode har hisse ka apna advance (har order ka ek hi baar)
+        function billTotalAdv(o) {
+            const seen = new Set([String(o.id)]);
+            let t = parseFloat(o.advancePaid) || 0;
+            billSibs.forEach(x => { if (billSibOn[x.id] && !seen.has(String(x.id))) { seen.add(String(x.id)); t += parseFloat(x.advancePaid) || 0; } });
+            return t;
+        }
+        function renderBillAdvance(o) {
+            document.getElementById('bOrdAdv').innerText = "-₹" + billTotalAdv(o).toLocaleString();
+            const sibs = billSibs.filter(x => billSibOn[x.id] && (parseFloat(x.advancePaid) || 0) > 0);
+            const line = (p, ord, inv) => `<div style="display:flex; justify-content:space-between; gap:6px; color:#555; padding:2px 0;"><span>${fmtPayDate(p, ord, false)} (${p.mode})${inv ? ' · ' + escHtmlV(inv) : ''}</span><strong>₹${parseFloat(p.amount).toLocaleString()}</strong></div>`;
+            let advanceHtml = '';
+            if ((o.payments && o.payments.length > 0) || sibs.length) {
+                advanceHtml += `<div style="font-weight:bold; color:#2e7d32; margin-bottom:5px;">Advance History:</div>`;
+                (o.payments || []).forEach(p => { advanceHtml += line(p, o, sibs.length ? (o.invoiceNo || '') : ''); });
+                sibs.forEach(x => (x.payments || []).forEach(p => { advanceHtml += line(p, x, x.invoiceNo || ''); }));
+            } else { advanceHtml = `<div style="color:#888;">No advance payments found.</div>`; }
+            document.getElementById('billAdvanceHistoryList').innerHTML = advanceHtml;
+        }
         function makeBillEditItem(item, idx, ord) {
             const netWt = parseFloat(item.finalNet !== undefined ? item.finalNet : item.netWt) || 0;
             const orderRate = parseFloat(item.rate) || 0;
@@ -3741,7 +3790,7 @@
             box.innerHTML = `<div style="font-weight:800; color:#4527a0; margin-bottom:6px;"><i class="fas fa-layer-group"></i> Isi order ke hisse - ek saath bill</div>` +
                 billSibs.map(x => `<label style="display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px dashed #b39ddb; cursor:pointer; font-weight:600;">
                     <input type="checkbox" ${billSibOn[x.id] ? 'checked' : ''} onchange="toggleBillSib('${x.id}', this.checked)" style="width:18px; height:18px;">
-                    <span style="flex:1;"><b>${escHtmlV(x.invoiceNo || '')}</b> ${metalBadgeHtml(x)}<br><small>${escHtmlV((x.orderItems || []).map(i => i.category).join(', '))} · Tayyar</small></span>
+                    <span style="flex:1;"><b>${escHtmlV(x.invoiceNo || '')}</b> ${metalBadgeHtml(x)}<br><small>${escHtmlV((x.orderItems || []).map(i => i.category).join(', '))} · Tayyar${(parseFloat(x.advancePaid) || 0) > 0 ? ' · Adv ₹' + (parseFloat(x.advancePaid) || 0).toLocaleString('en-IN') : ''}</small></span>
                     <b>₹${amt(x).toLocaleString('en-IN')}</b></label>`).join('') +
                 notReady.map(x => `<div style="padding:6px 0; color:#8d6e63; font-size:0.85rem;"><b>${escHtmlV(x.invoiceNo || '')}</b> ${metalBadgeHtml(x)} - abhi tayyar nahi, uska bill baad me alag banega</div>`).join('');
             box.style.display = 'block';
@@ -3749,6 +3798,7 @@
         function toggleBillSib(id, on) {
             billSibOn[id] = !!on;
             renderBillEditableOrderItems();
+            renderBillAdvance(activeJobData);
             calcBillingAdjustment();
         }
 
@@ -3822,16 +3872,7 @@
             document.getElementById('billApplyGST').checked = (o.gstAmount > 0);
             document.getElementById('billManualGST').value = o.gstAmount || 0;
 
-            document.getElementById('bOrdAdv').innerText = "-₹" + (o.advancePaid || 0).toLocaleString();
-
-            let advanceHtml = '';
-            if(o.payments && o.payments.length > 0) {
-                advanceHtml += `<div style="font-weight:bold; color:#2e7d32; margin-bottom:5px;">Advance History:</div>`;
-                o.payments.forEach((p) => {
-                    advanceHtml += `<div style="display:flex; justify-content:space-between; color:#555; padding:2px 0;"><span>${fmtPayDate(p, o, false)} (${p.mode})</span><strong>₹${parseFloat(p.amount).toLocaleString()}</strong></div>`;
-                });
-            } else { advanceHtml = `<div style="color:#888;">No advance payments found.</div>`; }
-            document.getElementById('billAdvanceHistoryList').innerHTML = advanceHtml;
+            renderBillAdvance(o);
 
             billingPayments = []; extraBillingItems = []; 
             document.getElementById('billExtraSearchInput').value = '';
@@ -4144,7 +4185,7 @@
 
             // 6. Deduct Old Gold & Advance AFTER GST
             const totalOldGold = billEditOldGoldItems.reduce((sum, og) => sum + (parseFloat(og.value) || 0), 0);
-            const adv = o.advancePaid || 0;
+            const adv = billTotalAdv(o); // saath jode hisson ka advance bhi
             const netDue = newGrandTotal - totalOldGold - adv;
 
             document.getElementById('bMainItemsSubtotal').innerText = "₹" + mainBase.toLocaleString();
@@ -4190,7 +4231,7 @@
             const o = activeJobData;
             const adjustedGrandTotal = parseFloat(document.getElementById('billUpdatedGrandTotal').value) || 0;
             const totalOldGold = billEditOldGoldItems.reduce((sum, og) => sum + (parseFloat(og.value) || 0), 0);
-            let netDue = adjustedGrandTotal - totalOldGold - (o.advancePaid || 0);
+            let netDue = adjustedGrandTotal - totalOldGold - billTotalAdv(o);
             document.getElementById('billRemainingDue').innerText = "₹" + Math.max(0, netDue - paidNow).toLocaleString();
         }
 
@@ -4289,7 +4330,8 @@
             o.grandTotal = pureTaxableAmount + o.gstAmount + o.roundOff;
 
             const newlyPaid = billingPayments.reduce((a,b)=>a+b.amount,0);
-            const totalCashReceived = (o.advancePaid || 0) + newlyPaid;
+            const partsAdv = billTotalAdv(o) - (parseFloat(o.advancePaid) || 0); // saath jode hisson ka advance
+            const totalCashReceived = (o.advancePaid || 0) + partsAdv + newlyPaid;
             const remainingDue = Math.max(0, o.grandTotal - o.oldGoldValue - totalCashReceived);
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
 
@@ -4340,7 +4382,7 @@
 
             // Extra info so the Sales bill prints correctly (does not change any amounts)
             const billExchWt = (o.oldGoldItems || []).reduce((a, g) => a + (parseFloat(g.netWt) || 0), 0);
-            const billPayList = [...(o.payments || []), ...billingPayments];
+            const billPayList = [...(o.payments || []), ...sibOrders.flatMap(x => (x.payments || []).map(p => ({ ...p, partInvoiceNo: x.invoiceNo || '' }))), ...billingPayments];
             const orderSaleId = await addItem('sales', {
                 date: new Date().toISOString(), customerId: finalCustId, jobType: 'Order', invoiceNo: invoiceNo, orderId: o.id,
                 items: salesItems, subTotal: o.baseAmount, discount: o.discount, gst: o.gstAmount, oldGoldDeduction: o.oldGoldValue, roundOff: o.roundOff, grandTotal: o.grandTotal,
@@ -4372,6 +4414,7 @@
             o.status = 'billed'; o.billedDate = new Date().toISOString(); o.customerId = finalCustId;
             o.billedSaleId = orderSaleId || null;
             if (sibOrders.length) o.billedWithParts = sibOrders.map(x => x.invoiceNo || x.id);
+            o.partsAdvancePaid = partsAdv; // hisson ka advance is bill me kata (unke order pe hi rehta hai)
             if(!o.payments) o.payments = []; o.payments.push(...billingPayments);
             await updateItem('orders', o);
             // Saath jode hisse: unka maal bhi bik gaya, bill isi number me
@@ -4734,7 +4777,8 @@
             if (c.ret > 0) {
                 if (o.issuedFromOldGold) {
                     const recs = (await getAllItems('old_gold')) || [];
-                    const r = recs.find(x => x.type === 'KARIGAR_ISSUE' && String(x.orderId) === String(o.id));
+                    const r = recs.find(x => x.type === 'KARIGAR_ISSUE' && String(x.orderId) === String(o.id) && String(x.merchantId || '') === String(o.merchantId || ''))
+                        || recs.find(x => x.type === 'KARIGAR_ISSUE' && String(x.orderId) === String(o.id));
                     if (r) { r.sentWt = parseFloat(((parseFloat(r.sentWt) || 0) - c.ret).toFixed(3)); r.returnedWt = (parseFloat(r.returnedWt) || 0) + c.ret; r.returnNote = 'Order cancel, karigar ne wapas kiya'; await updateItem('old_gold', r); }
                 } else if (o.sourceStockId) {
                     const it = await getItem('inventory', o.sourceStockId);
@@ -4964,7 +5008,7 @@
                 ? pays.map((p, k) => `<div style="display:flex; justify-content:space-between; font-size:11px; padding:2px 0;"><span>${k + 1}. ${fmtPayDate(p, o, true)} (${esc(p.mode || '')})</span><b>${rs(p.amount)}</b></div>`).join('')
                 : '<div style="font-size:11px; color:#666;">Abhi koi advance nahi</div>';
             const gross = o.grandTotal || o.estAmount || 0;
-            const adv = o.advancePaid || 0;
+            const adv = (o.advancePaid || 0) + (o.partsAdvancePaid || 0); // saath bill hue hisson ka advance bhi
             const due = gross - (o.oldGoldValue || 0) - adv;
 
             html += `<div style="display:grid; grid-template-columns:1fr 1fr; border:1px solid ${M}; margin-top:10px;">

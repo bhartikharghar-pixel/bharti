@@ -1343,7 +1343,9 @@
             bKhata.innerHTML = '';
             const mySales = dbSales.filter(s => s.customerId == id && s.status !== 'cancelled').sort((a,b) => new Date(b.date) - new Date(a.date));
             let totalUdhari = 0;
-            if(mySales.length === 0) {
+            // Dashboard Money Out > "Customer Udhari Given" (deposits me DUE_CORRECTION, source udhari_given; amount = abhi ka baki)
+            const myUdhGiven = (dbDeposits || []).filter(d => d.customerId == id && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given').sort((a,b) => new Date(b.date) - new Date(a.date));
+            if(mySales.length === 0 && myUdhGiven.length === 0) {
                 bKhata.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 25px; color:#888;">No Sales or Khata history found.</td></tr>';
             } else {
                 mySales.forEach(s => {
@@ -1365,6 +1367,22 @@
                             <td style="color:var(--out-red); font-weight:bold; font-size:1rem;">₹${due > 0 ? due.toLocaleString() : '0'}</td>
                             <td>${badge}</td>
                             <td style="text-align:center;">${actionHtml}</td>
+                        </tr>
+                    `;
+                });
+                myUdhGiven.forEach(d => {
+                    const due = Math.max(0, parseFloat(d.amount) || 0);
+                    const total = parseFloat(d.origAmount) || due;
+                    totalUdhari += due;
+                    bKhata.innerHTML += `
+                        <tr>
+                            <td>${new Date(d.date).toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'})}</td>
+                            <td style="font-weight:bold; color:#555;">Udhari Diya</td>
+                            <td style="font-weight:600; font-size:1rem;">₹${total.toLocaleString()}</td>
+                            <td style="color:var(--in-green); font-weight:600;">₹${Math.max(0, total - due).toLocaleString()}</td>
+                            <td style="color:var(--out-red); font-weight:bold; font-size:1rem;">₹${due > 0 ? due.toLocaleString() : '0'}</td>
+                            <td>${due > 0 ? '<span class="badge bg-red">Due</span>' : '<span class="badge bg-green">Cleared</span>'}</td>
+                            <td style="text-align:center; font-size:0.75rem; color:#64748b;">${due > 0 ? 'Dashboard se Jama' : '-'}</td>
                         </tr>
                     `;
                 });
@@ -1480,7 +1498,7 @@
                 myDeps.forEach(d => {
                     const isIN = d.type === 'IN' || d.type === 'ADV_CORRECTION';
                     const color = isIN ? 'var(--in-green)' : 'var(--out-red)';
-                    const typeLbl = d.type === 'ADV_CORRECTION' ? 'Jama (Correction)' : (d.type === 'DUE_CORRECTION' ? 'Baki (Correction)' : (isIN ? 'Received' : 'Returned'));
+                    const typeLbl = d.type === 'ADV_CORRECTION' ? 'Jama (Correction)' : (d.type === 'DUE_CORRECTION' ? (d.source === 'udhari_given' ? 'Udhari Diya (Baki)' : 'Baki (Correction)') : (isIN ? 'Received' : 'Returned'));
                     bDeps.innerHTML += `
                         <tr>
                             <td>${new Date(d.date).toLocaleDateString()}</td>

@@ -383,7 +383,27 @@
 
         let employees = [];
         let cashflow = [];
+        let salPayMap = {}; // salary_payments id -> record (purani Dashboard/Quick salary rows me employeeId nahi tha)
         let currentEmpLedger = [];
+
+        // Cashflow row kis staff ki hai. Nayi rows me employeeId hota hai. Purani Dashboard/Quick "Salary" rows me nahi tha:
+        // unhe salary_payments (refId) ke employeeId se, warna naam se milao (sirf tab jab us naam ka ek hi staff ho).
+        // Har cashflow row ek hi baar ginti hai; salary_payments khud kabhi nahi gine jaate.
+        function cashEmpId(c) {
+            if (c.employeeId) return c.employeeId;
+            if (c.category !== 'Salary') return '';
+            const sp = c.refId ? salPayMap[String(c.refId)] : null;
+            if (sp && employees.some(e => String(e.id) === String(sp.employeeId))) return sp.employeeId;
+            const nm = String((sp && sp.employeeName) || c.partyName || '').trim().toLowerCase();
+            if (!nm) return '';
+            const same = employees.filter(e => String(e.name || '').trim().toLowerCase() === nm);
+            return same.length === 1 ? same[0].id : '';
+        }
+        async function loadSalPayMap() {
+            const sp = await getAllItems('salary_payments').catch(()=>[]);
+            salPayMap = {};
+            (Array.isArray(sp) ? sp : []).forEach(r => { if (r && r.id != null) salPayMap[String(r.id)] = r; });
+        }
 
         window.onload = async function() {
             await loadData();
@@ -424,6 +444,7 @@
                 const empData = await getAllItems('employees').catch(()=>[]);
                 const cashData = await getAllItems('cashflow').catch(()=>[]);
                 const leafData = await getAllItems('leaves').catch(()=>[]);
+                await loadSalPayMap();
                 
                 employees = (Array.isArray(empData) ? empData : []).filter(e => e != null);
                 cashflow = (Array.isArray(cashData) ? cashData : []).filter(c => c != null);
@@ -483,7 +504,7 @@
             }
 
             // 2. Cashflow entries
-            const empCash = cashflow.filter(c => String(c.employeeId) === String(emp.id));
+            const empCash = cashflow.filter(c => String(cashEmpId(c)) === String(emp.id));
             empCash.forEach(c => {
                 // IN to shop = Deposit by Emp = JAMA to Emp account
                 if (c.type === 'IN') totalJama += (parseFloat(c.amount) || 0);
@@ -652,7 +673,7 @@
             }
 
             // 2. Cashflow (cashflow)
-            const empCash = cashflow.filter(c => String(c.employeeId) === String(emp.id));
+            const empCash = cashflow.filter(c => String(cashEmpId(c)) === String(emp.id));
             empCash.forEach(c => {
                 ledgerData.push({
                     id: c.id,
