@@ -907,7 +907,7 @@
             <!-- A. CUSTOMER SEARCH -->
             <div id="secCustomer" class="form-group" style="display:none;">
                 <label id="lblCustSearch">Select Customer (Name or Mobile)</label>
-                <input type="text" id="uniCustSearch" placeholder="Type customer name or mobile..." onkeyup="searchUniCustomer()" autocomplete="off">
+                <input type="text" id="uniCustSearch" placeholder="Type customer name or mobile..." oninput="searchUniCustomer()" autocomplete="off">
                 <div id="uniCustSuggestions" class="suggestions"></div>
                 <input type="hidden" id="uniCustId">
                 <input type="hidden" id="uniCustSaleId">
@@ -942,7 +942,7 @@
 
                 <div class="form-group" style="margin-bottom:10px;">
                     <label style="color:#b45309;">1. Scan / Search Barcode Stock (Optional)</label>
-                    <input type="text" id="qsItemSearch" placeholder="Barcode or Category (e.g. Ring)..." onkeyup="searchQSItem()" autocomplete="off">
+                    <input type="text" id="qsItemSearch" placeholder="Barcode or Category (e.g. Ring)..." oninput="searchQSItem()" autocomplete="off">
                     <div id="qsItemSuggestions" class="suggestions"></div>
                     <input type="hidden" id="qsItemId">
                     <input type="hidden" id="qsItemDetails">
@@ -1089,7 +1089,7 @@
             <!-- C. MERCHANT / VYAPARI SEARCH -->
             <div id="secMerchant" class="form-group" style="display:none;">
                 <label>Select Merchant / Vyapari *</label>
-                <input type="text" id="uniMerchSearch" placeholder="Search merchant name or firm..." onkeyup="searchUniMerchant()" autocomplete="off">
+                <input type="text" id="uniMerchSearch" placeholder="Search merchant name or firm..." oninput="searchUniMerchant()" autocomplete="off">
                 <div id="uniMerchSuggestions" class="suggestions"></div>
                 <input type="hidden" id="uniMerchId">
                 <div id="uniMerchChip" class="selected-entity-chip">
@@ -1101,7 +1101,7 @@
             <!-- D. EMPLOYEE / STAFF SELECT -->
             <div id="secEmployee" class="form-group" style="display:none;">
                 <label>Employee / Staff Name *</label>
-                <input type="text" id="uniEmpSearch" placeholder="Type staff name..." onkeyup="searchUniEmployee()" autocomplete="off">
+                <input type="text" id="uniEmpSearch" placeholder="Type staff name..." oninput="searchUniEmployee()" autocomplete="off">
                 <div id="uniEmpSuggestions" class="suggestions"></div>
                 <input type="hidden" id="uniEmpId">
             </div>
@@ -3009,6 +3009,20 @@
         }
     }
 
+    // customer -> baaki wale bill (sales list badle tabhi dobara banta hai)
+    let bjPendMap = null, bjPendSrc = null;
+    function bjPendingByCust() {
+        if (bjPendMap && bjPendSrc === allSalesCache) return bjPendMap;
+        bjPendMap = new Map(); bjPendSrc = allSalesCache;
+        (allSalesCache || []).forEach(s => {
+            if (!(parseNum(s.pendingAmount) > 0) || s.status === 'cancelled') return;
+            const k = String(s.customerId);
+            if (!bjPendMap.has(k)) bjPendMap.set(k, []);
+            bjPendMap.get(k).push(s);
+        });
+        return bjPendMap;
+    }
+
     function searchUniCustomer() {
         const term = document.getElementById('uniCustSearch').value.toLowerCase().trim();
         const box = document.getElementById('uniCustSuggestions');
@@ -3019,7 +3033,7 @@
         if (matches.length > 0) {
             box.style.display = 'block';
             matches.forEach(c => {
-                const custSales = allSalesCache.filter(s => String(s.customerId) === String(c.id) && parseNum(s.pendingAmount) > 0 && s.status !== 'cancelled');
+                const custSales = bjPendingByCust().get(String(c.id)) || [];
                 const totalDue = custSales.reduce((acc, s) => acc + parseNum(s.pendingAmount), 0);
                 const dueBadge = totalDue > 0 ? `<span style="color:#d97706; font-weight:700; float:right;">Due: ₹${totalDue}</span>` : '';
 
@@ -3300,12 +3314,17 @@
         }
     }
 
+    let bjQSInv = null, bjQSInvAt = 0, bjQSSeq = 0;
     async function searchQSItem() {
         const term = document.getElementById('qsItemSearch').value.toUpperCase();
         const box = document.getElementById('qsItemSuggestions');
+        const seq = ++bjQSSeq;
+        if(term.length < 1) { box.innerHTML = ''; box.style.display = 'none'; return; }
+        // har akshar par poora stock net se nahi: 20 sec yaad
+        if (!bjQSInv || Date.now() - bjQSInvAt > 20000) { bjQSInv = await safeGetAll('inventory'); bjQSInvAt = Date.now(); }
+        if (seq !== bjQSSeq) return; // beech me aur likha gaya, purana jawab mat dikhao
         box.innerHTML = ''; box.style.display = 'none';
-        if(term.length < 1) return;
-        const list = await safeGetAll('inventory');
+        const list = bjQSInv || [];
         const matches = list.filter(i => i.status === 'stock' && ((i.barcode && i.barcode.includes(term)) || (i.category && i.category.toUpperCase().includes(term)))).slice(0,5);
         if(matches.length > 0) {
             box.style.display = 'block';
