@@ -427,7 +427,7 @@
             <div class="form-grid">
                 <div class="form-group">
                     <label>Gross Weight (g)</label>
-                    <input type="number" id="loanWeight" step="0.01" oninput="calcMaxLoan()">
+                    <input type="number" id="loanWeight" step="0.01" oninput="calcMaxLoan()" data-kanta>
                 </div>
                 <div class="form-group">
                     <label>Purity</label>
@@ -607,6 +607,12 @@
                     </div>
                 </div>
 
+                <div class="owner-only" style="margin-bottom:10px; background:#fff7ed; border:1px dashed #fdba74; border-radius:8px; padding:6px 10px; min-width:0;">
+                    <label for="payRelWt" style="margin:0 0 3px; display:block; font-size:0.78rem; color:#c2410c; font-weight:700;">⚖️ Girvi wapas dete waqt wajan (g) <span style="font-weight:600; color:#9a3412;">— sirf poora chukane par</span></label>
+                    <input type="number" id="payRelWt" step="0.01" inputmode="decimal" placeholder="Rakhte waqt ka wajan upar likha hai" oninput="relWtDiffNote('payRelWt','payRelWtNote')" data-kanta style="margin:0;">
+                    <div id="payRelWtNote" style="font-size:0.74rem; font-weight:700; margin-top:3px;"></div>
+                </div>
+
                 <div class="owner-only" style="display:flex; align-items:center; gap:8px; margin-bottom:10px; background:#f0fdf4; border:1px dashed #86efac; border-radius:8px; padding:6px 10px;">
                     <label style="margin:0; font-size:0.78rem; color:#15803d; font-weight:700; white-space:nowrap;">Byaaj chhoot (din)</label>
                     <input type="number" id="payDiscDays" min="0" max="31" inputmode="numeric" placeholder="0" oninput="payDiscPreview()" style="margin:0; width:70px; padding:6px 8px;">
@@ -620,6 +626,13 @@
                     </div>
                     <button class="btn-primary" style="margin:0; width:auto; background:#2e7d32; padding:10px 20px;" onclick="processPayment()">Record Jama</button>
                 </div>
+            </div>
+
+            <div id="relWtLateBox" class="owner-only" style="display:none; background:#fff7ed; border:1px solid #fdba74; padding:12px; border-radius:8px; margin-bottom:15px; min-width:0;">
+                <label for="relWtLate" style="margin:0 0 4px; display:block; font-size:0.8rem; color:#c2410c; font-weight:700;">⚖️ Girvi wapas dete waqt ka wajan nahi likha. Abhi daalo (g)</label>
+                <input type="number" id="relWtLate" step="0.01" inputmode="decimal" oninput="relWtDiffNote('relWtLate','relWtLateNote')" data-kanta style="margin:0;">
+                <div id="relWtLateNote" style="font-size:0.74rem; font-weight:700; margin-top:3px;"></div>
+                <button class="btn-primary" style="margin:8px 0 0; background:#c2410c; padding:9px;" onclick="saveLateRelWt()">Wapas wajan save karo</button>
             </div>
 
             <div style="display: flex; gap: 10px;">
@@ -645,6 +658,7 @@
     <script src="smart-voice.js?v=3"></script>
 <script src="voice-hub.js?v=4"></script>
 <script src="contact-pick.js?v=2"></script>
+<script src="kanta.js?v=1"></script>
     <script>
         function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
 
@@ -2023,6 +2037,8 @@
                     custMobile: verifiedCust.mobile || '',
                     description: document.getElementById('loanDesc').value || 'Gold Item',
                     weight: parseFloat(document.getElementById('loanWeight').value) || 0,
+                    weightAt: new Date().toISOString(),
+                    weightKanta: !!(window.BJKanta && BJKanta.isFromScale('loanWeight')),
                     purity: document.getElementById('loanPurity').value,
                     itemPhoto: itemPhotoData,
                     photo: itemPhotoData,
@@ -2098,7 +2114,8 @@
                 try { ldLoadDue(l.customerId, c ? c.name : (l.custName || '')); } catch (e) { console.warn('due', e); }
                 document.getElementById('vCustPhoneDetail').innerText = c ? (c.mobile || 'No Number') : (l.custMobile || 'No Number');
                 document.getElementById('vItemDesc').innerText = l.description || 'Gold Item';
-                document.getElementById('vItemWeight').innerText = l.weight ? l.weight + "g" : "N/A";
+                document.getElementById('vItemWeight').innerText = loanWtText(l);
+                relWtUI(l);
                 document.getElementById('vInterestRate').innerText = l.ratePercent + "% / mo";
 
                 const vCustPhotoEl = document.getElementById('vCustPhotoThumb');
@@ -2509,7 +2526,7 @@
             // Ending
             const now = loanBaakiNow(l);
             B.push({ t: 'line2' });
-            if (l.status === 'closed') B.push({ t: 'center', text: '✓ Loan poora chuk gaya', b: true, s: 1.1 });
+            if (l.status === 'closed') { B.push({ t: 'center', text: '✓ Loan poora chuk gaya', b: true, s: 1.1 }); relWtBlocks(l, B, T); }
             else {
                 B.push({ t: 'row', l: 'Bacha mool', r: T.rs(now.prin), b: true });
                 B.push({ t: 'total', l: 'Aaj tak kul baaki', r: T.rs(now.baaki) });
@@ -2537,13 +2554,68 @@
             B.push({ t: 'row', l: 'Byaaj me gaya', r: T.rs(p.interestPaid) });
             B.push({ t: 'row', l: 'Mool (rakam) me gaya', r: T.rs(p.principalPaid) });
             B.push({ t: 'line' });
-            if (l.status === 'closed') B.push({ t: 'center', text: '✓ Loan poora chuk gaya (band)', b: true });
+            if (l.status === 'closed') { B.push({ t: 'center', text: '✓ Loan poora chuk gaya (band)', b: true }); relWtBlocks(l, B, T); }
             else {
                 B.push({ t: 'row', l: 'Bacha mool', r: T.rs(now.prin), b: true });
                 B.push({ t: 'row', l: 'Aaj tak kul baaki', r: T.rs(now.baaki), b: true });
             }
             if (p.by) B.push({ t: 'row', l: 'Liya', r: p.by, s: 0.85 });
             await T.print({ title: 'GIRVI JAMA RECEIPT', blocks: B, footer: 'धन्यवाद!' });
+        }
+
+        // ───── Kanta: girvi rakhte waqt aur wapas dete waqt ka wajan ─────
+        function wt3(n) { return String(+(+n).toFixed(3)); }
+        function isKantaWt(id) { return !!(window.BJKanta && BJKanta.isFromScale(id)); }
+        function relWtDiff(l) { return Math.round(((parseFloat(l.releaseWt) || 0) - (parseFloat(l.weight) || 0)) * 1000) / 1000; }
+        function diffStr(d) { return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(3) + 'g'; }
+        function loanWtText(l) {
+            if (!l.weight) return 'N/A';
+            let t = 'Rakha: ' + wt3(l.weight) + 'g' + (l.weightKanta ? ' ⚖️' : '');
+            if (l.releaseWt) t += ' · Wapas: ' + wt3(l.releaseWt) + 'g' + (l.releaseWtKanta ? ' ⚖️' : '') + ' (fark ' + diffStr(relWtDiff(l)) + ')';
+            return t;
+        }
+        function setRelWt(l, w, fromKanta) {
+            l.releaseWt = Math.round(w * 1000) / 1000;
+            l.releaseWtAt = new Date().toISOString();
+            l.releaseWtKanta = !!fromKanta;
+        }
+        function relWtDiffNote(inputId, noteId) {
+            const n = document.getElementById(noteId); if (!n) return;
+            const w = parseFloat((document.getElementById(inputId) || {}).value) || 0;
+            const l = (allLoans || []).find(x => String(x.id) === String(currentLoanId));
+            if (!w || !l || !l.weight) { n.textContent = ''; return; }
+            const d = Math.round((w - (parseFloat(l.weight) || 0)) * 1000) / 1000;
+            const bad = Math.abs(d) > 0.02;
+            n.style.color = bad ? '#b91c1c' : '#15803d';
+            n.textContent = (bad ? '⚠️ ' : '✓ ') + 'Rakhte waqt ' + wt3(l.weight) + 'g tha · Ab ' + wt3(w) + 'g · Fark ' + diffStr(d);
+        }
+        function relWtUI(l) {
+            const box = document.getElementById('relWtLateBox');
+            if (box) box.style.display = (!SM() && l.status === 'closed' && !l.releaseWt && l.weight) ? 'block' : 'none';
+            ['payRelWt', 'relWtLate'].forEach(id => { const i = document.getElementById(id); if (i) { i.value = ''; if (window.BJKanta) BJKanta.reset(i); } });
+            ['payRelWtNote', 'relWtLateNote'].forEach(id => { const n = document.getElementById(id); if (n) n.textContent = ''; });
+        }
+        async function saveLateRelWt() {
+            const w = parseFloat(document.getElementById('relWtLate').value) || 0;
+            if (w <= 0) return alert('Wajan daalo (kante se "Wajan lo" dabao ya likho).');
+            try {
+                const l = await getItem('loans', currentLoanId);
+                if (!l) return alert('Loan nahi mila');
+                if (l.releaseWt && !confirm('Is loan me wapas wajan pehle se ' + wt3(l.releaseWt) + 'g likha hai. Badal dein?')) return;
+                setRelWt(l, w, isKantaWt('relWtLate'));
+                await updateItem('loans', l);
+                await loadLoans();
+                openLedger(currentLoanId);
+                alert('✅ Wapas wajan save: ' + wt3(w) + 'g (fark ' + diffStr(relWtDiff(l)) + ')');
+            } catch (e) { console.error(e); alert('Wajan save nahi hua. Dobara try karo.'); }
+        }
+        function relWtBlocks(l, B, T) {
+            if (!l.weight) return;
+            B.push({ t: 'row', l: 'Rakhte waqt wajan', r: T.wt(l.weight) });
+            if (l.releaseWt) {
+                B.push({ t: 'row', l: 'Wapas dete waqt wajan', r: T.wt(l.releaseWt) });
+                B.push({ t: 'row', l: 'Fark', r: diffStr(relWtDiff(l)) });
+            }
         }
 
         async function processPayment() {
@@ -2576,6 +2648,15 @@
                     if (test.status === 'closed') return alert('Itne paise se loan poora band ho jayega.\n\nLoan band karna (girvi wapas dena) sirf malik kar sakte hain. Thoda kam jama karo ya malik ko bulao.');
                 }
                 const discDaysIn = SM() ? 0 : Math.max(0, parseInt(document.getElementById('payDiscDays').value) || 0);
+                const relWtIn = SM() ? 0 : (parseFloat((document.getElementById('payRelWt') || {}).value) || 0);
+                let willClose = false;
+                if (!SM()) {
+                    const test2 = JSON.parse(JSON.stringify(l));
+                    test2.payments.push({ date: payDateObj.toISOString(), totalAmount: payAmt, cashAmount: cashAmt, bankAmount: bankAmt, interestPaid: 0, principalPaid: 0, ...(discDaysIn > 0 ? { discountDays: discDaysIn } : {}) });
+                    recalculateLoanLedger(test2);
+                    willClose = test2.status === 'closed' && l.status !== 'closed';
+                    if (willClose && relWtIn <= 0 && !confirm('Is jama se loan poora band ho jayega (girvi wapas).\n\nGirvi wapas dete waqt ka wajan nahi liya. Kante par tolkar "Girvi wapas dete waqt wajan" me bharna achha rahega.\n\nBina wajan ke hi band karein? (Wajan baad me bhi daal sakte ho)')) return;
+                }
                 l.payments.push({ 
                     date: payDateObj.toISOString(), 
                     totalAmount: payAmt, 
@@ -2588,7 +2669,9 @@
                 });
 
                 recalculateLoanLedger(l);
+                if (willClose && l.status === 'closed' && relWtIn > 0) setRelWt(l, relWtIn, isKantaWt('payRelWt'));
                 await updateItem('loans', l);
+                try { const rw = document.getElementById('payRelWt'); if (rw) { rw.value = ''; if (window.BJKanta) BJKanta.reset(rw); } relWtDiffNote('payRelWt', 'payRelWtNote'); } catch (e) {}
 
                 const formattedPayDate = payDateObj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
                 if(cashAmt > 0) {

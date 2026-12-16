@@ -521,8 +521,8 @@
                 </div>
 
                 <div class="form-group">
-                    <label>Customer Old Metal Weight (g)</label>
-                    <input type="number" id="rCustGold" step="0.001" placeholder="Weight (g) e.g. 10.000">
+                    <label>Customer Old Metal Weight (g) <span style="color:#0f766e;">— aate waqt kante par tolo</span></label>
+                    <input type="number" id="rCustGold" step="0.001" placeholder="Weight (g) e.g. 10.000" data-kanta>
                 </div>
 
                 <div class="form-group">
@@ -616,6 +616,7 @@
                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.82rem; background:white; padding:10px; border-radius:6px; margin-top:10px; margin-bottom:10px; border: 1px solid var(--repair-purple);">
                     <div><span style="color:#888; display:block; font-size:0.68rem; font-weight:bold; text-transform:uppercase;">Cust Old Metal In</span><strong id="vRepCustWt" style="color:var(--repair-purple);"></strong></div>
                     <div><span style="color:#888; display:block; font-size:0.68rem; font-weight:bold; text-transform:uppercase;">Est. Extra Metal</span><strong id="vRepEstEx" style="color:var(--out-red);"></strong></div>
+                    <div id="vRepOutRow" style="display:none; grid-column:1/-1; min-width:0; border-top:1px dashed #ddd; padding-top:6px;"><span style="color:#888; display:block; font-size:0.68rem; font-weight:bold; text-transform:uppercase;">⚖️ Wapas dete waqt</span><strong id="vRepOutWt" style="color:#0f766e; overflow-wrap:anywhere;"></strong></div>
                 </div>
 
                 <div style="font-size:0.86rem; background: white; padding:10px; border-radius:6px;">
@@ -707,7 +708,7 @@
             <div class="form-section">
                 <div class="form-section-title" id="rAuditTitle">Repair Metal Audit</div>
                 <div class="form-grid">
-                    <div class="form-group"><label id="lblRepFinished">Finished Item Wt (g)</label><input type="number" id="rRepFinished" step="0.001" placeholder="e.g. 9.990" oninput="calcRepairAudit()"></div>
+                    <div class="form-group"><label id="lblRepFinished">Finished Item Wt (g)</label><input type="number" id="rRepFinished" step="0.001" placeholder="e.g. 9.990" oninput="calcRepairAudit()" data-kanta></div>
                     <div class="form-group"><label id="lblRepRawRet">Raw Metal Returned (g)</label><input type="number" id="rRepRawRet" step="0.001" value="0" oninput="calcRepairAudit()"></div>
                 </div>
                 <div class="form-grid">
@@ -766,6 +767,11 @@
                     <div class="audit-row"><span style="color:#666;">Finished Weight:</span> <strong id="bRepFinWt">0.000g</strong></div>
                     <div class="audit-row"><span style="color:#666;">Cust Old Metal Deduct:</span> <strong id="bRepCustWt">-0.000g</strong></div>
                     <div class="audit-row" style="border-top:1px solid #ccc; padding-top:5px;"><span style="color:var(--info-blue); font-weight:bold;">Shop Extra Metal Billable:</span> <strong id="bRepBillableWt" style="color:var(--info-blue);">0.000g</strong></div>
+                </div>
+                <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; padding:10px; margin:10px 0; min-width:0;">
+                    <label for="bRepOutWt" style="color:#0f766e;">⚖️ Customer ko dete waqt wajan (g)</label>
+                    <input type="number" id="bRepOutWt" step="0.001" inputmode="decimal" placeholder="Kante par tolkar" oninput="calcRepairOutDiff()" data-kanta>
+                    <div id="bRepOutDiff" style="font-size:0.8rem; font-weight:700; margin-top:6px; line-height:1.4;"></div>
                 </div>
                 <div class="form-grid">
                     <div class="form-group"><label>Final Metal Rate (₹/g)</label><input type="number" id="bRepRate" oninput="calcRepairBill()"></div>
@@ -843,6 +849,7 @@
     <script src="voice-pay.js?v=2"></script>
     <script src="smart-voice.js?v=3"></script>
     <script src="voice-hub.js?v=4"></script>
+    <script src="kanta.js?v=1"></script>
 
     <script>
         function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
@@ -1622,6 +1629,8 @@
                     repairMeta: {
                         metal: metalT,
                         custOldWt: parseFloat(document.getElementById('rCustGold').value) || 0,
+                        inWtKanta: !!(window.BJKanta && BJKanta.isFromScale('rCustGold')),
+                        inWtAt: new Date().toISOString(),
                         custOldPurity: parseFloat(document.getElementById('rCustPurity').value) || (metalT === 'Silver' ? 92.5 : 22),
                         estExtraGold: parseFloat(document.getElementById('rEstExtra').value) || 0,
                         estRate: parseFloat(document.getElementById('oRate').value) || 0,
@@ -1723,6 +1732,11 @@
             
             setText('vRepCustWt', `${(meta.custOldWt||0).toFixed(3)}g (${displayPurity})`);
             setText('vRepEstEx', (meta.estExtraGold||0).toFixed(3) + 'g');
+            if (meta.custOldWt && meta.inWtKanta) setText('vRepCustWt', `${(meta.custOldWt||0).toFixed(3)}g ⚖️ (${displayPurity})`);
+            if (meta.outWt) {
+                setText('vRepOutWt', `${meta.outWt.toFixed(3)}g${meta.outWtKanta ? ' ⚖️' : ''} · ` + repOutLines(meta, meta.outWt).map(x => x.t).join(' · '));
+                toggleDisplay('vRepOutRow', 'block');
+            } else toggleDisplay('vRepOutRow', 'none');
             
             const adv = o.advancePaid || 0;
             let base = meta.finalBill || ((meta.estExtraGold||0) * (meta.estRate||0) + (meta.estLabour||0));
@@ -2106,6 +2120,9 @@
             document.getElementById('bRepRate').value = meta.estRate;
             document.getElementById('bRepLab').value = meta.estLabour;
             
+            const ow = document.getElementById('bRepOutWt');
+            if (ow) { ow.value = meta.outWt ? meta.outWt : ''; if (window.BJKanta) BJKanta.reset(ow); }
+            calcRepairOutDiff();
             calcRepairBill();
             billingPayments = []; renderBillPayments();
             closeModal('viewJobModal'); openModal('billingModal');
@@ -2170,10 +2187,32 @@
             }
         }
 
+        // ⚖️ Aate waqt (customer ka wajan) aur karigar se bane wajan se, dete waqt ka fark
+        function repDiffStr(d) { d = Math.round(d * 1000) / 1000; return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(3) + 'g'; }
+        function repOutLines(meta, w) {
+            const out = [];
+            if (meta.custOldWt > 0) out.push({ t: `Aate waqt ${(meta.custOldWt).toFixed(3)}g · Fark ${repDiffStr(w - meta.custOldWt)}`, d: w - meta.custOldWt });
+            if (meta.finishedWt > 0) out.push({ t: `Karigar se bana ${(meta.finishedWt).toFixed(3)}g · Fark ${repDiffStr(w - meta.finishedWt)}`, d: w - meta.finishedWt });
+            return out;
+        }
+        function calcRepairOutDiff() {
+            const box = document.getElementById('bRepOutDiff'); if (!box) return;
+            const o = activeJobData; const meta = (o && o.repairMeta) || {};
+            const w = parseFloat((document.getElementById('bRepOutWt') || {}).value) || 0;
+            if (!w) { box.innerHTML = '<span style="color:#64748b;">Dete waqt tolo, taaki fark record me rahe.</span>'; return; }
+            const lines = repOutLines(meta, w);
+            // karigar ka wajan ho to usi se milao (shop ka sona juda ho sakta hai), warna aate waqt se
+            const ref = lines.length ? lines[lines.length - 1].d : 0;
+            const bad = Math.abs(ref) > 0.02;
+            box.innerHTML = lines.map(x => `<div>${x.t}</div>`).join('') + (lines.length ? `<div style="color:${bad ? '#b91c1c' : '#15803d'};">${bad ? '⚠️ Wajan me fark hai, ek baar check kar lo' : '✓ Wajan theek hai'}</div>` : '');
+        }
+
         async function confirmFinalBill() {
             if (isProcessing) return;
             const finalCustId = document.getElementById('billCustId').value;
             if(!finalCustId) return showToast("Select customer.", "error");
+            const outWtIn = parseFloat((document.getElementById('bRepOutWt') || {}).value) || 0;
+            if (outWtIn <= 0 && !confirm('Customer ko dete waqt ka wajan nahi liya.\n\nKante par tolkar "Customer ko dete waqt wajan" me bharna achha rahega, taaki fark record me rahe.\n\nBina wajan ke hi deliver karein?')) return;
 
             isProcessing = true;
             const btn = document.getElementById('btnFinalBillConfirm');
@@ -2195,6 +2234,12 @@
                 let totalReceived = (o.advancePaid || 0) + newlyPaid;
                 let refundAmount = totalReceived > finalBill ? (totalReceived - finalBill) : 0;
 
+                if (outWtIn > 0) {
+                    o.repairMeta.outWt = Math.round(outWtIn * 1000) / 1000;
+                    o.repairMeta.outWtAt = new Date().toISOString();
+                    o.repairMeta.outWtKanta = !!(window.BJKanta && BJKanta.isFromScale('bRepOutWt'));
+                    o.repairMeta.outDiff = Math.round((outWtIn - (o.repairMeta.custOldWt || 0)) * 1000) / 1000;
+                }
                 o.status = 'delivered'; o.repairMeta.finalRate = rate; o.repairMeta.finalCustLabour = lab; o.repairMeta.finalBill = finalBill;
                 o.grandTotal = finalBill; o.customerId = isNaN(finalCustId) ? finalCustId : parseInt(finalCustId);
                 if(!o.payments) o.payments = []; o.payments.push(...billingPayments);
@@ -2334,6 +2379,12 @@
                 B.push({ t: 'total', l: 'Kul bill', r: T.rs(meta.finalBill) });
                 B.push({ t: 'row', l: 'Advance', r: T.rs(o.advancePaid) });
                 if ((o.advancePaid || 0) > (meta.finalBill || 0)) B.push({ t: 'row', l: 'Wapas diya', r: T.rs((o.advancePaid || 0) - (meta.finalBill || 0)), b: true });
+                if (meta.outWt) {
+                    B.push({ t: 'line' });
+                    B.push({ t: 'row', l: 'Aate waqt wajan', r: T.wt(meta.custOldWt) });
+                    B.push({ t: 'row', l: 'Dete waqt wajan', r: T.wt(meta.outWt) });
+                    B.push({ t: 'row', l: 'Fark', r: repDiffStr(meta.outWt - (meta.custOldWt || 0)) });
+                }
             }
             T.print({
                 title: isFinal ? 'REPAIR BILL (Saman diya)' : 'REPAIR RECEIPT (Saman jama)',
@@ -2373,6 +2424,7 @@
                     <tr><td>Finished Weight:</td><td style="text-align:right"><b>${(meta.finishedWt||0).toFixed(3)}g</b></td></tr>
                     <tr><td>Less Old Metal:</td><td style="text-align:right"><b>-${(meta.custOldWt||0).toFixed(3)}g</b></td></tr>
                     <tr><td><b>Net Metal Added:</b></td><td style="text-align:right"><b>${shopGoldUsed.toFixed(3)}g</b></td></tr>
+                    ${meta.outWt ? `<tr><td>Weight at Delivery:</td><td style="text-align:right"><b>${meta.outWt.toFixed(3)}g</b> (${repDiffStr(meta.outWt - (meta.custOldWt || 0))})</td></tr>` : ''}
                 </table><hr style="border-top:1px dashed #000;">
                 <table style="width:100%;">
                     <tr><td>Metal Cost (@₹${meta.finalRate}):</td><td style="text-align:right">₹${Math.round(shopGoldUsed*meta.finalRate)}</td></tr>
