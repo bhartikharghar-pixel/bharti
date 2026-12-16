@@ -1262,10 +1262,10 @@
         container.innerHTML = '';
         let printItems = items.filter(i => i.category !== 'MIX' && !String(i.barcode || '').includes('MIX') && i.status !== 'sold' && i.status !== 'removed' && i.status !== 'cancelled' && i.status !== 'extracted' && !(i.barcode && String(i.barcode).startsWith('LOOSE')));
         if(printItems.length === 0) return;
-        printItems.forEach((item, index) => {
+        let __bh1 = ''; printItems.forEach((item, index) => {
             const gross = (parseFloat(item.grossWt || item.weight) || 0).toFixed(3);
             const net = (parseFloat(item.netWt || gross) || 0).toFixed(3);
-            container.innerHTML += `
+            __bh1 += `
                 <div class="print-label">
                     <div class="print-half-left">
                         <div class="t-shop">BHARTI JEW.</div>
@@ -1280,7 +1280,7 @@
                     </div>
                 </div>
             `;
-        });
+        }); if (__bh1) container.innerHTML += __bh1;
         setTimeout(() => {
             printItems.forEach((item, index) => {
                 JsBarcode(`#barcode-svg-${index}`, item.barcode, {
@@ -1313,9 +1313,9 @@
             updateSelectedPrintCount();
             return;
         }
-        items.sort((a,b) => new Date(b.addedDate || 0) - new Date(a.addedDate || 0)).forEach(item => {
+        let __bh2 = ''; items.sort((a,b) => new Date(b.addedDate || 0) - new Date(a.addedDate || 0)).forEach(item => {
             const gross = parseFloat(item.grossWt || item.weight).toFixed(3);
-            listContainer.innerHTML += `
+            __bh2 += `
                 <label class="print-item-row" style="cursor:pointer; display:flex;">
                     <input type="checkbox" class="print-checkbox" value="${item.id}" onchange="updateSelectedPrintCount()">
                     <div style="flex:1;">
@@ -1324,7 +1324,7 @@
                     </div>
                 </label>
             `;
-        });
+        }); if (__bh2) listContainer.innerHTML += __bh2;
         updateSelectedPrintCount();
     }
     function filterPrintList() {
@@ -1601,14 +1601,14 @@
         const list = document.getElementById('catListDisplay'); list.innerHTML = '';
         const cats = activeCatManagerMode === 'Gold' ? goldCategories : silverCategories;
         if (activeCatManagerMode === 'Gold') list.innerHTML += `<li class="cat-item" style="border-left:4px solid #1565c0;"><span><b style="color:#1565c0;">MIX</b> <span class="kind-mix">Default</span> <small style="color:#64748b;">Kharida mix maal (tag baad me)</small></span><i class="fas fa-lock" style="color:#94a3b8;" title="Default category - delete nahi hogi"></i></li>`;
-        cats.forEach((cat, idx) => {
+        let __bh3 = ''; cats.forEach((cat, idx) => {
             const modeLabel = getCategoryMode(cat) === 'bulk' ? '<span class="mode-badge" style="background:#fef08a;">Bulk</span>' : '<span class="mode-badge" style="background:#dcfce7;">Unique</span>';
             if (activeCatManagerMode === 'Gold' && isDefaultCat(cat)) {
-                list.innerHTML += `<li class="cat-item" style="border-left:4px solid #b8860b;"><span><b style="color:#b8860b;">${cat}</b> <span class="kind-fine">Default</span> <small style="color:#64748b;">99.5 / 99.9 - Langadi khaane me</small></span><i class="fas fa-lock" style="color:#94a3b8;" title="Default category - delete nahi hogi"></i></li>`;
+                __bh3 += `<li class="cat-item" style="border-left:4px solid #b8860b;"><span><b style="color:#b8860b;">${cat}</b> <span class="kind-fine">Default</span> <small style="color:#64748b;">99.5 / 99.9 - Langadi khaane me</small></span><i class="fas fa-lock" style="color:#94a3b8;" title="Default category - delete nahi hogi"></i></li>`;
                 return;
             }
-            list.innerHTML += `<li class="cat-item"><span>${cat} ${modeLabel}</span><i class="fas fa-trash cat-del" onclick="deleteCategory(${idx})"></i></li>`;
-        });
+            __bh3 += `<li class="cat-item"><span>${cat} ${modeLabel}</span><i class="fas fa-trash cat-del" onclick="deleteCategory(${idx})"></i></li>`;
+        }); if (__bh3) list.innerHTML += __bh3;
     }
     async function addCategory() {
         const val = document.getElementById('newCatName').value.trim();
@@ -1763,11 +1763,16 @@
     }
 
     async function loadInventory() {
-        allInventory = await getAllItems('inventory');
-        allSalesData = await getAllItems('sales').catch(()=>[]);
-        allMerchantsData = await getAllItems('merchants').catch(()=>[]);
-        allOrdersData = await getAllItems('orders').catch(()=>[]);
-        try { oldGoldBoxWt = calcOldGoldBoxWt(await getAllItems('old_gold').catch(()=>[])); } catch (e) { oldGoldBoxWt = null; }
+        // 5 list ek saath mangwao (pehle ek ke baad ek aati thi)
+        const [__inv, __sales, __merch, __ords, __og] = await Promise.all([
+            getAllItems('inventory'),
+            getAllItems('sales').catch(()=>[]),
+            getAllItems('merchants').catch(()=>[]),
+            getAllItems('orders').catch(()=>[]),
+            getAllItems('old_gold').catch(()=>[])
+        ]);
+        allInventory = __inv; allSalesData = __sales; allMerchantsData = __merch; allOrdersData = __ords;
+        try { oldGoldBoxWt = calcOldGoldBoxWt(__og); } catch (e) { oldGoldBoxWt = null; }
         try { await fixCancelDoubledStock(); } catch (e) { console.warn('double fix', e); }
         try { await fixLooseFullyReserved(); } catch (e) { console.warn('loose order fix', e); }
         allInventory.sort((a,b) => new Date(b.addedDate || 0) - new Date(a.addedDate || 0));
@@ -2329,7 +2334,7 @@
             let permanent = savedSubCategories[cat] || [];
             let extracted = allInventory.filter(i => i.category === cat && i.name && !String(i.name).toLowerCase().includes('loose') && !String(i.name).toLowerCase().includes('mix') && i.name !== cat).map(i => String(i.name).replace(/\s+\d+$/, '').trim());
             const uniqueNames = [...new Set([...permanent, ...extracted])].sort((a, b) => String(a).localeCompare(String(b), undefined, {numeric: true, sensitivity: 'base'}));
-            uniqueNames.forEach(n => { subCatSelect.innerHTML += `<option value="${n}">${n}</option>`; });
+            let __bh4 = ''; uniqueNames.forEach(n => { __bh4 += `<option value="${n}">${n}</option>`; }); if (__bh4) subCatSelect.innerHTML += __bh4;
             subCatSelect.innerHTML += `<option value="NEW" style="color:var(--info-blue); font-weight:bold;">+ Add New Sub-Category</option>`;
             subCatSelect.value = "";
         }
@@ -2684,7 +2689,7 @@
             return;
         }
         
-        filteredItems.forEach(item => {
+        let __bh5 = ''; filteredItems.forEach(item => {
             const g = parseFloat(item.grossWt||item.weight).toFixed(3);
             const inAudit = getItemInAuditInfo(item);
             const outAudit = getItemOutAuditInfo(item);
@@ -2738,7 +2743,7 @@
 
             let rowStyle = (item.status !== 'stock' && item.status !== 'order_reserved') ? 'background-color:#fff9f9;' : (item.status === 'order_reserved' ? 'background-color:#f0f9ff;' : '');
 
-            tbody.innerHTML += `
+            __bh5 += `
                 <tr style="${rowStyle}">
                     <td style="text-align:center;">${photoCellHtml}</td>
                     <td>${displayBc}${item.onJangad && item.status === 'stock' ? `<br><span style="background:#f3e5f5; color:#6a1b9a; font-size:0.7rem; font-weight:700; padding:1px 6px; border-radius:8px;">Jangad: ${item.onJangad.party} (${item.onJangad.no})</span>` : ''}</td>
@@ -2752,7 +2757,7 @@
                     <td style="text-align:center; white-space:nowrap;">${actionBtnHTML}</td>
                 </tr>
             `;
-        });
+        }); if (__bh5) tbody.innerHTML += __bh5;
     }
 
     function openTagModal(id) {
@@ -2787,7 +2792,7 @@
             let permanent = savedSubCategories[cat] || [];
             let extracted = allInventory.filter(i => i.category === cat && i.name && !String(i.name).toLowerCase().includes('loose') && !String(i.name).toLowerCase().includes('mix') && i.name !== cat).map(i => String(i.name).replace(/\s+\d+$/, '').trim());
             const uniqueNames = [...new Set([...permanent, ...extracted])].sort((a, b) => String(a).localeCompare(String(b), undefined, {numeric: true, sensitivity: 'base'}));
-            uniqueNames.forEach(n => { subCatSelect.innerHTML += `<option value="${n}">${n}</option>`; });
+            let __bh6 = ''; uniqueNames.forEach(n => { __bh6 += `<option value="${n}">${n}</option>`; }); if (__bh6) subCatSelect.innerHTML += __bh6;
             subCatSelect.innerHTML += `<option value="NEW" style="color:var(--info-blue); font-weight:bold;">+ Add New Sub-Category</option>`;
             subCatSelect.value = "";
         }
@@ -2961,14 +2966,14 @@ if (remModalType === 'Loose') {
                 return;
             }
             
-            filtered.forEach(item => {
+            let __bh7 = ''; filtered.forEach(item => {
                 const gross = parseFloat(item.grossWt || item.weight).toFixed(3);
                 const availPcs = parseInt(item.pieces) || 0;
                 let rawSub = item.subFolder || "";
                 if (!rawSub && item.name && String(item.name).trim() !== '' && item.name !== item.category && !String(item.name).toLowerCase().includes('loose') && !String(item.name).toLowerCase().includes('mix')) rawSub = String(item.name).replace(/\s+\d+$/, '').trim();
                 const displayName = rawSub || item.category;
 
-                container.innerHTML += `
+                __bh7 += `
                     <div style="background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #cbd5e1; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <div>
                             <div style="font-weight:bold; color:var(--info-blue);">${displayName}</div>
@@ -2984,7 +2989,7 @@ if (remModalType === 'Loose') {
                         </div>
                     </div>
                 `;
-            });
+            }); if (__bh7) container.innerHTML += __bh7;
             
         
             
@@ -3006,10 +3011,10 @@ if (remModalType === 'Loose') {
             }
 
             const displayItems = filtered.slice(0, 300);
-            displayItems.forEach(item => {
+            let __bh8 = ''; displayItems.forEach(item => {
                 const gross = parseFloat(item.grossWt || item.weight).toFixed(3);
                 const isChecked = selectedTaggedRemItems.includes(String(item.id)) ? 'checked' : '';
-                container.innerHTML += `
+                __bh8 += `
                     <label class="print-item-row" style="cursor:pointer; display:flex; align-items:center;">
                         <input type="checkbox" class="tagged-rem-checkbox" value="${item.id}" ${isChecked} onchange="updateTaggedRemList(this, '${item.id}')">
                         <div style="flex:1;">
@@ -3018,7 +3023,7 @@ if (remModalType === 'Loose') {
                         </div>
                     </label>
                 `;
-            });
+            }); if (__bh8) container.innerHTML += __bh8;
             updateTaggedRemCount();
         }
     }
@@ -3168,7 +3173,7 @@ if (remModalType === 'Loose') {
             return;
         }
         const displayItems = items.slice(0, 300);
-        displayItems.sort((a,b) => new Date(b.removeDate || 0) - new Date(a.removeDate || 0)).forEach(item => {
+        let __bh9 = ''; displayItems.sort((a,b) => new Date(b.removeDate || 0) - new Date(a.removeDate || 0)).forEach(item => {
             const gross = parseFloat(item.grossWt || item.weight).toFixed(3);
             const strId = String(item.id);
             const isChecked = restoreBatchList.includes(strId) ? 'checked' : '';
@@ -3177,7 +3182,7 @@ if (remModalType === 'Loose') {
             if (!rawSub && item.name && String(item.name).trim() !== '' && item.name !== item.category && !String(item.name).toLowerCase().includes('loose') && !String(item.name).toLowerCase().includes('mix')) rawSub = String(item.name).replace(/\s+\d+$/, '').trim();
             const displayName = rawSub || item.category;
 
-            listContainer.innerHTML += `
+            __bh9 += `
                 <label class="print-item-row" style="cursor:pointer; display:flex; align-items:center;">
                     <input type="checkbox" class="restore-checkbox" value="${strId}" ${isChecked} onchange="updateRestoreBatchList(this, '${strId}')">
                     <div style="flex:1;">
@@ -3186,7 +3191,7 @@ if (remModalType === 'Loose') {
                     </div>
                 </label>
             `;
-        });
+        }); if (__bh9) listContainer.innerHTML += __bh9;
         if (items.length > 300) {
             listContainer.innerHTML += `<div style="padding: 10px; text-align: center; color: #888; font-size: 0.8rem; background: #f8fafc; border-top: 1px solid #eee;">Showing 300 of ${items.length} items. Refine search to see more.</div>`;
         }
@@ -3258,7 +3263,7 @@ if (remModalType === 'Loose') {
         if(sortedDocs.length === 0) {
             tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px;">No document history found.</td></tr>';
         } else {
-            sortedDocs.forEach(doc => {
+            let __bh10 = ''; sortedDocs.forEach(doc => {
                 const d = doc.date ? new Date(doc.date).toLocaleString('en-GB') : '-';
                 const typeBadge = doc.type === 'IN' ? `<span class="badge badge-22k">STOCK IN</span>` : `<span class="badge badge-pending">STOCK REMOVED</span>`;
                 let rowStyle = doc.isCancelled ? 'opacity: 0.6; background: #f8f9fa;' : '';
@@ -3268,7 +3273,7 @@ if (remModalType === 'Loose') {
                     `<button class="btn-sm btn-edit" style="background:#0284c7; color:white; border:none;" onclick="editDocument('${doc.docNo}', '${doc.type}')"><i class="fas fa-pen"></i> Edit</button>
                      <button class="btn-sm btn-del" onclick="cancelDocument('${doc.docNo}', '${doc.type}')"><i class="fas fa-undo"></i> Cancel</button>`;
                      
-                tbody.innerHTML += `
+                __bh10 += `
                     <tr style="${rowStyle}">
                         <td><span class="badge badge-order">${doc.docNo}</span><br>${typeBadge}${badgeExtra}</td>
                         <td>${d}</td>
@@ -3277,7 +3282,7 @@ if (remModalType === 'Loose') {
                         <td style="text-align:center;">${actionBtn}</td>
                     </tr>
                 `;
-            });
+            }); if (__bh10) tbody.innerHTML += __bh10;
         }
         openModal('docHistoryModal');
     }
@@ -3318,7 +3323,7 @@ if (remModalType === 'Loose') {
         const tbody = document.getElementById('editDocItemList');
         tbody.innerHTML = '';
         
-        currentEditDocItems.forEach((item, index) => {
+        let __bh11 = ''; currentEditDocItems.forEach((item, index) => {
             const isLoose = item.barcode && String(item.barcode).startsWith('LOOSE');
             const displayName = isLoose ? item.subFolder || item.name : getCleanDisplayBarcode(item.barcode);
             
@@ -3343,7 +3348,7 @@ if (remModalType === 'Loose') {
                  purityOpts += `<option value="${item.purity}" selected>${item.purity}</option>`;
             }
 
-            tbody.innerHTML += `
+            __bh11 += `
                 <tr>
                     <td style="font-weight:bold; color:var(--info-blue);">${displayName}</td>
                     <td><select id="editDoc_met_${index}" style="padding:8px; width:100%; border-radius:6px; border:1px solid #cbd5e1;">${metOpts}</select></td>
@@ -3354,7 +3359,7 @@ if (remModalType === 'Loose') {
                     <td><input type="number" id="editDoc_nw_${index}" value="${item.netWt || item.grossWt || 0}" step="0.001" readonly style="padding:8px; width:100%; background:#f1f5f9; border-radius:6px; border:1px solid #cbd5e1;"></td>
                 </tr>
             `;
-        });
+        }); if (__bh11) tbody.innerHTML += __bh11;
         
         openModal('editDocModal');
     }

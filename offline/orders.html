@@ -1524,7 +1524,8 @@
             const puritySelects = ['oiPurity', 'aIssuedPurity'];
             puritySelects.forEach(id => { const el = document.getElementById(id); if(el) el.innerHTML = opts + (id === 'aIssuedPurity' ? '<option value="__custom">Custom % ...</option>' : ''); });
 
-            await loadMerchants(); await loadCustomers(); await loadOrders(); await loadInventoryForDropdowns();
+            // karigar, customer aur inventory ek saath; orders unke baad (naam dikhane ke liye wahi chahiye)
+            await Promise.all([loadMerchants(), loadCustomers(), loadInventoryForDropdowns().catch(e => console.error('inventory dropdown load', e))]); await loadOrders();
             try {
                 const openId = new URLSearchParams(location.search).get('open');
                 if (openId && allOrders.some(x => String(x.id) === String(openId))) openViewModal(openId);
@@ -1581,7 +1582,7 @@
 
             const now = new Date(); now.setHours(0,0,0,0);
 
-            filtered.forEach(o => {
+            let __bh1 = ''; filtered.forEach(o => {
                 const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
                 const due = new Date(o.dueDate);
                 const orderDateStr = o.orderDate ? new Date(o.orderDate).toLocaleDateString() : 'Unknown';
@@ -1628,7 +1629,7 @@
                     ? `${o.finalGross || o.grossWt}g (Final)` 
                     : `${o.grossWt}g (Est)`;
 
-                container.innerHTML += `
+                __bh1 += `
                     <div class="order-card ${cardClass}">
                         <div class="o-header">
                             <div>
@@ -1653,7 +1654,7 @@
                         </div>
                     </div>
                 `;
-            });
+            }); if (__bh1) container.innerHTML += __bh1;
         }
 
         function searchCustomer(inputId, resultsId, hiddenId, displayId) {
@@ -1994,10 +1995,10 @@
                 return;
             }
             table.style.display = 'table';
-            newOrderItems.forEach(i => {
+            let __bh2 = ''; newOrderItems.forEach(i => {
                 const stockBadge = (i.fromStock ? `<br><span class="stock-tag"><i class="fas fa-barcode"></i> Stock: ${i.barcode}</span>` : '') + stoneNoteHtml(i);
                 const mTag = itemIsSilver(i) ? '<span class="silver-tag">⚪ Chandi</span>' : '<span class="silver-tag" style="background:#fff8e1; border-color:#f9a825; color:#6d4c00;">🟡 Sona</span>';
-                tbody.innerHTML += `
+                __bh2 += `
                     <tr>
                         <td><b>${i.category}</b> ${mTag}<br><small>${i.description}</small>${stockBadge}</td>
                         <td>${i.netWt}g <br><small>(${i.purity})</small></td>
@@ -2006,7 +2007,7 @@
                         <td style="white-space:nowrap;">${(i.fromStock || i.stockId) ? (njEditId ? '<small title="Stock item - Stock se badlo se badlein">🔒</small>' : `<button type="button" class="remove-btn" onclick="removeOrderItem('${i.id}')"><i class="fas fa-times-circle"></i></button>`) : `<button type="button" class="oi-edit-btn" title="Badlo" onclick="editOrderItemRow('${i.id}')"><i class="fas fa-pen"></i></button><button type="button" class="remove-btn" onclick="removeOrderItem('${i.id}')"><i class="fas fa-times-circle"></i></button>`}</td>
                     </tr>
                 `;
-            });
+            }); if (__bh2) tbody.innerHTML += __bh2;
         }
 
         // Purana maal: Sona ya Chandi (chandi ka bhav per gram = kg bhav / 1000)
@@ -2135,8 +2136,8 @@
                 return;
             }
             table.style.display = 'table';
-            newOldGoldItems.forEach(i => {
-                tbody.innerHTML += `
+            let __bh3 = ''; newOldGoldItems.forEach(i => {
+                __bh3 += `
                     <tr>
                         <td><b>${i.metal === 'Silver' ? '⚪ ' : '🟡 '}${i.description}</b><br><small>${i.grossWt}g${i.stoneWt ? ' − ' + i.stoneWt + 'g' : ''} @ ${i.purity}</small></td>
                         <td>${(i.fineWt || 0).toFixed(3)}g pure<br><small>₹${i.rate}/g</small></td>
@@ -2144,7 +2145,7 @@
                         <td><button type="button" class="remove-btn" onclick="removeOldGoldItem('${i.id}')"><i class="fas fa-times-circle"></i></button></td>
                     </tr>
                 `;
-            });
+            }); if (__bh3) tbody.innerHTML += __bh3;
         }
 
         function escHtmlV(t) { return String(t == null ? '' : t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
@@ -3222,7 +3223,7 @@
                 try {
                     const inv = (await getAllItems('inventory')) || [];
                     assignSourceItems = inv.filter(i => i.status === 'stock' && (parseFloat(i.netWt) || 0) > 0 && (String(i.barcode || '').toUpperCase().startsWith('SIL') || String(i.barcode || '').toUpperCase().startsWith('BARSLV') || String(i.metal || '').toLowerCase() === 'silver' || isSilverPurity(i.purity)));
-                    assignSourceItems.forEach(i => { sel.innerHTML += `<option value="${i.id}">Chandi | ${i.barcode || ''} | ${i.category || ''} | ${i.purity || ''} | ${(parseFloat(i.netWt) || 0).toFixed(3)}g</option>`; });
+                    let __bh4 = ''; assignSourceItems.forEach(i => { __bh4 += `<option value="${i.id}">Chandi | ${i.barcode || ''} | ${i.category || ''} | ${i.purity || ''} | ${(parseFloat(i.netWt) || 0).toFixed(3)}g</option>`; }); if (__bh4) sel.innerHTML += __bh4;
                     if (!assignSourceItems.length) sel.innerHTML += '<option value="" disabled>Stock me chandi nahi mili</option>';
                 } catch (e) { console.warn(e); }
                 return;
@@ -3234,10 +3235,10 @@
             try {
                 const inv = (await getAllItems('inventory')) || [];
                 assignSourceItems = inv.filter(isFineOrMeltSource);
-                assignSourceItems.forEach(i => {
+                let __bh5 = ''; assignSourceItems.forEach(i => {
                     const kind = String(i.barcode || '').toUpperCase().startsWith('BARGLD') ? 'Melt Bar' : 'Fine';
-                    sel.innerHTML += `<option value="${i.id}">${kind} | ${i.barcode || ''} | ${i.purity || ''} | ${(parseFloat(i.netWt) || 0).toFixed(3)}g</option>`;
-                });
+                    __bh5 += `<option value="${i.id}">${kind} | ${i.barcode || ''} | ${i.purity || ''} | ${(parseFloat(i.netWt) || 0).toFixed(3)}g</option>`;
+                }); if (__bh5) sel.innerHTML += __bh5;
                 if (!assignSourceItems.length) sel.innerHTML += '<option value="" disabled>Stock me koi Fine / Melt bar nahi mila</option>';
             } catch (e) { console.warn(e); }
         }
@@ -3475,10 +3476,10 @@
                 const it = items[customIdx[0]];
                 if (!(parseFloat(it.finalStone) > 0) && !(parseFloat(it.stoneWt) > 0)) prefillStone[customIdx[0]] = st.wtG;
             }
-            items.forEach((item, idx) => {
+            let __bh6 = ''; items.forEach((item, idx) => {
                 const isStockBooked = item.fromStock || item.stockId;
                 const stockInfo = isStockBooked ? `<span class="stock-tag" style="margin-left:8px;"><i class="fas fa-box"></i> Already in Order Box (${item.barcode})</span>` : '';
-                listDiv.innerHTML += `
+                __bh6 += `
                     <div class="receive-row" style="background:${isStockBooked ? '#f1f8e9' : '#fff'}; padding:12px; border:1px solid #ccc; margin-bottom:12px; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,0.05);">
                         <strong style="display:block; margin-bottom:8px; color:#1976d2;"><i class="fas fa-ring"></i> ${item.category} - ${item.description} (Est: ${item.grossWt}g, ${item.purity}) ${stockInfo}</strong>
                         <div class="form-grid" style="grid-template-columns:repeat(3, 1fr);">
@@ -3503,7 +3504,7 @@
                         <div style="font-size:0.78rem; color:#64748b; margin-top:4px;" id="rCustMk_${idx}"></div>
                     </div>
                 `;
-            });
+            }); if (__bh6) listDiv.innerHTML += __bh6;
 
             // Purane order me sirf kul ghat (%) thi: wahi har item pe bhar do
             if (o.wastageVal && !items.some(it => it.ghatVal != null)) items.forEach((it, idx) => {
@@ -3904,13 +3905,13 @@
             const container = document.getElementById('bMainItemsList');
             container.innerHTML = '';
 
-            billEditOrderItems.forEach((item, idx) => {
+            let __bh7 = ''; billEditOrderItems.forEach((item, idx) => {
                 if (!billItemOn(item)) return;
                 const bcTag = (item.barcode ? `<span class="stock-tag" style="margin-left:5px;">${item.barcode}</span>` : '') +
                     (item._fromOrderId ? `<span class="part-tag">${escHtmlV(item._fromInv)}</span>` : '') + (itemIsSilver(item) ? '<span class="silver-tag">⚪ Chandi</span>' : '');
                 const itemTotal = Math.round(item.editNetWt * item.editRate + item.editMkAmt);
 
-                container.innerHTML += `
+                __bh7 += `
                     <div class="bill-edit-card">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
                             <div>
@@ -3947,7 +3948,7 @@
                         </div>
                     </div>
                 `;
-            });
+            }); if (__bh7) container.innerHTML += __bh7;
         }
 
         function updateBillOrderItem(idx, field, val) {
@@ -4011,8 +4012,8 @@
                 return;
             }
 
-            billEditOldGoldItems.forEach((og, idx) => {
-                container.innerHTML += `
+            let __bh8 = ''; billEditOldGoldItems.forEach((og, idx) => {
+                __bh8 += `
                     <div class="bill-edit-card" style="border-color:#ce93d8; background:#fff;">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                             <input type="text" value="${og.description}" placeholder="Old Gold Desc" style="padding:5px 8px; font-size:0.82rem; font-weight:600; flex:1;" oninput="updateBillingOldGoldItem(${idx}, 'desc', this.value)">
@@ -4039,7 +4040,7 @@
                         </div>
                     </div>
                 `;
-            });
+            }); if (__bh8) container.innerHTML += __bh8;
         }
 
         function updateBillingOldGoldItem(idx, field, val) {
@@ -4130,10 +4131,10 @@
             }
             document.getElementById('bExtraRow').style.display = 'flex';
 
-            extraBillingItems.forEach(item => {
+            let __bh9 = ''; extraBillingItems.forEach(item => {
                 let rate = extraItemRate(item.purity);
                 const itemVal = Math.round((item.weight * rate) + parseFloat(item.makingCharge || 0));
-                container.innerHTML += `
+                __bh9 += `
                     <div style="display:flex; justify-content:space-between; background:#fff; border:1px solid #c8e6c9; padding:8px; border-radius:6px; font-size:0.85rem; align-items:center;">
                         <div><strong style="color:#2e7d32;">[${item.barcode}]</strong> ${item.category} (${item.weight}g)</div>
                         <div>
@@ -4142,7 +4143,7 @@
                         </div>
                     </div>
                 `;
-            });
+            }); if (__bh9) container.innerHTML += __bh9;
         }
 
         function toggleBillGSTManual() {
@@ -4239,13 +4240,13 @@
         function renderBillPayments() {
             const d = document.getElementById('billPayList'); 
             d.innerHTML = ''; let paidNow = 0;
-            billingPayments.forEach((p, idx) => {
+            let __bh10 = ''; billingPayments.forEach((p, idx) => {
                 paidNow += p.amount;
-                d.innerHTML += `<div style="display:flex; justify-content:space-between; background:#e0e0e0; padding:8px 12px; border-radius:6px; font-size:0.9rem; border: 1px solid #ccc;">
+                __bh10 += `<div style="display:flex; justify-content:space-between; background:#e0e0e0; padding:8px 12px; border-radius:6px; font-size:0.9rem; border: 1px solid #ccc;">
                     <span><i class="fas fa-money-check-alt"></i> ${p.mode}</span>
                     <span>₹${p.amount.toLocaleString()} <i class="fas fa-trash" style="margin-left:10px; color:#d32f2f; cursor:pointer;" onclick="billingPayments.splice(${idx},1); renderBillPayments();"></i></span>
                 </div>`;
-            });
+            }); if (__bh10) d.innerHTML += __bh10;
             const o = activeJobData;
             const adjustedGrandTotal = parseFloat(document.getElementById('billUpdatedGrandTotal').value) || 0;
             const totalOldGold = billEditOldGoldItems.reduce((sum, og) => sum + (parseFloat(og.value) || 0), 0);
