@@ -1599,7 +1599,10 @@
     }
 
     function showToast(msg, type = 'success') {
-        if (document.documentElement.classList.contains('bj-embed')) bjEmbedPost({ bjMoney: 'toast', msg: String(msg), type: type });
+        if (document.documentElement.classList.contains('bj-embed')) {
+            bjEmbedPost({ bjMoney: 'toast', msg: String(msg), type: type });
+            if (type === 'success' && window.__bjEmbedDirty) window.__bjEmbedDirty();
+        }
         const toast = document.getElementById('toast');
         if(!toast) return;
         const icon = type === 'success' ? '<i class="fas fa-check-circle"></i>' : '<i class="fas fa-exclamation-circle"></i>';
@@ -1616,7 +1619,7 @@
 
     // ── Embed (doosre page ke upar parda): parent ko batao ──
     const BJ_EMBED = document.documentElement.classList.contains('bj-embed');
-    function bjEmbedPost(m) { try { if (window.parent && window.parent !== window) window.parent.postMessage(m, location.origin === 'null' ? '*' : location.origin); } catch (e) {} }
+    function bjEmbedPost(m) { try { if (window.parent && window.parent !== window) window.parent.postMessage(m, (/^https?:/.test(location.origin) ? location.origin : '*')); } catch (e) {} }
     if (BJ_EMBED) {
         // page ke pehle se bane hisse chhupao (form, toast aur baad me khulne wale dialog dikhte rahein)
         const hideBase = () => Array.from(document.body.children).forEach(el => {
@@ -4370,12 +4373,12 @@
         }
         try { const ps = localStorage.getItem('bj_print_stock'); if (ps === '0') document.getElementById('chkPrintStock').checked = false; } catch (e) {}
         syncStockBtn();
-        // Parde (embed) me: poora Day Book nahi, sirf form ke kaam ka data - ek saath, jaldi
+        // Parde (embed) me: poora Day Book nahi, sirf form ke kaam ka data. Page khulte hi peeche taiyaar (prewarm),
+        // Jama/Naame dabate hi parent 'bjOpen' bhejta hai -> form turant.
         if (BJ_EMBED) {
-            const qp0 = new URLSearchParams(location.search);
-            const md0 = (qp0.get('money') || '').toUpperCase();
-            try {
-                window.__bjEmbedLite = true;
+            window.__bjEmbedLite = true;
+            let loadedAt = 0, dirty = false;
+            const loadData = async () => {
                 const [cust, merch, emp, sales, rates, settingsData] = await Promise.all([
                     safeGetAll('customers'), safeGetAll('merchants'), safeGetAll('employees'), safeGetAll('sales'),
                     getSetting('gold_rates').catch(() => null), safeGetAll('settings').catch(() => []),
@@ -4387,13 +4390,34 @@
                     const g = (settingsData || []).find(x => x.id === 'gold_categories' || x.key === 'gold_categories'); if (g && g.value) goldCategories = g.value;
                     const sv = (settingsData || []).find(x => x.id === 'silver_categories' || x.key === 'silver_categories'); if (sv && sv.value) silverCategories = sv.value;
                 } catch (e) {}
-                await openUniversalModal(md0 === 'OUT' ? 'OUT' : 'IN', qp0.get('r') || null, !!qp0.get('r'));
-                bjEmbedPost({ bjMoney: 'ready' });
-            } catch (e) {
-                console.error('embed load', e);
-                bjEmbedPost({ bjMoney: 'toast', msg: 'Form nahi khul paya. Quick page se try karein.', type: 'error' });
-                bjEmbedPost({ bjMoney: 'close' });
-            }
+                loadedAt = Date.now(); dirty = false;
+            };
+            window.__bjEmbedDirty = () => { dirty = true; };
+            let opening = false;
+            const openFromMsg = async (dir, r) => {
+                if (opening) return; opening = true;
+                try {
+                    // save hua ho ya data purana (1 min) ho to pehle taaza karo - udhari jama ko sahi baaki chahiye
+                    if (dirty || Date.now() - loadedAt > 60000) { bjEmbedPost({ bjMoney: 'loading' }); await loadData(); }
+                    document.getElementById('selectedDate').value = getTodayLocalStr();
+                    await openUniversalModal(dir, r || null, !!r);
+                    bjEmbedPost({ bjMoney: 'ready' });
+                } catch (e) {
+                    console.error('embed open', e);
+                    bjEmbedPost({ bjMoney: 'toast', msg: 'Form nahi khul paya. Quick page se try karein.', type: 'error' });
+                    bjEmbedPost({ bjMoney: 'close' });
+                } finally { opening = false; }
+            };
+            window.addEventListener('message', (e) => {
+                if (e.source !== window.parent) return;
+                const d = e.data || {};
+                if (d.bjOpen) openFromMsg(d.bjOpen.dir === 'OUT' ? 'OUT' : 'IN', d.bjOpen.r);
+            });
+            const qp0 = new URLSearchParams(location.search);
+            const md0 = (qp0.get('money') || '').toUpperCase();
+            try { await loadData(); } catch (e) { console.error('embed load', e); bjEmbedPost({ bjMoney: 'fail' }); return; }
+            if (md0 === 'IN' || md0 === 'OUT') await openFromMsg(md0, qp0.get('r'));
+            else bjEmbedPost({ bjMoney: 'warm' });
             return;
         }
         await loadUchinaRecords();
@@ -6640,6 +6664,6 @@
         } catch(e) { console.error("Rojmel Error:", e); }
     }
 </script>    
-<script src="bottom-nav.js?v=4" defer></script>
+<script src="bottom-nav.js?v=5" defer></script>
 </body>
 </html>
