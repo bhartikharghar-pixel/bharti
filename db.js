@@ -197,8 +197,8 @@ function _addDay(day, n) {
     const dt = new Date(y, m - 1, d + n);
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
-async function _getLockedDays() {
-    if (Date.now() - _lockCache.at < 20000) return _lockCache.days;
+async function _getLockedDays(fresh) {
+    if (!fresh && Date.now() - _lockCache.at < 20000) return _lockCache.days;
     try {
         const doc = await db.collection('settings').doc('cash_milan_history').get();
         const h = doc.exists ? (doc.data().value || {}) : {};
@@ -207,6 +207,45 @@ async function _getLockedDays() {
         console.warn('[DB] lock list read failed', e);
     }
     return _lockCache.days;
+}
+function _lockWhy(day, locked) {
+    const [y, m, d] = day.split('-');
+    const [ly, lm, ld] = locked[locked.length - 1].split('-');
+    return locked.includes(day)
+        ? `🔒 ${d}/${m}/${y} ka din LOCK ho chuka hai (Day-End Cash Milan ho gaya).`
+        : `🔒 ${d}/${m}/${y} ke baad ${ld}/${lm}/${ly} tak ka hisab LOCK ho chuka hai. Purani date par paise ki entry se locked hisab bigad jayega.`;
+}
+// Locked din ki cashflow entry ka paisa (raqam/IN-OUT/mode/date) badalna ya entry hatana mana.
+// Sirf 'cashflow' - baaki khaane (bill paid, loan band wagaira) aaj ke kaam ke liye update hote rehte hain.
+let _lockAlertAt = {};
+async function _cashflowLockBlock(storeName, oldRow, newData) {
+    if (storeName !== 'cashflow') return;
+    if ((oldRow && oldRow.isCashMilanAdj) || (newData && newData.isCashMilanAdj)) return; // Cash Milan ki apni adjust entry
+    const o = oldRow || {};
+    const days = [];
+    if (!newData) { // delete
+        if (!oldRow) return;
+        days.push(_localDay(o.date));
+    } else {
+        const same = (k) => k === 'amount' ? (parseFloat(newData[k]) || 0) === (parseFloat(o[k]) || 0)
+            : k === 'date' ? _localDay(newData[k]) === _localDay(o[k]) : String(newData[k]) === String(o[k]);
+        if (!['amount', 'type', 'mode', 'date'].some(k => k in newData && !same(k))) return;
+        if (oldRow) days.push(_localDay(o.date));
+        if ('date' in newData) days.push(_localDay(newData.date));
+    }
+    const valid = days.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
+    if (valid.length === 0) return;
+    let locked = await _getLockedDays();
+    const hitDay = () => locked.length ? valid.find(d => d <= locked[locked.length - 1]) : undefined;
+    if (!hitDay()) return;
+    locked = await _getLockedDays(true); // rokne se pehle taaza list (shayad abhi unlock hua ho)
+    const day = hitDay();
+    if (!day) return;
+    if (!_lockAlertAt[day] || Date.now() - _lockAlertAt[day] > 5000) { // ek saath kai entry ho to ek hi baar bataye
+        window.alert(`${_lockWhy(day, locked)}\n\nIs din ki entry ${newData ? 'badli' : 'delete'} nahi ho sakti.\nZaroori ho to pehle Quick page par PIN se us din ka Unlock karein.`);
+    }
+    _lockAlertAt[day] = Date.now();
+    throw new Error(`Entry ${newData ? 'update' : 'delete'} nahi hui: ${day} lock hai.`);
 }
 async function _applyDayLockGuard(storeName, data) {
     if (DAYLOCK_SKIP.includes(storeName)) return;
@@ -230,11 +269,8 @@ async function _applyDayLockGuard(storeName, data) {
     if (prev && Date.now() - prev.at < 120000) {
         ok = prev.ok;
     } else {
-        const [y, m, d] = day.split('-'); const [ty, tm, td] = target.split('-');
-        const [ly, lm, ld] = lastLocked.split('-');
-        const why = locked.includes(day)
-            ? `🔒 ${d}/${m}/${y} ka din LOCK ho chuka hai (Day-End Cash Milan ho gaya).`
-            : `🔒 ${d}/${m}/${y} ke baad ${ld}/${lm}/${ly} tak ka hisab LOCK ho chuka hai. Purani date par paise ki entry se locked hisab bigad jayega.`;
+        const [ty, tm, td] = target.split('-');
+        const why = _lockWhy(day, locked);
         ok = window.confirm(`${why}\n\nYe entry ${td}/${tm}/${ty} (agle din) ki date par darj hogi.\n\nOK = haan, agle din ki date par entry karo\nCancel = entry mat karo`);
         _lockDecision[day] = { ok, at: Date.now() };
     }
@@ -484,6 +520,10 @@ async function updateItem(storeName, param1, param2) {
         throw new Error("Cannot update: Document ID is missing.");
     }
     if (_bjSmBlock(storeName, 'write')) throw new Error('Salesman ko ye kaam allowed nahi: ' + storeName);
+    if (storeName === 'cashflow') {
+        const old = await db.collection(storeName).doc(id.toString()).get();
+        await _cashflowLockBlock(storeName, old.exists ? old.data() : null, data);
+    }
 
     await db.collection(storeName).doc(id.toString()).set(data, { merge: true });
     try { _bjCatAfterWrite(storeName, id); } catch (e) {}
@@ -493,6 +533,10 @@ async function updateItem(storeName, param1, param2) {
 async function deleteItem(storeName, id) {
     if (id === undefined || id === null) throw new Error("Cannot delete: Document ID is missing.");
     if (_bjSmBlock(storeName, 'delete')) throw new Error('Salesman delete nahi kar sakta');
+    if (storeName === 'cashflow') {
+        const old = await db.collection(storeName).doc(id.toString()).get();
+        await _cashflowLockBlock(storeName, old.exists ? old.data() : null, null);
+    }
     
     await db.collection(storeName).doc(id.toString()).delete();
     try { _bjCatAfterWrite(storeName, id); } catch (e) {}

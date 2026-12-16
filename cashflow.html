@@ -760,8 +760,16 @@
             setTimeout(() => { toast.className = toast.className.replace('show', ''); }, 3000);
         }
 
+        // Date stored ISO (UTC) me hai; din hamesha local (IST) calendar se nikalo, warna raat 12-5:30 ki entry pichhle din chali jati hai
+        const ymdLocal = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const todayLocal = () => ymdLocal(new Date());
+
         const getSafeDate = (d) => {
             if (!d) return '';
+            if (String(d).includes('T')) {
+                const dt = new Date(d);
+                if (!isNaN(dt.getTime())) return ymdLocal(dt);
+            }
             let raw = String(d).split('T')[0].split(' ')[0];
             if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}$/.test(raw)) {
                 const parts = raw.split(/[\/\-]/);
@@ -824,12 +832,12 @@
             const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
             document.getElementById('todayDateDisplay').innerText = today.toLocaleDateString('en-IN', options);
 
-            document.getElementById('filterTo').valueAsDate = today;
-            document.getElementById('summaryDateTo').valueAsDate = today;
+            document.getElementById('filterTo').value = ymdLocal(today);
+            document.getElementById('summaryDateTo').value = ymdLocal(today);
             
             const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-            document.getElementById('filterFrom').value = firstDay.toISOString().split('T')[0];
-            document.getElementById('summaryDateFrom').value = firstDay.toISOString().split('T')[0];
+            document.getElementById('filterFrom').value = ymdLocal(firstDay);
+            document.getElementById('summaryDateFrom').value = ymdLocal(firstDay);
 
             await loadMasterLedger();
         };
@@ -841,16 +849,16 @@
             const to = document.getElementById('filterTo');
             
             if (range === 'today') {
-                from.valueAsDate = today;
-                to.valueAsDate = today;
+                from.value = ymdLocal(today);
+                to.value = ymdLocal(today);
             } else if (range === 'yesterday') {
                 const y = new Date(today); y.setDate(y.getDate() - 1);
-                from.valueAsDate = y;
-                to.valueAsDate = y;
+                from.value = ymdLocal(y);
+                to.value = ymdLocal(y);
             } else if (range === 'month') {
                 const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-                from.valueAsDate = firstDay;
-                to.valueAsDate = today;
+                from.value = ymdLocal(firstDay);
+                to.value = ymdLocal(today);
             }
             loadMasterLedger();
         }
@@ -1249,7 +1257,7 @@
             globalDailyStats = dailyStats;
 
             // --- 4. UPDATE UI ---
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = todayLocal();
             let td = dailyStats[todayStr] || {
                 openHardCash: runningHardCash, openBank: runningBank, openGold: runningGold, openSilver: runningSilver,
                 inCash: 0, outCash: 0, inBank: 0, outBank: 0, netGold: 0, netSilver: 0, 
@@ -1422,12 +1430,12 @@
 
         function openDaySummaryModal(defaultTab = 'cash', forceToday = false) {
             if (forceToday) {
-                const todayStr = new Date().toISOString().split('T')[0];
+                const todayStr = todayLocal();
                 document.getElementById('summaryDateFrom').value = todayStr;
                 document.getElementById('summaryDateTo').value = todayStr;
             } else {
-                document.getElementById('summaryDateFrom').value = document.getElementById('filterFrom').value || new Date().toISOString().split('T')[0];
-                document.getElementById('summaryDateTo').value = document.getElementById('filterTo').value || new Date().toISOString().split('T')[0];
+                document.getElementById('summaryDateFrom').value = document.getElementById('filterFrom').value || todayLocal();
+                document.getElementById('summaryDateTo').value = document.getElementById('filterTo').value || todayLocal();
             }
             
             loadDaySummary();
@@ -1463,7 +1471,7 @@
             let hasIn = false, hasOut = false;
 
             masterLedger.filter(t => {
-                const safeDate = t.date ? String(t.date).split('T')[0] : new Date().toISOString().split('T')[0];
+                const safeDate = t.date ? getSafeDate(t.date) : todayLocal();
                 return safeDate >= fromDate && safeDate <= toDate;
             }).forEach(t => {
                 let mType = getMoneyType(t.mode);
@@ -1530,7 +1538,7 @@
                     const parentBarcode = item.source.replace('mix_', '');
                     if(!taggedMap[parentBarcode]) taggedMap[parentBarcode] = [];
                     taggedMap[parentBarcode].push({
-                        date: item.addedDate ? String(item.addedDate).split('T')[0] : '1970-01-01',
+                        date: item.addedDate ? getSafeDate(item.addedDate) : '1970-01-01',
                         wt: parseFloat(item.netWt || item.grossWt || item.weight || 0),
                         pcs: 1 // Tagging out 1 instance of weight
                     });
@@ -1541,7 +1549,7 @@
             const salesByBarcodeAll = {};
             globalSalesData.forEach(s => {
                 if(s.status !== 'cancelled') {
-                    const sDate = s.date ? String(s.date).split('T')[0] : new Date().toISOString().split('T')[0];
+                    const sDate = s.date ? getSafeDate(s.date) : todayLocal();
                     (s.items || []).forEach(i => {
                         if(!i.isOldGold) {
                             if(!salesByBarcodeAll[i.barcode]) salesByBarcodeAll[i.barcode] = [];
@@ -1562,7 +1570,7 @@
             globalInventoryData.forEach(item => {
                 const cat = item.category || 'Other';
                 const isSilverItem = isSilver(item.purity);
-                const aDate = item.addedDate ? String(item.addedDate).split('T')[0] : '1970-01-01';
+                const aDate = item.addedDate ? getSafeDate(item.addedDate) : '1970-01-01';
                 
                 const mySales = salesByBarcodeAll[item.barcode] || [];
                 const myTaggedOut = taggedMap[item.barcode] || [];
@@ -1698,7 +1706,7 @@
             if(!fromDate || !toDate) return;
             
             const dayTransactions = globalMasterLedger.filter(t => {
-                const safeDate = t.date ? String(t.date).split('T')[0] : new Date().toISOString().split('T')[0];
+                const safeDate = t.date ? getSafeDate(t.date) : todayLocal();
                 return safeDate >= fromDate && safeDate <= toDate;
             });
             
@@ -1917,7 +1925,7 @@
                 
                 items = globalInventoryData.filter(i => {
                     if (i.category !== category) return false;
-                    const d = i.addedDate ? String(i.addedDate).split('T')[0] : '1970-01-01';
+                    const d = i.addedDate ? getSafeDate(i.addedDate) : '1970-01-01';
                     return d >= fromDate && d <= toDate;
                 });
 
@@ -1954,7 +1962,7 @@
                     if(i.source && i.source.startsWith('mix_')) {
                         const pBarcode = i.source.replace('mix_', '');
                         if (parentCategoryMap[pBarcode] === category) {
-                            const d = i.addedDate ? String(i.addedDate).split('T')[0] : '1970-01-01';
+                            const d = i.addedDate ? getSafeDate(i.addedDate) : '1970-01-01';
                             return d >= fromDate && d <= toDate;
                         }
                     }
@@ -1994,7 +2002,7 @@
                 const salesMap = {};
                 globalSalesData.forEach(s => {
                     if(s.status !== 'cancelled') {
-                        const sDate = s.date ? String(s.date).split('T')[0] : new Date().toISOString().split('T')[0];
+                        const sDate = s.date ? getSafeDate(s.date) : todayLocal();
                         (s.items || []).forEach(i => {
                             if(!i.isOldGold) {
                                 if(!salesMap[i.barcode]) salesMap[i.barcode] = [];
@@ -2085,7 +2093,7 @@
         // Contra ki dono taango ka ref (naya: contraRef field, purana: note me "[Ref: CONTRA-1234]")
         function getContraRef(row) {
             if (row.contraRef) return String(row.contraRef);
-            return (String(row.note || '').match(/\[Ref:\s*(CONTRA-\d+)\]/) || [])[1] || '';
+            return (String(row.note || '').match(/\[Ref:\s*(CONTRA-[A-Z]?\d+(?:-\d+)?)\]/) || [])[1] || '';
         }
 
         async function deleteManualTx(id) {
@@ -2093,6 +2101,10 @@
             try {
                 const tx = await getItem('cashflow', delId);
                 if (!tx) { showToast("Entry nahi mili (shayad pehle hi hat chuki)", "error"); loadMasterLedger(); return; }
+                // Locked din ki entry: juda hisaab chhedne se pehle hi rok do (db.js khud message dikhata hai)
+                if (typeof _cashflowLockBlock === 'function') {
+                    try { await _cashflowLockBlock('cashflow', tx, null); } catch (e) { loadMasterLedger(); return; }
+                }
 
                 const sameId = (a, b) => a !== undefined && a !== null && a !== '' && String(a) === String(b);
                 const cat = String(tx.category || '');
@@ -2262,21 +2274,22 @@
 
             const dateIso = new Date().toISOString();
             // एक यूनिक रेफरेंस ID ताकि पता चले ये दोनों एंट्रीज एक ही Contra की हैं
-            const contraRef = "CONTRA-" + Math.floor(Math.random() * 10000); 
+            // 'T' isliye ki purane 4-ank wale ref (CONTRA-1781) kabhi is note ke hisse se match na hon
+            const contraRef = "CONTRA-T" + Date.now() + "-" + String(Math.floor(Math.random() * 1000)).padStart(3, '0');
             const baseNote = customNote ? customNote : (type === 'deposit' ? 'Cash Deposit to Bank' : 'Cash Withdrawal from Bank');
             const finalNote = `${baseNote} [Ref: ${contraRef}]`;
 
             try {
                 if (type === 'deposit') {
                     // 1. Cash OUT (गल्ले से पैसा गया)
-                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Cash', category: 'Contra (Transfer)', amount: amt, note: finalNote, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Cash', category: 'Contra (Transfer)', amount: amt, note: finalNote, contraRef: contraRef, isManual: true });
                     // 2. Bank IN (बैंक में पैसा आया)
-                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amt, note: finalNote, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amt, note: finalNote, contraRef: contraRef, isManual: true });
                 } else {
                     // 1. Bank OUT (बैंक से पैसा कटा)
-                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amt, note: finalNote, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amt, note: finalNote, contraRef: contraRef, isManual: true });
                     // 2. Cash IN (गल्ले में पैसा आया)
-                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Cash', category: 'Contra (Transfer)', amount: amt, note: finalNote, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Cash', category: 'Contra (Transfer)', amount: amt, note: finalNote, contraRef: contraRef, isManual: true });
                 }
 
                 showToast("Contra Voucher Saved!", "success");

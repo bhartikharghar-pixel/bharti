@@ -364,6 +364,7 @@
                     <div class="bjb-row b"><span>Sub Total (Inc. GST)</span><span>${money(subInc)}</span></div>
                     ${ogAmt > 0 ? `<div class="bjb-row" style="color:#6c1122;"><span>Less Old Metal (URD)</span><span>-${money(ogAmt)}</span></div>` : ''}
                     ${num(sale.bcWalletDeduction) > 0 ? `<div class="bjb-row" style="color:#6c1122;"><span>Less BC Scheme Wallet</span><span>-${money(sale.bcWalletDeduction)}</span></div>` : ''}
+                    ${num(sale.roundOff) !== 0 ? `<div class="bjb-row"><span>Round Off</span><span>${num(sale.roundOff) > 0 ? '+' : '-'}₹${Math.abs(num(sale.roundOff)).toFixed(2)}</span></div>` : ''}
                     <div class="bjb-row b" style="font-size:12px; background:#fdf2f4; color:#6c1122;"><span>Net Payable (Grand Total)</span><span>${money(sale.grandTotal)}</span></div>
                     <div class="bjb-row" style="border-top:1px solid #6c1122;"><span>Paid Amount</span><span>${money(paid)}</span></div>
                     <div class="bjb-row"><span>Pay Mode</span><span style="font-size:9px; text-align:right; max-width:60%;">${esc(payModes)}</span></div>

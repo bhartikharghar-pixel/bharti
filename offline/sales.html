@@ -617,9 +617,11 @@
                 </div>
 
                 <div class="sum-row owner-only ro-row" style="margin-top:10px; background:rgba(255,255,255,0.05); padding:10px; border-radius:8px; border:1px solid #444;">
-                    <span style="color:#C5A059; font-weight:bold; font-size: 0.9rem;">Round-Off <small style="font-weight:500;">(Making adjust)</small></span>
+                    <span style="color:#C5A059; font-weight:bold; font-size: 0.9rem;">Round-Off <small style="font-weight:500;">(Total)</small></span>
                     <input type="number" id="targetGrand" class="dark-input" placeholder="e.g. 51000" inputmode="numeric" enterkeyhint="done" style="width:110px; min-width:0; flex:0 1 110px;" onchange="applyAutoRoundOff()" onkeydown="if(event.key==='Enter'){this.blur();}">
                 </div>
+
+                <div class="sum-row" id="sumRoundRow" style="display:none;"><span>Round Off <i class="fas fa-times-circle owner-only" style="color:#d32f2f; cursor:pointer;" title="Round-off hatao" onclick="billRoundOff = 0; calcBillSummary();"></i></span> <span id="sumRound">₹0</span></div>
 
                 <div class="sum-row total"><span>Grand Total</span> <span id="sumGrand">₹0</span></div>
 
@@ -843,6 +845,7 @@
         let availableBcBalance = 0;
         let useBcWallet = false;
         let appliedBcAmount = 0;
+        let billRoundOff = 0, preRoundGrand = 0; // Round-off: sirf aakhri total par (item GST / making nahi badalte)
         let lockedEditBcAmount = 0;
         let editOriginalItems = null; // Edit me purane bill ka maal: stock me wapas sirf Update dabane par 
         let pendingMaturedSchemes = [];
@@ -1685,99 +1688,35 @@
             document.getElementById('exItemName').focus();
         }
 
+        // Round-off: likha total laane ke liye sirf alag 'roundOff' (+/-) - item ki making / GST nahi chhedte
         function applyAutoRoundOff() {
+            if (SM()) return;
             const target = getSafeNum(document.getElementById('targetGrand').value);
-            if (!target || target <= 0) return;
+            if (!target || target <= 0) {
+                document.getElementById('targetGrand').value = '';
+                if (billRoundOff) { billRoundOff = 0; calcBillSummary(); }
+                return;
+            }
             if (cart.length === 0) return alert("Cart is empty.");
 
-            let currentSub = 0;
-            let currentGst = 0;
-            let totalOldGold = 0;
-            const applyGst = document.getElementById('applyGstToggle').checked;
+            calcBillSummary(); // preRoundGrand taaza (GST chalu/band, discount, BC sab ke baad)
+            const currentGrand = preRoundGrand;
+            if (currentGrand <= 0) { document.getElementById('targetGrand').value = ''; return alert("Bill minus / zero hai - round-off nahi lagega."); }
 
-            cart.forEach(i => {
-                if (i.isOldGold) totalOldGold += Math.abs(i.total);
-                else {
-                    currentSub += i.baseAmount;
-                    currentGst += applyGst ? i.gstAmount : 0;
-                }
-            });
-
-            const discAmt = getSafeNum(document.getElementById('sumDiscVal').value);
-            let tempTotal = (currentSub + currentGst) - totalOldGold - discAmt;
-            let appliedBc = 0;
-            
-            if (useBcWallet && availableBcBalance > 0 && lockedEditBcAmount === 0) {
-                appliedBc = Math.min(availableBcBalance, Math.max(0, tempTotal));
-            } else if (lockedEditBcAmount > 0) {
-                appliedBc = lockedEditBcAmount;
-            }
-
-            let currentGrand = tempTotal - appliedBc;
-            let diff = currentGrand - target; 
-
-            if (Math.abs(diff) < 1) { 
-                document.getElementById('targetGrand').value = ''; 
-                return; 
-            }
+            const diff = Math.round((target - currentGrand) * 100) / 100; // + = badhao, - = kam
             // ₹2000 se zyada ka round-off ho to pehle poochho
             if (Math.abs(diff) > 2000) {
-                const ok = confirm(`₹${Math.round(Math.abs(diff)).toLocaleString('en-IN')} ka round-off (${diff > 0 ? 'kam' : 'zyada'}) karna hai?\n\nBill ₹${Math.round(currentGrand).toLocaleString('en-IN')} se ₹${Math.round(target).toLocaleString('en-IN')} ho jayega.`);
+                const ok = confirm(`₹${Math.round(Math.abs(diff)).toLocaleString('en-IN')} ka round-off (${diff < 0 ? 'kam' : 'zyada'}) karna hai?\n\nBill ₹${Math.round(currentGrand).toLocaleString('en-IN')} se ₹${Math.round(target).toLocaleString('en-IN')} ho jayega.`);
                 if (!ok) { document.getElementById('targetGrand').value = ''; return; }
             }
 
-            let totalVariable = 0;
-            let validItems = 0;
-            
-            cart.forEach(i => {
-                if (!i.isOldGold) {
-                    let factor = applyGst ? (1 + i.gstPct / 100) : 1;
-                    totalVariable += i.makingAmount * factor;
-                    validItems++;
-                }
-            });
-
-            if (validItems === 0) return alert("No standard jewelry items found to adjust making charge.");
-            
-            if (diff > totalVariable) {
-                return alert("Cannot reduce this much! Required discount exceeds the total Making Charge.");
-            }
-
-            cart.forEach(i => {
-                if (!i.isOldGold) {
-                    let factor = applyGst ? (1 + i.gstPct / 100) : 1;
-                    let newMkAmt = 0;
-                    
-                    if (totalVariable > 0) {
-                        let ratio = (totalVariable - diff) / totalVariable;
-                        newMkAmt = i.makingAmount * ratio;
-                    } else {
-                        let amountToAdd = (-diff / factor) / validItems;
-                        newMkAmt = i.makingAmount + amountToAdd;
-                    }
-
-                    if (newMkAmt < 0) newMkAmt = 0;
-
-                    i.makingType = 'flat';
-                    i.makingRate = Math.round(newMkAmt);
-                    i.makingAmount = Math.round(newMkAmt);
-                    
-                    let goldVal = Math.round((i.netWt || i.weight) * i.rate); 
-                    i.goldValue = goldVal;
-                    let baseAmt = goldVal + i.makingAmount;
-                    let gstAmt = baseAmt * (i.gstPct / 100);
-                    
-                    i.baseAmount = Math.round(baseAmt); 
-                    i.gstAmount = applyGst ? Math.round(gstAmt) : 0; 
-                    i.total = i.baseAmount + i.gstAmount;
-                }
-            });
-
+            billRoundOff = diff;
             document.getElementById('targetGrand').value = '';
-            renderCart();
+            calcBillSummary();
         }
 
         function renderCart() {
+            billRoundOff = 0; // maal badla: round-off dobara likhna hoga
             const b = document.getElementById('cartBody'); b.innerHTML = '';
             cart.forEach((i, idx) => {
                 let descTxt = i.barcode;
@@ -2050,9 +1989,11 @@
                 }
             }
 
-            const grandTotal = tempTotal;
+            preRoundGrand = tempTotal;
+            const grandTotal = billRoundOff ? Math.round((tempTotal + billRoundOff) * 100) / 100 : tempTotal;
             const paid = payments.reduce((a,b)=>a+b.amount,0);
             const balance = grandTotal - paid;
+            { const rr = document.getElementById('sumRoundRow'); if (rr) { rr.style.display = billRoundOff ? 'flex' : 'none'; document.getElementById('sumRound').innerText = (billRoundOff < 0 ? '-₹' : '+₹') + Math.abs(billRoundOff).toLocaleString(); } }
             
             document.getElementById('sumSub').innerText = "₹" + baseSubtotal.toLocaleString();
             
@@ -2155,11 +2096,14 @@
                 }
             }
 
-            // Bill edit me naya total jama se kam: zyada paisa advance me rakho ya wapas karo (minus baki chhupa na rahe)
+            // Naya bill ya edit: total se zyada jama -> zyada paisa advance me rakho ya wapas karo (minus baki chhupa na rahe)
+            // (Total hi minus ho - exchange zyada - to waisa hi chhodo)
             let overPaid = 0, overPaidAdv = false;
-            if (document.getElementById('editingSaleId').value && grand >= 0 && pendingDue < -0.5) {
+            const isEditSave = !!document.getElementById('editingSaleId').value;
+            if (grand >= 0 && pendingDue < -0.5) {
                 overPaid = Math.round((paid - grand) * 100) / 100;
-                overPaidAdv = confirm(`Customer ne ₹${overPaid.toLocaleString('en-IN')} zyada diya hai.\n\nOK = Advance me rakho (customer ke khate me jama)\nCancel = Wapas karo (Cashbook OUT, Cash)`);
+                if (SM()) alert(`Customer ne ₹${overPaid.toLocaleString('en-IN')} zyada diya hai - itna Cash wapas karein (Cashbook OUT).`); // salesman advance (deposits) nahi likh sakta
+                else overPaidAdv = confirm(`Customer ne ₹${overPaid.toLocaleString('en-IN')} zyada diya hai.\n\nOK = Advance me rakho (customer ke khate me jama)\nCancel = Wapas karo (Cashbook OUT, Cash)`);
             }
 
             // HUID nahi to yahin bharne ka dabba (Settings me HUID chalu ho tab)
@@ -2186,7 +2130,7 @@
                 return rest;
             });
             // Zyada paisa ka hisaab bill ke payments me bhi, taaki agle edit par jama = total rahe (dobara na poochhe)
-            if (overPaid > 0) cleanPayments.push({ mode: overPaidAdv ? 'Advance' : 'Cash', amount: -overPaid, date: new Date().toISOString(), note: overPaidAdv ? 'Bill Edit: Advance me' : 'Bill Edit Refund' });
+            if (overPaid > 0) cleanPayments.push({ mode: overPaidAdv ? 'Advance' : 'Cash', amount: -overPaid, date: new Date().toISOString(), note: isEditSave ? (overPaidAdv ? 'Bill Edit: Advance me' : 'Bill Edit Refund') : (overPaidAdv ? 'Bill: Advance me' : 'Bill Extra Refund') });
 
             const saleData = {
                 invoiceNo: invNo,
@@ -2194,7 +2138,7 @@
                 subTotal: baseSubtotal, gst: totalGst, oldGoldDeduction: totalOldGold,
                 totalExchWt: totalExchWt, 
                 discountMode: 'flat', discount: discVal, 
-                bcWalletDeduction: appliedBcAmount, 
+                bcWalletDeduction: appliedBcAmount, roundOff: billRoundOff,
                 grandTotal: grand, paidAmount: overPaid > 0 ? grand : paid, pendingAmount: overPaid > 0 ? 0 : pendingDue, payments: cleanPayments,
                 isGstBill: applyGst,
                 status: 'completed'
@@ -2282,12 +2226,12 @@
                         const oc = await getItem('customers', cid).catch(() => null);
                         await addItem('deposits', {
                             date: nowIso, customerId: cid, custName: (oc && oc.name) || '', type: 'IN', amount: overPaid,
-                            mode: 'Bill Edit', saleId: sid, note: `Bill #${invNo} edit: zyada diya paisa advance me`
+                            mode: isEditSave ? 'Bill Edit' : 'POS Bill', saleId: sid, note: `Bill #${invNo}${isEditSave ? ' edit' : ''}: zyada diya paisa advance me`
                         });
                     } else {
                         await addItem('cashflow', {
-                            date: nowIso, type: 'OUT', mode: 'Cash', category: 'Bill Edit Refund', amount: overPaid,
-                            customerId: cid, refId: sid, note: `Bill #${invNo} edit: zyada diya paisa wapas`
+                            date: nowIso, type: 'OUT', mode: 'Cash', category: isEditSave ? 'Bill Edit Refund' : 'Bill Extra Refund', amount: overPaid,
+                            customerId: cid, refId: sid, note: `Bill #${invNo}${isEditSave ? ' edit' : ''}: zyada diya paisa wapas`
                         });
                     }
                 }
@@ -2444,6 +2388,7 @@
             const dateIso = (!dStr || dStr === todayStr) ? t.toISOString() : new Date(`${dStr}T${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:00`).toISOString();
             const btn = document.getElementById('btnSaveDue');
             btn.disabled = true;
+            let cashSaved = false;
             try {
                 const cust = await getItem('customers', sale.customerId);
                 const cName = (cust && cust.name) || sale.customerName || 'Customer';
@@ -2454,6 +2399,7 @@
                     customerId: sale.customerId, customerName: cName, partyName: cName, saleId: sale.id,
                     note: `Purani Udhari Jama from ${cName} (Bill #${inv})`, isManual: true
                 });
+                cashSaved = true;
                 sale.pendingAmount = Math.max(0, Math.round((due - amt) * 100) / 100);
                 sale.paidAmount = (parseFloat(sale.paidAmount) || 0) + amt;
                 if (!Array.isArray(sale.payments)) sale.payments = [];
@@ -2464,7 +2410,8 @@
                 await loadHistory();
             } catch (e) {
                 console.error('Due payment error:', e);
-                if (!String(e.message || '').includes('lock')) alert('Paisa jama nahi hua. Internet check karke dobara try karein.');
+                if (cashSaved) alert(`⚠️ Cash entry save ho gayi, par Bill ${sale.invoiceNo || sale.id} me jama nahi chadha. Bill check karein (dobara jama mat karein).`);
+                else if (!String(e.message || '').includes('lock')) alert('Paisa jama nahi hua. Internet check karke dobara try karein.');
             } finally {
                 btn.disabled = false;
             }
@@ -2501,7 +2448,7 @@
             document.getElementById('btnSave').innerHTML = "<i class='fas fa-save'></i> UPDATE BILL";
             document.getElementById('btnCancelEdit').style.display = 'block';
             
-            renderCart(); renderPayments(); switchView('pos');
+            renderCart(); billRoundOff = getSafeNum(sale.roundOff); renderPayments(); switchView('pos');
         }
 
         async function cancelEdit() {
@@ -2838,6 +2785,7 @@
                     ${sale.oldGoldDeduction > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:6px; color:#8e24aa;"><span>Exchanged Metal (Old Gold):</span> <b>-₹${sale.oldGoldDeduction.toLocaleString()}</b></div>` : ''}
                     ${sale.bcWalletDeduction > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:6px; color:#ba68c8;"><span>BC Wallet Applied:</span> <b>-₹${sale.bcWalletDeduction.toLocaleString()}</b></div>` : ''}
                     ${sale.discount > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:6px; color:#d32f2f;"><span>Bill Discount:</span> <b>-₹${sale.discount.toLocaleString()}</b></div>` : ''}
+                    ${parseFloat(sale.roundOff) ? `<div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Round Off:</span> <b>${parseFloat(sale.roundOff) < 0 ? '-' : '+'}₹${Math.abs(parseFloat(sale.roundOff)).toLocaleString()}</b></div>` : ''}
                     
                     <div style="display:flex; justify-content:space-between; border-top:1px dashed #c5a059; padding-top:8px; margin-top:8px; font-weight:bold; font-size:1.2rem;">
                         <span>Grand Total:</span> <span style="color:var(--active-red);">₹${sale.grandTotal.toLocaleString()}</span>
@@ -3067,6 +3015,7 @@
                         <div class="inv-summary-row bold"><span>Sub Total (Inc. GST)</span> <span>₹${Math.round(subTotalDisplay).toLocaleString()}</span></div>
                         ${sale.oldGoldDeduction > 0 ? `<div class="inv-summary-row" style="color:#6c1122;"><span>Less Old Gold (URD)</span> <span>-₹${sale.oldGoldDeduction.toLocaleString()}</span></div>` : ''}
                         ${sale.bcWalletDeduction > 0 ? `<div class="inv-summary-row" style="color:#6c1122;"><span>Less BC Scheme Wallet</span> <span>-₹${sale.bcWalletDeduction.toLocaleString()}</span></div>` : ''}
+                        ${parseFloat(sale.roundOff) ? `<div class="inv-summary-row"><span>Round Off</span> <span>${parseFloat(sale.roundOff) < 0 ? '-' : '+'}₹${Math.abs(parseFloat(sale.roundOff)).toLocaleString()}</span></div>` : ''}
                         <div class="inv-summary-row bold" style="border-bottom:none; font-size:12px; background:#fdf2f4; color:#6c1122;"><span>Net Payable (Grand Total)</span> <span>₹${sale.grandTotal.toLocaleString()}</span></div>
                         <div class="inv-summary-row" style="border-top:1px solid #6c1122; padding-top:4px; margin-top:2px;"><span>Paid Amount</span> <span>₹${sale.paidAmount.toLocaleString()}</span></div>
                         <div class="inv-summary-row"><span>Pay Mode</span> <span style="font-size: 9px; text-align: right; max-width: 60%;">${payModes}</span></div>

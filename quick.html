@@ -3133,17 +3133,17 @@
             }
 
             if (reason === 'bank_deposit' || reason === 'bank_withdraw') {
-                const contraRef = "CONTRA-" + Math.floor(1000 + Math.random() * 9000);
+                const contraRef = "CONTRA-T" + Date.now() + "-" + Math.floor(100 + Math.random() * 900);
                 const isDep = (reason === 'bank_deposit');
                 const baseNote = rawNote || (isDep ? 'Cash Deposit to Bank' : 'Cash Withdrawal from Bank');
                 const finalNote = `${baseNote} [Ref: ${contraRef}]`;
 
                 if (isDep) {
-                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Cash', category: 'Contra (Transfer)', amount: amount, note: finalNote, isManual: true });
-                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amount, note: finalNote, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Cash', category: 'Contra (Transfer)', amount: amount, note: finalNote, contraRef: contraRef, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amount, note: finalNote, contraRef: contraRef, isManual: true });
                 } else {
-                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amount, note: finalNote, isManual: true });
-                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Cash', category: 'Contra (Transfer)', amount: amount, note: finalNote, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'OUT', mode: 'Bank Transfer', category: 'Contra (Transfer)', amount: amount, note: finalNote, contraRef: contraRef, isManual: true });
+                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: 'Cash', category: 'Contra (Transfer)', amount: amount, note: finalNote, contraRef: contraRef, isManual: true });
                 }
                 showToast("Bank Contra Entry Saved!", "success");
                 closeModal('universalModal');
@@ -3242,6 +3242,7 @@
                 let settledUdhariMeta = [];
                 let depRefId = '';
                 let advAmt = 0, advDepId = '';
+                const salePlan = [], udhPlan = [];
                 if (subType === 'Purani Udhari Jama') {
                     let remToSettle = amount;
                     let custPendingSales = allSalesCache
@@ -3261,15 +3262,11 @@
                         }
                     } else advAmt = 0;
 
+                    // Pehle sirf plan (kuch save nahi): din lock ho to cashbook row par hi ruke, bill na ghatein
                     for (let s of custPendingSales) {
                         if (remToSettle <= 0) break;
-                        let pAmt = parseNum(s.pendingAmount);
-                        let deduct = Math.min(pAmt, remToSettle);
-                        s.pendingAmount = pAmt - deduct;
-                        s.paidAmount = parseNum(s.paidAmount) + deduct;
-                        if (!Array.isArray(s.payments)) s.payments = [];
-                        s.payments.push({ mode: mode, amount: deduct, date: dateIso, note: 'Cashbook Udhari Recovery' });
-                        await updateItem('sales', s);
+                        let deduct = Math.min(parseNum(s.pendingAmount), remToSettle);
+                        salePlan.push({ s, deduct });
                         settledBillNos.push(s.invoiceNo || formatInv(s.id));
                         settledSalesMeta.push({ saleId: s.id, amount: deduct, date: dateIso });
                         remToSettle -= deduct;
@@ -3279,25 +3276,16 @@
                     for (let d of myUdhari) {
                         if (remToSettle <= 0) break;
                         const deduct = Math.min(parseNum(d.amount), remToSettle);
-                        d.amount = Math.round((parseNum(d.amount) - deduct) * 100) / 100;
-                        if (!Array.isArray(d.payments)) d.payments = [];
-                        d.payments.push({ mode: mode, amount: deduct, date: dateIso, note: 'Cashbook Udhari Recovery' });
-                        await updateItem('deposits', d);
+                        udhPlan.push({ d, deduct });
                         settledUdhariMeta.push({ depId: d.id, amount: deduct, date: dateIso });
                         remToSettle -= deduct;
                     }
 
                     // Bacha paisa customer ka advance (jama); cashbook row isi poori raqam ki hai, alag row nahi
-                    if (advAmt > 0) {
-                        advDepId = await addItem('deposits', {
-                            date: dateIso, customerId: cId, custName: cName, type: 'IN', amount: advAmt, mode: mode, note: 'Udhari se zyada jama (advance)'
-                        });
-                    }
+                    if (advAmt > 0) advDepId = String(Date.now());
                 } 
                 else if (subType === 'Customer Deposit') {
-                    depRefId = await addItem('deposits', {
-                        date: dateIso, customerId: cId, custName: cName, type: 'IN', amount: amount, mode: mode, note: rawNote || 'Customer Deposit'
-                    });
+                    depRefId = String(Date.now());
                 }
 
                 const billRefText = (settledBillNos.length > 0 ? ` (Bill #${settledBillNos.join(', ')})` : '') + (settledUdhariMeta.length > 0 ? ' (Udhari Diya)' : '') + (advDepId ? ` (Advance ₹${advAmt})` : '');
@@ -3319,6 +3307,41 @@
                     note: finalNote,
                     isManual: true
                 });
+
+                // Cash entry ho gayi; ab bill / udhar / advance (koi atke to batao)
+                const failed = [];
+                for (const { s, deduct } of salePlan) {
+                    try {
+                        s.pendingAmount = parseNum(s.pendingAmount) - deduct;
+                        s.paidAmount = parseNum(s.paidAmount) + deduct;
+                        if (!Array.isArray(s.payments)) s.payments = [];
+                        s.payments.push({ mode: mode, amount: deduct, date: dateIso, note: 'Cashbook Udhari Recovery' });
+                        await updateItem('sales', s);
+                    } catch (e) { console.error('Udhari jama bill update', e); failed.push(`Bill #${s.invoiceNo || formatInv(s.id)}`); }
+                }
+                for (const { d, deduct } of udhPlan) {
+                    try {
+                        d.amount = Math.round((parseNum(d.amount) - deduct) * 100) / 100;
+                        if (!Array.isArray(d.payments)) d.payments = [];
+                        d.payments.push({ mode: mode, amount: deduct, date: dateIso, note: 'Cashbook Udhari Recovery' });
+                        await updateItem('deposits', d);
+                    } catch (e) { console.error('Udhari jama udhar update', e); failed.push(`Udhari Diya ₹${deduct}`); }
+                }
+                if (advDepId) {
+                    try {
+                        await addItem('deposits', {
+                            id: advDepId, date: dateIso, customerId: cId, custName: cName, type: 'IN', amount: advAmt, mode: mode, note: 'Udhari se zyada jama (advance)'
+                        });
+                    } catch (e) { console.error('Udhari jama advance', e); failed.push(`Advance ₹${advAmt}`); }
+                }
+                if (depRefId) {
+                    try {
+                        await addItem('deposits', {
+                            id: depRefId, date: dateIso, customerId: cId, custName: cName, type: 'IN', amount: amount, mode: mode, note: rawNote || 'Customer Deposit'
+                        });
+                    } catch (e) { console.error('Customer deposit', e); failed.push(`Deposit ₹${amount}`); }
+                }
+                if (failed.length) alert(`⚠️ Cash entry save ho gayi, par ${failed.join(', ')} me jama nahi chadha.\n\n${cName} ka bill / khata check karein.`);
 
                 showToast(`Saved & synced to ${cName}'s account!`, "success");
                 closeModal('universalModal');
@@ -3879,7 +3902,7 @@
         if(!modeStr) return 'cash';
         let m = String(modeStr).toLowerCase();
         if (m.includes('upi') || m.includes('bank') || m.includes('card') || m.includes('online') || m.includes('cheque') || m.includes('gpay')) return 'bank';
-        if (m.includes('metal') || m.includes('-')) return 'none';
+        if (m.includes('metal') || m.includes('system') || m.includes('-')) return 'none';
         return 'cash'; 
     }
 
@@ -4216,6 +4239,19 @@
         return t;
     }
 
+    // Sona jis karigar ko diya tha (issue par merchantId; purani line: karigar badalne ke itihaas se, warna abhi wala)
+    function issueKarigar(o, x, curName) {
+        let mid = x.merchantId;
+        if (!mid) {
+            const h = (o.karigarHistory || []).filter(k => k && k.merchantId && k.changedDate && new Date(k.changedDate) > new Date(x.date))
+                .sort((a, b) => new Date(a.changedDate) - new Date(b.changedDate))[0];
+            if (!h) return curName;
+            mid = h.merchantId;
+        }
+        const km = (allMerchants || []).find(m => String(m.id) === String(mid));
+        return km ? km.name : 'Karigar';
+    }
+
     // Aaj karigar ko order ke liye diya sona (har source: purana sona, stock bar, bahar se)
     function karigarIssuesForDay(orders, day) {
         const out = [];
@@ -4224,7 +4260,7 @@
             const km = (allMerchants || []).find(x => String(x.id) === String(o.merchantId));
             const base = { silver: o.metal === 'Silver', karigar: km ? km.name : 'Karigar', inv: o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0')), cust: getCustName(o.customerId), item: (o.orderItems || []).filter(i => !i.fromStock && !i.stockId).map(i => i.category).join(', ') || (o.category || '') };
             if ((o.metalIssues || []).length) {
-                o.metalIssues.forEach(x => { if (isSameDay(x.date, day) && parseFloat(x.gross) > 0) counted.add(String(o.id)), out.push({ ...base, gross: parseFloat(x.gross), purity: x.purity === 'Pending' ? ('Purity baaki' + (x.est ? ' (~' + x.est + '%)' : '')) : x.purity, source: x.source, fromOld: String(x.source || '').startsWith('Purana') }); });
+                o.metalIssues.forEach(x => { if (isSameDay(x.date, day) && parseFloat(x.gross) > 0) counted.add(String(o.id)), out.push({ ...base, karigar: issueKarigar(o, x, base.karigar), gross: parseFloat(x.gross), purity: x.purity === 'Pending' ? ('Purity baaki' + (x.est ? ' (~' + x.est + '%)' : '')) : x.purity, source: x.source, fromOld: String(x.source || '').startsWith('Purana') }); });
             } else if (o.assignedDate && isSameDay(o.assignedDate, day) && parseFloat(o.issuedGrossWt) > 0) {
                 counted.add(String(o.id));
                 out.push({ ...base, gross: parseFloat(o.issuedGrossWt), purity: o.issuedPurityPending ? ('Purity baaki' + (o.issuedEstPurity ? ' (~' + o.issuedEstPurity + '%)' : '')) : o.issuedPurity,

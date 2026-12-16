@@ -2278,6 +2278,7 @@
 
                 const inputOrderDate = document.getElementById('oDate').value;
                 const finalOrderDate = inputOrderDate ? new Date(inputOrderDate).toISOString() : new Date().toISOString();
+                const payIso = new Date().toISOString(); // advance aaj mila: Cashbook me aaj ki tareekh (order ki purani tareekh nahi)
 
                 const allFromStock = newOrderItems.every(i => i.fromStock && i.stockId);
                 const stockBarcodes = newOrderItems.filter(i => i.barcode).map(i => i.barcode).join(', ');
@@ -2317,7 +2318,7 @@
 
                     status: allFromStock ? 'completed' : 'pending', 
                     advancePaid: adv,
-                    payments: payLines.map(p => ({ date: new Date().toISOString(), amount: p.amount, mode: p.mode }))
+                    payments: payLines.map(p => ({ date: payIso, amount: p.amount, mode: p.mode }))
                 };
 
                 const orderId = await addItem('orders', jobObj);
@@ -2346,7 +2347,7 @@
                     await updateItem('orders', o);
 
                     for (const p of payLines) { // har mode ki alag entry (Cash alag, UPI alag)
-                        await addItem('cashflow', { date: finalOrderDate, type: 'IN', mode: p.mode, category: 'Order Advance', amount: p.amount, note: `Adv for ${invoiceNo}`, orderId: orderId });
+                        await addItem('cashflow', { date: payIso, type: 'IN', mode: p.mode, category: 'Order Advance', amount: p.amount, note: `Adv for ${invoiceNo}`, orderId: orderId });
                     }
 
                     showToast(allFromStock ? `Stock Transferred to Order Box & Marked Ready!` : `Order Logged Successfully!`, "success"); 
@@ -4405,10 +4406,13 @@
             // Extra info so the Sales bill prints correctly (does not change any amounts)
             const billExchWt = (o.oldGoldItems || []).reduce((a, g) => a + (parseFloat(g.netWt) || 0), 0);
             const billPayList = [...(o.payments || []), ...sibOrders.flatMap(x => (x.payments || []).map(p => ({ ...p, partInvoiceNo: x.invoiceNo || '' }))), ...billingPayments];
+            // Zyada advance wapas/khaate me: bill ke payments me minus line, taaki jama = bill (Sales edit me dobara refund na ho)
+            if (excessRefund > 0) billPayList.push({ mode: excessMode === 'ADV' ? 'Advance' : excessMode, amount: -excessRefund, date: new Date().toISOString(), stage: 'billing', note: excessMode === 'ADV' ? 'Zyada advance: khaate me jama' : 'Zyada advance wapas' });
+            const billPaid = excessRefund > 0 ? totalCashReceived - excessRefund : totalCashReceived;
             const orderSaleId = await addItem('sales', {
                 date: new Date().toISOString(), customerId: finalCustId, jobType: 'Order', invoiceNo: invoiceNo, orderId: o.id,
                 items: salesItems, subTotal: o.baseAmount, discount: o.discount, gst: o.gstAmount, oldGoldDeduction: o.oldGoldValue, roundOff: o.roundOff, grandTotal: o.grandTotal,
-                paidAmount: totalCashReceived, pendingAmount: remainingDue, status: 'completed',
+                paidAmount: billPaid, pendingAmount: excessRefund > 0 ? 0 : remainingDue, status: 'completed',
                 isGstBill: o.gstAmount > 0, totalExchWt: billExchWt, orderPayments: billPayList,
                 orderIds: [o.id, ...sibOrders.map(x => x.id)]
             });
@@ -4909,7 +4913,26 @@
                 const g = (parseFloat(o.issuedGrossWt) || 0).toFixed(3);
                 kMsg = `\n\n⚠️ CHETAWANI: Is order me ${kName} (karigar) ko ${g} g sona diya hua hai.\n- Ye sona stock / Old Gold Box me WAPAS NAHI aayega.\n- Karigar ke khaate me NAAM (karigar se lena) likha rahega.\n- Sona wapas lena ho to Delete ki jagah "Cancel" use karo.`;
             }
-            if(!confirm("Are you sure you want to DELETE this order?\n\n- Any linked stock item will return to Main Stock.\n- Order will move to 'Deleted' tab." + kMsg)) return;
+            // Customer ka purana sona/chandi is order me hi likha hai (Old Gold Box isi se ginta hai)
+            const ogG = parseFloat(o.oldGoldNet) || 0, ogS = parseFloat(o.oldSilverNet) || 0;
+            let ogMsg = '', ogRemove = false;
+            if ((parseFloat(o.oldGoldValue) || 0) > 0 || ogG > 0 || ogS > 0) {
+                const ogTxt = [ogG > 0 || !ogS ? `${ogG.toFixed(3)} g sona` : '', ogS > 0 ? `${ogS.toFixed(3)} g chandi` : ''].filter(Boolean).join(', ');
+                let sentOn = '';
+                try {
+                    if (o.issuedFromOldGold) {
+                        const recs = (await getAllItems('old_gold')) || [];
+                        if (recs.some(x => x.type === 'KARIGAR_ISSUE' && String(x.orderId) === String(o.id) && (parseFloat(x.sentWt) || 0) > 0.0005)) sentOn = 'is order ke liye Box ka sona karigar ko ja chuka hai';
+                    }
+                    if (!sentOn && ogG > 0.0005 && !ogIsSilver(o.oldGoldPurity)) {
+                        const avail = await calcOldGoldBoxAvail();
+                        if (ogG > avail + 0.0005) sentOn = `Box me abhi sirf ${avail.toFixed(3)} g bacha hai (pighal gaya / aage ja chuka)`;
+                    }
+                } catch (e) { sentOn = 'Box ka hisaab nahi padh paaye'; }
+                if (sentOn) ogMsg = `\n\n⚠️ Purana maal (${ogTxt}) Old Gold Box se NAHI hatega: ${sentOn}. Customer ko wapas diya to hisaab haath se theek kar lena.`;
+                else { ogRemove = true; ogMsg = `\n- Purana maal (${ogTxt}) Old Gold Box se hat jayega (customer ko wapas).`; }
+            }
+            if(!confirm("Are you sure you want to DELETE this order?\n\n- Any linked stock item will return to Main Stock.\n- Order will move to 'Deleted' tab." + ogMsg + kMsg)) return;
             if (withK) {
                 if (o.issuedPurityPending) {
                     const ans = prompt(`${kName} ko diye purane sone (${(parseFloat(o.issuedGrossWt)||0).toFixed(3)} g) ki purity % likho, taaki khaate me sahi fine jaaye.\n(Andaaz ho to wahi likh do. Khaali chhodoge to khaate me entry nahi jaayegi.)`, o.issuedEstPurity || '');
@@ -4929,6 +4952,13 @@
                 }
             }
             o.status = 'deleted'; o.isDeleted = true; o.deletedAt = new Date().toISOString();
+            if (ogRemove) { // Box/hisaab se hatao, purani jaankari deletedOldGold me rahe
+                const keep = { items: o.oldGoldItems || [], atOrder: o.oldGoldAtOrder || null, date: o.deletedAt };
+                Object.keys(ogOrderFields([])).forEach(k => { keep[k] = o[k] === undefined ? null : o[k]; });
+                o.deletedOldGold = keep;
+                Object.assign(o, ogOrderFields([]));
+                o.oldGoldItems = []; o.oldGoldAtOrder = null;
+            }
             await updateItem('orders', o);
 
             await releaseReservedStockToMainInventory(o);

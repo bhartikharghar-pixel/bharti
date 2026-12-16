@@ -2439,6 +2439,17 @@
             (l.topUps || []).forEach(t => { prin += lastClose(t.ledger, t.amount); });
             return { baaki: Math.max(0, udhar + intC - jama), prin };
         }
+        // Receipt ke liye mool: shuru ka + har top-up + kul (ledger jaise hi: l.amount aur t.amount, Top-Up 1,2.. usi kram me)
+        function loanPrinRows(l, sd) {
+            const n = v => parseFloat(v) || 0;
+            const rows = [{ t: 'row', l: (sd(l.date) + ' Mool (shuru)').trim(), r: BJThermal.rs(n(l.amount)) }];
+            let kul = n(l.amount);
+            (l.topUps || []).forEach((t, i) => {
+                kul += n(t.amount);
+                rows.push({ t: 'row', l: (sd(t.date) + ' Top-up ' + (i + 1)).trim(), r: BJThermal.rs(n(t.amount)) });
+            });
+            return { rows, kul };
+        }
         // Girvi slip (Quick jaisa): baayein rakam, daayein naam / saman-wajan / tarikh - bade akshar
         async function girviSlipBlocks(l, withPhoto) {
             const T = BJThermal;
@@ -2457,7 +2468,10 @@
                 { text: `${itemHi}${wt ? ' ' + wt + ' GM' : ''}`, s: 1.3, b: true, gap: 4 },
                 { text: dt, s: 1.3, b: true }
             ];
-            const B = [{ t: 'gap', h: 6 }, { t: 'entry', amt: String(Math.round(parseFloat(l.amount) || 0)), lines }];
+            // Top-up ho to badi rakam = kul mool, neeche shuru ka mool + har top-up
+            const pr = loanPrinRows(l, v => { const x = new Date(v); return isNaN(x) ? '' : `${String(x.getDate()).padStart(2, '0')}/${String(x.getMonth() + 1).padStart(2, '0')}/${String(x.getFullYear()).slice(-2)}`; });
+            const B = [{ t: 'gap', h: 6 }, { t: 'entry', amt: String(Math.round(pr.kul)), lines }];
+            if ((l.topUps || []).length) { B.push({ t: 'line' }, ...pr.rows, { t: 'row', l: 'Kul mool', r: T.rs(pr.kul), b: true }); }
             if (withPhoto) {
                 let ph = '';
                 try { ph = await getLoanImg(l); } catch (e) {}
@@ -2496,13 +2510,9 @@
 
             // Udhar (liye)
             B.push({ t: 'line' }, { t: 'center', text: 'UDHAR (Liye)', b: true });
-            let udhar = n(l.amount);
-            B.push({ t: 'row', l: sd(l.date) + ' Loan', r: T.rs(n(l.amount)) });
-            (l.topUps || []).slice().sort((a, b) => new Date(a.date) - new Date(b.date)).forEach((t, i) => {
-                udhar += n(t.amount);
-                B.push({ t: 'row', l: sd(t.date) + ' Top-up ' + (i + 1), r: T.rs(n(t.amount)) });
-            });
-            B.push({ t: 'row', l: 'Kul udhar', r: T.rs(udhar), b: true });
+            const pr = loanPrinRows(l, sd);
+            B.push(...pr.rows);
+            B.push({ t: 'row', l: 'Kul mool (udhar)', r: T.rs(pr.kul), b: true });
 
             // Jama (diye)
             B.push({ t: 'line' }, { t: 'center', text: 'JAMA (Diye)', b: true });
@@ -2557,6 +2567,7 @@
             B.push({ t: 'row', l: 'Byaaj me gaya', r: T.rs(p.interestPaid) });
             B.push({ t: 'row', l: 'Mool (rakam) me gaya', r: T.rs(p.principalPaid) });
             B.push({ t: 'line' });
+            if ((l.topUps || []).length) { const pr = loanPrinRows(l, v => T.dt(v)); B.push(...pr.rows, { t: 'row', l: 'Kul mool (udhar)', r: T.rs(pr.kul), b: true }, { t: 'line' }); }
             if (l.status === 'closed') { B.push({ t: 'center', text: '✓ Loan poora chuk gaya (band)', b: true }); relWtBlocks(l, B, T); }
             else {
                 B.push({ t: 'row', l: 'Bacha mool', r: T.rs(now.prin), b: true });
