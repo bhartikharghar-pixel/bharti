@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>POS - Bharti Jewellers</title>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
@@ -756,6 +758,36 @@
 <script src="contact-pick.js?v=2"></script>
 <script src="kanta.js?v=1"></script>
     <script>
+    // Tezi: customers / inventory ki poori list har akshar par dobara download na ho (sirf is page par).
+    // Koi bhi add/update/delete hote hi us store ka cache saaf. Doosre device ka badlav TTL ke baad dikhega.
+    (function () {
+        const TTL = { customers: 60000, inventory: 15000 };
+        const cache = {};
+        const copy = (r) => r.map(o => (o && typeof o === 'object') ? Object.assign({}, o) : o);
+        const origGet = window.getAllItems;
+        if (typeof origGet !== 'function') return;
+        window.getAllItems = function (store) {
+            const ttl = TTL[store];
+            if (!ttl) return origGet.apply(this, arguments);
+            const c = cache[store];
+            if (c && Date.now() - c.t < ttl) return c.p.then(copy);
+            const p = origGet.call(this, store);
+            const e = cache[store] = { t: Date.now(), p };
+            p.catch(() => { if (cache[store] === e) delete cache[store]; });
+            return p.then(copy);
+        };
+        ['addItem', 'updateItem', 'deleteItem'].forEach(fn => {
+            const o = window[fn];
+            if (typeof o !== 'function') return;
+            window[fn] = async function (store) {
+                delete cache[store];
+                try { return await o.apply(this, arguments); }
+                finally { delete cache[store]; }
+            };
+        });
+    })();
+    </script>
+    <script>
         // --- HELPERS ---
         function formatInv(saleOrId) { 
             if (typeof saleOrId === 'object' && saleOrId !== null) {
@@ -919,15 +951,12 @@
         }
 
         window.onload = async () => {
-            const defaults = await getSetting('billing_defaults');
+            const [defaults, r, savedModes] = await Promise.all([getSetting('billing_defaults'), getSetting('gold_rates'), getSetting('category_modes')]);
             if(defaults && defaults.gst) globalGstDefault = defaults.gst;
             document.getElementById('itemGst').value = globalGstDefault;
             document.getElementById('mItemGst').value = globalGstDefault;
 
-            const r = await getSetting('gold_rates'); 
             if(r) goldRates = r;
-            
-            const savedModes = await getSetting('category_modes');
             if (savedModes) categoryModes = savedModes;
 
             handleManualMetalChange(); 
@@ -2614,6 +2643,7 @@
         async function loadHistory() {
             const list = await getAllItems('sales');
             allSalesData = list; 
+            window.__histLimit = 100;
             renderHistory(list);
         }
 
@@ -2636,6 +2666,7 @@
 
                 return matchesSearch && matchesStatus;
             });
+            window.__histLimit = 100;
             renderHistory(filtered);
         }
 
@@ -2653,8 +2684,14 @@
                 return;
             }
 
-            list.sort((a,b) => new Date(b.date) - new Date(a.date)).forEach(s => {
-                const c = custs.find(x => String(x.id) === String(s.customerId)) || {name:'Unknown', mobile:''};
+            list.sort((a,b) => new Date(b.date) - new Date(a.date));
+            const custMap = new Map();
+            custs.forEach(x => { const k = String(x.id); if (!custMap.has(k)) custMap.set(k, x); });
+            window.__histList = list;
+            const LIMIT = window.__histLimit || 100;
+            let html = '';
+            list.slice(0, LIMIT).forEach(s => {
+                const c = custMap.get(String(s.customerId)) || {name:'Unknown', mobile:''};
                 
                 let statusHtml = '';
                 if(s.status === 'cancelled') {
@@ -2688,7 +2725,7 @@
                     </div>`;
                 }
 
-                div.innerHTML += `<div style="background:#fff; padding:20px; border-radius:12px; margin-bottom:15px; border-left:4px solid #333; ${cardStyle}">
+                html += `<div style="background:#fff; padding:20px; border-radius:12px; margin-bottom:15px; border-left:4px solid #333; ${cardStyle}">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
                         <span style="font-weight:700; font-size:1.1rem; color:#222;">${c.name}</span>
                         <span style="font-weight:bold; font-size:1.1rem; color:var(--active-red); ${isCancelled?'text-decoration:line-through;':''}">₹${s.grandTotal.toLocaleString()}</span>
@@ -2713,7 +2750,10 @@
                     </div>` : ''}
                 </div>`;
             });
+            if (list.length > LIMIT) html += `<div style="text-align:center; margin:10px 0 25px;"><button type="button" style="padding:10px 18px; border-radius:8px; border:1px solid #bbb; background:#fff; font-weight:700; cursor:pointer;" onclick="window.__histLimit=(window.__histLimit||100)+100; renderHistory(window.__histList)">Aur dikhao (${list.length - LIMIT} bill baaki)</button></div>`;
+            div.innerHTML = html;
         }
+
 
         async function viewSaleDetails(id) {
             const sale = allSalesData.find(s => String(s.id) === String(id));
