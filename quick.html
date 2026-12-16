@@ -873,12 +873,18 @@
                     <i class="fas fa-times-circle" style="cursor:pointer; color:#ef4444;" onclick="clearUniCustomer()"></i>
                 </div>
                 <div id="secCustInType" style="margin-top:8px; display:flex; gap:8px;">
-                    <select id="uniCustInSubType" style="font-size:0.85rem; padding:8px;">
+                    <select id="uniCustInSubType" style="font-size:0.85rem; padding:8px;" onchange="bjOnCustInType()">
                         <option value="Purani Udhari Jama">Purani Udhari Jama (Due Recovery)</option>
                         <option value="Order Advance">Order Advance</option>
                         <option value="Customer Deposit">Customer Deposit (Jama)</option>
                         <option value="Repair Jama">Repair Jama</option>
                     </select>
+                </div>
+                <div id="uniCustDueBox" style="display:none; margin-top:8px; border-radius:12px; padding:10px 12px; font-size:0.82rem;"></div>
+                <div id="uniOrderBox" style="display:none; margin-top:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;">
+                    <label style="font-size:0.78rem; margin-bottom:4px;">Kis order ka advance? *</label>
+                    <select id="uniOrderSel" style="width:100%; font-size:0.85rem; padding:8px;" onchange="bjOnOrderPick()"><option value="">-- Pehle customer chunein --</option></select>
+                    <div id="uniOrderInfo" style="font-size:0.78rem; color:#475569; margin-top:6px;"></div>
                 </div>
             </div>
 
@@ -2789,7 +2795,10 @@
         const saveBtn = document.getElementById('uniSaveBtn');
         saveBtn.innerHTML = `<i class="fas fa-check-circle"></i> Confirm & Save Entry`;
 
+        { const db = document.getElementById('uniCustDueBox'); if (db && reasonId !== 'customer_in' && reasonId !== 'customer_out') db.style.display = 'none'; }
+        { const ob = document.getElementById('uniOrderBox'); if (ob && reasonId !== 'customer_in') ob.style.display = 'none'; }
         if (reasonId === 'customer_in') {
+            bjLoadCustOrders(); bjShowCustDue();
             document.getElementById('secCustomer').style.display = 'block';
             document.getElementById('secCustInType').style.display = 'flex';
             document.getElementById('lblCustSearch').innerText = 'Select Customer (Udhari Jama / Advance) *';
@@ -2824,6 +2833,7 @@
             document.getElementById('secEmployee').style.display = 'block';
         } 
         else if (reasonId === 'customer_out') {
+            bjShowCustDue();
             document.getElementById('secCustomer').style.display = 'block';
             document.getElementById('lblCustSearch').innerText = 'Select Customer (Udhari Diya / Refund) *';
         } 
@@ -2919,9 +2929,10 @@
                     box.style.display = 'none';
                     const chip = document.getElementById('uniCustChip');
                     chip.style.display = 'flex';
-                    document.getElementById('uniCustChipText').innerHTML = `<i class="fas fa-user"></i> ${c.name} (${c.mobile || ''}) ${totalDue > 0 ? ' • Pending: ₹'+totalDue : ''}`;
+                    document.getElementById('uniCustChipText').innerHTML = `<i class="fas fa-user"></i> ${c.name} (${c.mobile || ''})` + ((document.getElementById('uniReason').value === 'customer_in' || document.getElementById('uniReason').value === 'customer_out') ? '' : (totalDue > 0 ? ' • Pending: ₹' + totalDue : ''));
                     if (['girvi_topup', 'girvi_jama', 'girvi_close'].includes(document.getElementById('uniReason').value)) onGirviCustChange();
-                    if (totalDue > 0 && !document.getElementById('uniAmt').value && document.getElementById('uniReason').value === 'customer_in') {
+                    bjShowCustDue(); bjLoadCustOrders();
+                    if (totalDue > 0 && !document.getElementById('uniAmt').value && document.getElementById('uniReason').value === 'customer_in' && document.getElementById('uniCustInSubType').value === 'Purani Udhari Jama') {
                         document.getElementById('uniAmt').value = totalDue;
                     }
                 };
@@ -3039,6 +3050,84 @@
         return true;
     }
 
+    // ── Customer ka kul baaki (bill ki udhari + diya hua udhar) ──
+    async function bjShowCustDue() {
+        const box = document.getElementById('uniCustDueBox');
+        if (!box) return;
+        const cId = document.getElementById('uniCustId').value;
+        const reason = document.getElementById('uniReason').value;
+        if (!cId || (reason !== 'customer_in' && reason !== 'customer_out')) { box.style.display = 'none'; box.innerHTML = ''; return; }
+        const bills = (allSalesCache || []).filter(s => String(s.customerId) === String(cId) && parseNum(s.pendingAmount) > 0 && s.status !== 'cancelled');
+        const billDue = bills.reduce((a, s) => a + parseNum(s.pendingAmount), 0);
+        let udh = [];
+        try {
+            udh = ((await getAllItems('deposits')) || []).filter(d => d && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given' && String(d.customerId) === String(cId) && parseNum(d.amount) > 0);
+        } catch (e) { console.warn('udhari load', e); }
+        if (document.getElementById('uniCustId').value !== String(cId)) return; // beech me customer badal gaya
+        const udhDue = udh.reduce((a, d) => a + parseNum(d.amount), 0);
+        const total = Math.round((billDue + udhDue) * 100) / 100;
+        box.style.display = 'block';
+        if (total <= 0) {
+            box.style.background = '#f0fdf4'; box.style.border = '1px solid #bbf7d0'; box.style.color = '#166534';
+            box.innerHTML = '<b>✓ Is customer ka kuch baaki nahi hai</b>';
+            return;
+        }
+        // Purani udhari jama: rakam apne aap bhari thi (sirf bill wali) to poora baaki bharo
+        const amtEl = document.getElementById('uniAmt');
+        if (reason === 'customer_in' && document.getElementById('uniCustInSubType').value === 'Purani Udhari Jama' && amtEl && (amtEl.value === '' || parseNum(amtEl.value) === billDue)) amtEl.value = total;
+        box.style.background = '#fff7ed'; box.style.border = '1px solid #fed7aa'; box.style.color = '#9a3412';
+        const parts = [];
+        if (billDue > 0) parts.push(`Bill ki udhari: ₹${fmtNum(billDue)} (${bills.length} bill)`);
+        if (udhDue > 0) parts.push(`Diya hua udhar: ₹${fmtNum(udhDue)}`);
+        box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:700;">Kul baaki</span><span style="font-size:1.05rem;font-weight:800;">₹${fmtNum(total)}</span></div>` +
+            `<div style="margin-top:3px;color:#b45309;">${parts.join(' · ')}</div>`;
+    }
+
+    // ── Order Advance: customer ke chalu order dikhao, chuna hua order hi le ──
+    let bjCustOrders = [];
+    async function bjLoadCustOrders() {
+        const box = document.getElementById('uniOrderBox');
+        const sel = document.getElementById('uniOrderSel');
+        const info = document.getElementById('uniOrderInfo');
+        if (!box) return;
+        const isOrd = document.getElementById('uniReason').value === 'customer_in' && document.getElementById('uniCustInSubType').value === 'Order Advance';
+        box.style.display = isOrd ? 'block' : 'none';
+        if (!isOrd) return;
+        const cId = document.getElementById('uniCustId').value;
+        info.innerHTML = '';
+        if (!cId) { sel.innerHTML = '<option value="">-- Pehle customer chunein --</option>'; bjCustOrders = []; return; }
+        sel.innerHTML = '<option value="">Order load ho rahe hain...</option>';
+        let all = [];
+        try { all = (await getAllItems('orders')) || []; } catch (e) { console.warn('orders load', e); }
+        if (document.getElementById('uniCustId').value !== String(cId)) return;
+        bjCustOrders = all.filter(o => o && String(o.customerId) === String(cId) && !o.isDeleted && !['billed', 'delivered', 'cancelled', 'deleted'].includes(o.status))
+            .sort((a, b) => new Date(b.orderDate || b.date || 0) - new Date(a.orderDate || a.date || 0));
+        if (!bjCustOrders.length) {
+            sel.innerHTML = '<option value="">Is customer ka koi chalu order nahi</option>';
+            info.innerHTML = '<span style="color:#b91c1c;">Pehle Order page par order banao, phir advance lo.</span>';
+            return;
+        }
+        sel.innerHTML = (bjCustOrders.length > 1 ? '<option value="">-- Order chunein --</option>' : '') + bjCustOrders.map(o => {
+            const inv = o.invoiceNo || ('ORD-INV' + String(o.id).padStart(3, '0'));
+            const item = o.itemName || o.item || o.description || (o.orderItems && o.orderItems[0] && (o.orderItems[0].category || o.orderItems[0].name)) || 'Order';
+            const dt = (o.orderDate || o.date) ? new Date(o.orderDate || o.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '';
+            return `<option value="${o.id}">${inv} · ${String(item).replace(/</g, '&lt;')}${dt ? ' · ' + dt : ''}</option>`;
+        }).join('');
+        bjOnOrderPick();
+    }
+    function bjOnOrderPick() {
+        const info = document.getElementById('uniOrderInfo');
+        const id = document.getElementById('uniOrderSel').value;
+        const o = bjCustOrders.find(x => String(x.id) === String(id));
+        if (!o) { info.innerHTML = ''; return; }
+        const adv = parseNum(o.advancePaid);
+        const est = parseNum(o.totalAmount || o.estimatedAmount || o.estimateAmount);
+        info.innerHTML = `Pehle se advance: <b>₹${fmtNum(adv)}</b>` + (est > 0 ? ` · Andaaz: ₹${fmtNum(est)}` : '') + ' · Ye paisa isi order ke khaate me judega (Order page par bhi).';
+    }
+    function bjOnCustInType() {
+        bjLoadCustOrders();
+    }
+
     function clearUniCustomer() {
         document.getElementById('uniCustId').value = '';
         document.getElementById('uniCustSaleId').value = '';
@@ -3046,6 +3135,8 @@
         document.getElementById('uniCustSearch').style.display = 'block';
         document.getElementById('uniCustChip').style.display = 'none';
         document.getElementById('uniCustSuggestions').style.display = 'none';
+        const dueB = document.getElementById('uniCustDueBox'); if (dueB) { dueB.style.display = 'none'; dueB.innerHTML = ''; }
+        if (document.getElementById('uniOrderSel')) bjLoadCustOrders();
     }
 
     function searchUniMerchant() {
@@ -3346,6 +3437,26 @@
                     custObj = picked; cId = picked.id;
                 }
                 const cName = custObj ? custObj.name : cSearchStr;
+
+                if (subType === 'Order Advance') {
+                    const oId = document.getElementById('uniOrderSel').value;
+                    if (!oId) { btn.innerHTML = oldHtml; btn.disabled = false; return showToast('Kis order ka advance hai - order chunein', 'error'); }
+                    const o = await getItem('orders', oId);
+                    if (!o || String(o.customerId) !== String(cId)) { btn.innerHTML = oldHtml; btn.disabled = false; return showToast('Order nahi mila', 'error'); }
+                    if (['billed', 'delivered', 'cancelled', 'deleted'].includes(o.status) || o.isDeleted) { btn.innerHTML = oldHtml; btn.disabled = false; return showToast('Is order me ab advance nahi jud sakta', 'error'); }
+                    const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
+                    // Order page jaisa hi: pehle cashbook (din-lock ki chetavani yahin), phir order ka khaata
+                    await addItem('cashflow', { date: dateIso, type: 'IN', mode: mode, category: 'Order Payment', amount: amount, note: `Payment for ${invoiceNo}${rawNote ? ' - ' + rawNote : ''}`, orderId: o.id, customerId: cId, customerName: cName });
+                    o.advancePaid = (parseNum(o.advancePaid) || 0) + amount;
+                    if (!o.payments) o.payments = [];
+                    o.payments.push({ date: dateIso, amount: amount, mode: mode });
+                    await updateItem('orders', o);
+                    showToast(`✅ ₹${fmtNum(amount)} ${invoiceNo} ke advance me jud gaye`, 'success');
+                    btn.innerHTML = oldHtml; btn.disabled = false;
+                    closeModal('universalModal');
+                    await updateDashboardAndLogs();
+                    return;
+                }
 
                 let settledBillNos = [];
                 let settledSalesMeta = [];
