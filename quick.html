@@ -5240,6 +5240,19 @@
                     }
                 });
                 
+                // Usi din bill bana aur usi din udhari ka paisa aaya: wo paisa bill ke 'paid' me pehle se gina hai.
+                // Isliye "Purani Udhari Jama" me dobara mat jodo (warna jama do baar, galla ek baar = fark).
+                cFlows.forEach(c => {
+                    if (!isSameDay(c.date, today) || (c.type || 'OUT') !== 'IN') return;
+                    let part = 0;
+                    if (Array.isArray(c.settledSales) && c.settledSales.length) {
+                        c.settledSales.forEach(x => { if (x && String(x.saleId) === String(s.id)) part += Math.abs(parseNum(x.amount)); });
+                    } else if (c.saleId && String(c.saleId) === String(s.id)) {
+                        part = Math.abs(parseNum(c.amount));
+                    }
+                    if (part > 0) c._sameDayBillPart = (c._sameDayBillPart || 0) + part;
+                });
+
                 let itemNameOnly = s.items && s.items.length > 0 ? (s.items[0].category || s.items[0].name || s.items[0].barcode) : 'Item';
                 let netWtSold = 0, oldWtRcv = 0;
                 
@@ -5795,6 +5808,11 @@
                 ));
 
                 if (isUdhariIn) {
+                    if (c._sameDayBillPart > 0) {
+                        amt = Math.max(0, amt - c._sameDayBillPart); // aaj ke bill wala hissa Bikri me aa chuka
+                        if (amt < 0.5) return;
+                        spl = getSplitStr(null, c.mode, amt, amt);
+                    }
                     let displayTitle = (cNameFromFlow && !isGenericPlaceholderName(cNameFromFlow))
                         ? cNameFromFlow
                         : (c.note && !isGenericPlaceholderName(c.note) ? c.note : 'Customer');
