@@ -294,6 +294,12 @@
                 </div>
             </div>
 
+            <div class="form-group" id="bTouchBox" style="display:none;">
+                <label>Touch / Shuddhta (%)</label>
+                <input type="number" id="bTouchPct" step="0.01" inputmode="decimal" placeholder="e.g. 70" oninput="autoFillBuyRate(true)">
+                <small style="color:#e64a19; font-size:0.75rem; display:block; margin-top:4px;">Chaandi ki shuddhta (touch %) daalein</small>
+            </div>
+
             <div class="form-grid">
                 <div class="form-group"><label>Gross Wt (g)</label><input type="number" id="bGrossWt" step="0.001" placeholder="0" oninput="calcBuyItem()"></div>
                 <div class="form-group"><label>Stone/Dust (g)</label><input type="number" id="bStoneWt" step="0.001" placeholder="0" oninput="calcBuyItem()"></div>
@@ -448,7 +454,7 @@
                     });
                 }
             } else {
-                opts += `<option value="Silver">Silver</option><option value="Silver 92.5%">Silver 92.5%</option>`;
+                opts += `<option value="Silver">Silver (touch % daalein)</option><option value="Silver 92.5%">Silver 92.5%</option>`;
                 if(goldRates.customSilverPurities && goldRates.customSilverPurities.length > 0) {
                     goldRates.customSilverPurities.forEach(cp => {
                         opts += `<option value="${cp.name}" data-pct="${cp.pct}">${cp.name}</option>`;
@@ -456,6 +462,8 @@
                 }
             }
             puritySelect.innerHTML = opts;
+            const tBox = document.getElementById('bTouchBox');
+            if (tBox) tBox.style.display = currentMetal === 'Silver' ? 'block' : 'none';
             autoFillBuyRate();
         }
 
@@ -737,11 +745,13 @@
             document.getElementById('bStoneWt').value = '';
             document.getElementById('bExchangePct').value = 100;
             document.getElementById('bFinalAmount').value = '';
+            // Chaandi: har baar touch % khud daalna (100% maan kar zyada paisa na jaye)
+            if (currentMetal === 'Silver') document.getElementById('bPurity').selectedIndex = 0;
             document.getElementById('buyModal').style.display = 'flex';
             autoFillBuyRate();
         }
 
-        function autoFillBuyRate() {
+        function autoFillBuyRate(fromTouch) {
             const selectEl = document.getElementById('bPurity');
             if(!selectEl) return;
             const purity = selectEl.value;
@@ -757,12 +767,14 @@
                 }
                 r = r / 10;
             } else {
-                r = (goldRates.rateSilver || 0) / 1000;
-                if(purity.includes('92.5')) r = r * 0.925;
-                else {
+                // Touch %: 92.5 / custom chuna to wahi, sada "Silver" par khali (malik daale). Bina touch rate 0
+                const touchEl = document.getElementById('bTouchPct');
+                if (!fromTouch) {
                     const selectedOpt = selectEl.options[selectEl.selectedIndex];
-                    if(selectedOpt && selectedOpt.dataset.pct) r = r * (parseFloat(selectedOpt.dataset.pct) / 100);
+                    touchEl.value = purity.includes('92.5') ? 92.5 : (selectedOpt && selectedOpt.dataset.pct ? parseFloat(selectedOpt.dataset.pct) : '');
                 }
+                const touch = parseFloat(touchEl.value) || 0;
+                r = ((goldRates.rateSilver || 0) / 1000) * (touch / 100);
             }
             if(r > 0) r = r * 0.95; // 5% Buffer deduction
             document.getElementById('bRate').value = parseFloat(r.toFixed(2));
@@ -785,6 +797,15 @@
             const desc = document.getElementById('bDesc').value;
             const netWt = parseFloat(document.getElementById('bNetWt').value) || 0;
             const finalTotal = parseFloat(document.getElementById('bFinalAmount').value) || 0;
+            let purityVal = document.getElementById('bPurity').value;
+            let touchPct = 0;
+            if (currentMetal === 'Silver') {
+                touchPct = parseFloat(document.getElementById('bTouchPct').value) || 0;
+                if (touchPct <= 0 || touchPct > 100) { document.getElementById('bTouchPct').focus(); return showToast("Chaandi ki shuddhta (touch %) daalein", "error"); }
+                const opt = document.getElementById('bPurity').selectedOptions[0];
+                const presetPct = purityVal.includes('92.5') ? 92.5 : (opt && opt.dataset.pct ? parseFloat(opt.dataset.pct) : 0);
+                if (presetPct !== touchPct) purityVal = `Silver ${touchPct}%`;
+            }
             if(!desc || netWt <= 0 || finalTotal <= 0) return showToast("Missing Fields", "error");
 
             const c = allCustomers.find(x => x.id == custId);
@@ -792,7 +813,7 @@
 
             const txId = await addItem('old_gold', {
                 type: 'BUY', metal: currentMetal, customerId: custId, date: now,
-                description: desc, purity: document.getElementById('bPurity').value,
+                description: desc, purity: purityVal, ...(touchPct > 0 ? { purityPct: touchPct } : {}),
                 grossWt: parseFloat(document.getElementById('bGrossWt').value) || 0,
                 stoneWt: parseFloat(document.getElementById('bStoneWt').value) || 0,
                 netWt: netWt, rate: parseFloat(document.getElementById('bRate').value) || 0,

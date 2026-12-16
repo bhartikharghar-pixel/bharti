@@ -1242,7 +1242,7 @@
                 const discountAmt = isUnfixed ? 0 : Math.max(0, Math.round(parseFloat(document.getElementById('billDiscount').value) || 0));
                 const slipAmtVal = isUnfixed ? 0 : Math.round(parseFloat(document.getElementById('merchantSlipAmt').value) || 0);
                 const systemAmt = isUnfixed ? 0 : Math.round(parseFloat(document.getElementById('finalSystemAmount').value) || 0);
-                const due = isUnfixed ? 0 : (totalBill - paid - discountAmt); // discount = vyapari ne chhoda (cash book me entry nahi)
+                let due = isUnfixed ? 0 : (totalBill - paid - discountAmt); // discount = vyapari ne chhoda (cash book me entry nahi)
 
                 const paymentsArr = [];
                 if (paidCash > 0) paymentsArr.push({ mode: 'Cash', amount: paidCash, date: fullDateIso });
@@ -1252,6 +1252,19 @@
                 const fineWt = parseFloat(document.getElementById('finalFineWeight').value) || 0;
                 const totalNet = parseFloat(document.getElementById('totalNet').value) || 0;
                 const editId = document.getElementById('editPurchaseId').value;
+                // Edit: baad me Vyapari khaate se is purchase pe jo paisa diya (merchant_payments), wo bhi jama rahe
+                let laterPaid = 0, keepPurchaseNo = null;
+                if (editId) {
+                    const op = findPurchaseById(editId);
+                    if (op) {
+                        keepPurchaseNo = op.purchaseNo || null;
+                        if (!isUnfixed && op.type === 'Fixed' && op.paidCash !== undefined) {
+                            laterPaid = Math.round(((parseFloat(op.paidAmount) || 0) - (parseFloat(op.paidCash) || 0) - (parseFloat(op.paidBank) || 0)) * 100) / 100;
+                            if (Math.abs(laterPaid) < 0.01) laterPaid = 0;
+                        }
+                    }
+                    due -= laterPaid;
+                }
 
                 let catPrefix = cat === 'MIX' ? 'MIX' : (cat.length >= 3 ? cat.substring(0, 3).toUpperCase() : cat.toUpperCase());
                 const finalMode = document.getElementById('stockMode').value;
@@ -1277,7 +1290,7 @@
                     }
                     const oldP = findPurchaseById(editId);
                     keepBarcodes = ((oldP && oldP.itemDetails) || []).map(i => i.barcode).filter(b => b && !String(b).toUpperCase().startsWith('LOOSE') && !String(b).toUpperCase().startsWith('BL'));
-                    await deletePurchaseInternal(editId, true);
+                    await deletePurchaseInternal(editId, true, true); // record wahi rahe (id same), sirf purana asar ulta
                 }
 
                 let itemDetailsArray = [];
@@ -1362,7 +1375,7 @@
                     totalPieces: pieces, totalWeight: totalGross, totalNetWeight: totalNet,
                     totalStoneWeight: totalStone, totalFineWeight: fineWt, merchantSlipFineWt: slipFineWtInput,
                     isGstBill: applyGst, gstPct: gstPct, gstAmount: gstAmt,
-                    totalAmount: totalBill, paidAmount: paid, paidCash: paidCash, paidBank: paidBank,
+                    totalAmount: totalBill, paidAmount: paid + laterPaid, paidCash: paidCash, paidBank: paidBank,
                     paymentMode: payMode, payments: paymentsArr, dueAmount: due,
                     totalMaking: totalMaking, totalOther: totalOther,
                     wastageVal: parseFloat(document.getElementById('wastageVal').value) || 0,
@@ -1372,7 +1385,16 @@
                     discountAmount: discountAmt, merchantSlipAmount: slipAmtVal > 0 ? slipAmtVal : 0, systemAmount: systemAmt
                 };
 
-                const actualId = await addItem('purchases', purchaseData);
+                let actualId;
+                if (editId) {
+                    // Edit: wahi record wahi id par update (merchant_payments / cashflow ka purchaseId na toote)
+                    purchaseData.id = editId;
+                    if (keepPurchaseNo) purchaseData.purchaseNo = keepPurchaseNo;
+                    await updateItem('purchases', purchaseData);
+                    actualId = editId;
+                } else {
+                    actualId = await addItem('purchases', purchaseData);
+                }
 
                 // Update Merchant Balances (Separate Gold & Silver)
                 let mData = await getItem('merchants', mId);
@@ -1760,7 +1782,7 @@
             return item.status === 'stock';
         }
 
-        async function deletePurchaseInternal(id, isSilent) {
+        async function deletePurchaseInternal(id, isSilent, keepRecord) {
             const p = findPurchaseById(id);
             if (!p) return;
 
@@ -1776,7 +1798,7 @@
                 await deleteItem('cashflow', rf.id);
             }
 
-            await deleteItem('purchases', p.id);
+            if (!keepRecord) await deleteItem('purchases', p.id); // edit me record wahi rehta hai
 
             if (p.itemDetails && Array.isArray(p.itemDetails)) {
                 for (let i of p.itemDetails) {

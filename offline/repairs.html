@@ -2326,6 +2326,7 @@
             document.getElementById('cOrderId').value = o.id;
             document.getElementById('cOrderAdv').innerText = "₹" + (o.advancePaid || 0).toLocaleString();
             document.getElementById('cRefundAmt').value = o.advancePaid || 0;
+            document.getElementById('cRefundAmt').max = o.advancePaid || 0;
             document.getElementById('cRefundMode').value = 'Cash';
             document.getElementById('cRepOldGold').innerText = `${o.repairMeta?.custOldWt || 0}g`;
             closeModal('viewJobModal'); openModal('cancelModal');
@@ -2333,6 +2334,14 @@
 
         async function confirmCancelOrder() {
             if(isProcessing) return;
+            // Refund ki hadd: jitna advance sach me mila, usse zyada nahi
+            const capO = activeJobData;
+            if (capO) {
+                const typedRef = parseFloat(document.getElementById('cRefundAmt').value) || 0;
+                const maxRef = Math.max(0, parseFloat(capO.advancePaid) || 0);
+                if (typedRef < 0) return showToast('Refund minus me nahi ho sakta', 'error');
+                if (typedRef > maxRef) return alert(`Refund ₹${typedRef.toLocaleString('en-IN')} hai, par is job pe advance sirf ₹${maxRef.toLocaleString('en-IN')} mila hai.\n\nAdvance se zyada wapas nahi kar sakte. Rakam theek karo.`);
+            }
             isProcessing = true;
             const btn = document.getElementById('btnCancelConfirm');
             const origHTML = btn.innerHTML;

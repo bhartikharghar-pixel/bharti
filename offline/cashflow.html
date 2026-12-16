@@ -2151,6 +2151,26 @@
                     haath.push('- Udhari bill ka baaki Sales page par haath se theek karein.');
                 }
 
+                // 3b. Udhari Diya ka jama (settledUdhari) aur zyada jama ka advance (advDepId)
+                const udhFix = []; let advRow = null;
+                if (Array.isArray(tx.settledUdhari) && tx.settledUdhari.length) {
+                    handled = true; let ok = true;
+                    for (const it of tx.settledUdhari) {
+                        const a = getSafeNum(it && it.amount);
+                        const d = (it && it.depId) ? await getItem('deposits', it.depId) : null;
+                        if (!d || !sameId(d.id, it.depId) || a <= 0) { ok = false; break; }
+                        udhFix.push({ d: d, it: it, a: a });
+                    }
+                    if (ok) jude.push('udhari diya ka jama');
+                    else { udhFix.length = 0; haath.push('- Udhari Diya ka baaki Dues & Deposit page par haath se theek karein.'); }
+                }
+                if (tx.advDepId) {
+                    handled = true;
+                    const ad = await getItem('deposits', tx.advDepId);
+                    if (ad && sameId(ad.id, tx.advDepId)) { advRow = ad; jude.push('customer advance'); }
+                    else haath.push('- Customer ka advance Dues & Deposit page par haath se hatayein.');
+                }
+
                 // 4. Customer deposit (refId -> deposits)
                 if (cat === 'Customer Deposit') {
                     handled = true;
@@ -2158,6 +2178,16 @@
                     if (dep && sameId(dep.id, tx.refId) && sameId(dep.customerId, tx.customerId) && getSafeNum(dep.amount) === amt) {
                         depRow = dep; jude.push('customer deposit');
                     } else haath.push('- Customer ka deposit Deposits page par haath se hatayein.');
+                }
+
+                // 4b. Customer ko udhari diya (refId -> deposits DUE_CORRECTION)
+                if (cat === 'Customer Udhari Given' && tx.refId) {
+                    handled = true;
+                    const ud = await getItem('deposits', tx.refId);
+                    if (ud && sameId(ud.id, tx.refId) && ud.source === 'udhari_given') {
+                        if (getSafeNum(ud.amount) < getSafeNum(ud.origAmount || ud.amount)) haath.push('- Is udhari ka kuch jama ho chuka hai; wo jama entries Cashbook me rahengi.');
+                        depRow = ud; jude.push('customer ka udhari baaki');
+                    } else haath.push('- Customer ka udhari baaki Dues & Deposit page par haath se theek karein.');
                 }
 
                 // 5. Staff salary (refId -> salary_payments)
@@ -2197,6 +2227,16 @@
                         }
                     } catch (e) { console.warn('merchant balance', e); } // Merchants page balance khud bhi theek kar leta hai
                 }
+                for (const f of udhFix) {
+                    const d = f.d;
+                    d.amount = Math.round((getSafeNum(d.amount) + f.a) * 100) / 100;
+                    if (Array.isArray(d.payments)) {
+                        const pi = d.payments.findIndex(p => p && p.date === f.it.date && getSafeNum(p.amount) === f.a);
+                        if (pi >= 0) d.payments.splice(pi, 1);
+                    }
+                    await updateItem('deposits', d);
+                }
+                if (advRow) await deleteItem('deposits', advRow.id);
                 if (depRow) await deleteItem('deposits', depRow.id);
                 if (salRow) await deleteItem('salary_payments', salRow.id);
                 if (contraLeg) await deleteItem('cashflow', contraLeg.id);

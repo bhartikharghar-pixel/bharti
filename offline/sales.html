@@ -382,8 +382,8 @@
 
                         <div class="form-grid">
                             <div class="form-group">
-                                <label>Stone Wt (g)</label>
-                                <input type="number" id="itemStoneWt" step="0.001" value="0" oninput="calcItemLive()">
+                                <label>Stone Wt (g) <small id="lblLotStone" style="color:#1976d2;"></small></label>
+                                <input type="number" id="itemStoneWt" step="0.001" value="0" oninput="this.dataset.touched='1'; calcItemLive()">
                             </div>
                             <div class="form-group">
                                 <label>HUID / Mark</label>
@@ -1102,7 +1102,10 @@
             document.getElementById('itemPurity').value = i.purity;
             document.getElementById('itemNameDisplay').innerHTML = `<b>${i.barcode}</b> | ${i.category} <span style="font-size:0.8rem; background:#eee; padding:2px 6px; border-radius:4px;">${i.purity}</span>`;
             
-            document.getElementById('itemStoneWt').value = getSafeNum(i.stoneWt);
+            const stoneEl = document.getElementById('itemStoneWt');
+            stoneEl.value = getSafeNum(i.stoneWt);
+            stoneEl.dataset.touched = '';
+            document.getElementById('lblLotStone').innerText = '';
             document.getElementById('itemHuid').value = i.huid || i.mark || '';
 
             const isSilv = checkIsSilver(i.purity, i.metal);
@@ -1129,8 +1132,11 @@
                 if (availPcs === 1 && !isBulk && !isSilv) {
                     wtInput.value = availWt;
                 } else {
-                    wtInput.value = ''; 
+                    wtInput.value = '';
                 }
+                // Lot / khula maal: bika hissa sirf apna stone le jaye (pura lot ka nahi). Default 0, poora lot beche to lot ka stone
+                stoneEl.value = 0;
+                if (getSafeNum(i.stoneWt) > 0) document.getElementById('lblLotStone').innerText = `(Lot: ${getSafeNum(i.stoneWt).toFixed(3)}g)`;
             } else {
                 document.getElementById('stockRemainderBox').style.display = 'none';
                 qtyInput.value = availPcs;
@@ -1156,8 +1162,17 @@
             calcItemLive();
         }
 
+        // Lot / khula maal ka hissa: stone khud na likha ho to 0, poora lot bik raha ho to lot ka pura stone
+        function isLotSale(it) {
+            return !!it && ((parseInt(it.pieces) || 1) > 1 || checkIsSilver(it.purity, it.metal) || getCategoryMode(it.category) === 'bulk' || String(it.barcode || '').startsWith('LOOSE'));
+        }
         function calcItemLive() {
             const grossWt = getSafeNum(document.getElementById('itemWt').value);
+            const stEl = document.getElementById('itemStoneWt');
+            if (isLotSale(currentSelectedItem) && !stEl.dataset.touched) {
+                const lotWt = getSafeNum(currentSelectedItem.grossWt || currentSelectedItem.netWt || currentSelectedItem.weight);
+                stEl.value = (grossWt > 0 && grossWt >= lotWt - 0.0005) ? getSafeNum(currentSelectedItem.stoneWt) : 0;
+            }
             const stoneWt = getSafeNum(document.getElementById('itemStoneWt').value);
             const netWt = Math.max(0, grossWt - stoneWt);
 
@@ -1230,6 +1245,8 @@
 
             const stoneWt = getSafeNum(document.getElementById('itemStoneWt').value);
             const netWt = Math.max(0, grossWt - stoneWt);
+            if (stoneWt > 0 && stoneWt >= grossWt) return alert('Stone wajan Gross se kam hona chahiye.');
+            if (isLotSale(currentSelectedItem) && stoneWt > getSafeNum(currentSelectedItem.stoneWt) + 0.0005) return alert(`Is lot me sirf ${getSafeNum(currentSelectedItem.stoneWt).toFixed(3)} g stone hai. Is hisse ka stone sahi daalein.`);
 
             const rate = getSafeNum(document.getElementById('itemRate').value);
             const mkVal = getSafeNum(document.getElementById('mkVal').value);
@@ -1654,7 +1671,7 @@
 
             renderCart();
 
-            // Reset exchange fields for next item while keeping 24K rate intact
+            // Agle item ke liye khaane khali; bhav bhi aaj ka (R se badla bhav agle item par na chipke)
             document.getElementById('exItemName').value = '';
             document.getElementById('exGrossWt').value = '';
             document.getElementById('exStoneWt').value = '';
@@ -1663,7 +1680,8 @@
             document.getElementById('exFineWt').value = '';
             { const sh = document.getElementById('exFineShow'); if (sh) sh.textContent = '0.000'; }
             document.getElementById('exLiveTotal').innerText = '-₹0';
-            { const m = document.getElementById('exMinusAmt'); if (m) m.value = ''; window.__exMinusFixed = null; }
+            { const m = document.getElementById('exMinusAmt'); if (m) m.value = ''; window.__exMinusFixed = null; window.__exOrig = null; }
+            autoFillExchangeRate();
             document.getElementById('exItemName').focus();
         }
 
@@ -1908,6 +1926,7 @@
                     const inv = await getItem('inventory', it.id);
                     const avail = inv ? getSafeNum(inv.grossWt || inv.weight || inv.netWt) : 0;
                     if (inv && avail > 0 && r.gross > avail + 0.0005) return err(`Stock me sirf ${avail.toFixed(3)} g hai`);
+                    if (inv && isLotSale(inv) && r.stone > getSafeNum(inv.stoneWt) + 0.0005) return err(`Is lot me sirf ${getSafeNum(inv.stoneWt).toFixed(3)} g stone hai`);
                 } catch (e) {}
             }
             if (it.isOldGold) {
@@ -2136,6 +2155,13 @@
                 }
             }
 
+            // Bill edit me naya total jama se kam: zyada paisa advance me rakho ya wapas karo (minus baki chhupa na rahe)
+            let overPaid = 0, overPaidAdv = false;
+            if (document.getElementById('editingSaleId').value && grand >= 0 && pendingDue < -0.5) {
+                overPaid = Math.round((paid - grand) * 100) / 100;
+                overPaidAdv = confirm(`Customer ne ₹${overPaid.toLocaleString('en-IN')} zyada diya hai.\n\nOK = Advance me rakho (customer ke khate me jama)\nCancel = Wapas karo (Cashbook OUT, Cash)`);
+            }
+
             // HUID nahi to yahin bharne ka dabba (Settings me HUID chalu ho tab)
             if (typeof askMissingHuid === 'function') await askMissingHuid(cart);
 
@@ -2159,6 +2185,8 @@
                 const { isNew, ...rest } = p;
                 return rest;
             });
+            // Zyada paisa ka hisaab bill ke payments me bhi, taaki agle edit par jama = total rahe (dobara na poochhe)
+            if (overPaid > 0) cleanPayments.push({ mode: overPaidAdv ? 'Advance' : 'Cash', amount: -overPaid, date: new Date().toISOString(), note: overPaidAdv ? 'Bill Edit: Advance me' : 'Bill Edit Refund' });
 
             const saleData = {
                 invoiceNo: invNo,
@@ -2167,7 +2195,7 @@
                 totalExchWt: totalExchWt, 
                 discountMode: 'flat', discount: discVal, 
                 bcWalletDeduction: appliedBcAmount, 
-                grandTotal: grand, paidAmount: paid, pendingAmount: pendingDue, payments: cleanPayments,
+                grandTotal: grand, paidAmount: overPaid > 0 ? grand : paid, pendingAmount: overPaid > 0 ? 0 : pendingDue, payments: cleanPayments,
                 isGstBill: applyGst,
                 status: 'completed'
             };
@@ -2248,6 +2276,22 @@
                     }
                 }
                 
+                if (overPaid > 0) {
+                    const nowIso = new Date().toISOString();
+                    if (overPaidAdv) {
+                        const oc = await getItem('customers', cid).catch(() => null);
+                        await addItem('deposits', {
+                            date: nowIso, customerId: cid, custName: (oc && oc.name) || '', type: 'IN', amount: overPaid,
+                            mode: 'Bill Edit', saleId: sid, note: `Bill #${invNo} edit: zyada diya paisa advance me`
+                        });
+                    } else {
+                        await addItem('cashflow', {
+                            date: nowIso, type: 'OUT', mode: 'Cash', category: 'Bill Edit Refund', amount: overPaid,
+                            customerId: cid, refId: sid, note: `Bill #${invNo} edit: zyada diya paisa wapas`
+                        });
+                    }
+                }
+
                 for(const p of deletedPayments) {
                     let flowType = p.amount < 0 ? 'IN' : 'OUT';
                     let flowAmt = Math.abs(p.amount);

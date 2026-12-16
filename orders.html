@@ -1048,6 +1048,14 @@
                 <div style="display:flex; justify-content:space-between; margin-top:10px; padding-top:10px; border-top:2px solid #ccc; font-size:1.3rem;">
                     <span id="bOrdNetLabel">Net Due Now:</span> <strong id="bOrdNet" style="color:var(--active-red);">₹0</strong>
                 </div>
+                <div id="billRefundBox" class="form-group" style="display:none; margin:10px 0 0; background:#fff8e1; border:1px solid #ffe0b2; border-radius:8px; padding:8px;">
+                    <label style="color:#e65100;">Zyada advance ka kya karna hai?</label>
+                    <select id="billRefundMode" style="width:100%; max-width:100%;">
+                        <option value="Cash">Wapas diya: Cash (Galla)</option>
+                        <option value="UPI">Wapas diya: UPI / GPay</option>
+                        <option value="ADV">Wapas nahi, customer ke khaate me jama (advance)</option>
+                    </select>
+                </div>
             </div>
 
             <input type="hidden" id="billUpdatedGrandTotal">
@@ -1071,7 +1079,7 @@
     </div>
 
     <!-- CANCEL MODAL -->
-    <div id="cancelModal" class="modal"><div class="modal-content"><button class="close-btn" onclick="closeModal('cancelModal')">&times;</button><h3 style="margin-top:0; color:#c62828;"><i class="fas fa-undo"></i> Cancel Order</h3><input type="hidden" id="cOrderId"><div style="background:#f9f9f9; padding:15px; border-radius:8px; margin-bottom:15px; border:1px solid #eee;"><div style="display:flex; justify-content:space-between; margin-bottom:5px;"><span>Advance Paid:</span> <strong id="cOrderAdv" style="color:#2e7d32;">₹0</strong></div><div id="cOrderOldGoldDiv" style="display:flex; justify-content:space-between; color:var(--old-gold); border-top:1px dashed #ccc; padding-top:5px; margin-top:5px;"><span>Old Gold Held:</span> <strong id="cOrderOldGold">0g</strong></div></div><div class="form-grid"><div class="form-group"><label>Refund via Cash (₹)</label><input type="number" id="cRefundCash" placeholder="0"></div><div class="form-group"><label>Refund via UPI/GPay (₹)</label><input type="number" id="cRefundUPI" placeholder="0"></div></div><div id="cKarigarBox" style="display:none; background:#fff8e1; border:2px solid #fb8c00; border-radius:8px; padding:10px; margin-bottom:12px;">
+    <div id="cancelModal" class="modal"><div class="modal-content"><button class="close-btn" onclick="closeModal('cancelModal')">&times;</button><h3 style="margin-top:0; color:#c62828;"><i class="fas fa-undo"></i> Cancel Order</h3><input type="hidden" id="cOrderId"><div style="background:#f9f9f9; padding:15px; border-radius:8px; margin-bottom:15px; border:1px solid #eee;"><div style="display:flex; justify-content:space-between; margin-bottom:5px;"><span>Advance Paid:</span> <strong id="cOrderAdv" style="color:#2e7d32;">₹0</strong></div><div id="cOrderOldGoldDiv" style="display:flex; justify-content:space-between; color:var(--old-gold); border-top:1px dashed #ccc; padding-top:5px; margin-top:5px;"><span>Old Gold Held:</span> <strong id="cOrderOldGold">0g</strong></div></div><div class="form-grid"><div class="form-group"><label>Refund Advance (₹)</label><input type="number" id="cRefundAmt" placeholder="0" min="0"><small id="cRefundMax" style="color:#888;"></small></div><div class="form-group"><label>Paisa kaise lautaya?</label><select id="cRefundMode"><option value="Cash">Cash (Galla)</option><option value="UPI">UPI / GPay</option></select></div></div><div id="cKarigarBox" style="display:none; background:#fff8e1; border:2px solid #fb8c00; border-radius:8px; padding:10px; margin-bottom:12px;">
                 <div style="font-weight:bold; color:#e65100; margin-bottom:6px;"><i class="fas fa-user-cog"></i> Karigar ko diye sone ka kya karein?</div>
                 <div id="cKarigarInfo" style="font-size:0.85rem; margin-bottom:8px;"></div>
                 <label style="display:flex; gap:8px; align-items:center; margin-bottom:6px; cursor:pointer;"><input type="radio" name="cKMode" value="keep" checked onchange="cKarigarModeChanged()" style="width:auto;"> Karigar ke paas hi rahega (khaate me naam, aage adjust)</label>
@@ -3566,7 +3574,9 @@
                 if (!item.fromStock && !item.stockId) {
                     const gv = parseFloat((document.getElementById(`rGhatInp_${idx}`) || {}).value) || 0;
                     const gm = (document.getElementById(`rGhatTyp_${idx}`) || {}).value || 'pct';
-                    const ghatG = gm === 'gm' ? gv : fNet * gv / 100;
+                    // Ghat hamesha Net (metal) pe: stone less ka tick ho ya na ho
+                    const ghatBase = Math.max(0, fGross - fStone);
+                    const ghatG = gm === 'gm' ? gv : ghatBase * gv / 100;
                     ghatSum += ghatG;
                     const gtEl = document.getElementById(`rGhatTotal_${idx}`);
                     if (gtEl) gtEl.innerText = `Ghat: ${ghatG.toFixed(3)} g`;
@@ -3649,6 +3659,7 @@
                 if(fGross <= 0) return showToast(`Enter valid Gross Weight for ${item.category}`, "error");
 
                 const isCustom = !item.fromStock && !item.stockId;
+                const ghatBase = Math.max(0, fGross - fStone); // ghat hamesha Net (metal) pe
                 item.stoneNotLessWt = 0;
                 if (isCustom && !lessStone && fStone > 0) { item.stoneNotLessWt = fStone; fStone = 0; }
                 let fNet = Math.max(0, fGross - fStone);
@@ -3663,7 +3674,7 @@
                     const gv = parseFloat((document.getElementById(`rGhatInp_${idx}`) || {}).value) || 0;
                     const gm = (document.getElementById(`rGhatTyp_${idx}`) || {}).value || 'pct';
                     item.ghatVal = gv; item.ghatMode = gm;
-                    item.ghatWt = +(gm === 'gm' ? gv : fNet * gv / 100).toFixed(3);
+                    item.ghatWt = +(gm === 'gm' ? gv : ghatBase * gv / 100).toFixed(3);
                 }
 
                 totalGross += fGross;
@@ -3875,6 +3886,7 @@
             renderBillAdvance(o);
 
             billingPayments = []; extraBillingItems = []; 
+            document.getElementById('billRefundMode').value = 'Cash';
             document.getElementById('billExtraSearchInput').value = '';
             document.getElementById('selectedBillExtraInvId').value = '';
 
@@ -4196,6 +4208,7 @@
 
             const netEl = document.getElementById('bOrdNet');
             const netLbl = document.getElementById('bOrdNetLabel');
+            document.getElementById('billRefundBox').style.display = netDue < 0 ? 'block' : 'none';
             if (netDue < 0) {
                 netLbl.innerText = "Refund Payable:";
                 netEl.innerText = "₹" + Math.abs(netDue).toLocaleString();
@@ -4334,6 +4347,15 @@
             const totalCashReceived = (o.advancePaid || 0) + partsAdv + newlyPaid;
             const remainingDue = Math.max(0, o.grandTotal - o.oldGoldValue - totalCashReceived);
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
+            // Refund Payable: advance (+ purana sona) bill se zyada. Galla sahi rahe isliye OUT likhna hai, ya khaate me jama
+            const excessRefund = Math.round(Math.max(0, totalCashReceived + (parseFloat(o.oldGoldValue) || 0) - o.grandTotal));
+            const excessMode = (document.getElementById('billRefundMode') || {}).value || 'Cash';
+            if (excessRefund > 0) {
+                const exMsg = excessMode === 'ADV'
+                    ? `Refund Payable ₹${excessRefund.toLocaleString('en-IN')}.\n\nYe paisa wapas NAHI diya, customer ke khaate me jama (advance) rahega.\n\nSahi hai to OK, badalna hai to Cancel.`
+                    : `Refund Payable ₹${excessRefund.toLocaleString('en-IN')}.\n\nCustomer ko ${excessMode === 'Cash' ? 'Cash (Galla)' : 'UPI / GPay'} se wapas diya, cashbook me OUT likhega.\n\nSahi hai to OK, badalna hai to Cancel.`;
+                if (!confirm(exMsg)) return;
+            }
 
             let salesItems = [];
             for (let i of updatedItems) {
@@ -4435,6 +4457,20 @@
             o.orderItems.forEach(u => delete u._fromOrderId);
 
             for (const p of billingPayments) { await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: p.mode, category: 'Order Final Payment', amount: p.amount, note: `Final pay for ${invoiceNo}`, orderId: o.id }); }
+            if (excessRefund > 0) {
+                try {
+                    const exIso = new Date().toISOString();
+                    if (excessMode === 'ADV') {
+                        // Paisa galla me hi hai (advance ke waqt IN ho chuka), sirf customer ke khaate me jama
+                        const custRec = (allCustomers || []).find(c => String(c.id) === String(finalCustId));
+                        await addItem('deposits', { date: exIso, customerId: finalCustId, custName: (custRec && custRec.name) || '', type: 'IN', amount: excessRefund, mode: 'Order Advance', note: `Order ${invoiceNo} ka zyada advance`, orderId: o.id });
+                    } else {
+                        await addItem('cashflow', { date: exIso, type: 'OUT', mode: excessMode, category: 'Order Excess Refund', amount: excessRefund, note: `Zyada advance wapas: ${invoiceNo}`, refId: o.id, orderId: o.id, customerId: finalCustId });
+                    }
+                    o.excessRefund = { amount: excessRefund, mode: excessMode, date: exIso };
+                    await updateItem('orders', o);
+                } catch (e) { console.error('excess refund', e); alert('Bill save ho gaya, par zyada advance ka hisaab save nahi hua. Cashbook me haath se likh lo: ₹' + excessRefund); }
+            }
 
             showToast("Order Billed & Completed!", "success"); 
             closeModal('billingModal'); 
@@ -4519,12 +4555,18 @@
             }
         }
 
+        // Cancel par wapas dene ki hadd: is order pe jitna advance sach me mila (hisson ka bhi, agar ho)
+        function cancelRefundMax(o) {
+            return Math.max(0, (parseFloat(o.advancePaid) || 0) + (parseFloat(o.partsAdvancePaid) || 0));
+        }
         function openCancelModal() {
             const o = activeJobData;
             document.getElementById('cOrderId').value = o.id;
-            document.getElementById('cOrderAdv').innerText = "₹" + (o.advancePaid || 0).toLocaleString();
-            document.getElementById('cRefundCash').value = o.advancePaid || 0;
-            document.getElementById('cRefundUPI').value = 0;
+            const maxRef = cancelRefundMax(o);
+            document.getElementById('cOrderAdv').innerText = "₹" + maxRef.toLocaleString();
+            document.getElementById('cRefundAmt').value = maxRef;
+            document.getElementById('cRefundMode').value = 'Cash';
+            document.getElementById('cRefundMax').innerText = `Max ₹${maxRef.toLocaleString('en-IN')} (jitna advance mila)`;
             if(o.oldGoldValue > 0) {
                 document.getElementById('cOrderOldGoldDiv').style.display = 'flex';
                 document.getElementById('cOrderOldGold').innerText = `Total Val: ₹${o.oldGoldValue.toLocaleString()}`;
@@ -4810,13 +4852,16 @@
 
         async function confirmCancelOrder() {
             const o = activeJobData;
+            const refundAmt = parseFloat(document.getElementById('cRefundAmt').value) || 0;
+            const refundMode = document.getElementById('cRefundMode').value || 'Cash';
+            const maxRef = cancelRefundMax(o);
+            if (refundAmt < 0) return showToast('Refund minus me nahi ho sakta', 'error');
+            if (refundAmt > maxRef) return alert(`Refund ₹${refundAmt.toLocaleString('en-IN')} hai, par is order pe advance sirf ₹${maxRef.toLocaleString('en-IN')} mila hai.\n\nAdvance se zyada wapas nahi kar sakte. Rakam theek karo.`);
             if (document.getElementById('cKarigarBox').style.display !== 'none' && !o.karigarCancelSettle) {
                 const ok = await settleKarigarOnCancel(o);
                 if (!ok) return;
             }
-            const refundCash = parseFloat(document.getElementById('cRefundCash').value) || 0;
-            const refundUPI = parseFloat(document.getElementById('cRefundUPI').value) || 0;
-            const totalRefundAmt = refundCash + refundUPI;
+            const totalRefundAmt = refundAmt;
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
             
             o.status = 'cancelled'; 
@@ -4832,8 +4877,7 @@
                 if (pick.length) movedTags = await moveRecvToShopStock(pick, o);
             } catch (e) { console.error('naya tag', e); alert('Karigar ka maal stock me daalte waqt dikkat aayi. Inventory me dekh lo.'); }
 
-            if(refundCash > 0) await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: 'Cash', category: 'Job Cancel Refund', amount: refundCash, note: `Cash Refund for ${invoiceNo}`, orderId: o.id });
-            if(refundUPI > 0) await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: 'UPI', category: 'Job Cancel Refund', amount: refundUPI, note: `UPI/GPay Refund for ${invoiceNo}`, orderId: o.id });
+            if(refundAmt > 0) await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: refundMode, category: 'Job Cancel Refund', amount: refundAmt, note: `${refundMode === 'Cash' ? 'Cash' : 'UPI/GPay'} Refund for ${invoiceNo}`, orderId: o.id });
 
             showToast("Order Cancelled & Stock Restored!", "success"); closeModal('cancelModal'); await loadOrders(); await loadInventoryForDropdowns();
             showTagPrintBar(movedTags);

@@ -2367,6 +2367,7 @@
                     let settledSalesMeta = [];
                     let settledUdhariMeta = [];
                     let depRefId = '';
+                    let advAmt = 0, advDepId = '';
 
                     if (subType === 'Purani Udhari Jama') {
                         let remToSettle = amount;
@@ -2378,6 +2379,18 @@
                                 if (specificSaleId && String(b.id) === String(specificSaleId)) return 1;
                                 return new Date(a.date) - new Date(b.date);
                             });
+                        const myUdhari = (await safeFetch('deposits'))
+                            .filter(d => d && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given' && String(d.customerId) === String(cId) && getSafeNum(d.amount) > 0)
+                            .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+                        // Saara baki chukane ke baad bhi paisa bache: save se pehle poochho (Cancel = kuch save nahi)
+                        const totalOpen = custPendingSales.reduce((t, s) => t + getSafeNum(s.pendingAmount), 0) + myUdhari.reduce((t, d) => t + getSafeNum(d.amount), 0);
+                        advAmt = Math.round((amount - totalOpen) * 100) / 100;
+                        if (advAmt > 0) {
+                            if (!confirm(`₹${advAmt.toLocaleString('en-IN')} zyada hai (kul baki ₹${(Math.round(totalOpen * 100) / 100).toLocaleString('en-IN')}). Ise customer ke advance (jama) me rakh doon?\n\nCancel = ruko, raqam theek karni hai`)) {
+                                btn.innerHTML = oldHtml; btn.disabled = false; return;
+                            }
+                        } else advAmt = 0;
 
                         for (let s of custPendingSales) {
                             if (remToSettle <= 0) break;
@@ -2395,9 +2408,6 @@
 
                         // Bill ke baad bacha paisa: "Customer Udhari Given" wala udhar (purana pehle) chukao
                         if (remToSettle > 0) {
-                            const myUdhari = (await safeFetch('deposits'))
-                                .filter(d => d && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given' && String(d.customerId) === String(cId) && getSafeNum(d.amount) > 0)
-                                .sort((a, b) => new Date(a.date) - new Date(b.date));
                             for (let d of myUdhari) {
                                 if (remToSettle <= 0) break;
                                 const deduct = Math.min(getSafeNum(d.amount), remToSettle);
@@ -2409,6 +2419,13 @@
                                 remToSettle -= deduct;
                             }
                         }
+
+                        // Bacha paisa customer ka advance (jama); cashbook row isi poori raqam ki hai, alag row nahi
+                        if (advAmt > 0) {
+                            advDepId = await addItem('deposits', {
+                                date: dateIso, customerId: cId, custName: cName, type: 'IN', amount: advAmt, mode: mode, note: 'Udhari se zyada jama (advance)'
+                            });
+                        }
                     } 
                     else if (subType === 'Customer Deposit') {
                         depRefId = await addItem('deposits', {
@@ -2416,13 +2433,13 @@
                         });
                     }
 
-                    const billRefText = (settledBillNos.length > 0 ? ` (Bill #${settledBillNos.join(', ')})` : '') + (settledUdhariMeta.length > 0 ? ' (Udhari Diya)' : '');
+                    const billRefText = (settledBillNos.length > 0 ? ` (Bill #${settledBillNos.join(', ')})` : '') + (settledUdhariMeta.length > 0 ? ' (Udhari Diya)' : '') + (advDepId ? ` (Advance ₹${advAmt})` : '');
                     const finalNote = rawNote ? `${cName} - ${rawNote}${billRefText}` : `${subType} from ${cName}${billRefText}`;
 
                     await addItem('cashflow', {
                         date: dateIso, type: 'IN', mode: mode, category: subType,
                         amount: amount, customerId: cId, customerName: cName, partyName: cName,
-                        settledSales: settledSalesMeta, settledUdhari: settledUdhariMeta, refId: depRefId || '',
+                        settledSales: settledSalesMeta, settledUdhari: settledUdhariMeta, refId: depRefId || '', advDepId: advDepId || '',
                         note: finalNote, isManual: true
                     });
 
@@ -2823,6 +2840,19 @@
                             }
                         } catch(e) {}
                     }
+                } else if (tx.category === 'Purani Udhari Jama' && tx.saleId) {
+                    // Purani entry (Customers page / voice se) jisme settledSales nahi: bill me wahi payment mile tabhi wapas
+                    try {
+                        const s = await getItem('sales', tx.saleId);
+                        const a = getSafeNum(tx.amount);
+                        const pi = (s && Array.isArray(s.payments)) ? s.payments.findIndex(p => p && p.date === tx.date && getSafeNum(p.amount) === a) : -1;
+                        if (pi >= 0) {
+                            s.pendingAmount = getSafeNum(s.pendingAmount) + a;
+                            s.paidAmount = Math.max(0, getSafeNum(s.paidAmount) - a);
+                            s.payments.splice(pi, 1);
+                            await updateItem('sales', s);
+                        }
+                    } catch(e) {}
                 }
 
                 // 3b. Reverse "Customer Udhari Given" recovery (Purani Udhari Jama se chukaya hua udhar wapas baki)
@@ -2839,6 +2869,11 @@
                             }
                         } catch(e) {}
                     }
+                }
+
+                // 3b2. Udhari se zyada jama hua tha to uska advance (deposit) bhi hatao
+                if (tx.category === 'Purani Udhari Jama' && tx.advDepId) {
+                    try { await deleteItem('deposits', tx.advDepId); } catch(e) {}
                 }
 
                 // 3c. Customer Udhari Given delete -> khate wala baki bhi hatao

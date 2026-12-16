@@ -117,7 +117,7 @@ Return ONLY JSON: {"id": "<party id or null>"}`;
         const a = alloc(s);
         const tot = s.dues.reduce((x, d) => x + d.due, 0);
         const lines = a.rows.map(x => `Bill #${esc(x.sale.invoiceNo || x.sale.id)}: ${inr(x.take)} (baki ${inr(x.due)})`).join('<br>');
-        return `<div class="vp-found" style="background:#eff6ff;border-color:#bfdbfe">Kul baki: <b>${inr(tot)}</b>${lines ? '<br>' + lines : ''}${a.left > 0 ? `<br><span style="color:#b45309">${inr(a.left)} baki se zyada hai, wo sirf Day Book mein IN likhega.</span>` : ''}</div>`;
+        return `<div class="vp-found" style="background:#eff6ff;border-color:#bfdbfe">Kul baki: <b>${inr(tot)}</b>${lines ? '<br>' + lines : ''}${a.left > 0 ? `<br><span style="color:#b45309">${inr(a.left)} baki se zyada hai. Save par poochhunga: customer ke advance (jama) me rakhein?</span>` : ''}</div>`;
     }
     function fillList(q) {
         const L = $('vpList'); if (!L) return;
@@ -169,19 +169,38 @@ Return ONLY JSON: {"id": "<party id or null>"}`;
                 if (s.dir === 'IN') {
                     if (s.dues == null) { s.busy = false; $('vpOk').disabled = false; return showErr('Baki bill abhi load ho rahe hain, 2 second ruk ke dobara dabao.'); }
                     const a = alloc(s);
-                    for (const x of a.rows) {
-                        const sale = await getItem('sales', x.sale.id); if (!sale) continue;
-                        const due = parseFloat(sale.pendingAmount) || 0; const take = Math.min(x.take, Math.round(due));
-                        if (take <= 0) continue;
-                        const inv = sale.invoiceNo || sale.id;
-                        await addItem('cashflow', { date: now, type: 'IN', mode: s.mode, category: 'Purani Udhari Jama', amount: take, customerId: c.id, customerName: c.name, partyName: c.name, saleId: sale.id, note: `Purani Udhari Jama from ${c.name} (Bill #${inv})`, isManual: true, viaVoice: true });
-                        sale.pendingAmount = Math.max(0, Math.round((due - take) * 100) / 100);
-                        sale.paidAmount = (parseFloat(sale.paidAmount) || 0) + take;
-                        if (!Array.isArray(sale.payments)) sale.payments = [];
-                        sale.payments.push({ mode: s.mode, amount: take, date: now, note: 'Due Payment' });
-                        await updateItem('sales', sale);
+                    if (!s.dues.length) {
+                        await addItem('cashflow', { date: now, type: 'IN', mode: s.mode, category: 'Customer Se Mile', amount: amt, customerId: c.id, customerName: c.name, partyName: c.name, note: `Customer se mile - ${c.name}`, isManual: true, viaVoice: true });
+                    } else {
+                        // Taaza bill se kaat ka hisaab (ek hi cashbook row, settledSales ke saath - delete par bill wapas baki)
+                        const plan = []; let left = amt;
+                        for (const x of a.rows) {
+                            const sale = await getItem('sales', x.sale.id); if (!sale) continue;
+                            const due = parseFloat(sale.pendingAmount) || 0; const take = Math.min(x.take, Math.round(due), left);
+                            if (take <= 0) continue;
+                            plan.push({ sale, due, take }); left -= take;
+                        }
+                        if (left > 0 && !window.confirm(`${inr(left)} zyada hai. Ise customer ke advance (jama) me rakh doon?\n\nCancel = ruko, raqam theek karni hai`)) {
+                            s.busy = false; $('vpOk').disabled = false; return showErr('Kuch save nahi hua. Raqam theek karke dobara dabao.');
+                        }
+                        const bills = plan.map(p => p.sale.invoiceNo || p.sale.id).join(', ');
+                        // pehle cashbook (din-lock ho to yahin ruk jayega), phir bill aur advance
+                        const cfRow = { date: now, type: 'IN', mode: s.mode, category: 'Purani Udhari Jama', amount: amt, customerId: c.id, customerName: c.name, partyName: c.name, settledSales: plan.map(p => ({ saleId: p.sale.id, amount: p.take, date: now })), note: `Purani Udhari Jama from ${c.name}${bills ? ` (Bill #${bills})` : ''}${left > 0 ? ` (Advance ${inr(left)})` : ''}`, isManual: true, viaVoice: true };
+                        if (plan.length === 1) cfRow.saleId = plan[0].sale.id;
+                        const cfId = await addItem('cashflow', cfRow);
+                        for (const p of plan) {
+                            const sale = p.sale;
+                            sale.pendingAmount = Math.max(0, Math.round((p.due - p.take) * 100) / 100);
+                            sale.paidAmount = (parseFloat(sale.paidAmount) || 0) + p.take;
+                            if (!Array.isArray(sale.payments)) sale.payments = [];
+                            sale.payments.push({ mode: s.mode, amount: p.take, date: now, note: 'Cashbook Udhari Recovery' });
+                            await updateItem('sales', sale);
+                        }
+                        if (left > 0) {
+                            const advDepId = await addItem('deposits', { date: now, customerId: c.id, custName: c.name, type: 'IN', amount: left, mode: s.mode, note: 'Udhari se zyada jama (advance)' });
+                            await updateItem('cashflow', { id: cfId, advDepId: advDepId });
+                        }
                     }
-                    if (a.left > 0) await addItem('cashflow', { date: now, type: 'IN', mode: s.mode, category: 'Customer Se Mile', amount: a.left, customerId: c.id, customerName: c.name, partyName: c.name, note: `Customer se mile - ${c.name}`, isManual: true, viaVoice: true });
                 } else
                 await addItem('cashflow', { date: now, type: s.dir, mode: s.mode, category: s.dir === 'OUT' ? 'Customer Ko Diye' : 'Customer Se Mile', amount: amt, customerId: c.id, customerName: c.name, partyName: c.name, note: `${s.dir === 'OUT' ? 'Customer ko diye' : 'Customer se mile'} - ${c.name}`, isManual: true, viaVoice: true });
             }

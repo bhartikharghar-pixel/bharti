@@ -2416,10 +2416,13 @@
             const dd = parseInt((document.getElementById('payDiscDays') || {}).value) || 0;
             if (dd > 0) {
                 const r = await payDiscSettle();
-                if (r) { document.getElementById('payCash').value = r.settle; document.getElementById('payBank').value = ''; calcTotalPay(); alert(`Chhoot ${dd} din (−₹${r.disc.toLocaleString('en-IN')}) ke baad poora chukana: ₹${r.settle.toLocaleString('en-IN')}\n'Cash' me bhar diya. Record Jama dabao.`); return; }
+                if (r) { r.settle = Math.min(r.settle, parseFloat(netAmtStr) || r.settle); document.getElementById('payCash').value = r.settle; document.getElementById('payBank').value = ''; calcTotalPay(); alert(`Chhoot ${dd} din (−₹${r.disc.toLocaleString('en-IN')}) ke baad poora chukana: ₹${r.settle.toLocaleString('en-IN')}\n'Cash' me bhar diya. Record Jama dabao.`); return; }
             }
             
-            document.getElementById('payCash').value = parseFloat(netAmtStr);
+            // Jama date pichhli ho to us din tak ka baaki kam ho sakta hai: dikhaye baaki se zyada kabhi nahi bharo
+            let fillAmt = parseFloat(netAmtStr) || 0;
+            try { const r0 = await payDiscSettle(); if (r0 && r0.settle >= 0 && r0.settle < fillAmt) fillAmt = r0.settle; } catch (e) { console.warn(e); }
+            document.getElementById('payCash').value = fillAmt;
             document.getElementById('payBank').value = '';
             calcTotalPay();
             alert("Settle amount auto-filled in 'Cash' box.\nYou can adjust Cash/Bank values or Jama Date if needed, then click 'Record Jama' to close the account.");
@@ -2619,9 +2622,9 @@
         }
 
         async function processPayment() {
-            const cashAmt = parseFloat(document.getElementById('payCash').value) || 0;
-            const bankAmt = SM() ? 0 : (parseFloat(document.getElementById('payBank').value) || 0);
-            const payAmt = cashAmt + bankAmt;
+            let cashAmt = parseFloat(document.getElementById('payCash').value) || 0;
+            let bankAmt = SM() ? 0 : (parseFloat(document.getElementById('payBank').value) || 0);
+            let payAmt = cashAmt + bankAmt;
             const payDateVal = SM() ? smToday() : document.getElementById('payDate').value;
 
             if(payAmt <= 0) return alert("Please enter valid Cash or Bank amount.");
@@ -2653,7 +2656,22 @@
                 if (!SM()) {
                     const test2 = JSON.parse(JSON.stringify(l));
                     test2.payments.push({ date: payDateObj.toISOString(), totalAmount: payAmt, cashAmount: cashAmt, bankAmount: bankAmt, interestPaid: 0, principalPaid: 0, ...(discDaysIn > 0 ? { discountDays: discDaysIn } : {}) });
+                    test2.payments[test2.payments.length - 1]._probe = true;
                     recalculateLoanLedger(test2);
+                    // Kul baaki (mool + byaaj, isi hisaab se) se zyada jama: zyada wala ledger me nahi lagta, to galla me bhi na gine
+                    const probe = test2.payments.find(x => x._probe);
+                    const applied = probe ? Math.round((parseFloat(probe.interestPaid) || 0) + (parseFloat(probe.principalPaid) || 0)) : payAmt;
+                    const extra = Math.round(payAmt - applied);
+                    if (probe && extra >= 1) {
+                        if (!confirm(`₹${extra.toLocaleString('en-IN')} zyada hai. Wapas karna hai to OK, amount theek karna hai to Cancel.\n\n(OK par sirf ₹${applied.toLocaleString('en-IN')} jama hoga, zyada wala customer ko wapas)`)) return;
+                        const cutCash = Math.min(cashAmt, extra);
+                        cashAmt -= cutCash;
+                        bankAmt = Math.max(0, bankAmt - (extra - cutCash));
+                        payAmt = cashAmt + bankAmt;
+                        const lp = test2.payments.find(x => x._probe);
+                        if (lp) { lp.totalAmount = payAmt; lp.cashAmount = cashAmt; lp.bankAmount = bankAmt; }
+                        if (payAmt <= 0) return alert('Jama rakam 0 ho gayi. Rakam theek karo.');
+                    }
                     willClose = test2.status === 'closed' && l.status !== 'closed';
                     if (willClose && relWtIn <= 0 && !confirm('Is jama se loan poora band ho jayega (girvi wapas).\n\nGirvi wapas dete waqt ka wajan nahi liya. Kante par tolkar "Girvi wapas dete waqt wajan" me bharna achha rahega.\n\nBina wajan ke hi band karein? (Wajan baad me bhi daal sakte ho)')) return;
                 }

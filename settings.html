@@ -662,6 +662,7 @@ service cloud.firestore {
 
     let customGoldPurities = [];
     let customSilverPurities = [];
+    let loadedRates = null; // page khulte waqt DB ka gold_rates (save me merge ke liye)
 
     // --- Init Logic ---
     // ───────── WhatsApp auto send (sirf Android app) ─────────
@@ -1015,12 +1016,13 @@ service cloud.firestore {
         // Load Rates
         const rates = await getSetting('gold_rates');
         if(rates) {
+            loadedRates = rates;
             document.getElementById('rate24k').value = rates.rate24k || 140000;
-            document.getElementById('rate22k').value = rates.rate22k || 0;
-            document.getElementById('rate18k').value = rates.rate18k || 0;
+            document.getElementById('rate22k').value = rates.rate22k || '';
+            document.getElementById('rate18k').value = rates.rate18k || '';
 
             document.getElementById('rateSilver').value = rates.rateSilver || 85000;
-            document.getElementById('rateSilver925').value = rates.rateSilver925 || 0;
+            document.getElementById('rateSilver925').value = rates.rateSilver925 || '';
 
             if(rates.customPurities && Array.isArray(rates.customPurities)) {
                 customGoldPurities = rates.customPurities;
@@ -1033,10 +1035,15 @@ service cloud.firestore {
             document.getElementById('rateSilver').value = 85000;
         }
 
+        // Save kiye rate jaise hain waise dikhao (load par auto-calc se overwrite nahi). Sirf khali rate 24K / 999 se bharo
+        const r24 = parseFloat(document.getElementById('rate24k').value) || 0;
+        const rSil = parseFloat(document.getElementById('rateSilver').value) || 0;
+        [['rate22k', 0.9166, r24], ['rate18k', 0.75, r24], ['rateSilver925', 0.925, rSil]].forEach(([id, f, base]) => {
+            const el = document.getElementById(id);
+            if (base && !(parseFloat(el.value) > 0)) el.value = Math.round(base * f);
+        });
         renderCustomPurities('gold');
         renderCustomPurities('silver');
-        autoCalculateGold();
-        autoCalculateSilver();
 
         // Load Defaults
         const defaults = await getSetting('billing_defaults');
@@ -1156,9 +1163,13 @@ service cloud.firestore {
     }
 
     async function saveRates(isSilent = false) {
+        // Purana object padh kar usme jodo, taaki autoSkipFeed jaise baaki field na mite
+        let old = loadedRates || {};
+        try { old = (await getSetting('gold_rates')) || old; } catch (e) { console.warn('gold_rates read', e); }
         const data = {
             key: 'gold_rates',
             value: {
+                ...old,
                 rate24k: document.getElementById('rate24k').value,
                 rate22k: document.getElementById('rate22k').value,
                 rate18k: document.getElementById('rate18k').value,
@@ -1170,6 +1181,7 @@ service cloud.firestore {
             }
         };
         await updateItem('settings', data);
+        loadedRates = data.value;
         if(!isSilent) {
             showToast('All Metal Rates & Purities Saved!');
         }

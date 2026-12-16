@@ -3242,11 +3242,28 @@
                 const cName = custObj ? custObj.name : cSearchStr;
 
                 let settledBillNos = [];
+                let settledSalesMeta = [];
+                let settledUdhariMeta = [];
+                let depRefId = '';
+                let advAmt = 0, advDepId = '';
                 if (subType === 'Purani Udhari Jama') {
                     let remToSettle = amount;
                     let custPendingSales = allSalesCache
                         .filter(s => String(s.customerId) === String(cId) && parseNum(s.pendingAmount) > 0 && s.status !== 'cancelled')
                         .sort((a, b) => new Date(a.date) - new Date(b.date));
+                    // "Customer Udhari Given" wala khula udhar (Dashboard jaisa, purana pehle)
+                    const myUdhari = ((await getAllItems('deposits')) || [])
+                        .filter(d => d && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given' && String(d.customerId) === String(cId) && parseNum(d.amount) > 0)
+                        .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+                    // Saara baki chukane ke baad bhi paisa bache: save se pehle poochho (Cancel = kuch save nahi)
+                    const totalOpen = custPendingSales.reduce((t, s) => t + parseNum(s.pendingAmount), 0) + myUdhari.reduce((t, d) => t + parseNum(d.amount), 0);
+                    advAmt = Math.round((amount - totalOpen) * 100) / 100;
+                    if (advAmt > 0) {
+                        if (!confirm(`₹${advAmt.toLocaleString('en-IN')} zyada hai (kul baki ₹${(Math.round(totalOpen * 100) / 100).toLocaleString('en-IN')}). Ise customer ke advance (jama) me rakh doon?\n\nCancel = ruko, raqam theek karni hai`)) {
+                            btn.innerHTML = oldHtml; btn.disabled = false; return;
+                        }
+                    } else advAmt = 0;
 
                     for (let s of custPendingSales) {
                         if (remToSettle <= 0) break;
@@ -3258,16 +3275,36 @@
                         s.payments.push({ mode: mode, amount: deduct, date: dateIso, note: 'Cashbook Udhari Recovery' });
                         await updateItem('sales', s);
                         settledBillNos.push(s.invoiceNo || formatInv(s.id));
+                        settledSalesMeta.push({ saleId: s.id, amount: deduct, date: dateIso });
                         remToSettle -= deduct;
+                    }
+
+                    // Bill ke baad bacha paisa: "Customer Udhari Given" wala udhar chukao
+                    for (let d of myUdhari) {
+                        if (remToSettle <= 0) break;
+                        const deduct = Math.min(parseNum(d.amount), remToSettle);
+                        d.amount = Math.round((parseNum(d.amount) - deduct) * 100) / 100;
+                        if (!Array.isArray(d.payments)) d.payments = [];
+                        d.payments.push({ mode: mode, amount: deduct, date: dateIso, note: 'Cashbook Udhari Recovery' });
+                        await updateItem('deposits', d);
+                        settledUdhariMeta.push({ depId: d.id, amount: deduct, date: dateIso });
+                        remToSettle -= deduct;
+                    }
+
+                    // Bacha paisa customer ka advance (jama); cashbook row isi poori raqam ki hai, alag row nahi
+                    if (advAmt > 0) {
+                        advDepId = await addItem('deposits', {
+                            date: dateIso, customerId: cId, custName: cName, type: 'IN', amount: advAmt, mode: mode, note: 'Udhari se zyada jama (advance)'
+                        });
                     }
                 } 
                 else if (subType === 'Customer Deposit') {
-                    await addItem('deposits', {
+                    depRefId = await addItem('deposits', {
                         date: dateIso, customerId: cId, custName: cName, type: 'IN', amount: amount, mode: mode, note: rawNote || 'Customer Deposit'
                     });
                 }
 
-                const billRefText = settledBillNos.length > 0 ? ` (Bill #${settledBillNos.join(', ')})` : '';
+                const billRefText = (settledBillNos.length > 0 ? ` (Bill #${settledBillNos.join(', ')})` : '') + (settledUdhariMeta.length > 0 ? ' (Udhari Diya)' : '') + (advDepId ? ` (Advance ₹${advAmt})` : '');
                 const finalNote = rawNote ? `${cName} - ${rawNote}${billRefText}` : `${subType} from ${cName}${billRefText}`;
 
                 await addItem('cashflow', {
@@ -3279,6 +3316,10 @@
                     customerId: cId,
                     customerName: cName,
                     partyName: cName,
+                    settledSales: settledSalesMeta,
+                    settledUdhari: settledUdhariMeta,
+                    refId: depRefId || '',
+                    advDepId: advDepId || '',
                     note: finalNote,
                     isManual: true
                 });
