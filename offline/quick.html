@@ -5096,7 +5096,7 @@
                             let note = String(c.note || '').toLowerCase();
                             if (cat.includes('order') || note.includes('ord-')) {
                                 let cAmt = Math.abs(parseNum(c.amount));
-                                if (note.includes(String(o.id)) || String(c.orderId) === String(o.id) || cAmt === advCash) {
+                                if (note.includes(String(o.id)) || String(c.orderId) === String(o.id) || (cAmt === advCash && !c.orderId)) { // rakam se milan sirf bina-order-link wali entry ka (doosre order ki entry na kha jaye)
                                     c.alreadyHandled = true;
                                     matchedMode = c.mode || matchedMode;
                                 }
@@ -5341,7 +5341,11 @@
                         if (!c.alreadyHandled && isSameDay(c.date, today)) {
                             let cat = String(c.category || '').toLowerCase();
                             let note = String(c.note || '').toLowerCase();
-                            if (Math.abs(parseNum(c.amount)) === paid && (cat.includes('purchase') || note.includes('pur-') || cat.includes('khareedi') || cat.includes('vyapari'))) {
+                            const pRef = 'pur-' + String(p.purchaseNo || p.id).toLowerCase();
+                            const isThisPur = String(c.purchaseId || '') === String(p.id) || new RegExp('\\b' + pRef.replace(/[-]/g, '\\-') + '\\b').test(note);
+                            const otherPur = (c.purchaseId && String(c.purchaseId) !== String(p.id)) || c.orderId || c.saleId;
+                            // is kharidi ki har entry (cash + bank me bati ho to bhi), ya purani bina-link entry jiski rakam poori mile
+                            if (isThisPur || (!otherPur && Math.abs(parseNum(c.amount)) === paid && (cat.includes('purchase') || note.includes('pur-') || cat.includes('khareedi') || cat.includes('vyapari')))) {
                                 c.alreadyHandled = true;
                             }
                         }
@@ -5438,6 +5442,15 @@
                 }
             });
 
+            // Cashbook entry kis girvi ki hai? "Loan #21" / "Loan #<id>" se. null = koi girvi number nahi likha.
+            const bjLoanRefOf = (c) => {
+                const m = String(c.note || '').match(/\b(?:loan|girvi)\s*#\s*([\w-]+)/i) || String(c.category || '').match(/\b(?:loan|girvi)\s*#\s*([\w-]+)/i);
+                return m ? String(m[1]).toLowerCase() : null;
+            };
+            const bjIsThisLoan = (c, l) => { const r = bjLoanRefOf(c); return r !== null && (r === String(l.id).toLowerCase() || (l.loanNo != null && r === String(l.loanNo).toLowerCase())); };
+            // kisi aur cheez (order / bill / vyapari / doosra girvi) se judi entry ko girvi kabhi na le
+            const bjOtherLinked = (c, l) => !!(c.orderId || c.saleId || c.merchantId || (Array.isArray(c.settledSales) && c.settledSales.length)) || (bjLoanRefOf(c) !== null && !bjIsThisLoan(c, l));
+
             loans.forEach(l => {
                 logTimeRec = l;
                 let cName = getCustName(l.customerId);
@@ -5459,8 +5472,10 @@
                                 let cType = c.type || 'OUT';
                                 if(parseNum(c.amount) < 0 && c.type === 'IN') cType = 'OUT';
                                 
-                                if (cType === 'OUT' && cAmt === amt) {
-                                    if (cat.includes('loan') || cat.includes('girvi') || note.includes('loan') || note.includes('girvi') || note.includes(String(l.id))) {
+                                const isTopUpFlow = cat.includes('top-up') || cat.includes('top up') || note.includes('extra money');
+                                if (cType === 'OUT' && !isTopUpFlow && !bjOtherLinked(c, l)) {
+                                    // is girvi ki entry (cash/UPI me bati ho to bhi har hissa) ya purani bina-number entry jiski rakam poori mile
+                                    if (bjIsThisLoan(c, l) || (cAmt === amt && (cat.includes('loan') || cat.includes('girvi') || note.includes('loan') || note.includes('girvi') || note.includes(String(l.id))))) {
                                         c.alreadyHandled = true;
                                     }
                                 }
@@ -5510,8 +5525,8 @@
                                 if(parseNum(c.amount) < 0 && c.type === 'IN') cType = 'OUT';
                                 
                                 let isAmtMatch = (flowAmt === totalAmt) || (cAmt > 0 && flowAmt === cAmt) || (bAmt > 0 && flowAmt === bAmt);
-                                if (cType === 'IN' && isAmtMatch) {
-                                    if (cat.includes('loan') || cat.includes('girvi') || cat.includes('byaaj') || note.includes('loan') || note.includes('girvi') || cat.includes('payment') || note.includes(String(l.id)) || (l.loanNo && note.includes(`#${l.loanNo}`))) {
+                                if (cType === 'IN' && isAmtMatch && !bjOtherLinked(c, l)) {
+                                    if (bjIsThisLoan(c, l) || cat.includes('loan') || cat.includes('girvi') || cat.includes('byaaj') || note.includes('loan') || note.includes('girvi') || note.includes(String(l.id))) {
                                         c.alreadyHandled = true;
                                     }
                                 }
