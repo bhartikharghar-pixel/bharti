@@ -802,7 +802,7 @@
             await addItem('cashflow', {
                 date: now, type: 'OUT', mode: document.getElementById('bMode').value,
                 category: `Old ${currentMetal} Direct Purchase`, amount: finalTotal,
-                note: `Bought ${netWt}g from ${c.name} (Ref #${txId})`
+                note: `Bought ${netWt}g from ${c.name} (Ref #${txId})`, oldGoldId: txId
             });
 
             showToast("Purchase Saved!", "success");
@@ -1114,8 +1114,18 @@
         }
 
         async function deleteRecord(id) {
-            if(!confirm("Are you sure you want to delete this record permanently?")) return;
-            await deleteItem('old_gold', parseInt(id));
+            if(!confirm("Are you sure you want to delete this record permanently?\n\nIs kharidi ka Cashbook wala paisa (Galla/Bank) bhi hat jayega.")) return;
+            try {
+                // Pehle is kharidi ki Cashbook entry hatao, taaki Galla/Bank sahi rahe
+                const flows = await getAllItems('cashflow');
+                const linked = flows.filter(f => String(f.oldGoldId) === String(id) ||
+                    (String(f.category || '').includes('Direct Purchase') && String(f.note || '').includes(`(Ref #${id})`)));
+                for (const f of linked) await deleteItem('cashflow', f.id);
+                await deleteItem('old_gold', parseInt(id));
+            } catch (e) {
+                console.error('Old metal delete error:', e);
+                alert('Delete nahi hua. Dobara try karein.');
+            }
             loadOldGoldLedger();
         }
 

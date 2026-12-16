@@ -790,6 +790,10 @@
                 <div style="text-align:right; margin-top:12px; font-size:1.05rem; border-top: 1px solid #eee; padding-top: 8px;">
                     Balance Remaining: <strong id="billRemainingDue" style="color:var(--active-red);">₹0</strong>
                 </div>
+                <div id="billRefundModeBox" class="form-group" style="display:none; margin-top:10px; margin-bottom:0;">
+                    <label>Customer ko paisa kaise lautaya?</label>
+                    <select id="billRefundMode"><option value="Cash">Cash (Galla)</option><option value="UPI">UPI / GPay</option></select>
+                </div>
             </div>
 
             <button class="btn-primary" id="btnFinalBillConfirm" style="background:#1976d2;" onclick="confirmFinalBill()"><i class="fas fa-check-circle"></i> Generate Invoice & Complete</button>
@@ -809,8 +813,12 @@
                 </div>
             </div>
             <div class="form-group">
-                <label>Refund Advance Cash (₹)</label>
+                <label>Refund Advance (₹)</label>
                 <input type="number" id="cRefundAmt">
+            </div>
+            <div class="form-group">
+                <label>Paisa kaise lautaya?</label>
+                <select id="cRefundMode"><option value="Cash">Cash (Galla)</option><option value="UPI">UPI / GPay</option></select>
             </div>
             <button class="btn-primary" id="btnCancelConfirm" style="background:#d32f2f;" onclick="confirmCancelOrder()"><i class="fas fa-ban"></i> Confirm Cancellation</button>
         </div>
@@ -2121,6 +2129,7 @@
             calcRepairOutDiff();
             calcRepairBill();
             billingPayments = []; renderBillPayments();
+            if (document.getElementById('billRefundMode')) document.getElementById('billRefundMode').value = 'Cash';
             closeModal('viewJobModal'); openModal('billingModal');
         }
 
@@ -2173,6 +2182,8 @@
             const netDue = Math.round((shopGoldUsed * rate) + lab) - (o.advancePaid || 0);
             const remaining = netDue - paidNow;
             const remEl = document.getElementById('billRemainingDue');
+            const rfBox = document.getElementById('billRefundModeBox');
+            if (rfBox) rfBox.style.display = remaining < 0 ? 'block' : 'none';
 
             if (remaining < 0) {
                 remEl.innerText = "₹" + Math.abs(remaining).toLocaleString() + " (Refund to Customer)";
@@ -2254,7 +2265,7 @@
                     await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: p.mode, category: 'Repair Final Payment', amount: p.amount, note: `Final pay for ${invoiceNo}` });
                 }
                 if (refundAmount > 0) {
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: 'Cash', category: 'Repair Excess Refund', amount: refundAmount, note: `Refunded excess advance for ${invoiceNo}` });
+                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: (document.getElementById('billRefundMode') || {}).value || 'Cash', category: 'Repair Excess Refund', amount: refundAmount, note: `Refunded excess advance for ${invoiceNo}` });
                 }
 
                 showToast("Repair Billed & Refund Managed!", "success"); 
@@ -2272,6 +2283,7 @@
             document.getElementById('cOrderId').value = o.id;
             document.getElementById('cOrderAdv').innerText = "₹" + (o.advancePaid || 0).toLocaleString();
             document.getElementById('cRefundAmt').value = o.advancePaid || 0;
+            document.getElementById('cRefundMode').value = 'Cash';
             document.getElementById('cRepOldGold').innerText = `${o.repairMeta?.custOldWt || 0}g`;
             closeModal('viewJobModal'); openModal('cancelModal');
         }
@@ -2296,7 +2308,7 @@
                 
                 const nowIsoDate = new Date().toISOString(); 
                 if(refundAmt > 0) {
-                    await addItem('cashflow', { date: nowIsoDate, type: 'OUT', mode: 'Cash', category: 'Job Cancel Refund', amount: refundAmt, note: `Refund for ${invoiceNo}` });
+                    await addItem('cashflow', { date: nowIsoDate, type: 'OUT', mode: (document.getElementById('cRefundMode') || {}).value || 'Cash', category: 'Job Cancel Refund', amount: refundAmt, note: `Refund for ${invoiceNo}` });
                 }
                 if ((o.advancePaid || 0) > 0) {
                     await addItem('cashflow', { date: nowIsoDate, type: 'IN', mode: 'System', category: 'Restored Advance', amount: o.advancePaid, note: `Auto-balance for cancelled ${invoiceNo}` });
