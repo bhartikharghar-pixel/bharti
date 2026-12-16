@@ -2218,26 +2218,101 @@
         }
 
         if (action.type === 'uchina_return') {
-            let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
-            let targetItem = uchinaRecords.find(u => u.id === action.id);
-            if (!targetItem) return;
-
-            let targetNameKey = targetItem.name.trim().toLowerCase();
-
-            uchinaRecords = uchinaRecords.filter(u => {
-                if (u.name.trim().toLowerCase() === targetNameKey && (!u.returnedDate || u.returnedDate > selectedDate)) {
-                    if (u.givenDate >= selectedDate) {
-                        return false;
-                    } else {
-                        u.returnedDate = selectedDate;
-                    }
-                }
-                return true;
-            });
-
-            await saveUchinaRecords();
-            await updateDashboardAndLogs();
+            openUchinaReturnAmount(action.id);
         }
+    }
+
+    // Uchina wapas: PIN ke baad rakam poochho. Poora ya kuch hissa; bacha hua usi naam se uchina me rehta hai.
+    function openUchinaReturnAmount(id) {
+        let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
+        let rawItem = uchinaRecords.find(u => u.id === id);
+        if (!rawItem) return;
+        let activeList = getUchinaActiveOnDate(selectedDate, false);
+        let g = activeList.find(u => u.name.toLowerCase() === rawItem.name.trim().toLowerCase());
+        let total = g ? parseNum(g.amount) : parseNum(rawItem.amount);
+        if (!(total > 0)) return;
+
+        let old = document.getElementById('uchRetBox'); if (old) old.remove();
+        const box = document.createElement('div');
+        box.id = 'uchRetBox';
+        box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100001;display:flex;align-items:center;justify-content:center;font-family:Poppins,sans-serif;';
+        const nm = String(rawItem.name).replace(/</g, '&lt;');
+        box.innerHTML = `<div style="background:#fff;border-radius:14px;padding:18px;width:92%;max-width:360px;box-sizing:border-box;">
+            <div style="font-weight:800;font-size:1.05rem;margin-bottom:6px;">💰 ${nm} se uchina wapas</div>
+            <div style="font-size:.88rem;color:#475569;margin-bottom:10px;">Kul uchina: <b>₹${fmtNum(total)}</b></div>
+            <label style="font-size:.8rem;font-weight:700;color:#334155;">Kitna wapas aaya (galle me)?</label>
+            <input id="uchRetAmt" type="number" inputmode="numeric" min="1" max="${total}" value="${total}" style="width:100%;box-sizing:border-box;padding:10px;margin-top:4px;border:2px solid #cbd5e1;border-radius:8px;font:700 1rem Poppins,sans-serif;">
+            <div id="uchRetInfo" style="margin-top:10px;font-size:.9rem;font-weight:700;"></div>
+            <div style="display:flex;gap:8px;margin-top:14px;">
+                <button type="button" id="uchRetCancel" style="flex:1;padding:10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;cursor:pointer;">Cancel</button>
+                <button type="button" id="uchRetOk" style="flex:1;padding:10px;border-radius:8px;border:none;background:#0f766e;color:#fff;font-weight:800;cursor:pointer;">Confirm</button>
+            </div></div>`;
+        document.body.appendChild(box);
+        const inp = box.querySelector('#uchRetAmt'), info = box.querySelector('#uchRetInfo'), ok = box.querySelector('#uchRetOk');
+        const upd = () => {
+            const a = parseNum(inp.value);
+            if (!(a > 0) || a > total) {
+                info.style.color = '#b91c1c';
+                info.innerHTML = a > total ? `Rakam ₹${fmtNum(total)} se zyada nahi ho sakti` : 'Sahi rakam daalo';
+                ok.disabled = true; ok.style.opacity = '.5';
+                return;
+            }
+            ok.disabled = false; ok.style.opacity = '1';
+            const left = Math.round((total - a) * 100) / 100;
+            info.style.color = '#166534';
+            info.innerHTML = left > 0
+                ? `₹${fmtNum(a)} galle me aayega<br>₹${fmtNum(left)} ${nm} ke paas uchina me rahega`
+                : `Poora ₹${fmtNum(a)} galle me aayega, uchina khatam`;
+        };
+        inp.addEventListener('input', upd); upd();
+        setTimeout(() => { inp.focus(); inp.select(); }, 50);
+        box.querySelector('#uchRetCancel').onclick = () => box.remove();
+        box.addEventListener('click', e => { if (e.target === box) box.remove(); });
+        ok.onclick = async () => {
+            const a = parseNum(inp.value);
+            if (!(a > 0) || a > total) return;
+            ok.disabled = true;
+            box.remove();
+            await applyUchinaReturn(id, a, total);
+        };
+    }
+
+    async function applyUchinaReturn(id, returnAmt, total) {
+        let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
+        if (isDayLocked(selectedDate)) { showToast("यह दिन लॉक है! पहले Unlock करें।", "error"); return; }
+        let targetItem = uchinaRecords.find(u => u.id === id);
+        if (!targetItem) return;
+        let targetNameKey = targetItem.name.trim().toLowerCase();
+        let displayName = targetItem.name.trim();
+
+        // purana tareeka: is naam ka saara chalu uchina aaj wapas
+        uchinaRecords = uchinaRecords.filter(u => {
+            if (u.name.trim().toLowerCase() === targetNameKey && (!u.returnedDate || u.returnedDate > selectedDate)) {
+                if (u.givenDate >= selectedDate) {
+                    return false;
+                } else {
+                    u.returnedDate = selectedDate;
+                }
+            }
+            return true;
+        });
+
+        // bacha hua hissa: aaj se usi naam ka naya uchina
+        let left = Math.round((total - returnAmt) * 100) / 100;
+        if (left > 0) {
+            uchinaRecords.push({
+                id: 'uch_' + Date.now(),
+                name: displayName,
+                amount: left,
+                givenDate: selectedDate,
+                returnedDate: null,
+                note: `Kuch hissa wapas: ₹${returnAmt} aaya (pehle ₹${total})`
+            });
+        }
+
+        await saveUchinaRecords();
+        await updateDashboardAndLogs();
+        showToast(left > 0 ? `₹${fmtNum(returnAmt)} galle me aaya, ₹${fmtNum(left)} ${displayName} ke paas baaki` : `₹${fmtNum(returnAmt)} galle me aaya`, 'success');
     }
 
     // =========================================================================
@@ -4054,6 +4129,15 @@
         await loadCashMilanHistory();
         await updateDashboardAndLogs();
         await autoLockPastDays();
+        // Doosre page ke Jama | Naame button se aaye: seedha wahi form kholo
+        try {
+            const qp = new URLSearchParams(location.search);
+            const md = (qp.get('money') || '').toUpperCase();
+            if (md === 'IN' || md === 'OUT') {
+                history.replaceState(null, '', location.pathname);
+                openUniversalModal(md, qp.get('r') || null);
+            }
+        } catch (e) { console.warn('money param', e); }
     };
 
     // --- 🔥 MASTER ROJMEL & METAL ENGINE (WITH PERMANENT LOCK & 100% CASH/PRINT MATCH) ---
