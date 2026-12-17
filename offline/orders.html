@@ -4944,7 +4944,18 @@
             return true;
         }
 
+        // Cancel do baar na chale: app slow ho aur Confirm dobara dab jaye to refund ki doosri entry ban jaati thi
+        let __cancelBusy = false;
         async function confirmCancelOrder() {
+            if (__cancelBusy) return showToast('Cancel ho raha hai, ruko…', 'error');
+            __cancelBusy = true;
+            const cbtn = document.querySelector('#cancelModal button[onclick="confirmCancelOrder()"]');
+            const chtml = cbtn ? cbtn.innerHTML : '';
+            if (cbtn) { cbtn.disabled = true; cbtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Cancel ho raha hai…'; }
+            try { await _confirmCancelOrderRun(); }
+            finally { __cancelBusy = false; if (cbtn) { cbtn.disabled = false; cbtn.innerHTML = chtml; } }
+        }
+        async function _confirmCancelOrderRun() {
             const o = activeJobData;
             const refundAmt = parseFloat(document.getElementById('cRefundAmt').value) || 0;
             const refundMode = document.getElementById('cRefundMode').value || 'Cash';
@@ -4971,7 +4982,13 @@
                 if (pick.length) movedTags = await moveRecvToShopStock(pick, o);
             } catch (e) { console.error('naya tag', e); alert('Karigar ka maal stock me daalte waqt dikkat aayi. Inventory me dekh lo.'); }
 
-            if(refundAmt > 0) await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: refundMode, category: 'Job Cancel Refund', amount: refundAmt, note: `${refundMode === 'Cash' ? 'Cash' : 'UPI/GPay'} Refund for ${invoiceNo}`, orderId: o.id });
+            if (refundAmt > 0) {
+                // Is order ka refund pehle se cashbook me ho (pichhli baar beech me ruka tha) to dobara mat likho
+                let already = false;
+                try { already = (await db.collection('cashflow').where('orderId', '==', o.id).get()).docs.some(d => (d.data() || {}).category === 'Job Cancel Refund'); } catch (e) { console.warn('refund check', e); }
+                if (already) showToast('Is order ka refund pehle hi cashbook me hai - dobara nahi likha', 'error');
+                else await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: refundMode, category: 'Job Cancel Refund', amount: refundAmt, note: `${refundMode === 'Cash' ? 'Cash' : 'UPI/GPay'} Refund for ${invoiceNo}`, orderId: o.id });
+            }
 
             showToast("Order Cancelled & Stock Restored!", "success"); closeModal('cancelModal'); await loadOrders(); await loadInventoryForDropdowns();
             showTagPrintBar(movedTags);
