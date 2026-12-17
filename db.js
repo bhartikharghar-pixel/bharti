@@ -371,6 +371,7 @@ async function addItem(storeName, data) {
         : Date.now().toString();
         
     data.id = id;
+    if (storeName === 'inventory') await _bjInvPhotoOut(id, data);
     await db.collection(storeName).doc(id).set(data);
     // Kanoon wali chetawani (sirf dikhati hai, kuch rokti nahi)
     if (!window.BJ_SALESMAN) { try { await _complianceWarnings(storeName, data); } catch (e) { console.warn('compliance check', e); } }
@@ -650,6 +651,69 @@ async function getItem(storeName, id) {
 }
 
 // 🚀 FIXED: Now supports both 2 arguments (storeName, data) AND 3 arguments (storeName, id, data)
+// ─── STOCK PHOTO: record ke andar nahi, alag 'photos' khaane me (record me sirf ~4 KB ki chhoti jhalak) ───
+// Pehle har stock item me photo DO baar (image + imageUrl, ~150-250 KB) thi, aur har page stock padhte waqt
+// saari photo download karta tha. Ab kisi bhi page se photo save ho, yahin se apne-aap alag chali jaati hai.
+const _BJ_INV_PH = id => 'inv_photo_' + String(id);
+const _bjIsImg = v => typeof v === 'string' && v.startsWith('data:image');
+const _BJ_PH_KEYS = ['image', 'imageUrl', 'imageLink', 'photo'];
+const _bjInvPhCache = {};
+function _bjThumb(dataUrl, max, q) {
+    return new Promise(resolve => {
+        try {
+            if (typeof Image === 'undefined' || typeof document === 'undefined') return resolve('');
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const r = Math.min(1, (max || 160) / Math.max(img.width || 1, img.height || 1));
+                    const c = document.createElement('canvas');
+                    c.width = Math.max(1, Math.round(img.width * r)); c.height = Math.max(1, Math.round(img.height * r));
+                    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                    resolve(c.toDataURL('image/jpeg', q || 0.6));
+                } catch (e) { resolve(''); }
+            };
+            img.onerror = () => resolve('');
+            img.src = dataUrl;
+        } catch (e) { resolve(''); }
+    });
+}
+// addItem / updateItem ('inventory') ke andar: data me photo ho to alag karo; dono khaali bheje to photo hatao
+async function _bjInvPhotoOut(id, data) {
+    if (!data || typeof data !== 'object' || id === undefined || id === null || id === '') return;
+    const full = _BJ_PH_KEYS.map(k => data[k]).find(_bjIsImg);
+    if (!full) {
+        if (data.image === '' && data.imageUrl === '' && !('photoRef' in data)) { data.photoRef = false; data.photoThumb = ''; data.photoSig = ''; delete _bjInvPhCache[String(id)]; }
+        return;
+    }
+    try {
+        await db.collection('photos').doc(_BJ_INV_PH(id)).set({ id: _BJ_INV_PH(id), kind: 'inv_photo', refId: String(id), data: full, savedAt: new Date().toISOString() });
+    } catch (e) { console.warn('[photo] stock photo alag nahi hui, record me hi rakhi', e); return; }
+    _bjInvPhCache[String(id)] = full;
+    _BJ_PH_KEYS.forEach(k => { if (_bjIsImg(data[k])) data[k] = ''; });
+    data.photoRef = true;
+    data.photoThumb = (await _bjThumb(full, 160, 0.6)) || '';
+    data.photoSig = _bjCatSig(full);
+}
+// Dikhane ke liye (list / chhota): asli photo record me ho to wahi, warna chhoti jhalak
+function bjInvPhotoSrc(it) { if (!it) return ''; return String(it.image || it.imageUrl || it.imageLink || it.photo || it.photoThumb || ''); }
+function bjInvHasPhoto(it) { return !!(it && (it.image || it.imageUrl || it.imageLink || it.photo || it.photoRef)); }
+// Poori photo (zoom / copy / grahak page): alag khaane se, ek baar laakar yaad
+async function bjInvPhoto(it) {
+    if (!it) return '';
+    const v = it.image || it.imageUrl || it.imageLink || it.photo || '';
+    if (v) return String(v);
+    if (!it.photoRef) return '';
+    const k = String(it.id);
+    if (_bjInvPhCache[k]) return _bjInvPhCache[k];
+    try {
+        const d = await db.collection('photos').doc(_BJ_INV_PH(k)).get();
+        const x = d.exists ? ((d.data() || {}).data || '') : '';
+        if (x) _bjInvPhCache[k] = x;
+        return x || it.photoThumb || '';
+    } catch (e) { console.warn('[photo] stock photo nahi mili', e); return it.photoThumb || ''; }
+}
+window.bjInvPhoto = bjInvPhoto; window.bjInvPhotoSrc = bjInvPhotoSrc; window.bjInvHasPhoto = bjInvHasPhoto;
+
 async function updateItem(storeName, param1, param2) {
     let id;
     let data;
@@ -672,6 +736,7 @@ async function updateItem(storeName, param1, param2) {
         const old = await db.collection(storeName).doc(id.toString()).get();
         await _cashflowLockBlock(storeName, old.exists ? old.data() : null, data);
     }
+    if (storeName === 'inventory') await _bjInvPhotoOut(id, data);
 
     await db.collection(storeName).doc(id.toString()).set(data, { merge: true });
     try { _bjCatAfterWrite(storeName, id); } catch (e) {}
@@ -729,7 +794,7 @@ function _bjCatPhoto(it) {
     return (typeof v === 'string' && (v.startsWith('data:image') || /^https:\/\//.test(v))) ? v : '';
 }
 function _bjCatShow(it) {
-    if (!it || !(_bjCatPhoto(it) || (it.aiPhoto && it.aiSig))) return false;
+    if (!it || !(_bjCatPhoto(it) || it.photoRef || (it.aiPhoto && it.aiSig))) return false;
     if (String(it.status || 'stock') !== 'stock') return false;
     if (it.onJangad) return false;
     const c = String(it.category || '').toUpperCase(), b = String(it.barcode || '').toUpperCase();
@@ -824,8 +889,10 @@ async function bjCatalogSyncItem(id, item, existing) {
         const rates = await _bjCatGetRates();
         const pub = _bjCatPublicOf(Object.assign({ id }, it), rates);
         let photo = _bjCatPhoto(it);
+        // photo alag khaane me ho to: pehchaan (sig) record se, photo sirf zaroorat par laao
+        const refSig = () => it.photoSig || ('ref:' + String(it.photoAt || ''));
         // Malik ne AI photo daali ho to grahak ko wahi dikhe (asli nahi)
-        let sig = it.aiPhoto && it.aiSig ? 'ai:' + it.aiSig : _bjCatSig(photo);
+        let sig = it.aiPhoto && it.aiSig ? 'ai:' + it.aiSig : (photo ? _bjCatSig(photo) : (it.photoRef ? refSig() : ''));
         const cur = existing !== undefined ? existing : ((await db.collection(BJ_CAT).doc(id).get()).data() || null);
         const same = cur && cur.phSig === sig && cur.thumb && ['tag', 'name', 'category', 'metal', 'karat', 'rk', 'grossWt', 'netWt', 'pieces', 'pct'].every(k => (cur[k] === undefined ? null : cur[k]) === (pub[k] === undefined ? null : pub[k]));
         if (same) return 'same';
@@ -835,8 +902,9 @@ async function bjCatalogSyncItem(id, item, existing) {
             let x = {};
             try { const d = await db.collection('photos').doc('inv_ai_' + id).get(); x = d.exists ? (d.data() || {}) : {}; } catch (e) {}
             if (/^data:image/.test(String(x.data || ''))) { photo = x.data; if (/^data:image/.test(String(x.data2 || ''))) photo2 = x.data2; }
-            else sig = _bjCatSig(photo);
+            else sig = photo ? _bjCatSig(photo) : (it.photoRef ? refSig() : '');
         }
+        if ((!cur || cur.phSig !== sig || !cur.thumb) && !photo && it.photoRef) photo = _bjCatPhoto({ image: await bjInvPhoto(Object.assign({ id }, it)) });
         if (!cur || cur.phSig !== sig || !cur.thumb) {
             const thumb = await _bjCatResize(photo, 420, 0.7);
             if (!thumb) return 'skip';
