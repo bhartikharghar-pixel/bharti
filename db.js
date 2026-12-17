@@ -36,7 +36,9 @@ const BJ_IOS = (function () {
     } catch (e) { return false; }
 })();
 if (!BJ_IOS) {
-    db.enablePersistence().catch((err) => {
+    // synchronizeTabs: laptop par kai tab khule hon to bhi har tab me phone/laptop wali copy chale
+    // (pehle sirf pehle tab me chalti thi, baaki tab har baar poora data net se laate the)
+    db.enablePersistence({ synchronizeTabs: true }).catch((err) => {
         console.log("[DB] Offline mode info:", err.code);
     });
 }
@@ -508,10 +510,135 @@ async function _bjAuthRetry(run) {
     }
 }
 
+// ─── PHONE-FIRST: har khaata ek baar padho, phir Firebase se sirf BADLAV (live) ─────────────
+// getAllItems     = hamesha Firebase se mila hua (taaza) data. Pehli baar net ka intezaar, uske baad isi page me turant.
+// getAllItemsFast = sirf DIKHANE ke liye: phone/laptop me rakha data turant; taaza aate hi bjOnDataChange batata hai.
+//                   Hisaab/number/lock jaisa koi kaam isse mat karo - uske liye getAllItems ya bjWhenFresh.
+const _BJL = {};
+const _bjChangeCbs = [];
+let _bjChgT = 0;
+const _bjChgSet = new Set();
+function _bjLiveOk(store) {
+    try { return typeof db.collection(store).onSnapshot === 'function'; } catch (e) { return false; }
+}
+function _bjChanged(store) {
+    _bjChgSet.add(store);
+    clearTimeout(_bjChgT);
+    _bjChgT = setTimeout(() => {
+        const list = [..._bjChgSet]; _bjChgSet.clear();
+        _bjChangeCbs.forEach(cb => { try { cb(list); } catch (e) { console.warn('[DB] data change cb', e); } });
+    }, 600);
+}
+function _bjLive(store) {
+    let L = _BJL[store];
+    if (L) return L;
+    L = _BJL[store] = { store, snap: null, fresh: false, usedCache: false, waiters: [], t0: Date.now(), tFirst: 0, tFresh: 0 };
+    const settle = () => {
+        L.waiters = L.waiters.filter(w => {
+            if (w.fresh ? L.fresh : !!L.snap) { w.done = true; w.res(); return false; }
+            return true;
+        });
+    };
+    L.unsub = db.collection(store).onSnapshot({ includeMetadataChanges: true }, snap => {
+        const was = L.fresh;
+        L.snap = snap;
+        L.fresh = !snap.metadata.fromCache;
+        if (!L.tFirst) L.tFirst = Date.now() - L.t0;
+        if (L.fresh && !L.tFresh) L.tFresh = Date.now() - L.t0;
+        if (L.fresh && !snap.metadata.hasPendingWrites) { try { localStorage.setItem('bj_lc_' + store, String(snap.size)); } catch (e) {} }
+        settle();
+        // Page ko batao: (1) pehle purana (cache) dikhaya tha aur ab taaza aa gaya, ya (2) doosre device ka badlav aaya.
+        // Apni hi entry (hasPendingWrites) par nahi - page wo khud dobara banata hai.
+        if (L.fresh && !snap.metadata.hasPendingWrites && ((!was && L.usedCache) || (was && snap.docChanges().length))) _bjChanged(store);
+        _bjSpeedDraw();
+    }, err => {
+        if (_BJL[store] === L) delete _BJL[store];
+        const ws = L.waiters; L.waiters = [];
+        ws.forEach(w => { w.done = true; w.rej(err); });
+    });
+    return L;
+}
+function _bjWait(L, fresh) {
+    if (fresh ? L.fresh : L.snap) return Promise.resolve();
+    return new Promise((res, rej) => {
+        const w = { fresh, res, rej, done: false };
+        L.waiters.push(w);
+        if (!fresh) return;
+        // Net nahi / bahut der: jo phone me rakha hai wahi (Firebase ka get() bhi offline me yahi karta hai)
+        const fall = () => {
+            if (w.done || !L.snap) return;
+            if (L.snap.empty && navigator.onLine === false) { w.done = true; L.waiters = L.waiters.filter(x => x !== w); rej(new Error('Net nahi hai aur phone me ' + L.store + ' ka data nahi')); return; }
+            w.done = true; L.waiters = L.waiters.filter(x => x !== w); L.stale = true; res();
+        };
+        if (navigator.onLine === false) setTimeout(fall, 300);
+        window.addEventListener('offline', () => setTimeout(fall, 300), { once: true });
+        setTimeout(fall, 20000);
+    });
+}
+const _bjDocs = snap => snap.docs.map(d => d.data({ serverTimestamps: 'estimate' }));
+
 async function getAllItems(storeName) {
     if (_bjSmBlock(storeName, 'read')) return [];
-    const snapshot = await _bjAuthRetry(() => db.collection(storeName).get());
-    return snapshot.docs.map(doc => doc.data());
+    if (!_bjLiveOk(storeName)) {
+        const snapshot = await _bjAuthRetry(() => db.collection(storeName).get());
+        return snapshot.docs.map(doc => doc.data());
+    }
+    return _bjAuthRetry(async () => {
+        const L = _bjLive(storeName);
+        await _bjWait(L, true);
+        return _bjDocs(L.snap);
+    });
+}
+async function getAllItemsFast(storeName) {
+    if (_bjSmBlock(storeName, 'read')) return [];
+    if (!_bjLiveOk(storeName)) return getAllItems(storeName);
+    return _bjAuthRetry(async () => {
+        const L = _bjLive(storeName);
+        await _bjWait(L, false);
+        // phone me kuch nahi: net ka intezaar - par jo khaata pichhli baar Firebase par bhi khaali tha, wo khaali hi maano
+        let wasEmpty = false; try { wasEmpty = localStorage.getItem('bj_lc_' + storeName) === '0'; } catch (e) {}
+        if (!L.fresh && L.snap.empty && !wasEmpty) await _bjWait(L, true);
+        if (!L.fresh) L.usedCache = true;
+        return _bjDocs(L.snap);
+    });
+}
+// Kai khaate ek saath shuru (ek-ek karke intezaar nahi)
+function bjPrefetch(stores) { (stores || []).forEach(s => { try { if (!_bjSmBlock(s, 'read') && _bjLiveOk(s)) _bjLive(s); } catch (e) {} }); }
+// Jo khaate is page par khule hain, sab Firebase se mil gaye?
+function bjAllFresh(stores) { return (stores || Object.keys(_BJL)).every(s => { const L = _BJL[s]; return !L || L.fresh; }); }
+async function bjWhenFresh(stores) {
+    const list = (stores || Object.keys(_BJL)).map(s => _BJL[s]).filter(Boolean);
+    await Promise.all(list.map(L => _bjWait(L, true)));
+}
+function bjOnDataChange(cb) { if (typeof cb === 'function') _bjChangeCbs.push(cb); }
+window.getAllItemsFast = getAllItemsFast; window.bjPrefetch = bjPrefetch; window.bjAllFresh = bjAllFresh;
+window.bjWhenFresh = bjWhenFresh; window.bjOnDataChange = bjOnDataChange;
+
+// ?speed=1 -> neeche kona: har khaate ke kitne record, phone se kitni der, Firebase se kitni der (?speed=0 band)
+function _bjSpeedOn() {
+    try {
+        const q = new URLSearchParams(location.search).get('speed');
+        if (q === '1') localStorage.setItem('bj_speed', '1'); else if (q === '0') localStorage.removeItem('bj_speed');
+        return localStorage.getItem('bj_speed') === '1';
+    } catch (e) { return false; }
+}
+let _bjSpeedT = 0;
+function _bjSpeedDraw() {
+    if (_bjSpeedDraw.on === undefined) _bjSpeedDraw.on = _bjSpeedOn();
+    if (!_bjSpeedDraw.on || _bjSpeedT) return;
+    _bjSpeedT = setTimeout(() => {
+        _bjSpeedT = 0;
+        if (!document.body) return;
+        let box = document.getElementById('bjSpeedBox');
+        if (!box) {
+            box = document.createElement('div'); box.id = 'bjSpeedBox';
+            box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:2147483646;background:rgba(15,23,42,.92);color:#e2e8f0;font:11px/1.35 monospace;padding:6px 8px;border-radius:8px;max-height:45vh;overflow:auto;pointer-events:none;';
+            document.body.appendChild(box);
+        }
+        const rows = Object.values(_BJL).sort((a, b) => (b.tFresh || 0) - (a.tFresh || 0)).map(L =>
+            `${L.store.padEnd(17)} ${String(L.snap ? L.snap.size : '-').padStart(5)}  phone ${L.tFirst ? (L.tFirst / 1000).toFixed(1) + 's' : '…'}  net ${L.tFresh ? (L.tFresh / 1000).toFixed(1) + 's' : '…'}`);
+        box.innerHTML = '<b>⚡ khaata | record | phone se | Firebase se</b><br>' + rows.join('<br>');
+    }, 250);
 }
 
 async function getItem(storeName, id) {

@@ -1588,7 +1588,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="db.js?v=91"></script>
+<script src="db.js?v=92"></script>
 <script src="auto-bhav.js?v=1"></script>
 <script src="new-cust.js?v=1"></script>
 <script src="review-link.js?v=3"></script>
@@ -1714,6 +1714,7 @@
     function openModal(id) { document.getElementById(id).style.display = 'flex'; }
     function closeModal(id) {
         document.getElementById(id).style.display = 'none';
+        if (id === 'cashMilanModal' && window.__qbRefreshLater) { window.__qbRefreshLater = false; setTimeout(() => updateDashboardAndLogs(), 50); }
         if (id === 'universalModal' && document.documentElement.classList.contains('bj-embed')) bjEmbedPost({ bjMoney: 'close' });
     }
 
@@ -1963,6 +1964,7 @@
     }
 
     function openCashMilanModal(forPrint = false) {
+        if (bjQBStale()) { bjQBFresh().then(() => openCashMilanModal(forPrint)); return; } // lock hamesha taaza hisaab par
         let selDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         let record = cashMilanHistory[selDate] || {};
         let savedDenom = record.denoms || {};
@@ -2080,6 +2082,7 @@
     }
 
     async function confirmAndLockCashMilan() {
+        if (bjQBStale()) { await bjQBFresh(); return showToast('Hisaab taaza hua - Cash Milan dobara dekh kar lock karein', 'error'); }
         let shouldPrintNow = false;
         let selDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         let actualCounted = getCountedDenomTotal();
@@ -3144,6 +3147,7 @@
     // 🔥 UNIVERSAL SMART MODAL LOGIC
     // =========================================================================
     async function openUniversalModal(direction, defaultReason = null, focusOnly = false) {
+        await bjQBFresh(); // entry hamesha taaza data par
         let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         if (isDayLocked(selectedDate)) {
             // Lock ke baad ki entry agle khule din par (bahi ki tarah)
@@ -4673,6 +4677,24 @@
             return []; 
         }
     }
+    // ── PHONE-FIRST: Day Book DIKHANE ke liye phone/laptop wala data turant; Firebase ka taaza aate hi dobara banta hai.
+    //    Entry / lock / auto-lock se pehle hamesha taaza (bjQBFresh) - purane data se hisaab kabhi nahi.
+    const QB_STORES = ['cashflow', 'sales', 'purchases', 'loans', 'old_gold', 'jangads', 'merchant_payments', 'orders', 'schemes', 'inventory', 'customers', 'merchants', 'employees', 'settings', 'deposits'];
+    async function safeGetView(storeName) {
+        try {
+            return (await (typeof getAllItemsFast === 'function' ? getAllItemsFast(storeName) : getAllItems(storeName))) || [];
+        } catch (e) {
+            console.error("Error fetching " + storeName, e);
+            return [];
+        }
+    }
+    function bjQBStale() { return !BJ_EMBED && typeof bjAllFresh === 'function' && !bjAllFresh(QB_STORES) && navigator.onLine !== false; }
+    async function bjQBFresh() {
+        if (!bjQBStale()) return;
+        showToast('Ek second — taaza hisaab Firebase se mil raha hai…', 'success');
+        await bjWhenFresh(QB_STORES);
+        await updateDashboardAndLogs();
+    }
 
     function getCustName(id) { let c = allCustomers.find(x => String(x.id) === String(id)); return c ? c.name : 'Walk-in'; }
     function getMerchName(id) { let m = allMerchants.find(x => String(x.id) === String(id)); return m ? m.name : 'Merchant'; }
@@ -4742,6 +4764,8 @@
         const originalSel = dateEl.value;
         let lockedNow = [];
         try {
+            if (typeof bjWhenFresh === 'function' && navigator.onLine !== false) await bjWhenFresh(QB_STORES);
+            if (typeof bjAllFresh === 'function' && !bjAllFresh(QB_STORES)) return; // net nahi / adhoora: auto-lock baad me
             await loadCashMilanHistory();
             const todayStr = getTodayLocalStr();
             const lockedDates = Object.keys(cashMilanHistory || {}).filter(d => isDayLocked(d)).sort();
@@ -4875,6 +4899,13 @@
         await loadUchinaRecords();
         await loadCashMilanHistory();
         await updateDashboardAndLogs();
+        if (typeof bjOnDataChange === 'function') {
+            bjOnDataChange(() => {
+                const cm = document.getElementById('cashMilanModal');
+                if (autoLockRunning || (cm && cm.style.display === 'flex')) { window.__qbRefreshLater = true; return; }
+                updateDashboardAndLogs();
+            });
+        }
         await autoLockPastDays();
         // Doosre page ke Jama | Naame button se aaye: seedha wahi form kholo
         try {
@@ -5192,8 +5223,19 @@
             })();
     }
 
-    async function updateDashboardAndLogs() {
+    // Day Book ek waqt me ek hi baar bane (live sync + save + auto-lock ek saath bulayein to bhi beech me na takrayein).
+    // Chalte hue me bulaya: iske khatam hote hi ek aur (naye data / naye din ke saath); line me pehle se ho to wahi.
+    let __qbChain = Promise.resolve(), __qbPending = null;
+    function updateDashboardAndLogs() {
+        if (__qbPending) return __qbPending;
+        const p = __qbChain.then(() => { __qbPending = null; return _qbRenderNow(); });
+        __qbPending = p;
+        __qbChain = p.catch(() => {});
+        return p;
+    }
+    async function _qbRenderNow() {
         if (window.__bjEmbedLite) return; // parde me dashboard chhupa hai, poora hisaab mat chalao
+        if (window.bjPrefetch) bjPrefetch(QB_STORES); // saare khaate ek saath shuru (ek-ek karke intezaar nahi)
         try {
             let dateEl = document.getElementById('selectedDate');
             let today = dateEl.value || getTodayLocalStr();
@@ -5232,11 +5274,11 @@
                 if (r) goldRates = r;
             } catch(e) {}
 
-            allCustomers = await safeGetAll('customers');
-            allMerchants = await safeGetAll('merchants');
-            allEmployees = await safeGetAll('employees');
+            allCustomers = await safeGetView('customers');
+            allMerchants = await safeGetView('merchants');
+            allEmployees = await safeGetView('employees');
             try {
-                let settingsData = await safeGetAll('settings');
+                let settingsData = await safeGetView('settings');
                 let gCatsItem = settingsData.find(x => x.id === 'gold_categories' || x.key === 'gold_categories');
                 if (gCatsItem && gCatsItem.value) goldCategories = gCatsItem.value;
                 let sCatsItem = settingsData.find(x => x.id === 'silver_categories' || x.key === 'silver_categories');
@@ -5296,21 +5338,21 @@
                 return `${metalKindBadge(inv.category, inv.barcode)}${bc}${pur}${pcs}<br><span style="color:#475569;">${actionLabel}</span>${wtInfo}${noteHtml}`;
             };
 
-            let cFlows = await safeGetAll('cashflow');
+            let cFlows = await safeGetView('cashflow');
             checkLockedDayMismatch(cFlows);
             showMissedMilanBanner(cFlows, today);
-            let sales = await safeGetAll('sales');
+            let sales = await safeGetView('sales');
             allSalesCache = sales;
-            let purchases = await safeGetAll('purchases');
-            let loans = await safeGetAll('loans');
-            let oldGold = await safeGetAll('old_gold');
-            let jangadsAll = await safeGetAll('jangads');
+            let purchases = await safeGetView('purchases');
+            let loans = await safeGetView('loans');
+            let oldGold = await safeGetView('old_gold');
+            let jangadsAll = await safeGetView('jangads');
             try { renderJangad(today, isDayLocked(today), jangadsAll); } catch (e) { console.warn('jangad', e); }
             window.__ogForKarigar = oldGold;
-            let mPayments = await safeGetAll('merchant_payments');
-            let orders = await safeGetAll('orders');
-            let schemes = await safeGetAll('schemes');
-            let inventory = await safeGetAll('inventory');
+            let mPayments = await safeGetView('merchant_payments');
+            let orders = await safeGetView('orders');
+            let schemes = await safeGetView('schemes');
+            let inventory = await safeGetView('inventory');
 
             let liveInventoryStockNet = 0;
             let liveInventoryStockMix = 0;
