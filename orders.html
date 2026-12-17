@@ -137,6 +137,14 @@
         .vi-money { display:flex; justify-content:space-between; align-items:center; background:#fafafa; border-top:1px dashed #ccc; padding:6px 4px 0; font-size:0.82rem; color:#555; }
         .vi-money strong { font-size:1rem; color:#d32f2f; }
         @media (max-width: 600px) { .mk-row { grid-template-columns: 1fr; } }
+        /* Karigar se maal: Touch % + Ghat ek line me (phone pe bhi) */
+        .rk-row { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 10px; }
+        .rk-row .form-group { margin-bottom: 6px; display: flex; flex-direction: column; justify-content: flex-end; }
+        .rk-row input.rk-diff { border-color: #ef6c00; background: #fff7ed; color: #c2410c; font-weight: 800; }
+        .rk-fine { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 0.8rem; color: #334155; font-weight: 600; }
+        .rk-fine b { color: #e65100; font-size: 0.85rem; white-space: nowrap; }
+        .rk-note { font-size: 0.76rem; font-weight: 700; color: #c2410c; margin-top: 2px; }
+        .rk-note:empty { display: none; }
         .input-group input { flex: 1 1 0; width: 0; min-width: 60px; font-size: 1rem; font-weight: 600; }
         .input-group select { flex: 0 0 64px; width: 64px; min-width: 0; padding-left: 4px; padding-right: 4px; }
 
@@ -3514,20 +3522,22 @@
                             <div class="form-group"><label>Stone (g)</label><input type="number" id="rStone_${idx}" value="${prefillStone[idx] != null ? prefillStone[idx] : (item.finalStone || item.stoneWt || 0)}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="rcvWtChanged(${idx}, 's')"></div>
                             <div class="form-group"><label style="color:#1b5e20;">Net (g)</label><input type="number" id="rNet_${idx}" step="0.001" ${isStockBooked ? 'readonly' : ''} oninput="rcvWtChanged(${idx}, 'n')" style="font-weight:bold; color:#1b5e20;"></div>
                         </div>
-                        ${isStockBooked ? '' : `<div class="form-grid mk-row">
+                        ${isStockBooked ? '' : `<div class="rk-row">
+                            <div class="form-group"><label>Touch %</label>
+                                <input type="number" id="rTouch_${idx}" value="${rcvTouchOf(item)}" step="0.01" inputmode="decimal" placeholder="${rcvStdTouch(item.purity)}" oninput="calcReceiveTotals()">
+                            </div>
                             <div class="form-group"><label>Karigar Ghat <span style="font-weight:400; color:#888;">(Net pe)</span></label>
                                 <div class="input-group">
-                                    <input type="number" id="rGhatInp_${idx}" value="${item.ghatVal != null ? item.ghatVal : ''}" step="0.01" placeholder="0" oninput="calcReceiveTotals()">
+                                    <input type="number" id="rGhatInp_${idx}" value="${item.ghatVal != null ? item.ghatVal : ''}" step="0.01" inputmode="decimal" placeholder="0" oninput="calcReceiveTotals()">
                                     <select id="rGhatTyp_${idx}" onchange="calcReceiveTotals()">
                                         <option value="pct" ${item.ghatMode !== 'gm' ? 'selected' : ''}>%</option>
                                         <option value="gm" ${item.ghatMode === 'gm' ? 'selected' : ''}>+ g</option>
                                     </select>
                                 </div>
                             </div>
-                            <div class="form-group" style="display:flex; flex-direction:column; justify-content:flex-end;">
-                                <div style="text-align:right; font-size:0.85rem; font-weight:bold; color:#e65100;" id="rGhatTotal_${idx}">Ghat: 0.000 g</div>
-                            </div>
-                        </div>`}
+                        </div>
+                        <div class="rk-fine"><span id="rTouchCalc_${idx}"></span><b id="rGhatTotal_${idx}">Ghat: 0.000 g</b></div>
+                        <div class="rk-note" id="rTouchNote_${idx}"></div>`}
                         <div style="font-size:0.78rem; color:#64748b; margin-top:4px;" id="rCustMk_${idx}"></div>
                     </div>
                 `;
@@ -3566,6 +3576,20 @@
             if (!isNaN(v) && v > 0) return item.makingType === 'per_gram' ? `₹${v}/g` : `${v}%`;
             return parseFloat(item.makingTotal) > 0 ? `₹${Math.round(item.makingTotal)}` : 'nahi';
         }
+        // Karigar ka touch: 18K = 75 standard, karigar 76 pe jode to wahi likho (sirf karigar khaate ka fine badle)
+        function rcvStdTouch(purity) { return +(getPurityFactor(purity) * 100).toFixed(2); }
+        function rcvTouchOf(item) { const t = parseFloat(item.karigarTouch); return t > 0 ? t : rcvStdTouch(item.purity); }
+        function rcvTouch(idx, item) {
+            const v = parseFloat((document.getElementById(`rTouch_${idx}`) || {}).value);
+            return v > 0 ? v : rcvStdTouch(item.purity);
+        }
+        // Karigar khaate ki 'Maal Aaya' line: touch badla ho to dikhe (Touch 76% + Ghaat 0.2g)
+        function rcvLedgerPurityTxt(items, wastageWt) {
+            const ts = [...new Set(items.filter(it => !it.fromStock && !it.stockId && parseFloat(it.karigarTouch) > 0 && Math.abs(it.karigarTouch - rcvStdTouch(it.purity)) > 0.001).map(it => +it.karigarTouch))];
+            const g = wastageWt ? `Ghaat ${parseFloat(wastageWt.toFixed(3))}g` : '';
+            if (ts.length) return `Touch ${ts.join('/')}%` + (g ? ' + ' + g : '');
+            return g ? 'Fine + ' + g : '';
+        }
         // Gross ya Stone badlo -> Net; Net badlo -> Gross
         function rcvWtChanged(idx, which, silent) {
             const g = document.getElementById(`rGross_${idx}`), st = document.getElementById(`rStone_${idx}`), nt = document.getElementById(`rNet_${idx}`);
@@ -3595,9 +3619,11 @@
                 let fNet = (lessStone || item.fromStock || item.stockId) ? Math.max(0, fGross - fStone) : fGross;
                 let purityFact = getPurityFactor(item.purity);
 
+                let touch = 0;
                 if (!item.fromStock && !item.stockId) {
+                    touch = rcvTouch(idx, item);
                     totalCustomNet += fNet;
-                    totalFineForDiff += fNet * purityFact;
+                    totalFineForDiff += fNet * touch / 100;
                 }
 
                 let itemGoldVal = fNet * item.rate;
@@ -3613,6 +3639,17 @@
                     ghatSum += ghatG;
                     const gtEl = document.getElementById(`rGhatTotal_${idx}`);
                     if (gtEl) gtEl.innerText = `Ghat: ${ghatG.toFixed(3)} g`;
+                    // Touch ka hisaab: Net × Touch% = fine, + ghat
+                    const tf = fNet * touch / 100;
+                    const tc = document.getElementById(`rTouchCalc_${idx}`);
+                    if (tc) tc.innerText = `Fine: ${fNet.toFixed(3)} × ${+touch.toFixed(2)}% = ${tf.toFixed(3)} g` + (ghatG ? ` + ghat = ${(tf + ghatG).toFixed(3)} g` : '');
+                    const std = rcvStdTouch(item.purity), ti = document.getElementById(`rTouch_${idx}`), tn = document.getElementById(`rTouchNote_${idx}`);
+                    const changed = Math.abs(touch - std) > 0.001;
+                    if (ti) ti.classList.toggle('rk-diff', changed);
+                    if (tn) {
+                        const ex = fNet * (touch - std) / 100;
+                        tn.innerText = changed ? `${item.purity} standard ${std}% hai · karigar khaate me ${Math.abs(ex).toFixed(3)} g ${touch > std ? 'zyada' : 'kam'} judega` : '';
+                    }
                 }
                 totalBase += (itemGoldVal + actualMk);
             });
@@ -3667,6 +3704,12 @@
         async function confirmReceiveOrder() {
             const o = activeJobData;
             try { calcReceiveTotals(); } catch (e) {}
+            // Touch % galat ho to kuch save hone se pehle hi roko
+            for (let i = 0; i < (o.orderItems || []).length; i++) {
+                const it = o.orderItems[i]; if (it.fromStock || it.stockId) continue;
+                const tRaw = String((document.getElementById(`rTouch_${i}`) || {}).value || '').trim();
+                if (tRaw !== '' && !(parseFloat(tRaw) > 0 && parseFloat(tRaw) <= 100)) return showToast(`${it.category}: Touch % 0 se 100 ke beech likho`, "error");
+            }
             const kgTxt = (o.merchantId && (o.orderItems || []).some(i => !i.fromStock && !i.stockId)) ? rKgConfirmText() : '';
             if (kgTxt === null) return;
             if (kgTxt && !confirm(kgTxt + '\n\nYe hisaab save karein?')) return;
@@ -3692,6 +3735,10 @@
                 if(fGross <= 0) return showToast(`Enter valid Gross Weight for ${item.category}`, "error");
 
                 const isCustom = !item.fromStock && !item.stockId;
+                let touch = 0;
+                if (isCustom) {
+                    touch = rcvTouch(idx, item);
+                }
                 const ghatBase = Math.max(0, fGross - fStone); // ghat hamesha Net (metal) pe
                 item.stoneNotLessWt = 0;
                 if (isCustom && !lessStone && fStone > 0) { item.stoneNotLessWt = fStone; fStone = 0; }
@@ -3708,6 +3755,7 @@
                     const gm = (document.getElementById(`rGhatTyp_${idx}`) || {}).value || 'pct';
                     item.ghatVal = gv; item.ghatMode = gm;
                     item.ghatWt = +(gm === 'gm' ? gv : ghatBase * gv / 100).toFixed(3);
+                    item.karigarTouch = +touch.toFixed(2); // karigar ne kis touch pe joda (18K = 75 standard)
                 }
 
                 totalGross += fGross;
@@ -3717,7 +3765,7 @@
 
                 if (!item.fromStock && !item.stockId) {
                     karigarCustomNet += fNet;
-                    karigarCustomFine += fNet * getPurityFactor(item.purity);
+                    karigarCustomFine += fNet * touch / 100;
                     item.barcode = generatedBarcode;
                     allBarcodes.push(generatedBarcode);
 
@@ -3776,7 +3824,7 @@
                 }
                 if (recvFine > 0) {
                     await addItem('purchases', { merchantId: o.merchantId, date: nowIso, type: 'Unfixed', category: `Jobwork Liability (Ord #${o.id}) - Maal Aaya`, metal: silvO ? 'Silver' : 'Gold',
-                        totalFineWeight: recvFine, totalNetWeight: parseFloat(karigarCustomNet.toFixed(3)), purity: wastageWt ? `Fine + Ghaat ${parseFloat(wastageWt.toFixed(3))}g` : '', paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'receive' });
+                        totalFineWeight: recvFine, totalNetWeight: parseFloat(karigarCustomNet.toFixed(3)), purity: rcvLedgerPurityTxt(items, wastageWt), paidAmount: 0, dueAmount: 0, totalAmount: 0, orderId: o.id, jobworkSide: 'receive' });
                 }
             }
 
