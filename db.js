@@ -67,7 +67,7 @@ window.addEventListener('error', ev => { bjFsFatal(ev && (ev.error || ev.message
 // ─── SALESMAN: sirf Bill (sales.html) aur Loan (loans.html) ─────────────────
 // Salesman ka login: mobile@bhartisales.in (Settings > Salesman se banta hai).
 const BJ_SALES_DOMAIN = '@bhartisales.in';
-const BJ_SM_PAGES = ['sales.html', 'loans.html', 'login.html', ''];
+const BJ_SM_PAGES = ['sales.html', 'loans.html', 'huid.html', 'login.html', ''];
 const BJ_SM_READ = ['settings', 'customers', 'inventory', 'sales', 'schemes', 'loans', 'photos'];
 const BJ_SM_WRITE = ['customers', 'inventory', 'sales', 'cashflow', 'old_gold', 'schemes', 'loans'];
 function bjIsSalesmanEmail(e) { return String(e || '').toLowerCase().endsWith(BJ_SALES_DOMAIN); }
@@ -108,7 +108,7 @@ function _bjApplySalesmanUi() {
         document.querySelectorAll('.sidebar-menu li').forEach(li => {
             const a = li.querySelector('a');
             const href = a ? (a.getAttribute('href') || '') : '';
-            if (/^(sales|loans)\.html/.test(href)) li.classList.add('bj-sm-allow');
+            if (/^(sales|loans|huid)\.html/.test(href)) li.classList.add('bj-sm-allow');
         });
         const menu = document.querySelector('.sidebar-menu');
         if (menu && !document.getElementById('bjSmLogoutLi')) {
