@@ -370,20 +370,19 @@ function _bjPendPill(html, kind) {
     el.style.color = '#fff';
     el.innerHTML = html;
 }
+// 10 second tak chup (Firebase peeche se bhejta rehta hai); 10 second me na pahunche to saaf 'No internet'
 function _bjPendCheck() {
     if (_bjInflight > 0) {
-        const secs = Math.round((Date.now() - _bjPendSince) / 1000);
         _bjPendShown = true;
-        _bjPendPill(secs >= 20
-            ? `⚠ ${_bjInflight} entry abhi tak Firebase par nahi gayi (net / Firebase ki dikkat).<br><span style="font-weight:600">Ye page khula rakho, net aate hi apne-aap chali jayegi. Doosre phone par tab tak nahi dikhegi.</span>`
-            : `⏳ ${_bjInflight} entry Firebase par ja rahi hai… page band mat karo`, secs >= 20 ? 'bad' : 'wait');
+        const noNet = typeof navigator !== 'undefined' && navigator.onLine === false;
+        _bjPendPill(`📵 ${noNet ? 'No internet' : 'Net nahi chal raha / bahut dheema'} — ${_bjInflight} entry abhi Firebase par nahi gayi.<br><span style="font-weight:600">Net aate hi apne-aap chali jayegi, tab tak doosre phone me nahi dikhegi. Ye page band mat karo, aur entry dobara mat karo.</span>`, 'bad');
         _bjPendTimer = setTimeout(_bjPendCheck, 2000);
     }
 }
 function _bjTrack(p) {
     if (_bjInflight === 0) _bjPendSince = Date.now();
     _bjInflight++;
-    clearTimeout(_bjPendTimer); _bjPendTimer = setTimeout(_bjPendCheck, 3000);
+    clearTimeout(_bjPendTimer); _bjPendTimer = setTimeout(_bjPendCheck, 10000);
     const done = () => {
         _bjInflight = Math.max(0, _bjInflight - 1);
         if (_bjInflight === 0) {
@@ -402,7 +401,7 @@ if (typeof window !== 'undefined') {
         try {
             if (typeof db === 'undefined' || typeof db.waitForPendingWrites !== 'function') return;
             let shown = false;
-            const t = setTimeout(() => { shown = true; _bjPendPill('⏳ Pichhli entry abhi Firebase par nahi gayi thi — bhej rahe hain, page khula rakho', 'wait'); }, 4000);
+            const t = setTimeout(() => { shown = true; _bjPendPill('📵 Pichhli entry abhi Firebase par nahi gayi thi — net aate hi bhej denge, page khula rakho aur entry dobara mat karo', 'bad'); }, 10000);
             db.waitForPendingWrites().then(() => { clearTimeout(t); if (shown && !_bjInflight) { _bjPendPill('✓ Pichhli entry Firebase par pahunch gayi', 'ok'); setTimeout(() => { if (!_bjInflight) _bjPendPill(''); }, 3000); } }).catch(() => clearTimeout(t));
         } catch (e) {}
     });
