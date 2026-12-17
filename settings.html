@@ -354,7 +354,7 @@
             <p style="font-size:0.78rem; color:#777; margin-top:8px;">Accessibility me "Bharti Jewellers (WhatsApp auto send)" ko ON karna hoga. Ye sirf WhatsApp me Send dabata hai. Dhyan rahe: WhatsApp ke niyam se bahut zyada message bhejne par number band ho sakta hai.</p>
         </div>
 
-        <div class="card" style="border-top:4px solid #7c3aed;">
+        <div class="card" id="micCard" style="border-top:4px solid #7c3aed;">
             <h3 style="color:#7c3aed;"><i class="fas fa-microphone"></i> 🎤 Mic Button</h3>
             <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer; font-weight:600; color:#334155;">
                 <span>Har page par neeche 🎤 button dikhao<br><small style="color:#94a3b8; font-weight:500;">Band karne par mic button chhup jayega (is phone/computer par)</small></span>
@@ -363,7 +363,7 @@
             <script>try{document.getElementById('micShowToggle').checked = localStorage.getItem('bj_mic_off') !== '1';}catch(e){}</script>
         </div>
 
-        <div class="card" style="border-top:4px solid #6d28d9;">
+        <div class="card" id="pinCard" style="border-top:4px solid #6d28d9;">
             <h3 style="color:#6d28d9;"><i class="fas fa-key"></i> Security PIN (Din Unlock / Uchina)</h3>
             <p style="font-size:0.85rem; color:#555; margin-top:-5px;">Quick page par lock din kholne aur uchina wapas lene ke liye ye PIN lagta hai. Pehli baar purana PIN <b>1234</b> hai.</p>
             <div class="form-grid">
@@ -1577,5 +1577,103 @@ service cloud.firestore {
     })();
 </script>
 
+
+<!-- ─── Settings saaf: hisse, band/khule dabbe, samjhane wala text ⓘ ke peeche (sirf dikhawat, koi kaam nahi badla) ─── -->
+<style>
+    .app-container.st-on { display: block; }
+    .st-wrap { display: flex; flex-direction: column; gap: 18px; }
+    .st-sec-h { font-weight: 800; color: #64748b; text-transform: uppercase; font-size: .78rem; letter-spacing: .06em; margin: 2px 4px 8px; }
+    .st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 12px; align-items: start; }
+    .st-grid > .card { margin: 0 !important; grid-column: auto !important; }
+    .card.st-c > h3 { cursor: pointer; display: flex; align-items: center; gap: 8px; margin: 0; user-select: none; }
+    .card.st-c > h3 .st-t { flex: 1; min-width: 0; }
+    .card.st-c:not(.open) { padding-top: 14px; padding-bottom: 14px; }
+    .card.st-c:not(.open) > .st-body { display: none; }
+    .card.st-c > .st-body { margin-top: 12px; }
+    .st-chev { color: #64748b; font-size: 1.3rem; line-height: 1; transition: transform .15s; flex: none; width: 18px; text-align: center; }
+    .card.st-c:not(.open) > h3 { border-bottom: none !important; padding-bottom: 0 !important; }
+    .card.st-c.open .st-chev { transform: rotate(180deg); }
+    .st-i { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid #94a3b8; background: #fff; color: #475569; font: 700 .85rem Georgia, serif; font-style: italic; cursor: pointer; display: grid; place-items: center; padding: 0; }
+    .st-i.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .st-info { display: none; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: .82rem; color: #475569; line-height: 1.5; }
+    .st-info.show { display: block; }
+    .st-info > * { margin: 0 0 6px !important; font-size: .82rem !important; color: #475569 !important; }
+    .st-info > *:last-child { margin-bottom: 0 !important; }
+</style>
+<script>
+(function () {
+    const SECTIONS = [
+        ['📈 Rozana ke Bhav', ['.gold-zone', '.silver-zone']],
+        ['🧾 Bill & Print', ['.defaults-zone', '#billFmtCard', '#tpCard', '#a4Card']],
+        ['🏪 Dukaan', ['#shopCatCard', '#smCard', '#pinCard', '#waAutoCard', '#camCard']],
+        ['📱 App ka dikhna', ['#bnavCard', '#micCard']],
+        ['💾 Data & Backup', ['.backup-zone', '#driveCard', '.danger-zone']]
+    ];
+    const OPEN_DEFAULT = ['gold-zone', 'silver-zone'];
+    const keyOf = c => c.id || ['gold-zone', 'silver-zone', 'defaults-zone', 'backup-zone', 'danger-zone'].find(k => c.classList.contains(k)) || '';
+    let openSet;
+    try { openSet = new Set(JSON.parse(localStorage.getItem('bj_set_open') || 'null') || OPEN_DEFAULT); } catch (e) { openSet = new Set(OPEN_DEFAULT); }
+    const saveOpen = () => { try { localStorage.setItem('bj_set_open', JSON.stringify([...openSet])); } catch (e) {} };
+    // Samjhane wala text: chhota font + halka rang, andar koi button / dabba nahi, apna id nahi
+    const HELP_STYLE = /font-size:\s*0?\.(7|8)\d*rem/i, HELP_COLOR = /color:\s*#(555|555555|666|777|888|94a3b8|7c2d12)\b/i;
+    function isHelp(el) {
+        if (el.id || el.closest('.st-info') || el.classList.contains('bf-sec')) return false;
+        if (el.querySelector('input, button, select, textarea, a, label, img, canvas, [id]')) return false;
+        const st = el.getAttribute('style') || '';
+        if (el.tagName === 'SMALL') return HELP_COLOR.test(st) || /color:\s*#94a3b8/i.test(st);
+        return HELP_STYLE.test(st) && HELP_COLOR.test(st) && (el.textContent || '').trim().length > 20;
+    }
+    function tidyCard(card) {
+        const h3 = card.querySelector(':scope > h3');
+        if (!h3 || card.classList.contains('st-c')) return;
+        const k = keyOf(card);
+        const body = document.createElement('div'); body.className = 'st-body';
+        [...card.childNodes].filter(n => n !== h3).forEach(n => body.appendChild(n));
+        card.appendChild(body);
+        const t = document.createElement('span'); t.className = 'st-t';
+        [...h3.childNodes].forEach(n => t.appendChild(n)); h3.appendChild(t);
+        const helps = [...body.querySelectorAll('p, small, div')].filter(isHelp).filter((el, i, arr) => !arr.some(o => o !== el && o.contains(el)));
+        if (helps.length) {
+            const info = document.createElement('div'); info.className = 'st-info';
+            helps.forEach(el => { if (el.tagName === 'SMALL') { const br = el.previousSibling; if (br && br.nodeName === 'BR') br.remove(); } info.appendChild(el); });
+            body.insertBefore(info, body.firstChild);
+            const ib = document.createElement('button'); ib.type = 'button'; ib.className = 'st-i'; ib.textContent = 'i'; ib.title = 'Ye kya hai';
+            ib.onclick = e => { e.stopPropagation(); const on = !info.classList.contains('show'); info.classList.toggle('show', on); ib.classList.toggle('on', on); if (on && !card.classList.contains('open')) toggle(true); };
+            h3.appendChild(ib);
+        }
+        const ch = document.createElement('span'); ch.className = 'st-chev'; ch.textContent = '▾'; h3.appendChild(ch);
+        card.classList.add('st-c');
+        const toggle = force => { const on = force === undefined ? !card.classList.contains('open') : force; card.classList.toggle('open', on); if (k) { on ? openSet.add(k) : openSet.delete(k); saveOpen(); } };
+        h3.addEventListener('click', () => toggle());
+        if (openSet.has(k)) card.classList.add('open');
+    }
+    function run() {
+        const app = document.querySelector('.app-container');
+        if (!app || app.classList.contains('st-on')) return;
+        const cards = [...app.querySelectorAll('.card')].filter(c => !c.closest('.modal'));
+        const used = new Set();
+        const wrap = document.createElement('div'); wrap.className = 'st-wrap';
+        const addSec = (title, list) => {
+            if (!list.length) return;
+            const sec = document.createElement('section'); sec.className = 'st-sec';
+            sec.innerHTML = `<div class="st-sec-h">${title}</div><div class="st-grid"></div>`;
+            list.forEach(c => sec.lastChild.appendChild(c));
+            wrap.appendChild(sec);
+        };
+        SECTIONS.forEach(([title, sels]) => {
+            const list = sels.map(s => cards.find(c => c.matches(s) && !used.has(c))).filter(Boolean);
+            list.forEach(c => used.add(c));
+            addSec(title, list);
+        });
+        addSec('⚙️ Aur', cards.filter(c => !used.has(c)));
+        const h2 = app.querySelector(':scope > h2');
+        if (h2) h2.after(wrap); else app.prepend(wrap);
+        app.querySelectorAll(':scope > .col-left, :scope > .col-right').forEach(c => { if (!c.querySelector('.card')) c.remove(); });
+        app.classList.add('st-on');
+        cards.forEach(tidyCard);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+})();
+</script>
 </body>
 </html>
