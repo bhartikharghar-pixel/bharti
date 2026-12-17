@@ -107,6 +107,23 @@
         .cb-bank { color: #1976d2; }
 
         /* Day Book upar ka saaraansh (premium): bada Closing + 3 chhote dabbe. Sirf dikhawa. */
+        /* Jama/Naame khaane: dabbe nahi, diary jaisi saadi lines (sirf dikhawa) */
+        .column .action-wrapper { background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; margin: 0 0 6px !important; padding: 0 !important; overflow: visible !important; }
+        .column .action-wrapper .action-btn { background: transparent !important; border: none !important; border-bottom: 1.5px solid currentColor !important; border-radius: 0 !important; box-shadow: none !important;
+            padding: 6px 2px 4px !important; margin: 0 !important; min-height: 0 !important; font-size: .78rem !important; font-weight: 800 !important; justify-content: space-between !important; text-align: left !important; }
+        .column .action-wrapper { --sc: #475569; --sb: #f1f5f9; }
+        .column .action-wrapper .action-btn { color: var(--sc) !important; background: var(--sb) !important; border-bottom: none !important; border-radius: 10px !important; padding: 6px 9px !important; gap: 7px !important; align-items: center !important; display: flex !important; flex-wrap: wrap !important; justify-content: flex-start !important; text-align: left !important; line-height: 1.25 !important; }
+        .column .action-wrapper .action-btn .lg-cnt { margin-left: auto !important; }
+        .column .action-wrapper .action-btn i { display: inline-flex !important; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; background: var(--sc); color: #fff !important; font-size: .68rem !important; flex: 0 0 22px; margin: 0 !important; }
+        .column .action-wrapper .log-item { border-left: 3px solid var(--sc) !important; padding-left: 8px !important; margin-left: 2px !important; border-bottom-color: #eef0f3 !important; }
+        .column .action-wrapper .action-btn .lg-cnt { background: transparent !important; color: inherit !important; opacity: .75; font-size: .68rem !important; padding: 0 !important; border: none !important; }
+        .column .mini-log { background: transparent !important; border: none !important; padding: 0 !important; margin: 0 !important; box-shadow: none !important; }
+        .column .log-item { padding: 6px 2px !important; border-bottom: 1px dashed #e5e7eb !important; background: transparent !important; border-radius: 0 !important; box-shadow: none !important; margin: 0 !important; }
+        .column .log-item:last-child { border-bottom: none !important; }
+        .column .log-item[data-href] { cursor: pointer; }
+        .column .log-item[data-href]:active { background: #f8fafc !important; }
+        .column .action-wrapper.qempty, body .column .action-wrapper.qempty { display: none !important; }
+        .empty-toggle { display: none !important; }
         .cash-dashboard.qd { display: block !important; margin-bottom: 14px !important; max-width: 640px; }
         .qd-hero { background: #fff; border: 1px solid #ece6d6; border-radius: 16px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
                    background-image: linear-gradient(180deg, #fffdf6, #fff); }
@@ -1765,6 +1782,35 @@
     let goldCategories = ['Ring', 'Chain', 'Bangle', 'Necklace', 'Earring', 'Pendant', 'Mangalsutra'];
     let silverCategories = ['Payal', 'Bracelet', 'Ring', 'Chain', 'Coin', 'Idol/Murti', 'Utensils'];
     let uchinaRecords = [];
+
+    // Har khaane ka pakka rang (ek nazar me pehchaan): [rang, halki patti]
+    const BJ_SEC_COL = {
+        'Sale': ['#b45309', '#fef3c7'],            // Bikri - sunehri
+        'Girvi Chhudaya': ['#7c3aed', '#ede9fe'],  // Girvi - baingani
+        'Girvi Diya': ['#7c3aed', '#ede9fe'],
+        'Order In': ['#1d4ed8', '#dbeafe'],        // Order - neela
+        'SaleDueRecv': ['#0f766e', '#ccfbf1'],     // Udhari - firozi
+        'SaleDueGiven': ['#0f766e', '#ccfbf1'],
+        'Repair In': ['#475569', '#e2e8f0'],       // Repair - slate
+        'Repair Out': ['#475569', '#e2e8f0'],
+        'BC In': ['#be185d', '#fce7f3'],           // BC - gulabi
+        'BC Out': ['#be185d', '#fce7f3'],
+        'Vyapari Aaya': ['#92400e', '#ffedd5'],    // Vyapari - bhoora
+        'Vyapari Diya': ['#92400e', '#ffedd5'],
+        'Purchase': ['#9a3412', '#ffedd5'],
+        'PurchaseDue': ['#9a3412', '#ffedd5'],
+        'Other In': ['#4b5563', '#f3f4f6'],        // Other - grey
+        'Other Out': ['#4b5563', '#f3f4f6'],
+        'OldGold': ['#a16207', '#fef9c3'],         // Purana sona - peela
+        'KarigarIn': ['#15803d', '#dcfce7'], 'KarigarOut': ['#c2410c', '#ffedd5'],
+        'JangadIn': ['#1565c0', '#e3f2fd'], 'JangadOut': ['#6a1b9a', '#f3e5f5'],
+        'MeltIn': ['#0277bd', '#e1f5fe'], 'MeltOut': ['#c62828', '#ffebee']
+    };
+
+    function bjOpenLog(el) {
+        const h = el && el.getAttribute('data-href');
+        if (h) location.href = h;
+    }
 
     function toggleEmptyBoxes() {
         const on = document.body.classList.toggle('hide-empty');
@@ -5439,6 +5485,7 @@
             let sumNama = 0;
 
             let logTimeRec = null; // jis record ki entry abhi ban rahi hai (print me time dikhane ke liye)
+            const logMerge = {}; // ek order/bill ki kai payment -> ek line
             const pushLog = (key, amt, midStr, rightStr, splitStr, isIN, metalFlows = [], amtOverride = null, printTopLabel = null) => {
                 if(amt === 0 && metalFlows.length === 0 && !amtOverride) return;
                 
@@ -5457,9 +5504,64 @@
 
                 let displayAmt = amtOverride !== null ? amtOverride : `₹${fmtNum(amt)}`;
 
+                // ── (4) line par tap = asli bill/order/girvi/customer ──
+                const rec = logTimeRec || {};
+                const isCF = rec && rec.category !== undefined && (rec.type === 'IN' || rec.type === 'OUT') && rec.mode !== undefined;
+                let href = '';
+                try {
+                    if (isCF) {
+                        if (rec.orderId) href = 'orders.html?open=' + encodeURIComponent(rec.orderId);
+                        else if (rec.saleId) href = 'sales.html?show=' + encodeURIComponent(rec.saleId);
+                        else if (rec.customerId) href = 'customers.html?open=' + encodeURIComponent(rec.customerId);
+                    } else if (rec.orderItems) {
+                        if (rec.id) href = 'orders.html?open=' + encodeURIComponent(rec.id);
+                    } else if (rec.loanNo !== undefined || (rec.ledger !== undefined && rec.weight !== undefined)) {
+                        if (rec.id) href = 'loans.html?open=' + encodeURIComponent(rec.id);
+                    } else if (rec.orderId) {
+                        href = 'orders.html?open=' + encodeURIComponent(rec.orderId);
+                    } else if (rec.items && rec.grandTotal !== undefined && rec.id) {
+                        href = 'sales.html?show=' + encodeURIComponent(rec.id);
+                    }
+                } catch (e) { href = ''; }
+                const tapAttr = href ? ` data-href="${href}" onclick="bjOpenLog(this)" title="Kholo"` : '';
+
+                // ── (1) ek order/bill ka paisa ek hi line: same khaana + same order/bill -> jodo ──
+                const mergeId = (isCF && amtOverride === null && metalFlows.length === 0 && (rec.orderId || rec.saleId)) ? (key + '|' + (rec.orderId ? 'o' + rec.orderId : 's' + rec.saleId)) : '';
+                if (mergeId && logMerge[mergeId] && logs[key]) {
+                    const mg = logMerge[mergeId];
+                    const mt = getMoneyType(rec.mode);
+                    if (mt === 'bank') mg.bank += amt; else mg.cash += amt;
+                    mg.amt += amt;
+                    const parts = [];
+                    if (mg.cash > 0) parts.push(`₹${fmtNum(mg.cash)}*`);
+                    if (mg.bank > 0) parts.push(`₹${fmtNum(mg.bank)}#`);
+                    const sp = parts.length ? `<div class="log-split">(${parts.join(' + ')})</div>` : '';
+                    logs[key][mg.idx] = `
+                    <div class="log-item"${mg.tap}>
+                        <div class="log-main">
+                            <div class="log-left"><span class="log-amt ${c}">₹${fmtNum(mg.amt)}</span>${sp}</div>
+                            <div class="log-right"><div class="log-code">${mg.mid}</div><div class="log-wt">${mg.metal}</div></div>
+                        </div>
+                    </div>`;
+                    if (mg.pIdx >= 0 && printRaw[key] && printRaw[key][mg.pIdx]) {
+                        printRaw[key][mg.pIdx].amt = mg.amt;
+                        printRaw[key][mg.pIdx].amtText = fmtNum(mg.amt);
+                    }
+                    if (isIN) sumJama += amt; else sumNama += amt;
+                    return;
+                }
+
                 if(logs[key]) {
+                    if (mergeId) {
+                        const mt = getMoneyType(rec.mode);
+                        logMerge[mergeId] = {
+                            idx: logs[key].length, amt: amt, cash: mt === 'bank' ? 0 : amt, bank: mt === 'bank' ? amt : 0, tap: tapAttr,
+                            mid: String(midStr).replace(/\[([A-Z]{1,3}-\d+)\]/g, '<small class="log-id">[$1]</small>'), metal: metalHTML,
+                            pIdx: (printRaw[key] && (amt > 0 || amtOverride)) ? printRaw[key].length : -1
+                        };
+                    }
                     logs[key].push(`
-                    <div class="log-item">
+                    <div class="log-item"${tapAttr}>
                         <div class="log-main">
                             <div class="log-left"><span class="log-amt ${c}">${displayAmt}</span>${splitHTML}</div>
                             <div class="log-right"><div class="log-code">${String(midStr).replace(/\[([A-Z]{1,3}-\d+)\]/g, '<small class="log-id">[$1]</small>')}</div><div class="log-wt">${metalHTML}</div></div>
@@ -6349,6 +6451,7 @@
                 if(logElement) {
                     // Khaali khaana chhota/chhupa rahe; entry wale khaane me ginti dikhe
                     const wr = logElement.closest('.action-wrapper');
+                    if (wr && BJ_SEC_COL[key]) { wr.style.setProperty('--sc', BJ_SEC_COL[key][0]); wr.style.setProperty('--sb', BJ_SEC_COL[key][1]); }
                     if (wr) {
                         wr.classList.toggle('qempty', logs[key].length === 0);
                         const hb = wr.querySelector('.action-btn');
