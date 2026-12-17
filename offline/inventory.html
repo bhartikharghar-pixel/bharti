@@ -1941,8 +1941,13 @@
                 }
 
                 if (statusFilter === 'STOCK') {
+                    // Us din ki haalat: din ke baad aaya item us din nahi tha; din ke baad nikla item us din tha
+                    const bjEnd = td || ((!fd && !td) ? (() => { const e = new Date(); e.setHours(23, 59, 59, 999); return e; })() : null);
+                    const bjAdd = i.addedDate ? new Date(i.addedDate) : null;
+                    if (bjEnd && bjAdd && !isNaN(bjAdd) && bjAdd > bjEnd) return false;
                     if (i.status === 'stock' || i.status === 'order_reserved') return true;
                     if ((i.status === 'sold' || i.status === 'removed' || i.status === 'extracted') && isDateMatched) return true;
+                    if ((i.status === 'sold' || i.status === 'removed' || i.status === 'extracted') && bjEnd && actionDate && actionDate > bjEnd) return true;
                     return false;
                 } else if (statusFilter === 'ALL') {
                     return true;
@@ -2076,6 +2081,10 @@
 
             const addedInRange = isActionInRange(item.addedDate);
             const removedInRange = (item.status === 'sold' || item.status === 'removed' || item.status === 'extracted') && isActionInRange(item.removeDate || item.soldDate || item.date);
+            // din ke BAAD bika/nikla: us din ke ant me dukaan me tha -> closing me gino
+            const bjEndR = td || ((!fd && !td) ? (() => { const e = new Date(); e.setHours(23, 59, 59, 999); return e; })() : null);
+            const bjOutD = new Date(item.removeDate || item.soldDate || item.date || 0);
+            const outAfterRange = (item.status === 'sold' || item.status === 'removed' || item.status === 'extracted') && !removedInRange && !!bjEndR && !isNaN(bjOutD) && bjOutD > bjEndR;
 
             let key = item.category || 'Other'; 
             if (item.category === 'MIX') key = 'MIX';
@@ -2128,12 +2137,13 @@
                     g.taggedOutWt += net;
                     g.taggedOutItems.push(item);
                 }
-            } else if (item.status === 'stock' || item.status === 'order_reserved') {
+            }
+            if (item.status === 'stock' || item.status === 'order_reserved' || outAfterRange) {
                 g.closingQty += pcs;
                 g.closingGross += gross;
                 g.closingNet += net;
                 g.closingFine += fine;
-                g.items.push(item); 
+                if (!outAfterRange) g.items.push(item); // bika/nikla wala neeche g.items me ek hi baar
                 g.closingItems.push(item);
             }
 
