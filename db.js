@@ -353,6 +353,61 @@ function _camSnap(storeName, data, id) {
     A.camSnap(storeName, String(bill));
 }
 
+// ─── Entry Firebase par pahunchi ya nahi: dikhao ───────────────────────────────────────────
+// Net / Firebase ki hadd ki dikkat me entry sirf isi browser me rehti hai (yahan dikhti hai, baaki jagah nahi)
+// aur tabhi jaati hai jab ye browser wala app khula ho. Ab: 3 second me na pahunche to kone me batao.
+let _bjInflight = 0, _bjPendTimer = 0, _bjPendShown = false, _bjPendSince = 0;
+function _bjPendPill(html, kind) {
+    if (typeof document === 'undefined' || !document.body) return;
+    let el = document.getElementById('bjPendPill');
+    if (!html) { if (el) el.remove(); return; }
+    if (!el) {
+        el = document.createElement('div'); el.id = 'bjPendPill';
+        el.style.cssText = 'position:fixed;right:10px;bottom:84px;z-index:2147483645;max-width:min(92vw,360px);padding:10px 14px;border-radius:12px;font:700 13px/1.4 Poppins,Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25);pointer-events:none;';
+        document.body.appendChild(el);
+    }
+    el.style.background = kind === 'ok' ? '#166534' : kind === 'bad' ? '#b91c1c' : '#92400e';
+    el.style.color = '#fff';
+    el.innerHTML = html;
+}
+function _bjPendCheck() {
+    if (_bjInflight > 0) {
+        const secs = Math.round((Date.now() - _bjPendSince) / 1000);
+        _bjPendShown = true;
+        _bjPendPill(secs >= 20
+            ? `⚠ ${_bjInflight} entry abhi tak Firebase par nahi gayi (net / Firebase ki dikkat).<br><span style="font-weight:600">Ye page khula rakho, net aate hi apne-aap chali jayegi. Doosre phone par tab tak nahi dikhegi.</span>`
+            : `⏳ ${_bjInflight} entry Firebase par ja rahi hai… page band mat karo`, secs >= 20 ? 'bad' : 'wait');
+        _bjPendTimer = setTimeout(_bjPendCheck, 2000);
+    }
+}
+function _bjTrack(p) {
+    if (_bjInflight === 0) _bjPendSince = Date.now();
+    _bjInflight++;
+    clearTimeout(_bjPendTimer); _bjPendTimer = setTimeout(_bjPendCheck, 3000);
+    const done = () => {
+        _bjInflight = Math.max(0, _bjInflight - 1);
+        if (_bjInflight === 0) {
+            clearTimeout(_bjPendTimer);
+            if (_bjPendShown) { _bjPendShown = false; _bjPendPill('✓ Sab entry Firebase par pahunch gayi', 'ok'); setTimeout(() => { if (!_bjInflight) _bjPendPill(''); }, 2500); }
+        }
+    };
+    p.then(done, done);
+    return p;
+}
+// Page band karte waqt entry atki ho to browser poochhe
+if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', e => { if (_bjInflight > 0) { e.preventDefault(); e.returnValue = ''; return ''; } });
+    // Pichhli baar ki atki entry (browser ne sambhal ke rakhi thi) - khulte hi batao, jaate hi 'pahunch gayi'
+    window.addEventListener('load', () => {
+        try {
+            if (typeof db === 'undefined' || typeof db.waitForPendingWrites !== 'function') return;
+            let shown = false;
+            const t = setTimeout(() => { shown = true; _bjPendPill('⏳ Pichhli entry abhi Firebase par nahi gayi thi — bhej rahe hain, page khula rakho', 'wait'); }, 4000);
+            db.waitForPendingWrites().then(() => { clearTimeout(t); if (shown && !_bjInflight) { _bjPendPill('✓ Pichhli entry Firebase par pahunch gayi', 'ok'); setTimeout(() => { if (!_bjInflight) _bjPendPill(''); }, 3000); } }).catch(() => clearTimeout(t));
+        } catch (e) {}
+    });
+}
+
 async function addItem(storeName, data) {
     if (!data) throw new Error("No data provided to addItem");
     if (_bjSmBlock(storeName, 'write')) throw new Error('Salesman ko ye kaam allowed nahi: ' + storeName);
@@ -372,7 +427,7 @@ async function addItem(storeName, data) {
         
     data.id = id;
     if (storeName === 'inventory') await _bjInvPhotoOut(id, data);
-    await db.collection(storeName).doc(id).set(data);
+    await _bjTrack(db.collection(storeName).doc(id).set(data));
     // Kanoon wali chetawani (sirf dikhati hai, kuch rokti nahi)
     if (!window.BJ_SALESMAN) { try { await _complianceWarnings(storeName, data); } catch (e) { console.warn('compliance check', e); } }
 
@@ -738,7 +793,7 @@ async function updateItem(storeName, param1, param2) {
     }
     if (storeName === 'inventory') await _bjInvPhotoOut(id, data);
 
-    await db.collection(storeName).doc(id.toString()).set(data, { merge: true });
+    await _bjTrack(db.collection(storeName).doc(id.toString()).set(data, { merge: true }));
     try { _bjCatAfterWrite(storeName, id); } catch (e) {}
     return true;
 }
@@ -751,7 +806,7 @@ async function deleteItem(storeName, id) {
         await _cashflowLockBlock(storeName, old.exists ? old.data() : null, null);
     }
     
-    await db.collection(storeName).doc(id.toString()).delete();
+    await _bjTrack(db.collection(storeName).doc(id.toString()).delete());
     try { _bjCatAfterWrite(storeName, id); } catch (e) {}
     return true;
 }
