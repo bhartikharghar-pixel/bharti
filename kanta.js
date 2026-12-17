@@ -389,6 +389,7 @@
         isFromScale(x) { const i = el(x); return !!(i && i.dataset.kantaWt && String(i.value) === i.dataset.kantaWt); },
         compare(x) { const i = el(x); const o = i && i._bjk; if (!o || !o.cmp) return null; return (String(parseFloat(i.value) || 0) === String(o.cmp.field)) ? o.cmp : null; },
         reset(x) { const i = el(x); if (!i) return; delete i.dataset.kantaWt; const o = i._bjk; if (o) { o.cmp = null; o.note = ''; schedule(); } },
+        live: () => ({ state: S.state, reading: reading() }), // abhi ka wajan (Lagatar tag ke liye)
         _parse: parseLine,
         _state: () => ({ state: S.state, reading: reading() })
     };

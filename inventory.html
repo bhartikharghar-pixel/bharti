@@ -276,7 +276,28 @@
             .im-kul { background: #fef3c7; }
             .im-kul .im-c { color: #92400e; }
         }
-    </style>
+    
+    /* Lagatar tag */
+    .lag-start { width:100%; margin-top:10px; padding:12px; border-radius:10px; border:2px dashed #C5A059; background:#fffbeb; color:#7c2d12; font-weight:800; font-size:1rem; cursor:pointer; line-height:1.3; }
+    .lag-start small { display:block; font-weight:600; font-size:0.75rem; color:#92400e; }
+    .lag-box { max-width:520px; text-align:center; }
+    .lag-what { font-size:0.9rem; font-weight:700; color:#475569; margin-bottom:10px; }
+    .lag-big { font-size:3.2rem; font-weight:900; color:#0f172a; letter-spacing:-1px; line-height:1.1; font-variant-numeric:tabular-nums; }
+    .lag-big.ok { color:#15803d; } .lag-big.wait { color:#b45309; }
+    .lag-msg { margin:8px 0 12px; padding:10px; border-radius:10px; font-weight:800; background:#f1f5f9; color:#334155; }
+    .lag-msg.go { background:#dcfce7; color:#166534; } .lag-msg.lift { background:#fef3c7; color:#92400e; } .lag-msg.bad { background:#fee2e2; color:#b91c1c; }
+    .lag-conn { width:100%; padding:12px; border:none; border-radius:10px; background:#1565c0; color:#fff; font-weight:800; cursor:pointer; margin-bottom:10px; }
+    .lag-sum { display:flex; justify-content:space-between; font-size:0.9rem; color:#334155; padding:0 2px 6px; }
+    .lag-list { max-height:190px; overflow-y:auto; text-align:left; border:1px solid #e2e8f0; border-radius:10px; }
+    .lag-list:empty { display:none; }
+    .lag-it { display:flex; justify-content:space-between; padding:8px 12px; border-bottom:1px solid #f1f5f9; font-size:0.9rem; }
+    .lag-it:first-child { background:#f0fdf4; font-weight:800; }
+    .lag-btns { display:flex; gap:10px; margin-top:12px; }
+    .lag-btns button { flex:1; padding:12px; border-radius:10px; font-weight:800; cursor:pointer; font-size:0.95rem; }
+    .lag-undo { background:#fff; color:#b91c1c; border:1px solid #fca5a5; } .lag-undo:disabled { opacity:.4; cursor:default; }
+    .lag-stop { background:#0f172a; color:#fff; border:none; }
+    .lag-help { font-size:0.75rem; color:#64748b; margin-top:10px; line-height:1.4; }
+</style>
     <link rel="stylesheet" href="menu-colors.css?v=2">
 </head>
 <body>
@@ -818,6 +839,26 @@
             </div>
         </div>
         <button class="btn-block btn-primary" onclick="saveManualEntry()"><i class="fas fa-save"></i> Save to Inventory</button>
+        <button type="button" id="lagStartBtn" class="lag-start" onclick="lagStart()" style="display:none;">⚖️ Lagatar tag <small>kaante par rakhte hi barcode + tag, ek ke baad ek</small></button>
+    </div>
+</div>
+
+<!-- LAGATAR TAG: kaante par rakhte hi item save + barcode + tag -->
+<div id="lagatarModal" class="modal">
+    <div class="modal-content lag-box">
+        <button class="close-btn" onclick="lagStop()">&times;</button>
+        <h3 style="margin:0 0 4px; color:var(--header-bg);">⚖️ Lagatar Tag</h3>
+        <div id="lagWhat" class="lag-what"></div>
+        <div id="lagBig" class="lag-big">— g</div>
+        <div id="lagMsg" class="lag-msg">Maal kaante par rakho</div>
+        <button type="button" id="lagConnBtn" class="lag-conn" onclick="BJKanta.connect()" style="display:none;">⚖️ Kanta jodo</button>
+        <div class="lag-sum"><span>Bane: <b id="lagCount">0</b></span><span>Kul: <b id="lagTotal">0.000</b> g</span></div>
+        <div id="lagList" class="lag-list"></div>
+        <div class="lag-btns">
+            <button type="button" id="lagUndo" class="lag-undo" onclick="lagUndo()" disabled>↶ Aakhri hatao</button>
+            <button type="button" class="lag-stop" onclick="lagStop()">Band karo</button>
+        </div>
+        <div class="lag-help">Ek maal rakho → wajan sthir hote hi apne-aap save + tag. Maal uthao (kanta 0) → agla rakho. Stone wale item normal form se daalo.</div>
     </div>
 </div>
 
@@ -936,7 +977,7 @@
 <script src="voice-pay.js?v=2"></script>
     <script src="smart-voice.js?v=3"></script>
 <script src="voice-hub.js?v=4"></script>
-<script src="kanta.js?v=1"></script>
+<script src="kanta.js?v=2"></script>
 <script>
     function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
     function closeModal(id) { document.getElementById(id).style.display = 'none'; }
@@ -2377,6 +2418,7 @@
 
     function openManualEntry() {
         document.getElementById('manualEntryModal').style.display = 'flex';
+        { const lb = document.getElementById('lagStartBtn'); if (lb) lb.style.display = (window.BJKanta && BJKanta.supported && BJKanta.live) ? 'block' : 'none'; }
         document.getElementById('manMetal').value = (currentMetalFilter === 'SILVER') ? 'Silver' : 'Gold';
         handleManualMetalChange();
         document.getElementById('manGross').value = '';
@@ -2451,6 +2493,116 @@
         const net = Math.max(0, g - s);
         document.getElementById('manNet').value = net.toFixed(3); document.getElementById('manFine').value = (net * getPurityFactor(document.getElementById('manPurity').value)).toFixed(3);
     }
+
+    // ───── LAGATAR TAG: kaante par maal rakho -> wajan sthir -> apne-aap save + barcode + tag. Maal uthao (0) -> agla ─────
+    const LAG = { on: false, timer: 0, armed: true, busy: false, cand: null, items: [], cfg: null, doc: '' };
+    const LAG_MIN = 0.05, LAG_ZERO = 0.02;
+    function lagBeep(ok) {
+        try {
+            const A = window.__lagAC || (window.__lagAC = new (window.AudioContext || window.webkitAudioContext)());
+            const o = A.createOscillator(), g = A.createGain();
+            o.frequency.value = ok ? 1046 : 220; g.gain.value = 0.15; o.connect(g); g.connect(A.destination);
+            o.start(); o.stop(A.currentTime + (ok ? 0.12 : 0.35));
+        } catch (e) {}
+    }
+    function lagStart() {
+        const metal = document.getElementById('manMetal').value;
+        const cat = document.getElementById('manCategory').value;
+        const isBulk = document.getElementById('manStockMode').value === 'bulk' || cat === 'MIX';
+        if (!cat) return appAlert('Pehle Category chuno');
+        if (isBulk) return appAlert('Lagatar tag sirf alag-alag tag wale item ke liye hai (Loose / MIX nahi).');
+        const sub = document.getElementById('manSubCatSelect').value;
+        const name = (sub && sub !== 'NEW') ? sub : cat;
+        const purity = document.getElementById('manPurity').value;
+        LAG.cfg = { metal, cat, name, purity };
+        LAG.items = []; LAG.armed = true; LAG.busy = false; LAG.cand = null; LAG.on = true;
+        LAG.doc = 'DOC-' + Date.now();
+        document.getElementById('lagWhat').textContent = `${cat}${name !== cat ? ' · ' + name : ''} · ${purity} · ${metal === 'Silver' ? 'Chandi' : 'Sona'}`;
+        lagRenderList();
+        closeModal('manualEntryModal');
+        document.getElementById('lagatarModal').style.display = 'flex';
+        try { if (BJKanta.live().state !== 'on') BJKanta.connect(); } catch (e) {}
+        clearInterval(LAG.timer); LAG.timer = setInterval(lagTick, 250); lagTick();
+    }
+    function lagSet(big, bigCls, msg, msgCls) {
+        const b = document.getElementById('lagBig'), m = document.getElementById('lagMsg');
+        if (b) { b.textContent = big; b.className = 'lag-big' + (bigCls ? ' ' + bigCls : ''); }
+        if (m) { m.textContent = msg; m.className = 'lag-msg' + (msgCls ? ' ' + msgCls : ''); }
+    }
+    function lagTick() {
+        if (!LAG.on) return;
+        let st; try { st = BJKanta.live(); } catch (e) { st = { state: 'off' }; }
+        const cb = document.getElementById('lagConnBtn');
+        if (cb) cb.style.display = st.state === 'on' || st.state === 'connecting' ? 'none' : 'block';
+        if (st.state !== 'on') { lagSet('— g', '', st.state === 'connecting' ? 'Kanta jud raha hai…' : 'Kanta juda nahi. "Kanta jodo" dabao.', 'bad'); return; }
+        const r = st.reading;
+        if (!r || r.stale) { lagSet('— g', '', 'Kante se wajan nahi aa raha. Kanta chalu hai?', 'bad'); return; }
+        const wTxt = (+r.w).toFixed(r.dec == null ? 3 : r.dec) + ' g';
+        if (LAG.busy) { lagSet(wTxt, 'ok', 'Save ho raha hai…', 'go'); return; }
+        if (!LAG.armed) {
+            if (r.w < LAG_ZERO) { LAG.armed = true; lagSet(wTxt, '', 'Agla maal rakho', ''); }
+            else lagSet(wTxt, 'ok', '✓ Ho gaya. Maal uthao, phir agla rakho', 'lift');
+            return;
+        }
+        if (r.w < LAG_MIN) { LAG.cand = null; lagSet(wTxt, '', LAG.items.length ? 'Agla maal rakho' : 'Maal kaante par rakho', ''); return; }
+        if (!r.stable) { LAG.cand = null; lagSet(wTxt, 'wait', 'Ruko, wajan sthir ho raha hai… maal ko mat chhuo', ''); return; }
+        const now = Date.now();
+        if (!LAG.cand || LAG.cand.w !== r.w) { LAG.cand = { w: r.w, t: now }; lagSet(wTxt, 'wait', 'Ruko…', ''); return; }
+        if (now - LAG.cand.t < 500) return; // aadha second tak wahi wajan -> pakka
+        LAG.cand = null; LAG.armed = false;
+        lagSave(r.w);
+    }
+    async function lagSave(w) {
+        LAG.busy = true;
+        const { metal, cat, name, purity } = LAG.cfg;
+        const g = Math.round(w * 1000) / 1000;
+        try {
+            let barcode;
+            if (metal === 'Silver') {
+                const prefix = String(cat).substring(0, 3).toUpperCase();
+                let k = 0;
+                do { barcode = `SIL-${prefix}-${Date.now().toString().slice(-4)}${k ? k : ''}`; k++; } while (allInventory.some(i => i.barcode === barcode));
+            } else barcode = generateSafeBarcode(cat);
+            const item = { barcode, category: cat, name, purity, metal, grossWt: g, stoneWt: 0, netWt: g, fineWt: g * getPurityFactor(purity), pieces: 1, status: 'stock', source: 'manual', addedDate: new Date().toISOString(), docNo: LAG.doc, huid: '', image: '', imageUrl: '', weightKanta: true };
+            await addItem('inventory', item);
+            allInventory.push(item);
+            LAG.items.unshift(item);
+            LAG.busy = false;
+            lagRenderList();
+            lagBeep(true);
+            lagSet(g.toFixed(3) + ' g', 'ok', `✓ ${barcode} ban gaya. Tag print ho raha hai — maal uthao`, 'lift');
+            autoPrint([item]);
+        } catch (e) {
+            LAG.busy = false;
+            lagBeep(false);
+            lagSet(g.toFixed(3) + ' g', '', 'Save nahi hua: ' + (e.message || e) + ' — maal uthakar dobara rakho', 'bad');
+        }
+    }
+    function lagRenderList() {
+        const list = document.getElementById('lagList');
+        if (list) list.innerHTML = LAG.items.map(i => `<div class="lag-it"><span>${i.barcode}</span><span>${(+i.grossWt).toFixed(3)} g</span></div>`).join('');
+        document.getElementById('lagCount').textContent = LAG.items.length;
+        document.getElementById('lagTotal').textContent = LAG.items.reduce((a, i) => a + (+i.grossWt || 0), 0).toFixed(3);
+        const u = document.getElementById('lagUndo'); if (u) u.disabled = !LAG.items.length || LAG.busy;
+    }
+    async function lagUndo() {
+        const it = LAG.items[0];
+        if (!it || LAG.busy) return;
+        if (!confirm(`Aakhri item ${it.barcode} (${(+it.grossWt).toFixed(3)} g) hata dein?\nIska tag print ho gaya ho to faad dena.`)) return;
+        try {
+            await deleteItem('inventory', it.id);
+            LAG.items.shift();
+            allInventory = allInventory.filter(x => x !== it && !(x.barcode === it.barcode && !x.id));
+            lagRenderList();
+            showToast(`${it.barcode} hata diya`, 'success');
+        } catch (e) { appAlert('Nahi hata: ' + (e.message || e)); }
+    }
+    function lagStop() {
+        LAG.on = false; clearInterval(LAG.timer);
+        document.getElementById('lagatarModal').style.display = 'none';
+        if (LAG.items.length) { showToast(`${LAG.items.length} item stock me jud gaye`, 'success'); loadInventory(); }
+    }
+
     async function saveManualEntry() {
         const metalType = document.getElementById('manMetal').value;
         const cat = document.getElementById('manCategory').value;
