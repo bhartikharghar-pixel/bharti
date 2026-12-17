@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atki entry - Bharti Jewellers</title>
+<style>
+    body { font-family: Poppins, Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 16px; color: #0f172a; }
+    .box { max-width: 640px; margin: 0 auto; background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 6px 24px rgba(0,0,0,.08); }
+    h2 { margin: 0 0 6px; color: #7a1530; font-size: 1.25rem; }
+    .muted { color: #64748b; font-size: .88rem; line-height: 1.5; }
+    .st { margin: 14px 0; padding: 12px; border-radius: 10px; font-weight: 700; background: #f1f5f9; }
+    .st.ok { background: #dcfce7; color: #166534; } .st.bad { background: #fee2e2; color: #b91c1c; } .st.wait { background: #fef3c7; color: #92400e; }
+    .batch { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+    .batch .t { font-weight: 800; color: #334155; font-size: .9rem; margin-bottom: 6px; }
+    .w { font-size: .88rem; padding: 6px 0; border-top: 1px dashed #e2e8f0; }
+    .w:first-of-type { border-top: none; }
+    .w b { color: #7a1530; }
+    .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    button, a.btn { flex: 1; min-width: 200px; padding: 13px; border-radius: 10px; font-weight: 800; font-size: .95rem; cursor: pointer; border: none; text-align: center; text-decoration: none; }
+    .del { background: #b91c1c; color: #fff; } .go { background: #e2e8f0; color: #0f172a; }
+</style>
+</head>
+<body>
+<div class="box">
+    <h2>⏳ Atki entry (jo Firebase par nahi gayi)</h2>
+    <div class="muted">Net / Firebase ki dikkat me entry sirf isi browser me ruki reh jaati hai, aur app kholte hi apne-aap Firebase chali jaati hai.
+        Ye page app (Firebase) chalu <b>nahi</b> karta: sirf dikhata hai ki is browser me kya atka hai, aur aap chaho to use <b>bina bheje hata</b> deta hai.</div>
+    <div id="st" class="st wait">Dekh rahe hain…</div>
+    <div id="list"></div>
+    <div class="btns" id="btns" style="display:none;">
+        <button class="del" onclick="hatao()">❌ Ye entry mat bhejo — hata do</button>
+        <a class="btn go" href="index.html">✅ Bhej do (app kholo)</a>
+    </div>
+    <div class="muted" style="margin-top:12px;">Hatane se pehle is browser me app ke <b>baaki saare tab band</b> kar do. Login nahi hatega. App khulne par data Firebase se dobara aa jayega.</div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let DBNAMES = [];
+// Firebase (protobuf JSON) value -> saada
+function val(v) {
+    if (!v || typeof v !== 'object') return v;
+    if ('stringValue' in v) return v.stringValue;
+    if ('integerValue' in v) return Number(v.integerValue);
+    if ('doubleValue' in v) return v.doubleValue;
+    if ('booleanValue' in v) return v.booleanValue;
+    if ('timestampValue' in v) return v.timestampValue;
+    if ('nullValue' in v) return null;
+    if ('mapValue' in v) { const o = {}; const f = (v.mapValue || {}).fields || {}; for (const k in f) o[k] = val(f[k]); return o; }
+    if ('arrayValue' in v) return ((v.arrayValue || {}).values || []).map(val);
+    return '';
+}
+const KHAATA = { cashflow: 'Cashbook', merchant_payments: 'Vyapari payment', merchants: 'Vyapari khaata', sales: 'Bill', customers: 'Customer', orders: 'Order', loans: 'Girvi', inventory: 'Stock', purchases: 'Kharidi', deposits: 'Jama', settings: 'Setting', photos: 'Photo' };
+function writeHtml(w) {
+    const name = (w.update && w.update.name) || w.delete || (w.transform && w.transform.document) || '';
+    const parts = String(name).split('/documents/')[1] || '';
+    const coll = parts.split('/')[0] || '?', id = parts.split('/').slice(1).join('/');
+    if (w.delete) return `<div class="w">🗑 <b>${esc(KHAATA[coll] || coll)}</b> se ek record hatana (${esc(id)})</div>`;
+    const f = {}; const src = (w.update && w.update.fields) || {}; for (const k in src) f[k] = val(src[k]);
+    const bits = [];
+    if (f.amount !== undefined && f.amount !== '') bits.push('₹' + Number(f.amount).toLocaleString('en-IN'));
+    if (f.type) bits.push(f.type === 'IN' ? 'aaya' : f.type === 'OUT' ? 'gaya' : f.type);
+    if (f.mode) bits.push(f.mode);
+    if (f.category) bits.push(f.category);
+    if (f.name) bits.push(f.name);
+    if (f.merchantName) bits.push(f.merchantName);
+    if (f.custName || f.customerName) bits.push(f.custName || f.customerName);
+    if (f.invoiceNo) bits.push(f.invoiceNo);
+    if (f.cashBalance !== undefined) bits.push('baaki ₹' + Number(f.cashBalance).toLocaleString('en-IN'));
+    const note = f.note ? `<br><span class="muted">${esc(String(f.note).slice(0, 140))}</span>` : '';
+    return `<div class="w">✏️ <b>${esc(KHAATA[coll] || coll)}</b> · ${esc(bits.join(' · ') || ('record ' + id))}${note}</div>`;
+}
+function openDb(name) {
+    return new Promise((res, rej) => {
+        const r = indexedDB.open(name);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+        r.onupgradeneeded = () => { try { r.transaction.abort(); } catch (e) {} rej(new Error('nahi mila')); }; // naya mat banao
+    });
+}
+async function dekho() {
+    const st = $('st');
+    try {
+        if (!indexedDB.databases) { st.className = 'st bad'; st.textContent = 'Ye browser purana hai - yahan se dekh nahi sakte. Chrome / Edge me kholo.'; return; }
+        DBNAMES = (await indexedDB.databases()).map(d => d.name).filter(n => /^firestore\//.test(n || ''));
+        let batches = [];
+        for (const n of DBNAMES) {
+            let db; try { db = await openDb(n); } catch (e) { continue; }
+            if (!db.objectStoreNames.contains('mutations')) { db.close(); continue; }
+            const rows = await new Promise((res, rej) => { const q = db.transaction('mutations', 'readonly').objectStore('mutations').getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); });
+            db.close();
+            batches = batches.concat(rows);
+        }
+        if (!batches.length) { st.className = 'st ok'; st.textContent = '✅ Is browser me koi atki entry nahi hai. Sab Firebase par ja chuka hai.'; return; }
+        batches.sort((a, b) => (a.localWriteTimeMs || 0) - (b.localWriteTimeMs || 0));
+        st.className = 'st bad';
+        st.textContent = `⚠ Is browser me ${batches.length} kaam atka hai (Firebase par nahi gaya). App kholte hi ye chala jayega.`;
+        $('list').innerHTML = batches.map(b => {
+            const t = b.localWriteTimeMs ? new Date(b.localWriteTimeMs).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+            const ws = [].concat(b.baseMutations || [], b.mutations || []);
+            return `<div class="batch"><div class="t">🕒 ${esc(t)}</div>${ws.map(writeHtml).join('')}</div>`;
+        }).join('');
+        $('btns').style.display = 'flex';
+    } catch (e) {
+        st.className = 'st bad'; st.textContent = 'Dekh nahi paye: ' + (e && e.message || e);
+    }
+}
+async function hatao() {
+    if (!confirm('Ye atki entry Firebase par NAHI jayegi, hamesha ke liye hat jayegi.\n\nPakka hatana hai?')) return;
+    const st = $('st'); st.className = 'st wait'; st.textContent = 'Hata rahe hain…';
+    let blocked = false;
+    for (const n of DBNAMES) {
+        await new Promise(res => {
+            const r = indexedDB.deleteDatabase(n);
+            r.onsuccess = () => res(); r.onerror = () => res();
+            r.onblocked = () => { blocked = true; res(); };
+        });
+    }
+    if (blocked) { st.className = 'st bad'; st.textContent = '⚠ Is browser me app ka koi tab abhi khula hai, isliye nahi hata. Wo tab band karke ye page dobara kholo (Ctrl + F5).'; return; }
+    try { Object.keys(localStorage).filter(k => /^firestore_/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    $('list').innerHTML = ''; $('btns').style.display = 'none';
+    st.className = 'st ok'; st.textContent = '✅ Atki entry hata di. Ab app kholo - data Firebase se dobara aa jayega.';
+    $('list').innerHTML = '<div class="btns"><a class="btn go" href="index.html">App kholo</a></div>';
+}
+dekho();
+</script>
+</body>
+</html>
