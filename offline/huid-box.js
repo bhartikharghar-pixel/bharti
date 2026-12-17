@@ -37,8 +37,9 @@
     }
     const inStock = i => (i.status === 'stock' || i.status === 'order_reserved') && !String(i.barcode || '').toUpperCase().startsWith('LOOSE');
     const hasHuid = i => String(i.huid || '').trim() !== '';
-    const photoOf = i => String(i.image || i.imageUrl || i.imageLink || i.photo || '');
-    const hasPhoto = i => photoOf(i).trim() !== '';
+    // photo alag khaane me ho to pehle chhoti jhalak, phir poori (bjInvPhoto)
+    const photoOf = i => String(i.image || i.imageUrl || i.imageLink || i.photo || i.photoThumb || '');
+    const hasPhoto = i => photoOf(i).trim() !== '' || !!i.photoRef;
     const needsHuid = i => !isSilver(i) && wtOf(i) >= 2 && !hasHuid(i);
 
     function css() {
@@ -430,6 +431,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
   ${huidLocked && photoLocked ? '' : '<button class="hb-save" id="hbSave" onclick="huidBoxSave()">Save karo</button>'}
 </div>`;
         const ci = document.getElementById('hbCurImg'); if (ci) ci.onclick = () => zoom(ci.src);
+        if (ci && i.photoRef && !i.image && !i.imageUrl && window.bjInvPhoto) bjInvPhoto(i).then(full => { if (full && CUR === i) ci.src = full; });
         const ni = document.getElementById('hbNewImg'); if (ni) ni.onclick = () => zoom(ni.src);
         const cb = document.getElementById('hbCamBtn'); if (cb) cb.onclick = () => document.getElementById('hbCam').click();
         const gb = document.getElementById('hbGalBtn'); if (gb) gb.onclick = () => document.getElementById('hbGal').click();

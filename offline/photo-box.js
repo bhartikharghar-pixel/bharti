@@ -17,8 +17,9 @@
     const isOwner = () => window.bjCanEditPhoto ? window.bjCanEditPhoto() : !window.BJ_SALESMAN;   // photo ka haq: malik, ya switch chalu ho to salesman
     const cleanBc = b => String(b || '').trim().replace(/-REM-[A-Za-z0-9]+$/i, '').replace(/-EXT-[A-Za-z0-9]+$/i, '');
     const wtOf = i => num(i.netWt !== undefined && i.netWt !== '' ? i.netWt : (i.grossWt || i.weight));
-    const photoOf = i => String(i.image || i.imageUrl || i.imageLink || i.photo || '');
-    const hasPhoto = i => photoOf(i).trim() !== '';
+    // photo alag khaane me ho to list me chhoti jhalak; zoom par poori (bjInvPhoto)
+    const photoOf = i => String(i.image || i.imageUrl || i.imageLink || i.photo || i.photoThumb || '');
+    const hasPhoto = i => photoOf(i).trim() !== '' || !!i.photoRef;
     const inStock = i => (i.status === 'stock' || i.status === 'order_reserved') && !String(i.barcode || '').toUpperCase().startsWith('LOOSE');
     const by = () => window.BJ_SALESMAN ? (window.BJ_SALESMAN.name || 'Salesman') : 'Malik';
 
@@ -125,7 +126,7 @@
 <div class="pb-msg" style="color:#64748b;">Model wali photo pehle honi chahiye. Ulti ho to "Ulta karo" dabao.</div>`;
         }
         return `<div class="pb-row" data-row="${id}">
-${ph ? `<img class="pb-th" src="${esc(photoOf(i))}" data-z="1" loading="lazy" alt="">` : '<div class="pb-th">📷</div>'}
+${ph ? `<img class="pb-th" src="${esc(photoOf(i))}" data-z="1" data-id="${esc(i.id)}" loading="lazy" alt="">` : '<div class="pb-th">📷</div>'}
 <div class="pb-in">
 <div class="pb-t">${esc(cleanBc(i.barcode))} · ${esc(i.name || i.category || '')}${i.aiPhoto ? '<span class="pb-tag">👩 Model</span>' : ''}</div>
 <div class="pb-s">${esc(i.purity || '')} | ${wtOf(i).toFixed(3)} g${i.huid ? ' | HUID ' + esc(i.huid) : ''}</div>
@@ -154,7 +155,13 @@ ${m}<div class="pb-msg" id="pbMsg_${id}"></div>
     function redraw(i, text, bad) { renderFilters(); renderList(); if (text) msg(i.id, text, bad); }
 
     async function onListClick(e) {
-        const z = e.target.closest('[data-z]'); if (z) { zoom(z.src); return; }
+        const z = e.target.closest('[data-z]');
+        if (z) {
+            zoom(z.src);
+            const zi = z.dataset.id && item(z.dataset.id);
+            if (zi && zi.photoRef && window.bjInvPhoto) bjInvPhoto(zi).then(full => { const zz = document.getElementById('pbZoom'); if (full && zz && zz.style.display !== 'none') zz.querySelector('img').src = full; });
+            return;
+        }
         const b = e.target.closest('button[data-a]'); if (!b) return;
         const i = item(b.dataset.id); if (!i) return;
         const a = b.dataset.a;

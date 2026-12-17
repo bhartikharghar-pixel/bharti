@@ -1160,9 +1160,20 @@
     // =========================================================================
     let targetItemIdForPhoto = null;
 
+    // Dikhane ke liye: photo alag khaane me ho to chhoti jhalak (poori photo zoom / detail par bjInvPhoto se)
     function getItemPhotoSrc(item) {
         if (!item) return '';
-        return item.image || item.imageUrl || item.imageLink || item.photo || '';
+        return item.image || item.imageUrl || item.imageLink || item.photo || item.photoThumb || '';
+    }
+    async function getItemPhotoFull(item) {
+        if (!item) return '';
+        try { if (window.bjInvPhoto) return (await bjInvPhoto(item)) || getItemPhotoSrc(item); } catch (e) {}
+        return getItemPhotoSrc(item);
+    }
+    // <img> me pehle jhalak, phir poori photo aate hi badlo
+    function upgradeItemImg(imgEl, item) {
+        if (!imgEl || !item || !item.photoRef || item.image || item.imageUrl) return;
+        getItemPhotoFull(item).then(full => { if (full && imgEl.isConnected !== false) imgEl.src = full; });
     }
 
     function compressInventoryPhoto(file, maxWidth = 720, quality = 0.72) {
@@ -1239,15 +1250,11 @@
                 appAlert("Item database me nahi mila!");
                 return;
             }
-            dbItem.image = base64;
-            dbItem.imageUrl = base64;
-            await updateItem('inventory', dbItem);
+            const ph = { image: base64, imageUrl: base64 };
+            await updateItem('inventory', String(dbItem.id), ph); // db.js photo ko alag khaane me rakhta hai, ph me jhalak aati hai
 
             const idx = allInventory.findIndex(x => String(x.id) === String(targetItemIdForPhoto));
-            if (idx !== -1) {
-                allInventory[idx].image = base64;
-                allInventory[idx].imageUrl = base64;
-            }
+            if (idx !== -1) Object.assign(allInventory[idx], ph);
 
             showToast("Item Photo Saved!", "success");
             applyFilters();
@@ -1269,6 +1276,7 @@
         if (!src) return;
         document.getElementById('photoZoomTitle').innerText = titleText;
         document.getElementById('photoZoomImg').src = src;
+        if (itemId) { const it = allInventory.find(x => String(x.id) === String(itemId)); if (it) upgradeItemImg(document.getElementById('photoZoomImg'), it); }
         const actionsDiv = document.getElementById('photoZoomActions');
         if (itemId) {
             actionsDiv.innerHTML = `
@@ -1284,6 +1292,7 @@
 
     function clearEditPhoto() {
         document.getElementById('editPhotoBase64').value = '';
+        document.getElementById('editPhotoBase64').dataset.ref = ''; // hatana hai
         document.getElementById('editItemImage').value = '';
         document.getElementById('editPhotoFile').value = '';
         document.getElementById('editPhotoPreview').style.display = 'none';
@@ -2716,6 +2725,7 @@
 
         if (photoSrc) {
             photoPrev.src = photoSrc;
+            upgradeItemImg(photoPrev, item);
             photoPrev.style.display = 'block';
             photoPh.style.display = 'none';
             photoHint.innerText = 'बड़ा देखने के लिए फोटो पर क्लिक करें';
@@ -3063,7 +3073,7 @@
         const cat = document.getElementById('tagCategory').value; 
         const purity = item.purity;
         const count = parseInt(document.getElementById('tagPieces').value)||1;
-        const tagPhoto = document.getElementById('tagPhotoBase64').value || getItemPhotoSrc(item) || '';
+        const tagPhoto = document.getElementById('tagPhotoBase64').value || (await getItemPhotoFull(item)) || '';
         let subCat = "";
         const tagSubCatVal = document.getElementById('tagSubCatSelect').value;
         if (tagSubCatVal && tagSubCatVal !== 'NEW') subCat = tagSubCatVal;
@@ -3644,7 +3654,9 @@ if (remModalType === 'Loose') {
 
         const existingPhoto = getItemPhotoSrc(item);
         document.getElementById('editPhotoFile').value = '';
-        document.getElementById('editPhotoBase64').value = existingPhoto;
+        // photo alag khaane me ho to yahan sirf jhalak; khaali rakho -> save par purani photo waise hi rahegi
+        document.getElementById('editPhotoBase64').value = (item.photoRef && !item.image && !item.imageUrl) ? '' : existingPhoto;
+        document.getElementById('editPhotoBase64').dataset.ref = (item.photoRef && !item.image && !item.imageUrl) ? '1' : '';
         document.getElementById('editItemImage').value = (existingPhoto && !existingPhoto.startsWith('data:')) ? existingPhoto : '';
         const prevImg = document.getElementById('editPhotoPreview');
         const remBtn = document.getElementById('btnRemoveEditPhoto');
@@ -3681,8 +3693,13 @@ if (remModalType === 'Loose') {
             const uploadedBase64 = document.getElementById('editPhotoBase64').value.trim();
             const pastedUrl = document.getElementById('editItemImage').value.trim();
             const finalPhoto = pastedUrl || uploadedBase64 || '';
-            item.image = finalPhoto;
-            item.imageUrl = finalPhoto;
+            const keepRef = !finalPhoto && document.getElementById('editPhotoBase64').dataset.ref === '1';
+            if (!keepRef) {
+                item.image = finalPhoto;
+                item.imageUrl = finalPhoto;
+                if (!finalPhoto) { item.photoRef = false; item.photoThumb = ''; item.photoSig = ''; } // photo hatayi
+                else if (!finalPhoto.startsWith('data:')) { item.photoRef = false; item.photoThumb = ''; } // link wali photo
+            }
 
             item.grossWt = parseFloat(document.getElementById('editGross').value) || 0; 
             item.stoneWt = parseFloat(document.getElementById('editStone').value) || 0; 
