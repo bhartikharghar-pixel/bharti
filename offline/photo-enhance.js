@@ -110,14 +110,17 @@
         try {
             if (root.BJ_SALESMAN || typeof getAllItems !== 'function' || !root.bjPhotoOrig) return;
             if (root.localStorage && localStorage.getItem('bj_unenh_v1')) return;
-            const list = ((await getAllItems('inventory')) || []).filter(i => i.photoEnhanced);
+            // Sirf "saaf ki hui" photo wale item (poora photo wala stock nahi - usse page atakta tha)
+            const snap = await db.collection('inventory').where('photoEnhanced', '==', true).get();
+            const list = snap.docs.map(d => Object.assign({ id: d.id }, d.data() || {}));
             let left = 0;
             for (const it of list) {
                 const orig = await root.bjPhotoOrig.load(it);
                 if (!orig) { left++; continue; }
                 await updateItem('inventory', String(it.id), { image: orig, imageUrl: orig, photoEnhanced: false });
             }
-            if (!left && root.localStorage) localStorage.setItem('bj_unenh_v1', new Date().toISOString());
+            // Ek hi baar: jinki asli photo nahi mili unhe baar-baar dhoondhna bekaar (har page par atakta tha)
+            if (root.localStorage) localStorage.setItem('bj_unenh_v1', new Date().toISOString());
             if (list.length - left > 0) {
                 console.log('[photo] asli photo wapas lagayi:', list.length - left);
                 const d = document.createElement('div');
