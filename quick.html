@@ -3047,9 +3047,9 @@
     }
 
     // ── Cash / Bank dabbe: jisme rakam likhi wahi mode. Dono bhare = do entry (cash + bank), Day Book me ek line ──
-    const BJ_NO_SPLIT = { bank_deposit: 'Bank jama / nikasi me ek hi rakam likho.', bank_withdraw: 'Bank jama / nikasi me ek hi rakam likho.',
-        girvi_new: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.', girvi_topup: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.',
-        girvi_jama: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.', girvi_close: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.' };
+    const BJ_NO_SPLIT = { bank_deposit: 'Bank jama / nikasi me ek hi rakam likho.', bank_withdraw: 'Bank jama / nikasi me ek hi rakam likho.' };
+    // Girvi: do baar save nahi (do girvi ban jaati). Ek hi girvi / jama, paisa cash + bank do hisse me (Girvi page jaisa)
+    const BJ_GIRVI_SPLIT = { girvi_new: 1, girvi_topup: 1, girvi_jama: 1, girvi_close: 1 };
     function bjCBOn() { const w = document.getElementById('uniCBWrap'); return !!(w && w.style.display !== 'none'); }
     function bjSyncCB() {
         const cEl = document.getElementById('uniAmtCash'), bEl = document.getElementById('uniAmtBank');
@@ -3068,7 +3068,8 @@
             }
             cBox.classList.add('on'); bBox.classList.add('on');
             document.getElementById('uniAmt').value = Math.round((c + b) * 100) / 100;
-            hint.innerHTML = `₹${fmtNum(c)} <b>galle</b> + ₹${fmtNum(b)} <b>bank</b> = <b>₹${fmtNum(c + b)}</b> · do entry banengi, Day Book me ek line`;
+            const isG = BJ_GIRVI_SPLIT[(document.getElementById('uniReason') || {}).value];
+            hint.innerHTML = `₹${fmtNum(c)} <b>galle</b> + ₹${fmtNum(b)} <b>bank</b> = <b>₹${fmtNum(c + b)}</b> · ${isG ? 'ek hi girvi / jama, paisa do hisse me' : 'do entry banengi'}, Day Book me ek line`;
             delete hint.dataset.sugg;
             return;
         }
@@ -3454,7 +3455,7 @@
         info.innerText = `Abhi tak kul baki: ₹${l._net.toLocaleString('en-IN')} (isme byaaj ₹${l._int.toLocaleString('en-IN')})`;
         if (reason === 'girvi_close') bjSuggestAmt(Math.max(0, l._net), 'Chhudane ka poora hisaab');
     }
-    async function saveGirviJama(reason, amount, mode, dateIso) {
+    async function saveGirviJama(reason, amount, mode, dateIso, parts) {
         const lId = document.getElementById('girviLoanSel').value;
         if (!lId) { showToast('Loan chunein', 'error'); return false; }
         const l = await getItem('loans', lId);
@@ -3467,22 +3468,28 @@
             const net = loanNetPayable(c).net;
             if (amount < net && !confirm(`Poora chhudane ke liye ₹${net.toLocaleString('en-IN')} chahiye. Aap ₹${amount.toLocaleString('en-IN')} le rahe hain, loan chalu rahega.\n\nPhir bhi itna jama karein?`)) return false;
         }
+        // Cash + bank dono: ek hi jama (cashAmount + bankAmount), cashbook me do entry - Girvi page jaisa
+        const cashA = parts ? parts.cash : (isBank ? 0 : amount), bankA = parts ? parts.bank : (isBank ? amount : 0);
         if (!l.payments) l.payments = [];
-        l.payments.push({ date: d.toISOString(), totalAmount: amount, cashAmount: isBank ? 0 : amount, bankAmount: isBank ? amount : 0, interestPaid: 0, principalPaid: 0 });
+        l.payments.push({ date: d.toISOString(), totalAmount: amount, cashAmount: cashA, bankAmount: bankA, interestPaid: 0, principalPaid: 0 });
         recalculateLoanLedger(l);
         const fDate = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        const sid = parts ? 'SPL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900) : '';
         // Pehle cashbook (din-lock ki chetavani yahin), phir loan
-        await addItem('cashflow', {
-            date: d.toISOString(), type: 'IN', mode: isBank ? 'Bank' : 'Cash', category: 'Loan Payment', amount: amount,
-            note: `${isBank ? 'Bank' : 'Cash'} Jama (${fDate}) for Loan #${l.loanNo || lId}`, customerId: l.customerId
-        });
+        for (const [m, a] of [['Cash', cashA], ['Bank', bankA]]) {
+            if (!(a > 0)) continue;
+            await addItem('cashflow', Object.assign({
+                date: d.toISOString(), type: 'IN', mode: m, category: 'Loan Payment', amount: a,
+                note: `${m} Jama (${fDate}) for Loan #${l.loanNo || lId}`, customerId: l.customerId
+            }, sid ? { splitId: sid } : {}));
+        }
         await updateItem('loans', l);
         if (l.status === 'closed') showToast(`🎉 Loan #${l.loanNo || lId} poora chhud gaya (band ho gaya)`, 'success');
         else showToast(`✅ Loan #${l.loanNo || lId} me ₹${amount.toLocaleString('en-IN')} jama`, 'success');
         return true;
     }
 
-    async function saveGirviFromQuick(reason, amount, mode, dateIso, rawNote) {
+    async function saveGirviFromQuick(reason, amount, mode, dateIso, rawNote, parts) {
         const cId = document.getElementById('uniCustId').value;
         const cust = allCustomers.find(c => String(c.id) === String(cId));
         if (!cust) { showToast('Pehle list se Customer chunein (naya customer Girvi page se banayein)', 'error'); return false; }
@@ -3508,10 +3515,19 @@
                 topUps: [], payments: [], createdFrom: 'quick'
             };
             await addItem('loans', loan);
-            await addItem('cashflow', {
-                date: loan.date, type: 'OUT', mode: loanMode, category: 'New Gold Loan', amount: amount,
-                note: `Principal disbursed (${loanMode}) for Loan #${nextNo} (${cust.name})${rawNote ? ' - ' + rawNote : ''}`, customerId: cust.id
-            });
+            if (parts) {
+                // ek hi girvi, paisa cash + bank do entry me (Girvi page jaisa)
+                const sid = 'SPL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900);
+                await addItem('cashflow', { date: loan.date, type: 'OUT', mode: 'Cash', category: 'New Gold Loan', amount: parts.cash, splitId: sid,
+                    note: `Principal disbursed (Cash) for Loan #${nextNo} (${cust.name})${rawNote ? ' - ' + rawNote : ''}`, customerId: cust.id });
+                await addItem('cashflow', { date: loan.date, type: 'OUT', mode: 'Bank', category: 'New Gold Loan', amount: parts.bank, splitId: sid,
+                    note: `Principal disbursed (Bank/UPI) for Loan #${nextNo} (${cust.name})${rawNote ? ' - ' + rawNote : ''}`, customerId: cust.id });
+            } else {
+                await addItem('cashflow', {
+                    date: loan.date, type: 'OUT', mode: loanMode, category: 'New Gold Loan', amount: amount,
+                    note: `Principal disbursed (${loanMode}) for Loan #${nextNo} (${cust.name})${rawNote ? ' - ' + rawNote : ''}`, customerId: cust.id
+                });
+            }
             showToast(`✅ Loan #${nextNo} ban gaya (${cust.name}) - Girvi page par bhi dikhega`, 'success');
             return true;
         }
@@ -3523,14 +3539,18 @@
         const d = new Date(dateIso);
         if (!l.topUps) l.topUps = [];
         l.topUps.push({
-            date: d.toISOString(), amount: amount, paidPrincipal: 0, mode: mode,
+            date: d.toISOString(), amount: amount, paidPrincipal: 0, mode: parts ? 'Cash + Bank' : mode,
+            ...(parts ? { cashAmount: parts.cash, bankAmount: parts.bank } : {}),
             ledger: [{ month: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }), interestCharged: Math.round(amount * parseNum(l.ratePercent) / 100), paidInterest: 0 }]
         });
         // Pehle cashbook (din-lock ki chetavani yahin aati hai), phir loan
-        await addItem('cashflow', {
-            date: d.toISOString(), type: 'OUT', mode: mode, category: 'Loan Top-Up', amount: amount,
-            note: `Extra money given for Loan #${l.loanNo || lId}${rawNote ? ' - ' + rawNote : ''}`, customerId: l.customerId
-        });
+        const tsid = parts ? 'SPL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900) : '';
+        for (const [m, a] of parts ? [['Cash', parts.cash], ['Bank Transfer', parts.bank]] : [[mode, amount]]) {
+            await addItem('cashflow', Object.assign({
+                date: d.toISOString(), type: 'OUT', mode: m, category: 'Loan Top-Up', amount: a,
+                note: `Extra money given for Loan #${l.loanNo || lId}${rawNote ? ' - ' + rawNote : ''}`, customerId: l.customerId
+            }, tsid ? { splitId: tsid } : {}));
+        }
         await updateItem('loans', l);
         showToast(`✅ Loan #${l.loanNo || lId} me ₹${amount.toLocaleString('en-IN')} jud gaye`, 'success');
         return true;
@@ -3824,11 +3844,13 @@
 
         const direction = document.getElementById('uniDirection').value;
         const reason = document.getElementById('uniReason').value;
+        let girviParts = null;
         if (!ov && reason !== 'quick_sale' && bjCBOn()) {
             const c = Math.max(0, parseNum(document.getElementById('uniAmtCash').value)), b = Math.max(0, parseNum(document.getElementById('uniAmtBank').value));
             if (c > 0 && b > 0) {
                 if (BJ_NO_SPLIT[reason]) return showToast(BJ_NO_SPLIT[reason], 'error');
-                return bjSaveSplit(c, b);
+                if (!BJ_GIRVI_SPLIT[reason]) return bjSaveSplit(c, b);
+                girviParts = { cash: c, bank: b }; // girvi: rakam = dono ka jod, neeche ek hi record
             }
             if (!(c > 0) && !(b > 0)) return showToast('Rakam Cash ya Bank wale dabbe me bharo', 'error');
             bjSyncCB();
@@ -4096,13 +4118,13 @@
             }
 
             if (reason === 'girvi_jama' || reason === 'girvi_close') {
-                const ok = await saveGirviJama(reason, amount, mode, dateIso);
+                const ok = await saveGirviJama(reason, amount, mode, dateIso, girviParts);
                 btn.innerHTML = oldHtml; btn.disabled = false;
                 if (ok) { closeModal('universalModal'); await updateDashboardAndLogs(); }
                 return;
             }
             if (reason === 'girvi_new' || reason === 'girvi_topup') {
-                const ok = await saveGirviFromQuick(reason, amount, mode, dateIso, rawNote);
+                const ok = await saveGirviFromQuick(reason, amount, mode, dateIso, rawNote, girviParts);
                 btn.innerHTML = oldHtml; btn.disabled = false;
                 if (ok) { closeModal('universalModal'); await updateDashboardAndLogs(); }
                 return;
@@ -6328,10 +6350,7 @@
                 if (isSameDay(l.date, today)) {
                     let amt = Math.abs(parseNum(l.amount));
                     if(amt > 0) {
-                        let spl = `(₹${fmtNum(amt)}*)`; 
-                        let wt = Math.abs(parseNum(l.weight));
-                        pushLog('Girvi Diya', amt, cNameWithId, `${itemN} ${wt.toFixed(3)}g`, spl, false);
-
+                        let gCash = 0, gBank = 0; // is girvi ki cashbook entry: kitna galle se, kitna bank se
                         cFlows.forEach(c => {
                             if (!c.alreadyHandled && isSameDay(c.date, today)) {
                                 let cAmt = Math.abs(parseNum(c.amount));
@@ -6345,10 +6364,17 @@
                                     // is girvi ki entry (cash/UPI me bati ho to bhi har hissa) ya purani bina-number entry jiski rakam poori mile
                                     if (bjIsThisLoan(c, l) || (cAmt === amt && (cat.includes('loan') || cat.includes('girvi') || note.includes('loan') || note.includes('girvi') || note.includes(String(l.id))))) {
                                         c.alreadyHandled = true;
+                                        if (getMoneyType(c.mode) === 'bank') gBank += cAmt; else gCash += cAmt;
                                     }
                                 }
                             }
                         });
+                        const gParts = [];
+                        if (gCash > 0) gParts.push(`₹${fmtNum(gCash)}*`);
+                        if (gBank > 0) gParts.push(`₹${fmtNum(gBank)}#`);
+                        let spl = gParts.length ? `(${gParts.join(' + ')})` : `(₹${fmtNum(amt)}*)`;
+                        let wt = Math.abs(parseNum(l.weight));
+                        pushLog('Girvi Diya', amt, cNameWithId, `${itemN} ${wt.toFixed(3)}g`, spl, false);
                     }
                 }
                 
