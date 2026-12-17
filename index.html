@@ -3093,6 +3093,19 @@
         }
 
         // --- SMART DELETE PASSBOOK ENTRY (WITH FULL ACCOUNT REVERSE LOGIC + SPLIT QS + URD CLEANUP) ---
+        // Dohrayi system entry: sirf cashbook ki ye ek line hatti hai (order / bill / khaata waise hi)
+        async function deleteDuplicateEntry(id) {
+            const tx = dbTransactions.find(x => String(x.id) === String(id));
+            if (!tx) return;
+            const amt = parseFloat(tx.amount) || 0;
+            if (!confirm(`Ye entry dohrayi hui hai:\n\n${tx.note || tx.category}\n₹${amt.toLocaleString('en-IN')} (${tx.mode})\n\nIsi din bilkul aisi ek aur entry hai. Sirf ye EK hatani hai?`)) return;
+            try {
+                await deleteItem('cashflow', id);
+                showToast('Dohrayi entry hata di', 'success');
+                await loadPassbookData();
+            } catch (e) { console.error(e); showToast('Nahi hati: ' + (e.message || e), 'error'); }
+        }
+
         async function deletePassbookEntry(id) {
             const tx = dbTransactions.find(x => String(x.id) === String(id));
             if (!tx) return;
@@ -3603,6 +3616,13 @@
                     tbody.innerHTML += `<tr><td colspan="9" style="text-align:center; padding:22px; color:#94a3b8; font-style:italic;">Is din koi transaction nahi hua hai.</td></tr>`;
                     mBody.innerHTML += `<div style="text-align:center; padding:20px; color:#94a3b8; font-size:0.82rem; font-style:italic;">Is din koi transaction nahi hua hai.</div>`;
                 } else {
+                    // Bilkul ek jaisi system entry usi din do baar (jaise refund do baar dab gaya) -> baad wali hata sakte ho
+                    const dupSeen = new Set(), dupIds = new Set();
+                    [...day.txs].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(t => {
+                        if (t.isManual === true) return;
+                        const k = [t.parsedType, t.mode, t.category, t.parsedAmt, String(t.note || '').trim(), t.orderId || '', t.refId || ''].join('|');
+                        if (dupSeen.has(k)) dupIds.add(String(t.id)); else dupSeen.add(k);
+                    });
                     const reversedTxs = [...day.txs].reverse();
                     reversedTxs.forEach(t => {
                         const timeStr = !isNaN(new Date(t.date)) ? new Date(t.date).toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit'}) : '';
@@ -3612,8 +3632,11 @@
                         const isQS = t.note && t.note.includes('[Inv: ');
                         const canDelete = isManual || isQS;
 
+                        const isDup = !canDelete && dupIds.has(String(t.id));
                         const actionHtml = canDelete
                             ? `<button class="btn-action-del" onclick="deletePassbookEntry('${t.id}')" title="Delete Entry"><i class="fas fa-trash-alt"></i></button>`
+                            : isDup
+                            ? `<button class="btn-action-del" onclick="deleteDuplicateEntry('${t.id}')" title="Dohrayi entry hatao" style="color:#c2410c;"><i class="fas fa-clone"></i></button>`
                             : `<i class="fas fa-lock" style="color:#cbd5e1; font-size:0.9rem;" title="System Synced"></i>`;
 
                         // Desktop Row
