@@ -663,6 +663,7 @@
                         <span id="vStatusBadge" class="badge"></span>
                     </div>
                 </div>
+                <div id="vCancelInfo" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:0.88rem; line-height:1.5;"></div>
 
                 <!-- DESIGN PHOTO PREVIEW & CHANGE OPTION INSIDE VIEW MODAL -->
                 <div class="photo-upload-box" style="margin-bottom:12px;">
@@ -1583,7 +1584,7 @@
 
             const filtered = allOrders.filter(o => {
                 let matchTab = false;
-                if (currentTab === 'all') matchTab = isActiveOrderStatus(o);
+                if (currentTab === 'all') matchTab = isActiveOrderStatus(o) || (!!term && o.status !== 'deleted' && !o.isDeleted); // khoj me cancel / bill hue bhi dikhein
                 else if (currentTab === 'pending') matchTab = (o.status === 'pending' && !o.isDeleted);
                 else if (currentTab === 'karigar') matchTab = ((o.status === 'in_progress' || o.status === 'with_karigar') && !o.isDeleted);
                 else if (currentTab === 'completed') matchTab = ((o.status === 'completed' || o.status === 'ready') && !o.isDeleted);
@@ -1685,6 +1686,7 @@
                             <span class="badge ${badgeClass}">${badgeText}</span>
                             ${dueHtml}
                             ${adv > 0 && !isDone ? `<span class="adv">Adv ₹${Number(adv).toLocaleString('en-IN')}</span>` : ''}
+                            ${o.status === 'cancelled' ? `<span class="adv" style="color:#b91c1c;">${(parseFloat(o.refundedAmount) || 0) > 0 ? `Refund ₹${Number(o.refundedAmount).toLocaleString('en-IN')}${o.refundMode ? ' · ' + olEsc(/cash/i.test(o.refundMode) ? 'Cash' : 'Bank') : ''}` : 'Refund nahi'}</span>` : ''}
                         </div>
                         <i class="fas fa-chevron-right ol-go"></i>
                     </div>
@@ -2444,6 +2446,31 @@
             } catch (e) { console.warn('Billed date lookup failed', e); }
         }
 
+        // Cancel hua order: kab, kitna refund, kis tarike se, purana sona (cashbook se pakka)
+        async function showCancelInfo(o) {
+            const box = document.getElementById('vCancelInfo');
+            if (!box) return;
+            if (!o || o.status !== 'cancelled') { box.style.display = 'none'; box.innerHTML = ''; return; }
+            const fmt = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+            const paint = refs => {
+                const tot = refs.reduce((a, c) => a + (parseFloat(c.amount) || 0), 0);
+                const lines = refs.map(c => `₹${(parseFloat(c.amount) || 0).toLocaleString('en-IN')} · ${/cash/i.test(c.mode || '') ? 'Cash' : 'Bank / UPI'} · ${fmt(c.date)}`);
+                const adv = cancelRefundMax(o);
+                box.innerHTML = `<b>❌ Ye order cancel ho gaya</b>${o.cancelledAt ? ' · ' + fmt(o.cancelledAt) : ''}<br>`
+                    + (refs.length ? `Customer ko refund: <b>₹${tot.toLocaleString('en-IN')}</b><br>${lines.join('<br>')}` : ((parseFloat(o.refundedAmount) || 0) > 0 ? `Customer ko refund: <b>₹${Number(o.refundedAmount).toLocaleString('en-IN')}</b>` : 'Refund nahi diya'))
+                    + (adv > 0 ? `<br>Advance mila tha: ₹${adv.toLocaleString('en-IN')}` : '')
+                    + (refs.length > 1 || tot > adv + 0.5 ? `<br><b style="color:#c2410c;">⚠ Refund advance se zyada / do baar likha hai - Dashboard me dohrayi entry hatao</b>` : '')
+                    + (o.oldGoldValue > 0 ? `<br>Purana sona: ${o.oldGoldReturned ? 'customer ko wapas' : 'dukaan me rakha'}` : '');
+                box.style.display = 'block';
+            };
+            paint([]);
+            try {
+                const snap = await db.collection('cashflow').where('orderId', '==', o.id).get();
+                const refs = snap.docs.map(d => d.data() || {}).filter(c => c.category === 'Job Cancel Refund').sort((a, b) => String(a.date).localeCompare(String(b.date)));
+                if (activeJobData && String(activeJobData.id) === String(o.id)) paint(refs);
+            } catch (e) { console.warn('refund dekhna', e); }
+        }
+
         function openViewModal(id) {
             const o = allOrders.find(x => x.id == id);
             if(!o) return;
@@ -2502,6 +2529,7 @@
             steps.forEach(s => { document.getElementById(s).className = 'tracker-step'; });
 
             const badge = document.getElementById('vStatusBadge');
+            showCancelInfo(o);
             const isFinalized = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered' || o.status === 'ready');
 
             if (badge) {
@@ -4649,6 +4677,11 @@
         function cancelRefundMax(o) {
             return Math.max(0, (parseFloat(o.advancePaid) || 0) + (parseFloat(o.partsAdvancePaid) || 0));
         }
+        // Cancel pehle ho chuka ho (refund diya ja chuka) to aur refund ki gunjaish nahi
+        function cancelRefundLeft(o) {
+            const done = o && o.status === 'cancelled' ? (parseFloat(o.refundedAmount) || 0) : 0;
+            return Math.max(0, cancelRefundMax(o) - done);
+        }
         function openCancelModal() {
             const o = activeJobData;
             document.getElementById('cOrderId').value = o.id;
@@ -4955,7 +4988,7 @@
             const o = activeJobData;
             const refundAmt = parseFloat(document.getElementById('cRefundAmt').value) || 0;
             const refundMode = document.getElementById('cRefundMode').value || 'Cash';
-            const maxRef = cancelRefundMax(o);
+            const maxRef = cancelRefundLeft(o);
             if (refundAmt < 0) return showToast('Refund minus me nahi ho sakta', 'error');
             if (refundAmt > maxRef) return alert(`Refund ₹${refundAmt.toLocaleString('en-IN')} hai, par is order pe advance sirf ₹${maxRef.toLocaleString('en-IN')} mila hai.\n\nAdvance se zyada wapas nahi kar sakte. Rakam theek karo.`);
             if (document.getElementById('cKarigarBox').style.display !== 'none' && !o.karigarCancelSettle) {
@@ -4968,6 +5001,8 @@
             o.status = 'cancelled'; 
             o.isDeleted = false;
             o.refundedAmount = totalRefundAmt;
+            o.refundMode = refundMode;
+            o.cancelledAt = o.cancelledAt || new Date().toISOString();
             o.oldGoldReturned = document.getElementById('cReturnOldGold').checked;
             await updateItem('orders', o);
 
