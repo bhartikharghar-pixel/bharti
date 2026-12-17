@@ -51,6 +51,28 @@
         .tab.active .tab-count { background: #ffebee; color: var(--active-red); }
 
         .order-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 15px; }
+        /* Order list: patli premium lines (sirf dikhawa) */
+        #orders-list.ol { display: flex !important; flex-direction: column; gap: 0; background: #fff; border: 1px solid #e8edf3; border-radius: 16px; overflow: hidden; }
+        .ol-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #f1f4f8; cursor: pointer; position: relative; -webkit-tap-highlight-color: transparent; }
+        .ol-row:last-child { border-bottom: none; }
+        .ol-row:active { background: #f8fafc; }
+        .ol-row.overdue::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: #dc2626; }
+        .ol-row.muted { opacity: .7; }
+        .ol-th { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 12px; background: #fdf8ec; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #b08d4a; font-size: 1.05rem; }
+        .ol-th img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; }
+        .ol-mid { flex: 1; min-width: 0; }
+        .ol-nm { font-weight: 800; font-size: .92rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .ol-it { font-size: .74rem; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+        .ol-sub { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: .68rem; color: #64748b; margin-top: 3px; }
+        .ol-sub .inv { font-weight: 800; color: #1d4ed8; }
+        .ol-sub .od { color: #dc2626; font-weight: 800; }
+        .ol-sub .silver-tag, .ol-sub .part-tag, .ol-sub .stock-tag { margin: 0 !important; font-size: .6rem !important; padding: 1px 5px !important; }
+        .ol-r { text-align: right; flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+        .ol-r .badge { font-size: .62rem !important; padding: 2px 8px !important; border-radius: 999px !important; animation: none !important; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+        .ol-r .due { font-weight: 800; font-size: .9rem; color: #b91c1c; white-space: nowrap; }
+        .ol-r .due.cr { color: #b08d4a; } .ol-r .due.z { color: #94a3b8; font-size: .78rem; }
+        .ol-r .adv { font-size: .64rem; color: #15803d; font-weight: 700; white-space: nowrap; }
+        .ol-go { color: #cbd5e1; font-size: .8rem; flex: 0 0 auto; }
         .order-card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border-top: 4px solid var(--bill-blue); transition: transform 0.2s; position: relative; display: flex; flex-direction: column;}
         .order-card:hover { transform: translateY(-3px); box-shadow: 0 6px 15px rgba(0,0,0,0.1); }
 
@@ -319,7 +341,7 @@
             </div>
         </div>
 
-        <div id="orders-list" class="order-grid"></div>
+        <div id="orders-list" class="order-grid ol"></div>
 
         <div class="fab" onclick="openNewJobModal()"><i class="fas fa-plus"></i></div>
     </div>
@@ -1573,7 +1595,7 @@
             });
 
             if(filtered.length === 0) {
-                container.innerHTML = `<div style="text-align:center; padding:30px; color:#999; grid-column: 1/-1;">No orders found.</div>`;
+                container.innerHTML = `<div style="text-align:center; padding:30px; color:#999;">Koi order nahi mila</div>`;
                 return;
             }
 
@@ -1632,29 +1654,31 @@
                     ? `${o.finalGross || o.grossWt}g (Final)` 
                     : `${o.grossWt}g (Est)`;
 
+                const olEsc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+                const isDone = (o.status === 'billed' || o.status === 'delivered' || o.status === 'deleted' || o.isDeleted || o.status === 'cancelled');
+                const fmtD = d => { const x = new Date(d); return isNaN(x) ? '-' : x.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }); };
+                const dateInfo = ((o.status === 'billed' || o.status === 'delivered') && o.billedDate)
+                    ? `Deliver ${fmtD(o.billedDate)}`
+                    : (isOverdue ? `<span class="od">Due ${fmtD(o.dueDate)} · der</span>` : `Due ${fmtD(o.dueDate)}`);
+                const thumb = orderThumbSrc(o)
+                    ? `<img src="${orderThumbSrc(o)}" alt="Design" onclick="event.stopPropagation(); openOrderDesignFull('${o.id}')" title="Design dekho">`
+                    : `<i class="fas fa-ring"></i>`;
+                const dueHtml = isDone ? `<span class="due z">${o.status === 'billed' || o.status === 'delivered' ? 'Deliver' : '—'}</span>`
+                    : (netPayable < 0 ? `<span class="due cr">−₹${Math.abs(netPayable).toLocaleString('en-IN')}</span>` : `<span class="due">₹${Math.abs(netPayable).toLocaleString('en-IN')}</span>`);
                 __bh1 += `
-                    <div class="order-card ${cardClass}">
-                        <div class="o-header">
-                            <div>
-                                <div class="o-cust">${o.custName}</div>
-                                <div style="font-size:0.8rem; color:#888;">${o.custMobile} | <b style="color:var(--bill-blue);">${invoiceNo}</b>${metalBadgeHtml(o)}${partTagHtml(o)}</div>
-                                ${stockBadgeHtml}
-                            </div>
+                    <div class="ol-row ${isOverdue ? 'overdue' : ''} ${isDone ? 'muted' : ''}" onclick="openViewModal('${o.id}')" title="${isDone ? 'Details dekho' : 'Order kholo'}">
+                        <div class="ol-th">${thumb}</div>
+                        <div class="ol-mid">
+                            <div class="ol-nm">${olEsc(o.custName)}</div>
+                            <div class="ol-it">${olEsc(displayCat)} - ${olEsc(displayDesc)} · ${olEsc(displayWt)}</div>
+                            <div class="ol-sub"><span class="inv">${olEsc(invoiceNo)}</span><span>${dateInfo}</span>${metalBadgeHtml(o)}${partTagHtml(o)}${hasStockBooked ? '<span class="stock-tag"><i class="fas fa-box"></i> Stock</span>' : ''}</div>
+                        </div>
+                        <div class="ol-r">
                             <span class="badge ${badgeClass}">${badgeText}</span>
+                            ${dueHtml}
+                            ${adv > 0 && !isDone ? `<span class="adv">Adv ₹${Number(adv).toLocaleString('en-IN')}</span>` : ''}
                         </div>
-                        <div class="o-desc">${thumbHtml} <span>${displayCat} - ${displayDesc}</span></div>
-                        <div class="o-meta">
-                            <div><span>Order Date</span><strong style="color:var(--bill-blue);">${orderDateStr}</strong></div>
-                            ${ ((o.status === 'billed' || o.status === 'delivered') && o.billedDate)
-                                ? `<div><span>Delivered On</span><strong style="color:#2e7d32;">${new Date(o.billedDate).toLocaleDateString()}</strong></div>`
-                                : `<div><span>Due Date</span><strong style="${dateStyle}">${due.toLocaleDateString()}</strong></div>` }
-                            <div><span>Weight</span><strong>${displayWt}</strong></div>
-                            <div><span>Advance Paid</span><strong style="color:#2e7d32;">₹${adv.toLocaleString()}</strong></div>
-                        </div>
-                        <div class="o-footer">
-                            <span style="font-size:0.85rem; color:#666;">Net Due: <b style="color:${netPayable < 0 ? 'var(--old-gold)' : 'var(--active-red)'}; font-size:1.1rem;">₹${Math.abs(netPayable).toLocaleString()}</b></span>
-                            <button class="btn-view" onclick="openViewModal('${o.id}')">${(o.status === 'billed' || o.status === 'delivered' || o.status === 'deleted' || o.isDeleted) ? 'View Details' : 'Manage Order'}</button>
-                        </div>
+                        <i class="fas fa-chevron-right ol-go"></i>
                     </div>
                 `;
             }); if (__bh1) container.innerHTML += __bh1;
