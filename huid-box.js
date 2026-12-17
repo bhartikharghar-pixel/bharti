@@ -6,7 +6,10 @@
 // Photo ka bhi wahi niyam: salesman sirf khaali item me photo daale, lagi hui sirf malik badle.
 (function () {
     'use strict';
-    let ALL = null;           // inventory (ek baar padha)
+    let ALL = null;           // poora stock - SIRF jab "Sirf bina HUID wale" tick ho (baaki time kuch load nahi)
+    const FOUND = new Map();  // tag dhoondhne par aaye item (id -> item)
+    let RES = null;           // aakhri khoj { t, rows }
+    let SEQ = 0, TIMER = null;
     let CUR = null;           // chuna hua item
     let onlyMissing = false;
     let NEW_PHOTO = '';       // abhi chuni hui nayi photo (save se pehle) = NEW_ENH ya NEW_RAW
@@ -125,16 +128,58 @@
         else msg = 'Stock nahi khula: Firebase ne ijazat nahi di (login purana ho gaya lagta hai). "Dobara try" dabao. Na chale to page refresh karo ya dobara login karo.';
         return `<div class="hb-empty">${msg}<br><button type="button" id="hbRetry" style="margin-top:10px;padding:9px 16px;border-radius:8px;border:none;background:#6c1122;color:#fff;font-weight:700;cursor:pointer;">Dobara try</button></div>`;
     }
+    // Poora stock: sirf "Sirf bina HUID wale" tick karne par
     function tryLoad() {
         if (LOADING) return LOADING;
         const l = document.getElementById('hbList');
-        if (l && !ALL) l.innerHTML = '<div class="hb-empty">Load ho raha hai...</div>';
+        if (l && !ALL) l.innerHTML = '<div class="hb-empty">Poora stock load ho raha hai (isme thoda time lagta hai)...</div>';
         LOADING = load(!ALL).then(renderList).catch(err => {
             const box = document.getElementById('hbList'); if (!box) return;
             box.innerHTML = loadErrHtml(err);
             const b = document.getElementById('hbRetry'); if (b) b.onclick = () => tryLoad();
         }).finally(() => { LOADING = null; });
         return LOADING;
+    }
+    // Firebase se sirf likhe hue tag ka maal (poora stock nahi). Naya token wala dobara-try db.js se.
+    const qGet = q => (typeof _bjAuthRetry === 'function' ? _bjAuthRetry(() => q.get()) : q.get());
+    const qVal = () => String((document.getElementById('hbQ') || {}).value || '').trim();
+    async function searchTag(t) {
+        const out = new Map();
+        const add = snap => snap.docs.forEach(d => { const x = d.data() || {}; if (x.id == null) x.id = d.id; out.set(String(x.id), x); });
+        const up = t.toUpperCase();
+        const pre = [...new Set([t, up, up.replace(/\s+/g, ''), up.replace(/\s+/g, '-')])].filter(Boolean);
+        const jobs = pre.map(v => qGet(db.collection('inventory').where('barcode', '>=', v).where('barcode', '<=', v + '\uf8ff').limit(30)).then(add));
+        if (/^\d+$/.test(t)) jobs.push(qGet(db.collection('inventory').where('barcode', '==', Number(t))).then(add)); // number me save tag
+        if (/^[A-Z0-9]{6}$/.test(up)) jobs.push(qGet(db.collection('inventory').where('huid', '==', up)).then(add)); // HUID se bhi
+        await Promise.all(jobs);
+        return [...out.values()];
+    }
+    async function runSearch(t, openIfOne) {
+        const my = ++SEQ;
+        const list = document.getElementById('hbList');
+        if (list) list.innerHTML = '<div class="hb-empty">Dhoondh raha hai...</div>';
+        try {
+            const rows = await searchTag(t);
+            if (my !== SEQ) return;
+            rows.forEach(x => FOUND.set(String(x.id), x));
+            RES = { t: t.toUpperCase(), rows };
+            renderList();
+            if (openIfOne) {
+                const ex = rows.filter(inStock).filter(i => cleanBc(i.barcode).toUpperCase() === t.toUpperCase());
+                if (ex.length === 1) renderItem(ex[0]);
+            }
+        } catch (err) {
+            if (my !== SEQ || !list) return;
+            list.innerHTML = loadErrHtml(err);
+            const b = document.getElementById('hbRetry'); if (b) b.onclick = () => runSearch(t, openIfOne);
+        }
+    }
+    function onType(enter) {
+        clearTimeout(TIMER);
+        const t = qVal();
+        if (onlyMissing || t.length < 2) { renderList(); return; }
+        if (enter) { runSearch(t, true); return; }
+        TIMER = setTimeout(() => runSearch(t), 400);
     }
 
     function rowHtml(i) {
@@ -151,35 +196,44 @@
 <label class="hb-chk"><input type="checkbox" id="hbMiss" ${onlyMissing ? 'checked' : ''}> Sirf bina HUID wale sone ke item (2 g se upar)</label>
 <div class="hb-list" id="hbList"><div class="hb-empty">Load ho raha hai...</div></div>`;
         const q = document.getElementById('hbQ');
-        q.addEventListener('input', () => { if (!ALL) tryLoad(); else renderList(); });
-        q.addEventListener('keydown', e => { if (e.key === 'Enter') { const f = document.querySelector('#hbList .hb-row'); if (f) f.click(); } });
-        document.getElementById('hbMiss').addEventListener('change', e => { onlyMissing = e.target.checked; renderList(); });
+        q.addEventListener('input', () => onType(false));
+        q.addEventListener('keydown', e => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (onlyMissing) { const f = document.querySelector('#hbList .hb-row'); if (f) f.click(); return; }
+            const t = qVal();
+            if (RES && RES.t === t.toUpperCase()) { const f = document.querySelector('#hbList .hb-row'); if (f) f.click(); }
+            else if (t.length >= 1) { clearTimeout(TIMER); runSearch(t, true); }
+        });
+        document.getElementById('hbMiss').addEventListener('change', e => { onlyMissing = e.target.checked; if (onlyMissing && !ALL) tryLoad(); else onType(false); });
         document.getElementById('hbList').addEventListener('click', e => {
             const r = e.target.closest('.hb-row'); if (!r) return;
-            const it = (ALL || []).find(x => String(x.id) === r.dataset.id);
+            const it = FOUND.get(r.dataset.id) || (ALL || []).find(x => String(x.id) === r.dataset.id);
             if (it) { NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; USE_ENH = false; AI_NEW = null; renderItem(it); }
         });
-        tryLoad();
+        if (onlyMissing) tryLoad(); else renderList();
         setTimeout(() => q.focus(), 50);
     }
 
     function renderList() {
         const list = document.getElementById('hbList');
-        if (!list || !ALL) return;
-        const t = String((document.getElementById('hbQ') || {}).value || '').trim().toUpperCase();
-        let rows = ALL.filter(inStock);
-        if (onlyMissing) rows = rows.filter(needsHuid);
-        if (t) {
-            rows = rows.filter(i => String(i.barcode || '').toUpperCase().includes(t) ||
+        if (!list) return;
+        const t = qVal().toUpperCase();
+        let rows;
+        if (onlyMissing) {
+            if (!ALL) return;
+            rows = ALL.filter(inStock).filter(needsHuid);
+            if (t) rows = rows.filter(i => String(i.barcode || '').toUpperCase().includes(t) ||
                 String(i.name || '').toUpperCase().includes(t) ||
                 String(i.category || '').toUpperCase().includes(t) ||
                 String(i.huid || '').toUpperCase().includes(t));
-            // poora tag mile to wahi sabse upar
-            rows.sort((a, b) => (cleanBc(b.barcode).toUpperCase() === t) - (cleanBc(a.barcode).toUpperCase() === t));
-        } else if (!onlyMissing) {
-            list.innerHTML = '<div class="hb-empty">Tag likho ya scan karo. Ya upar ka dabba tick karo.</div>';
-            return;
+        } else {
+            if (t.length < 2) { list.innerHTML = '<div class="hb-empty">Tag likho ya scan karo (kam se kam 2 akshar).</div>'; return; }
+            if (!RES || RES.t !== t) return; // khoj chal rahi hai
+            rows = RES.rows.filter(inStock);
         }
+        // poora tag mile to wahi sabse upar
+        rows.sort((a, b) => (cleanBc(b.barcode).toUpperCase() === t) - (cleanBc(a.barcode).toUpperCase() === t));
         const total = rows.length;
         rows = rows.slice(0, 40);
         list.innerHTML = rows.length ? rows.map(rowHtml).join('') + (total > 40 ? `<div class="hb-empty">${total} me se 40 dikhaye. Aur likh kar dhoondho.</div>` : '')
@@ -268,6 +322,7 @@
         const patch = await window.bjAiPhoto.save(item.id, parts, by);
         Object.assign(item, patch);
         const a = (ALL || []).find(x => String(x.id) === String(item.id)); if (a && a !== item) Object.assign(a, patch);
+        const f = FOUND.get(String(item.id)); if (f && f !== item) Object.assign(f, patch);
         AI_CACHE[String(item.id)] = parts.slice();
         AI_NEW = null;
         if (CUR === item) renderItem(item, msg, (document.getElementById('hbH') || {}).value);
@@ -403,9 +458,12 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
         if (!v && !NEW_PHOTO) { err.textContent = hasHuid(CUR) ? 'Kuch naya nahi bhara' : 'HUID bharo ya photo lagao'; return; }
         if (btn) { btn.disabled = true; btn.textContent = 'Save ho raha hai...'; }
         try {
-            await load(true);   // taaza stock, taaki dusre ka bhara HUID / photo bhi dikhe
-            const fresh = ALL.find(x => String(x.id) === String(CUR.id));
+            // Sirf YAHI item taaza padho (poora stock nahi), taaki dusre ka bhara HUID / photo bhi dikhe
+            const fresh = await getItem('inventory', String(CUR.id));
             if (!fresh) throw new Error('Ye item stock me nahi mila');
+            if (fresh.id == null) fresh.id = CUR.id;
+            FOUND.set(String(fresh.id), fresh);
+            if (ALL) { const ix = ALL.findIndex(x => String(x.id) === String(fresh.id)); if (ix >= 0) ALL[ix] = fresh; }
             const owner = isOwner();
             const wantHuid = !!v && String(fresh.huid || '').toUpperCase() !== v && (owner || !hasHuid(fresh));
             const wantPhoto = !!NEW_PHOTO && (canPhoto() || !hasPhoto(fresh));
@@ -418,7 +476,10 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
             }
             if (wantHuid) {
                 const myBc = cleanBc(fresh.barcode).toUpperCase();
-                const dup = ALL.find(x => String(x.id) !== String(fresh.id) && String(x.huid || '').trim().toUpperCase() === v && cleanBc(x.barcode).toUpperCase() !== myBc);
+                // Same HUID kisi aur tag pe? Sirf us HUID wale item Firebase se (poora stock nahi)
+                const hs = [];
+                for (const hv of [...new Set([v, v.toLowerCase()])]) (await qGet(db.collection('inventory').where('huid', '==', hv))).docs.forEach(d => hs.push(d.data() || {}));
+                const dup = hs.find(x => String(x.id) !== String(fresh.id) && String(x.huid || '').trim().toUpperCase() === v && cleanBc(x.barcode).toUpperCase() !== myBc);
                 if (dup) { err.textContent = `Ye HUID pehle se tag ${cleanBc(dup.barcode)} par laga hai (${dup.status === 'sold' ? 'bik chuka' : 'stock'}). Dobara check karo.`; return; }
             }
             const by = window.BJ_SALESMAN ? (window.BJ_SALESMAN.name || 'Salesman') : 'Malik';
