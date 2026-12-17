@@ -608,7 +608,7 @@ service cloud.firestore {
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=94"></script>
-<script src="photo-enhance.js?v=4"></script>
+<script src="photo-enhance.js?v=5"></script>
 <script src="review-link.js?v=3"></script>
 <script src="thermal-print.js?v=5"></script>
 <script src="photo-store.js?v=1"></script>
@@ -949,10 +949,12 @@ service cloud.firestore {
         document.getElementById('scWhatsapp').value = s.whatsapp ? String(s.whatsapp).replace(/^91(?=\d{10}$)/, '') : '';
         document.getElementById('scMaking').value = s.makingPct === undefined || s.makingPct === '' ? 10 : s.makingPct;
         document.getElementById('scShopName').value = s.shopName || 'Bharti Jewellers';
-        await scCount();
+        // Ginti apne-aap nahi (saari catalog photo aati thi) - dabane par
+        document.getElementById('scState').innerHTML = '<a href="#" onclick="scCount(); return false;" style="color:#1565c0; font-weight:700;">Page par kitne item hain - dekho</a>';
     }
     async function scCount() {
         const el = document.getElementById('scState');
+        el.textContent = 'Gin rahe hain...';
         try {
             const snap = await db.collection('catalog').get();
             el.innerHTML = `✅ Page par abhi <b>${snap.size}</b> item dikh rahe hain.`;
@@ -1355,19 +1357,29 @@ service cloud.firestore {
             }
 
             // Stock: har item me photo do baar (image + imageUrl) thi - sabse bhaari. db.js ka wahi tareeka jo naye save par chalta hai.
+            // 15-15 item ke hisse me (poora stock ek saath mangwane se page atakta tha)
             say('4/4 Stock ki photo...');
-            const is = await db.collection('inventory').get();
-            n = 0;
-            for (const doc of is.docs) {
-                const it = doc.data() || {}; const id = (it.id !== undefined && it.id !== null && it.id !== '') ? it.id : doc.id;
-                const upd = {};
-                ['image', 'imageUrl', 'imageLink', 'photo'].forEach(k => { if (isPhotoData(it[k])) upd[k] = it[k]; });
-                if (Object.keys(upd).length) {
-                    const sz = Object.values(upd).reduce((a, v) => a + String(v).length, 0);
-                    await _bjInvPhotoOut(id, upd);
-                    if (upd.photoRef) { await db.collection('inventory').doc(doc.id).update(upd); moved++; bytes += sz; } else failed++;
+            const FP = firebase.firestore.FieldPath.documentId();
+            let last = null; n = 0;
+            for (;;) {
+                let q = db.collection('inventory').orderBy(FP).limit(15);
+                if (last) q = q.startAfter(last);
+                const part = await q.get();
+                if (part.empty) break;
+                for (const doc of part.docs) {
+                    const it = doc.data() || {}; const id = (it.id !== undefined && it.id !== null && it.id !== '') ? it.id : doc.id;
+                    const upd = {};
+                    ['image', 'imageUrl', 'imageLink', 'photo'].forEach(k => { if (isPhotoData(it[k])) upd[k] = it[k]; });
+                    if (Object.keys(upd).length) {
+                        const sz = Object.values(upd).reduce((a, v) => a + String(v).length, 0);
+                        await _bjInvPhotoOut(id, upd);
+                        if (upd.photoRef) { await db.collection('inventory').doc(doc.id).update(upd); moved++; bytes += sz; } else failed++;
+                    }
+                    n++;
                 }
-                n++; if (n % 20 === 0) say(`4/4 Stock: ${n}/${is.size} dekhe, ${moved} photo alag`);
+                say(`4/4 Stock: ${n} item dekhe, ${moved} photo alag (${(bytes / 1048576).toFixed(1)} MB)`);
+                last = part.docs[part.docs.length - 1];
+                if (part.size < 15) break;
             }
 
             say(`✅ Ho gaya! ${moved} photo alag ki (${(bytes / 1048576).toFixed(2)} MB record se hata).` + (failed ? `\n⚠️ ${failed} photo alag nahi ho saki - wo record me hi hain (Firebase rules dekhne honge).` : '') + (moved === 0 && !failed ? '\nKoi photo bachi nahi thi - pehle hi alag hai.' : ''));
