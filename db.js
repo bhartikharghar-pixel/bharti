@@ -36,9 +36,9 @@ const BJ_IOS = (function () {
     } catch (e) { return false; }
 })();
 if (!BJ_IOS) {
-    // synchronizeTabs: laptop par kai tab khule hon to bhi har tab me phone/laptop wali copy chale
-    // (pehle sirf pehle tab me chalti thi, baaki tab har baar poora data net se laate the)
-    db.enablePersistence({ synchronizeTabs: true }).catch((err) => {
+    // synchronizeTabs NAHI: bhaari data (photo wala stock) ke saath doosre tab har badlav par poora khaata
+    // laptop se dobara padhte the aur page atak jata tha. Pehle jaisa: copy sirf pehle tab me.
+    db.enablePersistence().catch((err) => {
         console.log("[DB] Offline mode info:", err.code);
     });
 }
