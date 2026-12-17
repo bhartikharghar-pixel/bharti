@@ -2069,8 +2069,45 @@
             return; 
         }
 
+        // ── Loose/bulk maal: bechne par item ka wazan/piece ghat jaata hai (item nahi hatta).
+        // Isliye kisi din ka hisaab bill se: din me bika = gaya; din ke BAAD bika = us din tha (opening+closing me wapas).
+        const bjEnd2 = td || ((!fd && !td) ? (() => { const e = new Date(); e.setHours(23, 59, 59, 999); return e; })() : null);
+        const bjSold = {}; // invId -> { inQ, inW, afQ, afW, lines: [] }
+        const bjItemIds = new Set(items.map(i => String(i.id)));
+        const bjNoIdLoose = []; // purane bill jinme item id nahi (sirf LOOSE barcode)
+        (allSalesData || []).forEach(sale => {
+            if (!sale || sale.status === 'cancelled') return;
+            const sd = sale.date || sale.timestamp || sale.soldDate;
+            const inR = isActionInRange(sd);
+            const dObj = new Date(sd);
+            const after = !inR && !!bjEnd2 && !isNaN(dObj) && dObj > bjEnd2;
+            if (!inR && !after) return;
+            (sale.items || []).forEach(si => {
+                if (!si || si.isOldGold) return;
+                let q = parseInt(si.sellQty || si.sellPieces || si.qty || 1); if (!(q > 0)) q = 1;
+                let w = parseFloat(si.sellWt || si.saleWt || si.soldWt);
+                if (isNaN(w) || w <= 0) w = parseFloat(si.netWt !== undefined ? si.netWt : (si.weight || si.grossWt || 0)) || 0;
+                const id = si.id != null ? String(si.id) : '';
+                if (id && bjItemIds.has(id)) {
+                    const r = bjSold[id] || (bjSold[id] = { inQ: 0, inW: 0, afQ: 0, afW: 0, lines: [] });
+                    if (inR) { r.inQ += q; r.inW += w; r.lines.push({ sale, si, q, w, sd }); } else { r.afQ += q; r.afW += w; }
+                } else if (inR && si.barcode && String(si.barcode).startsWith('LOOSE')) {
+                    bjNoIdLoose.push({ sale, si, q, w, sd });
+                }
+            });
+        });
+        // Tag wala sona bikne par 'sold' hota hai aur wazan wahi rehta hai; loose/chandi/MIX/kai-piece ka wazan ghatta hai
+        const bjIsLoosePath = (it) => {
+            if (!bjSold[String(it.id)]) return false;
+            if (it.status === 'stock' || it.status === 'order_reserved') return true;           // kuch bika, baaki bacha
+            if (it.status === 'sold' && (parseFloat(it.netWt || it.grossWt || 0) || 0) <= 0.01) return true; // poora loose bika
+            return false;
+        };
+
         items.forEach(item => {
-            const pcs = parseInt(item.pieces) || 1;
+            const bjLoose = bjIsLoosePath(item);
+            const bjS = bjSold[String(item.id)] || { inQ: 0, inW: 0, afQ: 0, afW: 0, lines: [] };
+            const pcs = bjLoose ? (parseInt(item.pieces) || 0) : (parseInt(item.pieces) || 1);
             const gross = parseFloat(item.grossWt || item.weight || 0);
             const net = parseFloat(item.netWt || item.grossWt || item.weight || 0);
             const fine = calculateFineWeight(item);
@@ -2108,17 +2145,31 @@
             let g = groupedInventory[key];
             if (item.purity) g.purities.add(item.purity);
             
+            const bjAddQ = bjLoose ? (bjS.inQ + bjS.afQ) : 0, bjAddW = bjLoose ? (bjS.inW + bjS.afW) : 0;
             if (addedInRange) {
-                g.addedQty += pcs;
-                g.addedWt += net;
+                g.addedQty += pcs + bjAddQ;
+                g.addedWt += net + bjAddW;
                 g.addedItems.push(item);
             } else {
-                g.openingQty += pcs;
-                g.openingWt += net;
+                g.openingQty += pcs + bjAddQ;
+                g.openingWt += net + bjAddW;
                 g.openingItems.push(item);
             }
+            if (bjLoose && bjS.inW > 0) {
+                // din me bika (bill se) = gaya
+                g.outQty += bjS.inQ; g.outWt += bjS.inW;
+                bjS.lines.forEach(L => g.outItems.push({
+                    id: 'loose_sale_' + L.sale.id + '_' + (L.si.barcode || item.barcode), _syntheticLooseSale: true,
+                    barcode: L.si.barcode || item.barcode, category: L.si.category || item.category, name: L.si.itemName || item.name || item.category,
+                    purity: L.si.purity || item.purity || '', pieces: L.q, grossWt: L.w, netWt: L.w, stoneWt: 0, status: 'sold',
+                    soldCustomer: L.sale.customerName || L.sale.customerPhone || 'Walk-in',
+                    soldInvoiceNo: L.sale.invoiceNo || `INV-${String(L.sale.id).slice(-4).toUpperCase()}`, soldDate: L.sd
+                }));
+            }
 
-            if (item.status === 'sold' || item.status === 'removed') {
+            if ((item.status === 'sold' && bjLoose)) {
+                // loose poora bika: gaya upar bill se gina
+            } else if (item.status === 'sold' || item.status === 'removed') {
                 if (removedInRange) {
                     if (item.status === 'sold' && item.barcode && String(item.barcode).startsWith('LOOSE')) {
                     } else {
@@ -2134,7 +2185,16 @@
                     g.taggedOutItems.push(item);
                 }
             }
-            if (item.status === 'stock' || item.status === 'order_reserved' || outAfterRange) {
+            if (bjLoose) {
+                const stillHere = (item.status === 'stock' || item.status === 'order_reserved');
+                const cq = (stillHere ? pcs : 0) + bjS.afQ, cw = (stillHere ? net : 0) + bjS.afW;
+                if (cq > 0 || cw > 0) {
+                    g.closingQty += cq; g.closingGross += (stillHere ? gross : 0) + bjS.afW; g.closingNet += cw;
+                    g.closingFine += (stillHere ? fine : 0) + bjS.afW * (typeof getPurityFactor === 'function' ? getPurityFactor(item.purity) : 1);
+                    if (stillHere) g.items.push(item);
+                    g.closingItems.push(item);
+                }
+            } else if (item.status === 'stock' || item.status === 'order_reserved' || outAfterRange) {
                 g.closingQty += pcs;
                 g.closingGross += gross;
                 g.closingNet += net;
@@ -2153,6 +2213,8 @@
                 let saleDate = sale.date || sale.timestamp || sale.soldDate;
                 if (sale.status !== 'cancelled' && isActionInRange(saleDate)) {
                     (sale.items || []).forEach(si => {
+                        // item id wale bill upar (bjSold) me gine ja chuke; yahan sirf purane bina-id LOOSE bill
+                        if (si && si.id != null && bjItemIds.has(String(si.id))) return;
                         if (si.barcode && String(si.barcode).startsWith('LOOSE')) {
                             let key = si.category || 'Other';
                             if (si.category === 'MIX') key = 'MIX';
