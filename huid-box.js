@@ -48,7 +48,8 @@
 #huidModal .hb-top b{color:#6c1122;font-size:1.05rem;}
 #huidModal .hb-x{border:none;background:#eee;border-radius:8px;width:34px;height:34px;font-size:1.1rem;cursor:pointer;flex:none;}
 #huidModal input.hb-in{width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:8px;font-size:1rem;}
-#huidModal .hb-chk{display:flex;align-items:center;gap:6px;font-size:0.85rem;color:#444;margin:8px 0;}
+#huidModal .hb-chk{display:flex;align-items:center;gap:8px;font-size:0.85rem;color:#444;margin:8px 0;justify-content:flex-start;text-align:left;cursor:pointer;}
+#huidModal .hb-chk input{width:20px !important;height:20px;flex:none;margin:0;padding:0;}
 #huidModal .hb-list{border:1px solid #e2e8f0;border-radius:8px;max-height:45vh;overflow-y:auto;}
 #huidModal .hb-row{padding:9px 10px;border-bottom:1px solid #f1f5f9;cursor:pointer;font-size:0.88rem;word-break:break-word;}
 #huidModal .hb-row:last-child{border-bottom:none;}
@@ -114,6 +115,27 @@
         ALL = (await getAllItems('inventory')) || [];
         return ALL;
     }
+    let LOADING = null;
+    // Stock na khule to saaf wajah + "Dobara try" (pehle sirf angrezi error aata tha aur likhne se kuch nahi hota tha)
+    function loadErrHtml(err) {
+        const perm = err && (err.code === 'permission-denied' || /permission/i.test(String(err.message || err)));
+        let msg;
+        if (!perm) msg = `Stock nahi khula (${esc(err && err.message || err)}). Net check karke dobara try karo.`;
+        else if (window.BJ_SALESMAN) msg = 'Stock nahi khula: is salesman login ko stock dekhne ki ijazat nahi mili. Malik Settings &rarr; Salesman me is salesman ko ek baar BAND phir CHALU karein.';
+        else msg = 'Stock nahi khula: Firebase ne ijazat nahi di (login purana ho gaya lagta hai). "Dobara try" dabao. Na chale to page refresh karo ya dobara login karo.';
+        return `<div class="hb-empty">${msg}<br><button type="button" id="hbRetry" style="margin-top:10px;padding:9px 16px;border-radius:8px;border:none;background:#6c1122;color:#fff;font-weight:700;cursor:pointer;">Dobara try</button></div>`;
+    }
+    function tryLoad() {
+        if (LOADING) return LOADING;
+        const l = document.getElementById('hbList');
+        if (l && !ALL) l.innerHTML = '<div class="hb-empty">Load ho raha hai...</div>';
+        LOADING = load(!ALL).then(renderList).catch(err => {
+            const box = document.getElementById('hbList'); if (!box) return;
+            box.innerHTML = loadErrHtml(err);
+            const b = document.getElementById('hbRetry'); if (b) b.onclick = () => tryLoad();
+        }).finally(() => { LOADING = null; });
+        return LOADING;
+    }
 
     function rowHtml(i) {
         const h = hasHuid(i) ? `<span class="hb-ok">HUID ${esc(i.huid)}</span>` : (isSilver(i) ? '<span class="hb-sm">Chaandi</span>' : '<span class="hb-no">No HUID</span>');
@@ -129,7 +151,7 @@
 <label class="hb-chk"><input type="checkbox" id="hbMiss" ${onlyMissing ? 'checked' : ''}> Sirf bina HUID wale sone ke item (2 g se upar)</label>
 <div class="hb-list" id="hbList"><div class="hb-empty">Load ho raha hai...</div></div>`;
         const q = document.getElementById('hbQ');
-        q.addEventListener('input', renderList);
+        q.addEventListener('input', () => { if (!ALL) tryLoad(); else renderList(); });
         q.addEventListener('keydown', e => { if (e.key === 'Enter') { const f = document.querySelector('#hbList .hb-row'); if (f) f.click(); } });
         document.getElementById('hbMiss').addEventListener('change', e => { onlyMissing = e.target.checked; renderList(); });
         document.getElementById('hbList').addEventListener('click', e => {
@@ -137,9 +159,7 @@
             const it = (ALL || []).find(x => String(x.id) === r.dataset.id);
             if (it) { NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; USE_ENH = false; AI_NEW = null; renderItem(it); }
         });
-        load().then(renderList).catch(err => {
-            document.getElementById('hbList').innerHTML = `<div class="hb-empty">Stock nahi khula: ${esc(err.message || err)}</div>`;
-        });
+        tryLoad();
         setTimeout(() => q.focus(), 50);
     }
 

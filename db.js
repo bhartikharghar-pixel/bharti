@@ -487,9 +487,30 @@ async function _complianceWarnings(storeName, data) {
     }
 }
 
+// Phone der tak band / background me raha to login ka token purana ho jata hai aur Firebase
+// "Missing or insufficient permissions" bol deta hai. Aisa ho to naya token lekar EK baar dobara padho.
+async function _bjAuthRetry(run) {
+    try { return await run(); }
+    catch (e) {
+        if (!e || e.code !== 'permission-denied') throw e;
+        let u = null;
+        try {
+            const au = firebase.auth();
+            u = au.currentUser || await new Promise(r => {
+                let un = null;
+                un = au.onAuthStateChanged(x => { if (un) un(); r(x); });
+                setTimeout(() => r(au.currentUser), 4000);
+            });
+            if (u) await u.getIdToken(true);
+        } catch (_) {}
+        if (!u) throw e;
+        return await run();
+    }
+}
+
 async function getAllItems(storeName) {
     if (_bjSmBlock(storeName, 'read')) return [];
-    const snapshot = await db.collection(storeName).get();
+    const snapshot = await _bjAuthRetry(() => db.collection(storeName).get());
     return snapshot.docs.map(doc => doc.data());
 }
 
@@ -497,7 +518,7 @@ async function getItem(storeName, id) {
     if (id === undefined || id === null) return null;
     if (_bjSmBlock(storeName, 'read')) return null;
     
-    const doc = await db.collection(storeName).doc(id.toString()).get();
+    const doc = await _bjAuthRetry(() => db.collection(storeName).doc(id.toString()).get());
     return doc.exists ? doc.data() : null;
 }
 
