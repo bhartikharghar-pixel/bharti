@@ -258,7 +258,12 @@ ${m}<div class="pb-msg" id="pbMsg_${id}"></div>
             await load(true);
             renderFilters(); renderList();
         } catch (err) {
-            document.getElementById('pbList').innerHTML = `<div class="pb-empty">Stock nahi khula: ${esc(err.message || err)}</div>`;
+            const perm = err && (err.code === 'permission-denied' || /permission/i.test(String(err.message || err)));
+            const msg = !perm ? `Stock nahi khula (${esc(err && err.message || err)}). Net check karke dobara try karo.`
+                : window.BJ_SALESMAN ? 'Stock nahi khula: is salesman login ko stock dekhne ki ijazat nahi mili. Malik Settings &rarr; Salesman me is salesman ko ek baar BAND phir CHALU karein.'
+                : 'Stock nahi khula: Firebase ne ijazat nahi di (login purana ho gaya lagta hai). "Dobara try" dabao. Na chale to page refresh karo ya dobara login karo.';
+            document.getElementById('pbList').innerHTML = `<div class="pb-empty">${msg}<br><button type="button" id="pbRetry" style="margin-top:10px;padding:9px 16px;border-radius:8px;border:none;background:#6c1122;color:#fff;font-weight:700;cursor:pointer;">Dobara try</button></div>`;
+            const b = document.getElementById('pbRetry'); if (b) b.onclick = () => openPhotoBox();
         }
     }
     function closePhotoBox() {
