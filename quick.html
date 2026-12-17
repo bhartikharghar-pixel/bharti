@@ -928,7 +928,7 @@
     <div id="universalModal" class="modal">
         <div class="modal-content" id="uniModalBox">
             <button class="close-btn" onclick="closeModal('universalModal')">&times;</button>
-            <h3 id="uniModalTitle" style="margin-top:0; margin-bottom:12px; font-size:1.3rem;">Money Entry</h3>
+            <h3 id="uniModalTitle" style="margin-top:0; margin-bottom:12px; font-size:1.3rem; padding-right:40px;">Money Entry</h3>
             <input type="hidden" id="uniDirection" value="IN">
             <input type="hidden" id="uniReason" value="customer_in">
 
@@ -1698,9 +1698,10 @@
     }
 
     function showToast(msg, type = 'success') {
-        if (document.documentElement.classList.contains('bj-embed')) {
+        if (document.documentElement.classList.contains('bj-embed') && type === 'success') {
             bjEmbedPost({ bjMoney: 'toast', msg: String(msg), type: type });
-            if (type === 'success' && window.__bjEmbedDirty) window.__bjEmbedDirty();
+            if (window.__bjEmbedDirty) window.__bjEmbedDirty();
+            return; // form band ho jata hai: toast bahar wale page pe hi (do-do toast nahi)
         }
         const toast = document.getElementById('toast');
         if(!toast) return;
@@ -3045,7 +3046,10 @@
         qsUpdateSplitHint(total);
     }
 
-    // ── Cash / Bank dabbe: jisme rakam likhi wahi mode. Dono bhare = galti. ──
+    // ── Cash / Bank dabbe: jisme rakam likhi wahi mode. Dono bhare = do entry (cash + bank), Day Book me ek line ──
+    const BJ_NO_SPLIT = { bank_deposit: 'Bank jama / nikasi me ek hi rakam likho.', bank_withdraw: 'Bank jama / nikasi me ek hi rakam likho.',
+        girvi_new: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.', girvi_topup: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.',
+        girvi_jama: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.', girvi_close: 'Girvi me ek entry me ek hi dabba bharo. Cash aur bank dono hon to do alag entry karo.' };
     function bjCBOn() { const w = document.getElementById('uniCBWrap'); return !!(w && w.style.display !== 'none'); }
     function bjSyncCB() {
         const cEl = document.getElementById('uniAmtCash'), bEl = document.getElementById('uniAmtBank');
@@ -3055,9 +3059,17 @@
         const hint = document.getElementById('uniAmtHint');
         cBox.classList.remove('on', 'off', 'bad'); bBox.classList.remove('on', 'off', 'bad');
         if (c > 0 && b > 0) {
-            cBox.classList.add('bad'); bBox.classList.add('bad');
-            document.getElementById('uniAmt').value = '';
-            hint.innerHTML = '<span class="err">Ek entry me ek hi dabba bharo. Cash aur bank dono aaye hon to do alag entry karo.</span>';
+            const why = BJ_NO_SPLIT[(document.getElementById('uniReason') || {}).value];
+            if (why) {
+                cBox.classList.add('bad'); bBox.classList.add('bad');
+                document.getElementById('uniAmt').value = '';
+                hint.innerHTML = `<span class="err">${why}</span>`;
+                return;
+            }
+            cBox.classList.add('on'); bBox.classList.add('on');
+            document.getElementById('uniAmt').value = Math.round((c + b) * 100) / 100;
+            hint.innerHTML = `₹${fmtNum(c)} <b>galle</b> + ₹${fmtNum(b)} <b>bank</b> = <b>₹${fmtNum(c + b)}</b> · do entry banengi, Day Book me ek line`;
+            delete hint.dataset.sugg;
             return;
         }
         if (c > 0) { cBox.classList.add('on'); bBox.classList.add('off'); document.getElementById('uniAmt').value = c; document.getElementById('uniMode').value = 'Cash'; hint.innerHTML = `₹${fmtNum(c)} <b>galle</b> ka hisaab me jayega`; }
@@ -3214,7 +3226,7 @@
         const r = list.find(x => x.id === reasonId);
         if (!r) return;
         const col = direction === 'IN' ? 'var(--in-green)' : 'var(--out-red)';
-        document.getElementById('uniModalTitle').innerHTML = `<i class="fas ${r.icon}" style="color:${col};"></i> ${r.label} <small style="font-size:.72rem;color:#64748b;font-weight:600;">${direction === 'IN' ? '· paisa aaya' : '· paisa gaya'}</small>`;
+        document.getElementById('uniModalTitle').innerHTML = `<i class="fas ${r.icon}" style="color:${col};"></i> ${r.label} <small style="font-size:.72rem;color:#64748b;font-weight:600;white-space:nowrap;">${direction === 'IN' ? '· paisa aaya' : '· paisa gaya'}</small>`;
     }
 
     function selectUniReason(reasonId) {
@@ -3781,7 +3793,24 @@
     }
 
     // --- MASTER SAVE UNIVERSAL ENTRY & SYNC WITH ROJMEL ---
-    async function saveUniversalEntry() {
+    // Cash + bank dono: wahi save do baar (pehle cash, phir bank) - bilkul do alag entry jaisa.
+    // Pehla hissa save na ho (galti / Cancel) to doosra nahi. Dono cashflow pe ek splitId -> Day Book me ek line.
+    async function bjSaveSplit(c, b) {
+        const btn = document.getElementById('uniSaveBtn'), btnHtml = btn ? btn.innerHTML : '';
+        const realClose = window.closeModal, realAdd = window.addItem;
+        const splitId = 'SPL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900);
+        let closed = false;
+        const SPLIT_STORES = ['cashflow', 'merchant_payments', 'deposits', 'salary_payments'];
+        window.addItem = function (store, data) { if (SPLIT_STORES.includes(store) && data && typeof data === 'object') data.splitId = splitId; return realAdd.apply(this, arguments); };
+        window.closeModal = function (id) { if (id === 'universalModal') { closed = true; return; } return realClose.apply(this, arguments); };
+        try { await saveUniversalEntry({ amount: c, mode: 'Cash' }); }
+        finally { window.closeModal = realClose; if (btn) { btn.innerHTML = btnHtml; btn.disabled = false; } }
+        if (!closed) { window.addItem = realAdd; return; }
+        try { await saveUniversalEntry({ amount: b, mode: 'Bank Transfer' }); }
+        finally { window.addItem = realAdd; }
+    }
+
+    async function saveUniversalEntry(ov) {
         let selectedDate = document.getElementById('selectedDate').value || getTodayLocalStr();
         if (isDayLocked(selectedDate)) {
             showToast(`🔒 ${selectedDate} लॉक है! पहले Unlock करें।`, "error");
@@ -3795,14 +3824,17 @@
 
         const direction = document.getElementById('uniDirection').value;
         const reason = document.getElementById('uniReason').value;
-        if (reason !== 'quick_sale' && bjCBOn()) {
+        if (!ov && reason !== 'quick_sale' && bjCBOn()) {
             const c = Math.max(0, parseNum(document.getElementById('uniAmtCash').value)), b = Math.max(0, parseNum(document.getElementById('uniAmtBank').value));
-            if (c > 0 && b > 0) return showToast('Cash aur bank dono me rakam hai. Ek entry me ek hi bharo, doosri alag entry karo.', 'error');
+            if (c > 0 && b > 0) {
+                if (BJ_NO_SPLIT[reason]) return showToast(BJ_NO_SPLIT[reason], 'error');
+                return bjSaveSplit(c, b);
+            }
             if (!(c > 0) && !(b > 0)) return showToast('Rakam Cash ya Bank wale dabbe me bharo', 'error');
             bjSyncCB();
         }
-        const amount = parseFloat(document.getElementById('uniAmt').value) || 0;
-        const mode = document.getElementById('uniMode').value || 'Cash';
+        const amount = ov ? ov.amount : (parseFloat(document.getElementById('uniAmt').value) || 0);
+        const mode = ov ? ov.mode : (document.getElementById('uniMode').value || 'Cash');
         const rawNote = document.getElementById('uniNote').value.trim();
         const dateIso = getEntryIsoForSelectedDate();
 
@@ -3855,7 +3887,9 @@
                     let newM = { name: mSearchName, mobile: '', cashBalance: 0, goldBalance: 0, createdAt: dateIso };
                     mId = await addItem('merchants', newM);
                     merchObj = { id: mId, ...newM };
+                    try { allMerchants.push(merchObj); } catch (e) {}
                 }
+                document.getElementById('uniMerchId').value = mId; // cash+bank: doosre hisse me naya vyapari dobara na bane
 
                 const mName = merchObj ? merchObj.name : mSearchName;
                 const pType = (reason === 'merchant_in') ? 'IN' : 'OUT';
@@ -3924,6 +3958,8 @@
                     const picked = await bjAskCustomer(cSearchStr, allCustomers);
                     if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
                     custObj = picked; cId = picked.id;
+                    if (!allCustomers.some(x => String(x.id) === String(cId))) allCustomers.push(picked);
+                    document.getElementById('uniCustId').value = cId; // cash+bank: doosre hisse me dobara na poochhe
                 }
                 const cName = custObj ? custObj.name : cSearchStr;
 
@@ -4087,6 +4123,8 @@
                     const picked = await bjAskCustomer(cSearchStr, allCustomers);
                     if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
                     custObj = picked; cId = picked.id;
+                    if (!allCustomers.some(x => String(x.id) === String(cId))) allCustomers.push(picked);
+                    document.getElementById('uniCustId').value = cId; // cash+bank: doosre hisse me dobara na poochhe
                 }
                 const cName = custObj ? custObj.name : cSearchStr;
                 const finalNote = rawNote ? `${cName} - ${rawNote}` : `Udhari Given to ${cName}`;
@@ -5829,7 +5867,7 @@
                 const tapAttr = href ? ` data-href="${href}" onclick="bjOpenLog(this)" title="Kholo"` : '';
 
                 // ── (1) ek order/bill ka paisa ek hi line: same khaana + same order/bill -> jodo ──
-                const mergeId = (isCF && amtOverride === null && metalFlows.length === 0 && (rec.orderId || rec.saleId)) ? (key + '|' + (rec.orderId ? 'o' + rec.orderId : 's' + rec.saleId)) : '';
+                const mergeId = ((isCF || rec.splitId) && amtOverride === null && metalFlows.length === 0 && (rec.orderId || rec.saleId || rec.splitId)) ? (key + '|' + (rec.orderId ? 'o' + rec.orderId : rec.saleId ? 's' + rec.saleId : 'p' + rec.splitId)) : '';
                 if (mergeId && logMerge[mergeId] && logs[key]) {
                     const mg = logMerge[mergeId];
                     const mt = getMoneyType(rec.mode);
