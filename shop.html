@@ -116,6 +116,42 @@ firebase.initializeApp({
     appId: "1:586826669323:web:61ebedb4806a7683db560e"
 });
 const fs = firebase.firestore();
+// Kuch network / antivirus Firebase ka seedha connection tod dete hain: tab apne-aap dusra tareeka (long polling)
+try { fs.settings({ experimentalAutoDetectLongPolling: true }); } catch (e) {}
+// Firebase SDK na chale to wahi khule khaane seedhe HTTPS (REST) se padho
+const REST = 'https://firestore.googleapis.com/v1/projects/thegoldflow-c0826/databases/(default)/documents/';
+function restVal(v) {
+    if (!v) return null;
+    if ('stringValue' in v) return v.stringValue;
+    if ('integerValue' in v) return Number(v.integerValue);
+    if ('doubleValue' in v) return v.doubleValue;
+    if ('booleanValue' in v) return v.booleanValue;
+    if ('timestampValue' in v) return v.timestampValue;
+    if ('mapValue' in v) return restMap(v.mapValue.fields || {});
+    if ('arrayValue' in v) return (v.arrayValue.values || []).map(restVal);
+    return null;
+}
+function restMap(f) { const o = {}; for (const k in f) o[k] = restVal(f[k]); return o; }
+async function restDoc(path) {
+    const r = await fetch(REST + path);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('REST ' + r.status);
+    const j = await r.json();
+    return restMap(j.fields || {});
+}
+async function restList(coll) {
+    const out = []; let tok = '';
+    do {
+        const r = await fetch(REST + coll + '?pageSize=300' + (tok ? '&pageToken=' + encodeURIComponent(tok) : ''));
+        if (!r.ok) throw new Error('REST ' + r.status);
+        const j = await r.json();
+        (j.documents || []).forEach(d => out.push(Object.assign({ id: d.name.split('/').pop() }, restMap(d.fields || {}))));
+        tok = j.nextPageToken || '';
+    } while (tok);
+    return out;
+}
+// SDK ko itna hi samay, phir REST
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 const WA_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.8-1.2.2-.6.2-1.1.1-1.2l-.4-.2z"/></svg>';
 let INFO = { shopName: 'Bharti Jewellers', city: 'Kharghar', whatsapp: '', makingPct: 10, gstPct: 3, rates: {} };
 let ITEMS = [], CAT = 'Sab';
@@ -226,8 +262,9 @@ async function openItem(id) {
     document.getElementById('modal').classList.add('on');
     document.body.style.overflow = 'hidden';
     try {
-        const d = await fs.collection('catalog_photos').doc(String(id)).get();
-        const x = d.exists ? (d.data() || {}) : {};
+        let x;
+        try { const d = await withTimeout(fs.collection('catalog_photos').doc(String(id)).get(), 12000); x = d.exists ? (d.data() || {}) : {}; }
+        catch (e1) { x = (await restDoc('catalog_photos/' + encodeURIComponent(String(id)))) || {}; }
         if (document.getElementById('modal').classList.contains('on')) {
             if (x.data) img.src = x.data;
             if (it.thumb2 && x.data2) img2.src = x.data2;
@@ -256,19 +293,31 @@ function openFromHash() {
 window.addEventListener('hashchange', openFromHash);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeItem(); });
 
-async function load() {
-    const msg = document.getElementById('msg');
+async function fetchShop() {
     try {
-        const [infoDoc, snap] = await Promise.all([
+        const [infoDoc, snap] = await withTimeout(Promise.all([
             fs.collection('shop_public').doc('info').get(),
             fs.collection('catalog').get()
-        ]);
-        if (infoDoc.exists) INFO = Object.assign(INFO, infoDoc.data());
-        ITEMS = snap.docs.map(d => Object.assign({ id: d.id }, d.data())).filter(i => i.thumb);
+        ]), 20000);
+        return { info: infoDoc.exists ? infoDoc.data() : null, items: snap.docs.map(d => Object.assign({ id: d.id }, d.data())) };
+    } catch (e) {
+        console.warn('Firebase SDK se nahi aaya, REST se try', e);
+        const [info, items] = await Promise.all([restDoc('shop_public/info'), restList('catalog')]);
+        return { info, items };
+    }
+}
+async function load(attempt) {
+    attempt = attempt || 1;
+    const msg = document.getElementById('msg');
+    try {
+        const r = await fetchShop();
+        if (r.info) INFO = Object.assign(INFO, r.info);
+        ITEMS = r.items.filter(i => i.thumb);
         ITEMS.sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')));
     } catch (e) {
         console.warn(e);
-        msg.textContent = 'Abhi gehne nahi dikh rahe. Thodi der baad dobara kholiye.';
+        if (attempt < 3) { msg.textContent = 'Gehne aa rahe hain... (net dheema hai, dobara koshish)'; setTimeout(() => load(attempt + 1), 2500 * attempt); return; }
+        msg.innerHTML = 'Abhi gehne nahi dikh rahe. Net check karke dobara kholiye.<br><button type="button" onclick="location.reload()" style="margin-top:12px;padding:10px 20px;border:none;border-radius:10px;background:#7a1530;color:#fff;font-weight:700;font-size:1rem;cursor:pointer;">Dobara kholo</button>';
         return;
     }
     document.getElementById('shopName').innerHTML = esc(INFO.shopName || 'Bharti Jewellers') +
