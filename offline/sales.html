@@ -797,36 +797,7 @@
     <script src="voice-hub.js?v=4"></script>
 <script src="contact-pick.js?v=2"></script>
 <script src="kanta.js?v=2"></script>
-    <script>
-    // Tezi: customers / inventory ki poori list har akshar par dobara download na ho (sirf is page par).
-    // Koi bhi add/update/delete hote hi us store ka cache saaf. Doosre device ka badlav TTL ke baad dikhega.
-    (function () {
-        const TTL = { customers: 60000, inventory: 15000 };
-        const cache = {};
-        const copy = (r) => r.map(o => (o && typeof o === 'object') ? Object.assign({}, o) : o);
-        const origGet = window.getAllItems;
-        if (typeof origGet !== 'function') return;
-        window.getAllItems = function (store) {
-            const ttl = TTL[store];
-            if (!ttl) return origGet.apply(this, arguments);
-            const c = cache[store];
-            if (c && Date.now() - c.t < ttl) return c.p.then(copy);
-            const p = origGet.call(this, store);
-            const e = cache[store] = { t: Date.now(), p };
-            p.catch(() => { if (cache[store] === e) delete cache[store]; });
-            return p.then(copy);
-        };
-        ['addItem', 'updateItem', 'deleteItem'].forEach(fn => {
-            const o = window[fn];
-            if (typeof o !== 'function') return;
-            window[fn] = async function (store) {
-                delete cache[store];
-                try { return await o.apply(this, arguments); }
-                finally { delete cache[store]; }
-            };
-        });
-    })();
-    </script>
+    <!-- Purana 15-60 second wala cache hataya: ab db.js khud live sync rakhta hai (taaza bhi, turant bhi) -->
     <script>
         // --- HELPERS ---
         function formatInv(saleOrId) { 
@@ -991,6 +962,7 @@
         }
 
         window.onload = async () => {
+            if (window.bjPrefetch) bjPrefetch(['customers', 'inventory', 'sales']); // pehli khoj bhi turant ho
             const [defaults, r, savedModes] = await Promise.all([getSetting('billing_defaults'), getSetting('gold_rates'), getSetting('category_modes')]);
             if(defaults && defaults.gst) globalGstDefault = defaults.gst;
             document.getElementById('itemGst').value = globalGstDefault;
@@ -2204,6 +2176,8 @@
             }
 
             if (!invNo) {
+                // Bill number hamesha taaza list se (doosre phone/laptop ka abhi bana bill bhi gina jaye)
+                try { const fs = await getAllItems('sales'); if (Array.isArray(fs)) allSalesData = fs; } catch (e) { console.warn('sales taaza nahi', e); }
                 const dObj = new Date(originalDate);
                 const prefix = String(dObj.getMonth() + 1).padStart(2, '0') + String(dObj.getFullYear()).slice(-2);
                 invNo = `${prefix}${nextInvSeq(allSalesData, prefix)}`;
