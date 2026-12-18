@@ -90,6 +90,8 @@
         .res div { padding:7px 10px; border-bottom:1px solid #f0f0f0; cursor:pointer; font-size:0.82rem; }
         .res div:hover { background:#f3e5f5; }
         .tag-j { background:#f3e5f5; color:#6a1b9a; }
+        .s-mode { background:#eef2f7; color:#334155; } .s-mode.on { background:#1565c0; color:#fff; }
+        #sellModal .grid2 { grid-template-columns:1fr 1fr !important; gap:8px; } #sellModal .fg { margin-bottom:8px; } #sellModal .fg input, #sellModal .fg select { padding:8px; }
         #toast { visibility:hidden; position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#333; color:#fff; padding:10px 18px; border-radius:8px; z-index:4000; }
         #toast.show { visibility:visible; }
         #printArea { display:none; }
@@ -194,6 +196,45 @@
         </div>
     </div>
 
+
+    <!-- VYAPARI NE RAKH LIYA -> HISAAB -->
+    <div class="modal" id="sellModal">
+        <div class="mbox" style="max-width:520px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <h3 style="margin:0; color:#1565c0;">Vyapari ne rakh liya</h3>
+                <button class="btn btn-sm" onclick="closeSell()">✕</button>
+            </div>
+            <div id="sItem" style="background:#f3e5f5; border-radius:8px; padding:8px 10px; font-size:0.85rem; margin-bottom:10px;"></div>
+            <div class="grid2">
+                <div class="fg"><label>Vyapari (khaata)</label><select id="sMer" onchange="sellCalc()"></select></div>
+                <div class="fg"><label>Tareekh</label><input type="date" id="sDate"></div>
+            </div>
+            <div id="sNoMer" style="display:none; font-size:0.78rem; color:#c62828; margin:-4px 0 8px;">Ye vyapari list me nahi hai. Pehle <a href="merchants.html" style="color:#1565c0; font-weight:700;">Merchant page</a> par vyapari banao.</div>
+            <div class="fg"><label>Hisaab kaise</label>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-sm s-mode on" data-m="fine" onclick="sellMode('fine')" style="flex:1; padding:9px;">Fine me (unfix)</button>
+                    <button type="button" class="btn btn-sm s-mode" data-m="bhav" onclick="sellMode('bhav')" style="flex:1; padding:9px;">Bhav kaat do (fix)</button>
+                </div>
+            </div>
+            <div class="grid2">
+                <div class="fg"><label>Wazan (g)</label><input type="number" id="sWt" step="0.001" readonly style="background:#f5f5f5;"></div>
+                <div class="fg"><label>Touch % (making samet)</label><input type="number" id="sTouch" step="0.01" oninput="sellCalc()"></div>
+            </div>
+            <div id="sBhavBox" style="display:none;" class="grid2">
+                <div class="fg"><label id="sRateLbl">Bhav ₹/g (24K fine)</label><input type="number" id="sRate" oninput="sellCalc(true)"></div>
+                <div class="fg"><label>Kul rakam ₹</label><input type="number" id="sAmt" oninput="this.dataset.manual='1'; sellCalc()"></div>
+            </div>
+            <div class="grid2">
+                <div class="fg"><label>Abhi mila: Cash ₹</label><input type="number" id="sCash" oninput="sellCalc()" placeholder="0"></div>
+                <div class="fg"><label>Abhi mila: UPI / Bank ₹</label><input type="number" id="sUpi" oninput="sellCalc()" placeholder="0"></div>
+            </div>
+            <div id="sSum" style="background:#e3f2fd; border-radius:8px; padding:9px 10px; font-size:0.85rem; line-height:1.5; margin:4px 0 10px;"></div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" style="background:#fff; border:1px solid #ccc;" onclick="sellToCustomer()">Grahak ko bill (Sales me)</button>
+                <button type="button" class="btn btn-main" id="sSave" onclick="saveSell()"><i class="fas fa-check"></i> Khaate me daalo</button>
+            </div>
+        </div>
+    </div>
     <div id="toast"></div>
     <div id="printArea"></div>
 
@@ -230,7 +271,15 @@
                 const names = [...new Set([...MER.map(m => m.name), ...J.map(j => j.party)].filter(Boolean))];
                 document.getElementById('partyList').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
                 render();
+                fixStaleJangadMark();
             } catch (e) { console.error(e); document.getElementById('list').innerHTML = '<div style="color:#c62828;">Data load nahi hua. Refresh karein.</div>'; }
+        }
+        // Purani galti ki safai: jo gehna jangad se wapas aa gaya / bik gaya, us par 'jangad pe' ka nishaan reh gaya tha
+        async function fixStaleJangadMark() {
+            const outIds = new Set(J.filter(j => j.dir === 'diya').flatMap(j => (j.items || []).filter(i => i.status === 'out' && i.invId).map(i => String(i.invId))));
+            const stale = INV.filter(i => i.onJangad && !outIds.has(String(i.id)));
+            for (const inv of stale) { try { inv.onJangad = null; await updateItem('inventory', { id: inv.id, onJangad: null }); } catch (e) { console.warn('jangad mark', e); } }
+            if (stale.length) console.log('Jangad nishaan saaf:', stale.length);
         }
         function setTab(t) { tab = t; document.getElementById('tabOpen').classList.toggle('on', t === 'open'); document.getElementById('tabClosed').classList.toggle('on', t === 'closed'); render(); }
         function openItems(j) { return (j.items || []).filter(i => i.status === 'out'); }
@@ -254,9 +303,9 @@
                 const rows = (j.items || []).map((i, k) => {
                     const st = i.status === 'out' ? `<span class="st st-out">${isL ? 'Humare paas' : 'Bahar'}</span>`
                         : i.status === 'returned' ? `<span class="st st-returned">Wapas ${fmtD(i.closedDate)}</span>`
-                        : `<span class="st st-kept">${isL ? 'Humne rakh liya' : 'Unhone rakh liya'} ${fmtD(i.closedDate)}</span>`;
+                        : `<span class="st st-kept">${isL ? 'Humne rakh liya' : 'Unhone rakh liya'} ${fmtD(i.closedDate)}</span>${i.sale ? `<br><small style="color:#1565c0;">${esc(i.sale.merchantName || '')}: ${i.sale.mode === 'bhav' ? '₹' + Math.round(i.sale.amount).toLocaleString('en-IN') + ' (bhav kata)' : f3(i.sale.fine) + ' g fine'}${(i.sale.cash || 0) + (i.sale.upi || 0) > 0 ? ' · mila ₹' + Math.round((i.sale.cash || 0) + (i.sale.upi || 0)).toLocaleString('en-IN') : ''}</small>` : ''}`;
                     const btns = i.status === 'out' ? `<button class="btn btn-sm" style="background:#e8f5e9; color:#2e7d32;" onclick="closeItem('${j.id}',${k},'returned')">${isL ? 'Wapas diya' : 'Wapas aaya'}</button>
-                        <button class="btn btn-sm" style="background:#e3f2fd; color:#1565c0;" onclick="closeItem('${j.id}',${k},'kept')">${isL ? 'Humne rakh liya' : 'Unhone rakh liya'}</button>` : '';
+                        <button class="btn btn-sm" style="background:#e3f2fd; color:#1565c0;" onclick="${isL ? `closeItem('${j.id}',${k},'kept')` : `openSell('${j.id}',${k})`}">${isL ? 'Humne rakh liya' : 'Unhone rakh liya'}</button>` : '';
                     return `<tr><td><b>${esc(i.name)}</b>${i.barcode ? ` <small style="color:#777;">${esc(i.barcode)}</small>` : ''}${i.pcs > 1 ? ` <small>(${i.pcs} pcs)</small>` : ''}${i.huid ? `<br><small>HUID ${esc(i.huid)}</small>` : ''}</td><td>${esc(i.purity || '')}${isSilv(i) ? ' <span class="st" style="background:#eceff1; color:#455a64;">Chaandi</span>' : ''}</td><td>${f3(i.wt)} g</td><td>${st} ${btns}</td></tr>`;
                 }).join('');
                 return `<div class="jg-card ${isL ? 'liya' : ''} ${j.status === 'closed' ? 'closed' : ''}">
@@ -351,11 +400,162 @@
                 await updateItem('jangads', j);
                 if (!isL && it.invId) {
                     const inv = await getItem('inventory', it.invId);
-                    if (inv && inv.onJangad) { delete inv.onJangad; await updateItem('inventory', inv); }
+                    if (inv && inv.onJangad) { inv.onJangad = null; await updateItem('inventory', inv); } // delete se Firestore (merge) me nahi hatta
                 }
                 if (how === 'kept') alert(isL ? `Ab Purchases me "${it.name}" (${f3(it.wt)} g) ki khareedi ki entry kar dein.` : `Ab Sales me "${it.name}" ${it.barcode || ''} ka bill bana dein.`);
                 await load();
             } catch (e) { alert('Save nahi hua: ' + e.message); }
+        }
+
+
+        // ---------- VYAPARI NE RAKH LIYA: khaate me hisaab (Merchant / Rate Cut page jaisi hi entry) ----------
+        let SELL = null, _sellBusy = false, RATES = null;
+        function purPct(p, silver) {
+            const t = String(p || '').toUpperCase(), n = parseFloat(t.replace(/[^\d.]/g, ''));
+            if (/\dK/.test(t) && n > 0 && n <= 24) return n >= 24 ? 99.9 : n === 22 ? 91.6 : +(n / 24 * 100).toFixed(2);
+            if (n > 0 && n <= 100) return n;
+            return silver ? 92.5 : 91.6;
+        }
+        const sNum = id => parseFloat(document.getElementById(id).value) || 0;
+        async function openSell(jid, k) {
+            const j = J.find(x => String(x.id) === String(jid)); if (!j) return;
+            const it = j.items[k]; if (!it || it.status !== 'out') return;
+            const silver = isSilv(it);
+            SELL = { j, k, it, silver, mode: 'fine' };
+            document.getElementById('sItem').innerHTML = `<b>${esc(it.name)}</b> ${it.barcode ? `<small>${esc(it.barcode)}</small>` : ''} • ${esc(it.purity || '')} • ${f3(it.wt)} g ${silver ? '(Chaandi)' : '(Sona)'}<br><small>${esc(j.no)} • ${esc(j.party)}</small>`;
+            const pick = MER.find(m => String(m.id) === String(j.merchantId)) || MER.find(m => String(m.name || '').trim().toLowerCase() === String(j.party || '').trim().toLowerCase());
+            const list = [...MER].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+            document.getElementById('sMer').innerHTML = `<option value="">-- Vyapari chuno --</option>` + list.map(m => `<option value="${esc(m.id)}" ${pick && String(pick.id) === String(m.id) ? 'selected' : ''}>${esc(m.name)}${m.merchantNo ? ' (V-' + esc(m.merchantNo) + ')' : ''}</option>`).join('');
+            document.getElementById('sNoMer').style.display = pick ? 'none' : 'block';
+            document.getElementById('sDate').value = today();
+            document.getElementById('sWt').value = f3(it.wt);
+            document.getElementById('sTouch').value = purPct(it.purity, silver);
+            ['sCash', 'sUpi', 'sAmt'].forEach(id => { const el = document.getElementById(id); el.value = ''; delete el.dataset.manual; });
+            document.getElementById('sRateLbl').innerText = silver ? 'Bhav ₹/g (999 chandi)' : 'Bhav ₹/g (24K fine)';
+            document.getElementById('sRate').value = '';
+            try { if (!RATES) RATES = (await getSetting('gold_rates')) || {}; } catch (e) { RATES = {}; }
+            const r = silver ? (parseFloat(RATES.rateSilver) || 0) / 1000 : (parseFloat(RATES.rate24k) || 0) / 10;
+            if (r > 0) document.getElementById('sRate').value = +r.toFixed(2);
+            sellMode('fine');
+            document.getElementById('sellModal').classList.add('show');
+        }
+        function closeSell() { document.getElementById('sellModal').classList.remove('show'); SELL = null; }
+        function sellMode(m) {
+            if (!SELL) return; SELL.mode = m;
+            document.querySelectorAll('.s-mode').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+            document.getElementById('sBhavBox').style.display = m === 'bhav' ? 'grid' : 'none';
+            sellCalc(true);
+        }
+        function sellCalc(rateChanged) {
+            if (!SELL) return;
+            const wt = parseFloat(SELL.it.wt) || 0, touch = sNum('sTouch');
+            const fine = +(wt * touch / 100).toFixed(3);
+            const amtEl = document.getElementById('sAmt');
+            if (SELL.mode === 'bhav' && (rateChanged || amtEl.dataset.manual !== '1')) { amtEl.value = fine > 0 && sNum('sRate') > 0 ? Math.round(fine * sNum('sRate')) : ''; delete amtEl.dataset.manual; }
+            const amt = sNum('sAmt'), paid = sNum('sCash') + sNum('sUpi'), mN = SELL.silver ? 'chandi' : 'sona';
+            const rs = v => '₹' + Math.round(v).toLocaleString('en-IN');
+            document.getElementById('sNoMer').style.display = document.getElementById('sMer').value ? 'none' : 'block';
+            let h = `${f3(wt)} g × ${touch || 0}% = <b>${f3(fine)} g fine ${mN}</b><br>`;
+            if (SELL.mode === 'bhav') {
+                const left = amt - paid;
+                h += `Bhav kata: <b>${rs(amt)}</b>${paid > 0 ? ` − abhi mila ${rs(paid)}` : ''} → <b style="color:${left > 0 ? '#c62828' : '#2e7d32'};">${left > 0 ? 'vyapari se lena ' + rs(left) : left < 0 ? 'vyapari ko dena ' + rs(-left) : 'hisaab barabar'}</b>`;
+            } else {
+                h += `Vyapari ke khaate me <b style="color:#c62828;">${f3(fine)} g fine ${mN} lena</b> (baad me Rate Cut page se bhav kaat sakte ho)`;
+                if (paid > 0) h += `<br>Abhi mila ${rs(paid)} — khaate me jama hoga`;
+            }
+            document.getElementById('sSum').innerHTML = h;
+        }
+        function sellToCustomer() {
+            if (!SELL) return; const { j, k } = SELL; closeSell(); closeItem(j.id, k, 'kept');
+        }
+        function sellISO(d) { const n = new Date(); const t = d === today() ? n : new Date(d + 'T' + String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0') + ':' + String(n.getSeconds()).padStart(2, '0')); return t.toISOString(); }
+        async function saveSell() {
+            if (!SELL || _sellBusy) return;
+            const { j, k, it, silver, mode } = SELL;
+            const mId = document.getElementById('sMer').value, d = document.getElementById('sDate').value || today();
+            const wt = parseFloat(it.wt) || 0, touch = sNum('sTouch'), fine = +(wt * touch / 100).toFixed(3);
+            const rate = sNum('sRate'), amount = Math.round(sNum('sAmt')), cash = Math.round(sNum('sCash')), upi = Math.round(sNum('sUpi'));
+            if (!mId) return toast('Vyapari chuno');
+            if (!(touch > 0 && touch <= 100.5)) return toast('Touch % sahi daalo (jaise 92)');
+            if (!(fine > 0)) return toast('Fine wazan 0 hai');
+            if (mode === 'bhav' && !(amount > 0)) return toast('Bhav aur kul rakam daalo');
+            if (cash < 0 || upi < 0) return toast('Rakam minus nahi ho sakti');
+            if (d < j.date) return alert('Jangad ki tareekh se pehle ki tareekh nahi ho sakti');
+            const m0 = MER.find(x => String(x.id) === String(mId)); if (!m0) return toast('Vyapari nahi mila');
+            const rs = v => '₹' + Math.round(v).toLocaleString('en-IN'), mN = silver ? 'Chandi' : 'Sona';
+            const msg = `${it.name} ${it.barcode || ''} — ${m0.name}\n${f3(wt)} g × ${touch}% = ${f3(fine)} g fine ${mN}\n` +
+                (mode === 'bhav' ? `Bhav kata: ${rs(amount)}` : `Khaate me ${f3(fine)} g fine lena`) + (cash + upi > 0 ? `\nAbhi mila: ${cash ? 'Cash ' + rs(cash) : ''}${cash && upi ? ' + ' : ''}${upi ? 'UPI ' + rs(upi) : ''}` : '') + '\n\nPakka?';
+            if (!confirm(msg)) return;
+            _sellBusy = true; const btn = document.getElementById('sSave'); btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Save ho raha hai...';
+            const when = sellISO(d), metal = silver ? 'Silver' : 'Gold';
+            const later = sec => new Date(new Date(when).getTime() + sec * 1000).toISOString(); // khaate me kram: maal gaya -> bhav kata -> paisa aaya
+            const mTag = `ID #${m0.merchantNo ? 'V-' + m0.merchantNo : m0.id}`, jNote = `Jangad ${j.no}: ${it.name}${it.barcode ? ' ' + it.barcode : ''}`;
+            const sale = { merchantId: m0.id, merchantName: m0.name, mode, touch, fine, rate: mode === 'bhav' ? rate : 0, amount: mode === 'bhav' ? amount : 0, cash, upi, date: d, refs: {} };
+            try {
+                const m = (await getItem('merchants', m0.id)) || m0;
+                let bal = parseFloat(m.balance) || 0, gBal = parseFloat(m.goldBalance) || 0, sBal = parseFloat(m.silverBalance) || 0;
+                // 1) Maal vyapari ko gaya (fine) — Merchant page ki "Diya (OUT)" jaisi entry, stock item ke saath
+                sale.refs.out = await addItem('merchant_payments', {
+                    merchantId: m0.id, merchantName: m0.name, purchaseId: '', amount: 0, cash: 0, gold: fine, metal,
+                    goldType: 'unfixed', rate: 0, paymentType: 'OUT', inventoryId: it.invId || null, inventoryBarcode: it.barcode || null,
+                    purity: touch + '%', purityPercent: touch, wasPending: false, originalGrossWt: wt,
+                    date: when, mode: 'Jangad', note: jNote, jangadId: j.id, jangadNo: j.no
+                });
+                if (silver) sBal -= fine; else gBal -= fine;
+                // 2) Bhav kata — Rate Cut page jaisi entry (sona -> paisa)
+                if (mode === 'bhav') {
+                    sale.refs.rcPurchase = await addItem('purchases', {
+                        merchantId: m0.id, date: later(1), type: 'Rate Cut (Settlement)', metal,
+                        category: `Rate Cut (${silver ? 'Silver 999' : '24K'}) · ${jNote}`,
+                        totalFineWeight: fine, dueAmount: -amount, paidAmount: 0, totalAmount: -amount, itemDetails: [], jangadId: j.id
+                    });
+                    sale.refs.rc = await addItem('rate_cuts', {
+                        merchantId: m0.id, weight: -fine, purity: silver ? 'Silver 999' : '24K', rate: fine > 0 ? +(amount / fine).toFixed(2) : rate,
+                        enteredRate: rate, rateBasis: 'pure', amount: -amount, date: later(1), status: 'active', note: jNote, jangadId: j.id
+                    });
+                    if (silver) sBal += fine; else gBal += fine;
+                    bal -= amount;
+                }
+                // 3) Abhi mila paisa — Merchant page ki "Liya (IN)" + cashbook (Day Book me Vyapari jama)
+                const parts = [['Cash', cash], ['UPI', upi]].filter(p => p[1] > 0);
+                const splitId = parts.length > 1 ? 'sp' + Date.now() : null;
+                sale.refs.inn = [];
+                for (const [pm, a] of parts) {
+                    const extra = splitId ? { splitId } : {};
+                    const pid = await addItem('merchant_payments', {
+                        merchantId: m0.id, merchantName: m0.name, purchaseId: '', amount: a, cash: a, gold: 0, metal,
+                        goldType: 'unfixed', rate: 0, paymentType: 'IN', inventoryId: null, inventoryBarcode: null,
+                        purity: '', purityPercent: 0, wasPending: false, originalGrossWt: 0, date: later(2), mode: pm, note: jNote, jangadId: j.id, ...extra
+                    });
+                    const cf = await addItem('cashflow', {
+                        date: later(2), type: 'IN', mode: pm, merchantId: m0.id, merchantName: m0.name, partyName: m0.name,
+                        category: 'Merchant Settlement', amount: a, refId: pid || '', note: `Ledger Settlement - ${m0.name} (${mTag}) · ${jNote}`, ...extra
+                    });
+                    sale.refs.inn.push({ mp: pid, cf });
+                    bal += a;
+                }
+                // 4) Vyapari ka balance (Merchant page jaisa hi)
+                m.balance = Math.abs(bal) < 0.5 ? 0 : bal;
+                m.goldBalance = Math.abs(gBal) < 0.0005 ? 0 : +gBal.toFixed(3);
+                m.silverBalance = Math.abs(sBal) < 0.0005 ? 0 : +sBal.toFixed(3);
+                await updateItem('merchants', m.id, m);
+                // 5) Stock: gehna bik gaya (vyapari ko)
+                if (it.invId) {
+                    const inv = await getItem('inventory', it.invId);
+                    if (inv) {
+                        inv.onJangad = null;
+                        if (inv.status === 'stock') { inv.status = 'sold'; inv.soldDate = when; inv.note = `Transferred to Merchant (${mTag}) · Jangad ${j.no}`; }
+                        await updateItem('inventory', inv);
+                    }
+                }
+                // 6) Jangad band
+                it.status = 'kept'; it.closedDate = d; it.sale = sale;
+                if (j.items.every(i => i.status !== 'out')) { j.status = 'closed'; j.closedDate = d; }
+                await updateItem('jangads', j);
+                closeSell(); toast(`${m0.name} ke khaate me chala gaya`); await load();
+            } catch (e) {
+                console.error(e); alert('Pura save nahi hua: ' + e.message + '\nMerchant page par khaata dekh lo, phir dobara mat dabao.');
+            } finally { _sellBusy = false; btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i> Khaate me daalo'; }
         }
 
         // ---------- PARCHI / WHATSAPP ----------
