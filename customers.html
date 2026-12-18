@@ -692,6 +692,7 @@
             openModal('dupMobileModal');
         }
         async function saveDupMobile(id) {
+            await freshCustomers();
             const c = dbCustomers.find(x => String(x.id) === String(id));
             if (!c) return;
             const el = document.getElementById('dupMob_' + id);
@@ -779,11 +780,20 @@
             try { const op = new URLSearchParams(location.search).get('open'); if (op && typeof open360Modal === 'function') open360Modal(op); } catch (e) {}
         };
 
+        // Phone-first: list phone ki copy se turant; Firebase se taaza/doosre phone ka badlav aate hi apne-aap dobara.
+        // Duplicate mobile / Aadhar / PAN ki jaanch save ke waqt hamesha taaze (Firebase) data se - freshCustomers().
+        const CUST_STORES = ['customers', 'sales', 'orders', 'loans', 'schemes', 'deposits'];
+        if (window.bjOnDataChange) bjOnDataChange(list => { if (list.some(x => CUST_STORES.includes(x))) loadAllData(); });
+        async function freshCustomers() {
+            try { const cu = await getAllItems('customers'); if (Array.isArray(cu)) dbCustomers = cu; } catch (e) { console.warn('customers taaza nahi', e); }
+            return dbCustomers;
+        }
         async function loadAllData() {
             // Sab ek saath mangwao (ek ke baad ek nahi) - page jaldi khulega
+            const F = window.getAllItemsFast || getAllItems;
             const [cu, sa, od, lo, sc, dp] = await Promise.all([
-                getAllItems('customers'), getAllItems('sales'), getAllItems('orders'), getAllItems('loans'),
-                getAllItems('schemes').catch(() => []), getAllItems('deposits').catch(() => [])
+                F('customers'), F('sales'), F('orders'), F('loans'),
+                F('schemes').catch(() => []), F('deposits').catch(() => [])
             ]);
             dbCustomers = cu; dbSales = sa; dbOrders = od; dbLoans = lo; dbSchemes = sc || []; dbDeposits = dp || [];
             aggregateData();
@@ -811,6 +821,7 @@
                 : '<p style="text-align:center; color:#16a34a; font-weight:700;">Sabka number theek hai ✓</p>';
         }
         async function saveNoMobile(id) {
+            await freshCustomers();
             const c = dbCustomers.find(x => String(x.id) === String(id)); if (!c) return;
             const el = document.getElementById('noMob_' + id);
             const nm = dupNorm(el.value);
@@ -1142,6 +1153,7 @@
             const date = document.getElementById('lDate').value;
             if(!name || !mobile || !item) return alert("Name, Phone, and Viewed Item are required.");
             
+            await freshCustomers();
             let cust = dbCustomers.find(c => c.mobile == mobile);
             if(!cust) {
                 const newId = await addItem('customers', { name, mobile, tags: [], redeemedCoins: 0, joined: new Date().toISOString(), inquiries: [] });
@@ -1237,6 +1249,7 @@
             if(aadhar && (aadhar.length !== 12 || isNaN(aadhar))) return alert("Please enter a valid 12-digit Aadhar Number or leave it blank.");
 
             let duplicateReason = "";
+            await freshCustomers();
             const isDuplicate = dbCustomers.some(c => {
                 if (id && c.id == id) return false;
                 if (c.name.toLowerCase() === name.toLowerCase() && c.mobile === mobile) {

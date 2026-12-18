@@ -957,6 +957,16 @@
         window.onload = async () => {
             // Stock (photo wala, bhaari) page khulte hi nahi - pehli khoj par hi. Customer + bill peeche se.
             if (window.bjPrefetch) bjPrefetch(['customers', 'sales']);
+            // Doosre phone ka bill / taaza data aaya: History khuli ho to apne-aap nayi
+            if (window.bjOnDataChange && !window.__salesLiveHook) {
+                window.__salesLiveHook = true;
+                bjOnDataChange(async list => {
+                    if (!list.some(x => x === 'sales' || x === 'customers')) return;
+                    const h = document.getElementById('histList');
+                    if (!h || !h.offsetParent) return;
+                    try { allSalesData = await (window.getAllItemsFast || getAllItems)('sales'); filterHistory(); } catch (e) {}
+                });
+            }
             const [defaults, r, savedModes] = await Promise.all([getSetting('billing_defaults'), getSetting('gold_rates'), getSetting('category_modes')]);
             if(defaults && defaults.gst) globalGstDefault = defaults.gst;
             document.getElementById('itemGst').value = globalGstDefault;
@@ -999,7 +1009,7 @@
             const box = document.getElementById('custSuggestions');
             box.innerHTML = ''; box.style.display = 'none';
             if(term.length < 1) return;
-            const list = await getAllItems('customers');
+            const list = await (window.getAllItemsFast || getAllItems)('customers'); // dikhane ke liye: phone ki copy turant
             const matches = list.filter(c => c.name.toLowerCase().includes(term) || String(c.mobile).includes(term)).slice(0,5);
             if(matches.length > 0) {
                 box.style.display = 'block';
@@ -1040,7 +1050,7 @@
                 tagsBox.style.display = 'none';
             }
 
-            const allSalesDataForCoins = await getAllItems('sales');
+            const allSalesDataForCoins = await (window.getAllItemsFast || getAllItems)('sales'); // sirf dikhane ke liye (coins, baaki)
             const mySales = allSalesDataForCoins.filter(s => s.customerId == c.id && s.status !== 'cancelled');
             let totalMakingPaid = 0;
             mySales.forEach(s => {
@@ -1062,7 +1072,7 @@
             (async () => {
                 try {
                     const billDue = mySales.reduce((a, s) => a + (parseFloat(s.pendingAmount) || 0), 0);
-                    const [deps, ords] = await Promise.all([getAllItems('deposits').catch(() => []), getAllItems('orders').catch(() => [])]);
+                    const [deps, ords] = await Promise.all([(window.getAllItemsFast || getAllItems)('deposits').catch(() => []), (window.getAllItemsFast || getAllItems)('orders').catch(() => [])]);
                     if (String(document.getElementById('custId').value) !== String(c.id)) return; // customer badal gaya
                     const udh = (deps || []).filter(d => d && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given' && String(d.customerId) === String(c.id))
                         .reduce((a, d) => a + (parseFloat(d.amount) || 0), 0);
@@ -1075,11 +1085,16 @@
                 } catch (e) { console.warn('cust card', e); }
             })();
 
-            const allSchemes = await getAllItems('schemes');
+            // BC balance = paisa: hamesha Firebase ke taaze data se (customer + scheme), page ko roke bina
+            useBcWallet = false; appliedBcAmount = 0; availableBcBalance = 0; pendingMaturedSchemes = []; maturedSchemesTotal = 0;
+            document.getElementById('bcWalletPanel').style.display = 'none';
+            calcBillSummary();
+            const [allSchemes, freshC] = await Promise.all([getAllItems('schemes'), getItem('customers', c.id).catch(() => null)]);
+            if (String(document.getElementById('custId').value) !== String(c.id)) return; // customer badal gaya
             pendingMaturedSchemes = allSchemes.filter(s => String(s.customerId) === String(c.id) && s.status === 'completed');
             maturedSchemesTotal = pendingMaturedSchemes.reduce((sum, s) => sum + (s.amount * 12), 0);
 
-            availableBcBalance = getSafeNum(c.bcBalance) + maturedSchemesTotal;
+            availableBcBalance = getSafeNum((freshC || c).bcBalance) + maturedSchemesTotal;
             useBcWallet = false;
             appliedBcAmount = 0;
             
@@ -1127,7 +1142,7 @@
             const box = document.getElementById('itemSuggestions');
             box.innerHTML = ''; box.style.display = 'none';
             if(term.length < 1) { document.getElementById('itemEntry').style.display = 'none'; return; }
-            const list = await getAllItems('inventory');
+            const list = await (window.getAllItemsFast || getAllItems)('inventory'); // dikhane ke liye; chunte waqt Firebase se jaanch (pickStock)
             const matches = list.filter(i => i.status === 'stock' && (i.barcode.includes(term) || i.category.toUpperCase().includes(term) || (i.name && i.name.toUpperCase().includes(term)))).slice(0,5);
             if(matches.length > 0) {
                 box.style.display = 'block';
@@ -1136,11 +1151,21 @@
                     const pcsStr = i.pieces > 1 ? `[${i.pieces} Pcs] ` : '';
                     const displayName = i.name ? i.name : i.category;
                     d.innerHTML = `<b>${i.barcode}</b> - ${displayName} <small style="color:#C5A059;">${pcsStr}[${i.purity} | ${getSafeNum(i.grossWt || i.netWt || i.weight).toFixed(3)}g]</small>`;
-                    d.onclick = () => loadItem(i); box.appendChild(d);
+                    d.onclick = () => pickStock(i); box.appendChild(d);
                 });
             }
         }
 
+        // Stock ka gehna chunte hi Firebase se taaza haal: doosre phone par bik gaya ho to yahin rok do
+        async function pickStock(i) {
+            let cur = null;
+            try { cur = await getItem('inventory', i.id); } catch (e) { cur = null; }
+            if (cur && String(cur.status || 'stock') !== 'stock') {
+                document.getElementById('itemSuggestions').style.display = 'none';
+                return alert(`${cur.barcode || i.barcode} ab stock me nahi hai (${cur.status}). Shayad doosre phone se bik gaya. List taaza ho rahi hai.`);
+            }
+            loadItem(cur ? { ...i, ...cur, id: i.id } : i);
+        }
         function loadItem(i) {
             document.getElementById('itemSearch').value = '';
             document.getElementById('itemSuggestions').style.display = 'none';
@@ -2668,7 +2693,7 @@
         }
 
         async function loadHistory() {
-            const list = await getAllItems('sales');
+            const list = await (window.getAllItemsFast || getAllItems)('sales'); // dikhane ke liye; bill number save ke waqt taaze data se (saveSale)
             allSalesData = list; 
             window.__histLimit = 100;
             renderHistory(list);
@@ -2677,7 +2702,7 @@
         async function filterHistory() {
             const term = document.getElementById('histSearch').value.toLowerCase();
             const status = document.getElementById('histStatusFilter').value;
-            const custs = await getAllItems('customers'); window.__histCusts = custs;
+            const custs = await (window.getAllItemsFast || getAllItems)('customers'); window.__histCusts = custs;
 
             let filtered = allSalesData.filter(s => {
                 const c = custs.find(x => String(x.id) === String(s.customerId));
@@ -2702,7 +2727,7 @@
                 const t = new Date(); const sameDay = d => { const x = new Date(d); return x.getFullYear() === t.getFullYear() && x.getMonth() === t.getMonth() && x.getDate() === t.getDate(); };
                 list = list.filter(s => String(s.salesmanEmail || '') === window.BJ_SALESMAN.email && sameDay(s.date));
             }
-            const custs = await getAllItems('customers'); window.__histCusts = custs;
+            const custs = await (window.getAllItemsFast || getAllItems)('customers'); window.__histCusts = custs;
             const div = document.getElementById('histList');
             div.innerHTML = '';
             
