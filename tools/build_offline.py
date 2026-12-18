@@ -59,6 +59,8 @@ def head_rules(t: str) -> str:
     for css in ('mobile-fix.css?v=3', 'ui.css?v=3'):
         if css.split('?')[0] not in t:
             t = _ins_before_last(t, '</head>', '    <link rel="stylesheet" href="%s">\n' % css)
+    # 5b. "Atki Entry" sirf LIVE ke liye (offline me entry phone me hi save hoti hai, atakti nahi)
+    t = re.sub(r'[ \t]*<li><a href="atki\.html"[^>]*>.*?</a></li>\n?', '', t)
     # 6. ui.js (sidebar highlight + back button) sabse aakhir me
     if 'src="ui.js' not in t:
         t = _ins_before_last(t, '</body>', '<script src="ui.js?v=3"></script>\n')
