@@ -2476,6 +2476,15 @@
             
             const sale = await getItem('sales', id);
             if(!sale) return;
+            // Order / Repair ka bill yahan ke hisaab (GST %, purana sona, advance) me nahi bana - yahan khulta to NaN aata aur UPDATE se bill bigad jata
+            const isOrdBillE = !!(sale.orderId || (sale.orderIds && sale.orderIds.length) || sale.jobType === 'Order');
+            const oddItems = (sale.items || []).some(i => !i.isOldGold && (i.baseAmount === undefined || i.baseAmount === null || isNaN(parseFloat(i.baseAmount))));
+            if (isOrdBillE || oddItems) {
+                alert(isOrdBillE
+                    ? 'Ye Order ka bill hai, ise Sales me edit nahi kar sakte.\n\nRefund galat likha gaya ho (7 din tak): Order page > Billed > order kholo > "Refund sudhaaro".\nBaaki badlav: is bill ko Cancel karo, order wapas Ready ho jayega, phir Order page se dobara bill banao.'
+                    : 'Ye bill Sales page se nahi bana, isliye yahan edit nahi hoga. Badlav ke liye bill Cancel karke dobara banao.');
+                return;
+            }
             
             editOriginalItems = JSON.parse(JSON.stringify(sale.items || []));
             
