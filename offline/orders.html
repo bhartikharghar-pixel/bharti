@@ -779,6 +779,8 @@
                 <button type="button" class="btn-primary" id="btnCancel" style="background:#f57c00; margin-top:0; grid-column: span 2;" onclick="openCancelModal()"><i class="fas fa-undo"></i> Cancel Job & Refund</button>
 
                 <button type="button" class="btn-primary" id="btnDeleteDirect" style="background:#b71c1c; margin-top:0; grid-column: span 2;" onclick="deleteOrderDirectly()"><i class="fas fa-trash-alt"></i> Delete Order (No Impact)</button>
+
+                <button type="button" class="btn-primary" id="btnFixRefund" style="background:#e65100; margin-top:0; grid-column: span 2; display:none;" onclick="fixOrderRefund()"><i class="fas fa-wrench"></i> Refund sudhaaro (asal diya paisa)</button>
             </div>
         </div>
     </div>
@@ -1087,6 +1089,14 @@
 
                 <div style="display:flex; justify-content:space-between; margin-top:10px; padding-top:10px; border-top:2px solid #ccc; font-size:1.3rem;">
                     <span id="bOrdNetLabel">Net Due Now:</span> <strong id="bOrdNet" style="color:var(--active-red);">₹0</strong>
+                </div>
+                <div id="billFinalBox" class="form-group" style="margin:10px 0 0; background:#e8f5e9; border:1px solid #a5d6a7; border-radius:8px; padding:8px;">
+                    <label id="billFinalLabel" for="billFinalAmt" style="color:#1b5e20; font-weight:700;">Final liya ₹ (customer se)</label>
+                    <div style="display:flex; gap:8px;">
+                        <input type="number" id="billFinalAmt" placeholder="Asal rakam" oninput="calcBillingAdjustment()" style="flex:1; min-width:0; font-weight:bold; font-size:1.05rem;">
+                        <select id="billFinalPayMode" style="width:auto;"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select>
+                    </div>
+                    <div id="billFinalHint" style="font-size:0.8rem; color:#555; margin-top:4px;"></div>
                 </div>
                 <div id="billRefundBox" class="form-group" style="display:none; margin:10px 0 0; background:#fff8e1; border:1px solid #ffe0b2; border-radius:8px; padding:8px;">
                     <label style="color:#e65100;">Zyada advance ka kya karna hai?</label>
@@ -2694,6 +2704,7 @@
             toggleDisplay('btnSwapStock', (['pending', 'in_progress', 'with_karigar', 'completed', 'ready'].includes(o.status) && !o.isDeleted && (o.orderItems || []).some(i => !i.fromStock && !i.stockId)) ? 'flex' : 'none');
             toggleDisplay('btnCancel', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'block');
             toggleDisplay('btnDeleteDirect', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'flex');
+            toggleDisplay('btnFixRefund', refundFixAllowed(o) ? 'flex' : 'none');
             {
                 const canEdit = !njEditBlockReason(o), hasHist = (o.editHistory || []).length > 0;
                 const be = document.getElementById('btnEditOrder'), bh = document.getElementById('btnEditHistory');
@@ -4008,6 +4019,7 @@
 
             billingPayments = []; extraBillingItems = []; 
             document.getElementById('billRefundMode').value = 'Cash';
+            document.getElementById('billFinalAmt').value = '';
             document.getElementById('billExtraSearchInput').value = '';
             document.getElementById('selectedBillExtraInvId').value = '';
 
@@ -4294,8 +4306,6 @@
             const makingAdj = parseFloat(document.getElementById('billMakingAdj').value) || 0;
             const newOtherCharge = parseFloat(document.getElementById('billOtherCharge').value) || 0;
             const newDiscount = parseFloat(document.getElementById('billDiscount').value) || 0;
-            const roundOffVal = parseFloat(document.getElementById('billRoundOff').value) || 0;
-
             const pureTaxableAmount = Math.max(0, mainBase + extraTotal + makingAdj + newOtherCharge - newDiscount);
 
             // 4. GST strictly on Pure Taxable Amount (Old Gold is NOT deducted before GST)
@@ -4312,8 +4322,42 @@
                 document.getElementById('billManualGST').value = 0;
             }
 
-            // 5. Gross Bill Total (Pure Amount + GST + RoundOff)
-            const newGrandTotal = pureTaxableAmount + newGSTAmount + roundOffVal;
+            // 5. Final liya / diya: asal rakam likhi ho to hisaab se farak apne aap Round Off ban jata hai
+            const rawGrand = pureTaxableAmount + newGSTAmount;
+            const ogForFinal = billEditOldGoldItems.reduce((sum, og) => sum + (parseFloat(og.value) || 0), 0);
+            const advForFinal = billTotalAdv(o);
+            const paidForFinal = billingPayments.reduce((a, b) => a + b.amount, 0);
+            const rawNet = rawGrand - ogForFinal - advForFinal - paidForFinal; // round off ke bina: + lena, - dena
+            const finalSide = rawNet < 0 ? 'diya' : 'liya';
+            const finalRaw = document.getElementById('billFinalAmt').value;
+            const finalTyped = finalRaw !== '' && !isNaN(parseFloat(finalRaw));
+            const roundEl = document.getElementById('billRoundOff');
+            if (finalTyped) {
+                const F = Math.abs(parseFloat(finalRaw));
+                const ro = finalSide === 'diya' ? (ogForFinal + advForFinal + paidForFinal - F - rawGrand) : (ogForFinal + advForFinal + paidForFinal + F - rawGrand);
+                roundEl.value = Math.round(ro * 100) / 100;
+                roundEl.readOnly = true; roundEl.style.background = '#eee';
+            } else { roundEl.readOnly = false; roundEl.style.background = ''; }
+            {
+                const lbl = document.getElementById('billFinalLabel'), hint = document.getElementById('billFinalHint'), box = document.getElementById('billFinalBox');
+                const need = Math.round(Math.abs(rawNet));
+                document.getElementById('billFinalPayMode').style.display = finalSide === 'liya' ? '' : 'none';
+                if (finalSide === 'diya') {
+                    lbl.innerText = 'Final diya ₹ (customer ko)'; lbl.style.color = '#e65100';
+                    box.style.background = '#fff3e0'; box.style.borderColor = '#ffcc80';
+                    hint.innerHTML = `Hisaab se customer ko <b>₹${need.toLocaleString('en-IN')}</b> dena banta hai. Asal me jitna diya, wahi likho. Farak apne aap round off ban jayega, aur Quick Book me yahi rakam jayegi.`;
+                } else {
+                    lbl.innerText = 'Final liya ₹ (customer se)'; lbl.style.color = '#1b5e20';
+                    box.style.background = '#e8f5e9'; box.style.borderColor = '#a5d6a7';
+                    hint.innerHTML = `Hisaab se customer se <b>₹${need.toLocaleString('en-IN')}</b> lena banta hai. Asal me jitna liya, wahi likho. Farak apne aap round off ban jayega. Khaali chhodo to baaki udhaar rahega.`;
+                }
+                if (finalTyped) {
+                    const ro = parseFloat(roundEl.value) || 0;
+                    hint.innerHTML += `<br><b>Round off: ${ro > 0 ? '+' : ''}₹${ro.toLocaleString('en-IN')}</b>`;
+                }
+            }
+            const roundOffVal = parseFloat(roundEl.value) || 0;
+            const newGrandTotal = rawGrand + roundOffVal;
             document.getElementById('billUpdatedGrandTotal').value = newGrandTotal;
 
             // 6. Deduct Old Gold & Advance AFTER GST
@@ -4347,9 +4391,18 @@
             const amt = parseFloat(document.getElementById('billPayAmt').value);
             const mode = document.getElementById('billPayMode').value;
             if(!amt || amt <= 0) return showToast("Enter a valid payment amount", "error");
+            {
+                const gt = parseFloat(document.getElementById('billUpdatedGrandTotal').value) || 0;
+                const og = billEditOldGoldItems.reduce((sum, x) => sum + (parseFloat(x.value) || 0), 0);
+                const already = billingPayments.reduce((a, b) => a + b.amount, 0);
+                if (gt - og - billTotalAdv(activeJobData) - already < 0) {
+                    alert("Is bill me customer ko paisa DENA hai, lena nahi.\n\nYe khana customer se liye paise ka hai. Jo paisa customer ko diya, woh upar 'Final diya ₹' me likho.");
+                    return;
+                }
+            }
             billingPayments.push({ mode: mode, amount: amt, date: new Date().toISOString(), stage: 'billing' });
             document.getElementById('billPayAmt').value = '';
-            renderBillPayments();
+            calcBillingAdjustment();
         }
 
         function renderBillPayments() {
@@ -4359,14 +4412,102 @@
                 paidNow += p.amount;
                 __bh10 += `<div style="display:flex; justify-content:space-between; background:#e0e0e0; padding:8px 12px; border-radius:6px; font-size:0.9rem; border: 1px solid #ccc;">
                     <span><i class="fas fa-money-check-alt"></i> ${p.mode}</span>
-                    <span>₹${p.amount.toLocaleString()} <i class="fas fa-trash" style="margin-left:10px; color:#d32f2f; cursor:pointer;" onclick="billingPayments.splice(${idx},1); renderBillPayments();"></i></span>
+                    <span>₹${p.amount.toLocaleString()} <i class="fas fa-trash" style="margin-left:10px; color:#d32f2f; cursor:pointer;" onclick="billingPayments.splice(${idx},1); calcBillingAdjustment();"></i></span>
                 </div>`;
             }); if (__bh10) d.innerHTML += __bh10;
             const o = activeJobData;
             const adjustedGrandTotal = parseFloat(document.getElementById('billUpdatedGrandTotal').value) || 0;
             const totalOldGold = billEditOldGoldItems.reduce((sum, og) => sum + (parseFloat(og.value) || 0), 0);
             let netDue = adjustedGrandTotal - totalOldGold - billTotalAdv(o);
+            { // Final liya likha hai to woh bhi jama gino (save par payment banta hai)
+                const fv = document.getElementById('billFinalAmt').value, fl = document.getElementById('billFinalLabel').innerText || '';
+                if (fv !== '' && fl.startsWith('Final liya')) paidNow += Math.abs(parseFloat(fv)) || 0;
+            }
             document.getElementById('billRemainingDue').innerText = "₹" + Math.max(0, netDue - paidNow).toLocaleString();
+        }
+
+        // Bill ke baad refund galat likha gaya ho (jaise customer ko diya paisa "Receive Final Payment" me chala gaya):
+        // sirf bill ke 7 din tak, sirf Cash/UPI refund wale order bill par. Malik khud dabata hai, pehle-baad dikhata hai.
+        function refundFixAllowed(o) {
+            if (!o || !(o.status === 'billed' || o.status === 'delivered') || o.isDeleted) return false;
+            if (window.BJ_SALESMAN) return false;
+            const ex = o.excessRefund;
+            if (!ex || !(parseFloat(ex.amount) > 0) || ex.mode === 'ADV' || !o.billedSaleId) return false;
+            const d = new Date(o.billedDate || ex.date);
+            return !isNaN(d.getTime()) && (Date.now() - d.getTime()) < 7 * 86400000;
+        }
+        async function fixOrderRefund() {
+            const r2 = n => Math.round(n * 100) / 100;
+            const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+            const sgn = n => (n > 0 ? '+' : (n < 0 ? '−' : '')) + '₹' + Math.abs(r2(n)).toLocaleString('en-IN');
+            try {
+                const o = await getItem('orders', activeJobData && activeJobData.id);
+                if (!refundFixAllowed(o)) return alert('Is bill ka refund ab yahan se nahi badal sakta.');
+                const sale = await getItem('sales', o.billedSaleId);
+                if (!sale) return alert('Is order ka bill nahi mila. Kuch nahi badla.');
+                const billPays = (o.payments || []).filter(p => p.stage === 'billing' && (parseFloat(p.amount) || 0) > 0);
+                const billPaid = billPays.reduce((a, p) => a + (parseFloat(p.amount) || 0), 0);
+                const oldRefund = parseFloat(o.excessRefund.amount) || 0;
+                const adv = (parseFloat(o.advancePaid) || 0) + (parseFloat(o.partsAdvancePaid) || 0);
+                const og = parseFloat(sale.oldGoldDeduction) || 0;
+                const oldRound = parseFloat(sale.roundOff) || 0;
+                const oldGrand = parseFloat(sale.grandTotal) || 0;
+                const rawGrand = oldGrand - oldRound; // round off se pehle ka bill (maal + GST)
+                const custGot = oldRefund - billPaid; // abhi Quick Book ke hisaab se customer ko kitna gaya
+
+                const ans = prompt(`Bill ${sale.invoiceNo || ''}\n\nAbhi Quick Book me:${billPaid > 0 ? `\n• Jama ${inr(billPaid)} (bill par customer se liya)` : ''}\n• Nama ${inr(oldRefund)} (refund)\n\nCustomer ko asal me kitna paisa diya? (₹)`, billPaid > 0 ? billPaid : oldRefund);
+                if (ans === null) return;
+                const F = r2(Math.abs(parseFloat(ans)));
+                if (!(F > 0)) return alert('Sahi rakam likho. Kuch nahi badla.');
+                const newGrand = r2(adv + og - F);
+                const newRound = r2(newGrand - rawGrand);
+                if (newGrand < 0) return alert('Itna refund bill ke hisaab se nahi banta. Kuch nahi badla.');
+
+                // Quick Book ki entries dhundho (sirf isi order ki)
+                const flows = await getAllItems('cashflow');
+                const mine = (flows || []).filter(c => String(c.orderId) === String(o.id));
+                const outRow = mine.find(c => c.type === 'OUT' && c.category === 'Order Excess Refund' && Math.abs((parseFloat(c.amount) || 0) - oldRefund) < 0.5);
+                if (!outRow) return alert(`Quick Book me ${inr(oldRefund)} ki Order Refund entry nahi mili. Kuch nahi badla.`);
+                const used = new Set(), inRows = [];
+                for (const bp of billPays) {
+                    const row = mine.find(c => !used.has(c.id) && c.type === 'IN' && c.category === 'Order Final Payment' && Math.abs((parseFloat(c.amount) || 0) - (parseFloat(bp.amount) || 0)) < 0.5);
+                    if (!row) return alert(`Quick Book me bill par liye ${inr(bp.amount)} ki entry nahi mili. Kuch nahi badla.`);
+                    used.add(row.id); inRows.push(row);
+                }
+
+                const msg = `Bill ${sale.invoiceNo || ''} theek karna hai?\n\nABHI:\n${billPaid > 0 ? `• Quick Book Jama ${inr(billPaid)} (bill par liya)\n` : ''}• Quick Book Nama ${inr(oldRefund)} (refund)\n• Customer ko kul: ${inr(custGot)}\n• Round off ${sgn(oldRound)}, Bill total ${inr(oldGrand)}\n\nTHEEK KARNE KE BAAD:\n${billPaid > 0 ? '• Bill par liya: hat jayega\n' : ''}• Quick Book Nama ${inr(F)} (refund)\n• Customer ko kul: ${inr(F)}\n• Round off ${sgn(newRound)}, Bill total ${inr(newGrand)}\n\nMaal, purana sona aur advance waise hi rahenge. Theek karun?`;
+                if (!confirm(msg)) return;
+
+                // Pehle Quick Book (din lock ho to yahin ruk jayega, kuch nahi badlega)
+                await updateItem('cashflow', { id: outRow.id, amount: F, note: `${outRow.note || ''} (sudhaar: pehle ${inr(oldRefund)})` });
+                for (const row of inRows) await deleteItem('cashflow', row.id);
+
+                const nowIso = new Date().toISOString();
+                o.payments = (o.payments || []).filter(p => !billPays.includes(p));
+                o.roundOff = newRound; o.grandTotal = newGrand;
+                o.excessRefund = { ...o.excessRefund, amount: F, fixedFrom: oldRefund, fixedAt: nowIso };
+                o.editHistory = [...(o.editHistory || []), { date: nowIso, by: 'Owner', changes: [
+                    `Refund: ${inr(oldRefund)} → ${inr(F)}`,
+                    ...(billPaid > 0 ? [`Bill par liya ${inr(billPaid)} hataya (asal me diya tha)`] : []),
+                    `Round off: ${sgn(oldRound)} → ${sgn(newRound)}`] }];
+                await updateItem('orders', o);
+
+                sale.roundOff = newRound; sale.grandTotal = newGrand;
+                sale.paidAmount = r2(adv - F); sale.pendingAmount = 0;
+                sale.orderPayments = (sale.orderPayments || [])
+                    .filter(p => !(p.stage === 'billing' && (parseFloat(p.amount) || 0) > 0 && !p.partInvoiceNo))
+                    .map(p => (p.stage === 'billing' && (parseFloat(p.amount) || 0) < 0) ? { ...p, amount: -F } : p);
+                sale.refundFix = { date: nowIso, oldRefund, newRefund: F, removedBillPaid: billPaid, oldRoundOff: oldRound };
+                await updateItem('sales', sale);
+
+                activeJobData = o;
+                showToast(`Theek ho gaya: refund ${inr(F)}`, 'success');
+                closeModal('viewJobModal');
+                await loadOrders();
+            } catch (e) {
+                console.error('refund fix', e);
+                if (!String(e && e.message || '').includes('lock')) alert('Sudhaar poora nahi hua: ' + (e && e.message ? e.message : e) + '\nQuick Book aur bill ek baar dekh lo.');
+            }
         }
 
         async function confirmFinalBill() {
@@ -4374,6 +4515,17 @@
             const finalCustId = document.getElementById('billCustId').value;
             if(!finalCustId) return showToast("Select customer.", "error");
 
+            calcBillingAdjustment(); // Final liya/diya ka round off taaza
+            let finalLiyaPay = null;
+            {
+                const fr = document.getElementById('billFinalAmt').value;
+                const F = Math.abs(parseFloat(fr));
+                const lblTxt = document.getElementById('billFinalLabel').innerText;
+                if (fr !== '' && F > 0 && lblTxt.startsWith('Final liya')) {
+                    finalLiyaPay = { mode: document.getElementById('billFinalPayMode').value || 'Cash', amount: Math.round(F * 100) / 100, date: new Date().toISOString(), stage: 'billing', note: 'Final liya' };
+                    billingPayments.push(finalLiyaPay);
+                }
+            }
             o.otherCharge = parseFloat(document.getElementById('billOtherCharge').value) || 0;
             o.discount = parseFloat(document.getElementById('billDiscount').value) || 0; 
             o.roundOff = parseFloat(document.getElementById('billRoundOff').value) || 0;
@@ -4475,7 +4627,7 @@
                 const exMsg = excessMode === 'ADV'
                     ? `Refund Payable ₹${excessRefund.toLocaleString('en-IN')}.\n\nYe paisa wapas NAHI diya, customer ke khaate me jama (advance) rahega.\n\nSahi hai to OK, badalna hai to Cancel.`
                     : `Refund Payable ₹${excessRefund.toLocaleString('en-IN')}.\n\nCustomer ko ${excessMode === 'Cash' ? 'Cash (Galla)' : 'UPI / GPay'} se wapas diya, cashbook me OUT likhega.\n\nSahi hai to OK, badalna hai to Cancel.`;
-                if (!confirm(exMsg)) return;
+                if (!confirm(exMsg)) { if (finalLiyaPay) billingPayments.splice(billingPayments.indexOf(finalLiyaPay), 1); return; }
             }
 
             let salesItems = [];
