@@ -773,8 +773,6 @@
                 <button type="button" class="btn-primary" id="btnCancel" style="background:#f57c00; margin-top:0; grid-column: span 2;" onclick="openCancelModal()"><i class="fas fa-undo"></i> Cancel Job & Refund</button>
 
                 <button type="button" class="btn-primary" id="btnDeleteDirect" style="background:#b71c1c; margin-top:0; grid-column: span 2;" onclick="deleteOrderDirectly()"><i class="fas fa-trash-alt"></i> Delete Order (No Impact)</button>
-
-                <button type="button" class="btn-primary" id="btnFixRefund" style="background:#e65100; margin-top:0; grid-column: span 2; display:none;" onclick="fixOrderRefund()"><i class="fas fa-wrench"></i> Refund sudhaaro (asal diya paisa)</button>
             </div>
         </div>
     </div>
@@ -2701,7 +2699,6 @@
             toggleDisplay('btnSwapStock', (['pending', 'in_progress', 'with_karigar', 'completed', 'ready'].includes(o.status) && !o.isDeleted && (o.orderItems || []).some(i => !i.fromStock && !i.stockId)) ? 'flex' : 'none');
             toggleDisplay('btnCancel', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'block');
             toggleDisplay('btnDeleteDirect', (o.status === 'cancelled' || o.status === 'deleted' || o.isDeleted || o.status === 'billed' || o.status === 'delivered') ? 'none' : 'flex');
-            toggleDisplay('btnFixRefund', refundFixAllowed(o) ? 'flex' : 'none');
             {
                 const canEdit = !njEditBlockReason(o), hasHist = (o.editHistory || []).length > 0;
                 const be = document.getElementById('btnEditOrder'), bh = document.getElementById('btnEditHistory');
@@ -4421,90 +4418,6 @@
                 if (fv !== '' && fl.startsWith('Final liya')) paidNow += Math.abs(parseFloat(fv)) || 0;
             }
             document.getElementById('billRemainingDue').innerText = "₹" + Math.max(0, netDue - paidNow).toLocaleString();
-        }
-
-        // Bill ke baad refund galat likha gaya ho (jaise customer ko diya paisa "Receive Final Payment" me chala gaya):
-        // sirf bill ke 7 din tak, sirf Cash/UPI refund wale order bill par. Malik khud dabata hai, pehle-baad dikhata hai.
-        function refundFixAllowed(o) {
-            if (!o || !(o.status === 'billed' || o.status === 'delivered') || o.isDeleted) return false;
-            if (window.BJ_SALESMAN) return false;
-            const ex = o.excessRefund;
-            if (!ex || !(parseFloat(ex.amount) > 0) || ex.mode === 'ADV' || !o.billedSaleId) return false;
-            const d = new Date(o.billedDate || ex.date);
-            return !isNaN(d.getTime()) && (Date.now() - d.getTime()) < 7 * 86400000;
-        }
-        async function fixOrderRefund() {
-            const r2 = n => Math.round(n * 100) / 100;
-            const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
-            const sgn = n => (n > 0 ? '+' : (n < 0 ? '−' : '')) + '₹' + Math.abs(r2(n)).toLocaleString('en-IN');
-            try {
-                const o = await getItem('orders', activeJobData && activeJobData.id);
-                if (!refundFixAllowed(o)) return alert('Is bill ka refund ab yahan se nahi badal sakta.');
-                const sale = await getItem('sales', o.billedSaleId);
-                if (!sale) return alert('Is order ka bill nahi mila. Kuch nahi badla.');
-                const billPays = (o.payments || []).filter(p => p.stage === 'billing' && (parseFloat(p.amount) || 0) > 0);
-                const billPaid = billPays.reduce((a, p) => a + (parseFloat(p.amount) || 0), 0);
-                const oldRefund = parseFloat(o.excessRefund.amount) || 0;
-                const adv = (parseFloat(o.advancePaid) || 0) + (parseFloat(o.partsAdvancePaid) || 0);
-                const og = parseFloat(sale.oldGoldDeduction) || 0;
-                const oldRound = parseFloat(sale.roundOff) || 0;
-                const oldGrand = parseFloat(sale.grandTotal) || 0;
-                const rawGrand = oldGrand - oldRound; // round off se pehle ka bill (maal + GST)
-                const custGot = oldRefund - billPaid; // abhi Quick Book ke hisaab se customer ko kitna gaya
-
-                const ans = prompt(`Bill ${sale.invoiceNo || ''}\n\nAbhi Quick Book me:${billPaid > 0 ? `\n• Jama ${inr(billPaid)} (bill par customer se liya)` : ''}\n• Nama ${inr(oldRefund)} (refund)\n\nCustomer ko asal me kitna paisa diya? (₹)`, billPaid > 0 ? billPaid : oldRefund);
-                if (ans === null) return;
-                const F = r2(Math.abs(parseFloat(ans)));
-                if (!(F > 0)) return alert('Sahi rakam likho. Kuch nahi badla.');
-                const newGrand = r2(adv + og - F);
-                const newRound = r2(newGrand - rawGrand);
-                if (newGrand < 0) return alert('Itna refund bill ke hisaab se nahi banta. Kuch nahi badla.');
-
-                // Quick Book ki entries dhundho (sirf isi order ki)
-                const flows = await getAllItems('cashflow');
-                const mine = (flows || []).filter(c => String(c.orderId) === String(o.id));
-                const outRow = mine.find(c => c.type === 'OUT' && c.category === 'Order Excess Refund' && Math.abs((parseFloat(c.amount) || 0) - oldRefund) < 0.5);
-                if (!outRow) return alert(`Quick Book me ${inr(oldRefund)} ki Order Refund entry nahi mili. Kuch nahi badla.`);
-                const used = new Set(), inRows = [];
-                for (const bp of billPays) {
-                    const row = mine.find(c => !used.has(c.id) && c.type === 'IN' && c.category === 'Order Final Payment' && Math.abs((parseFloat(c.amount) || 0) - (parseFloat(bp.amount) || 0)) < 0.5);
-                    if (!row) return alert(`Quick Book me bill par liye ${inr(bp.amount)} ki entry nahi mili. Kuch nahi badla.`);
-                    used.add(row.id); inRows.push(row);
-                }
-
-                const msg = `Bill ${sale.invoiceNo || ''} theek karna hai?\n\nABHI:\n${billPaid > 0 ? `• Quick Book Jama ${inr(billPaid)} (bill par liya)\n` : ''}• Quick Book Nama ${inr(oldRefund)} (refund)\n• Customer ko kul: ${inr(custGot)}\n• Round off ${sgn(oldRound)}, Bill total ${inr(oldGrand)}\n\nTHEEK KARNE KE BAAD:\n${billPaid > 0 ? '• Bill par liya: hat jayega\n' : ''}• Quick Book Nama ${inr(F)} (refund)\n• Customer ko kul: ${inr(F)}\n• Round off ${sgn(newRound)}, Bill total ${inr(newGrand)}\n\nMaal, purana sona aur advance waise hi rahenge. Theek karun?`;
-                if (!confirm(msg)) return;
-
-                // Pehle Quick Book (din lock ho to yahin ruk jayega, kuch nahi badlega)
-                await updateItem('cashflow', { id: outRow.id, amount: F, note: `${outRow.note || ''} (sudhaar: pehle ${inr(oldRefund)})` });
-                for (const row of inRows) await deleteItem('cashflow', row.id);
-
-                const nowIso = new Date().toISOString();
-                o.payments = (o.payments || []).filter(p => !billPays.includes(p));
-                o.roundOff = newRound; o.grandTotal = newGrand;
-                o.excessRefund = { ...o.excessRefund, amount: F, fixedFrom: oldRefund, fixedAt: nowIso };
-                o.editHistory = [...(o.editHistory || []), { date: nowIso, by: 'Owner', changes: [
-                    `Refund: ${inr(oldRefund)} → ${inr(F)}`,
-                    ...(billPaid > 0 ? [`Bill par liya ${inr(billPaid)} hataya (asal me diya tha)`] : []),
-                    `Round off: ${sgn(oldRound)} → ${sgn(newRound)}`] }];
-                await updateItem('orders', o);
-
-                sale.roundOff = newRound; sale.grandTotal = newGrand;
-                sale.paidAmount = r2(adv - F); sale.pendingAmount = 0;
-                sale.orderPayments = (sale.orderPayments || [])
-                    .filter(p => !(p.stage === 'billing' && (parseFloat(p.amount) || 0) > 0 && !p.partInvoiceNo))
-                    .map(p => (p.stage === 'billing' && (parseFloat(p.amount) || 0) < 0) ? { ...p, amount: -F } : p);
-                sale.refundFix = { date: nowIso, oldRefund, newRefund: F, removedBillPaid: billPaid, oldRoundOff: oldRound };
-                await updateItem('sales', sale);
-
-                activeJobData = o;
-                showToast(`Theek ho gaya: refund ${inr(F)}`, 'success');
-                closeModal('viewJobModal');
-                await loadOrders();
-            } catch (e) {
-                console.error('refund fix', e);
-                if (!String(e && e.message || '').includes('lock')) alert('Sudhaar poora nahi hua: ' + (e && e.message ? e.message : e) + '\nQuick Book aur bill ek baar dekh lo.');
-            }
         }
 
         async function confirmFinalBill() {
