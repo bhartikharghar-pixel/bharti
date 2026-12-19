@@ -1010,6 +1010,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=96"></script>
+    <script src="cust-pick.js?v=1"></script>
     <script src="photo-enhance.js?v=5"></script>
     <script src="auto-bhav.js?v=1"></script>
 <script src="new-cust.js?v=1"></script>
@@ -2257,7 +2258,16 @@
                     const d = document.createElement('div');
                     d.className = 'suggestion-item';
                     d.innerHTML = `<b>${c.name}</b> <small>(${c.mobile || ''})</small> ${dueBadge}`;
-                    d.onclick = () => {
+                    d.onclick = () => bjPickUniCust(c);
+                    box.appendChild(d);
+                });
+            }
+        }
+        function bjPickUniCust(c) {
+            const custSales = salesCache.filter(s => String(s.customerId) === String(c.id) && getSafeNum(s.pendingAmount) > 0 && s.status !== 'cancelled');
+            const totalDue = custSales.reduce((acc, s) => acc + getSafeNum(s.pendingAmount), 0) + custUdhariGivenDue(c.id);
+            const box = document.getElementById('uniCustSuggestions');
+
                         document.getElementById('uniCustId').value = c.id;
                         document.getElementById('uniCustSaleId').value = custSales.length > 0 ? custSales[0].id : '';
                         document.getElementById('uniCustSearch').style.display = 'none';
@@ -2269,11 +2279,8 @@
                         if (totalDue > 0 && !document.getElementById('uniAmt').value && document.getElementById('uniReason').value === 'customer_in') {
                             document.getElementById('uniAmt').value = totalDue;
                         }
-                    };
-                    box.appendChild(d);
-                });
-            }
-        }
+                    }
+
 
             // ─── GIRVI (Quick se Loan) ───
     let girviLoansCache = [];
@@ -2654,7 +2661,7 @@
                     let custObj = cId ? customersCache.find(x => String(x.id) === String(cId)) : null;
                     if (!custObj && cSearchStr) {
                         // Naam list me nahi: bina poochhe naya customer nahi (pehle milte-julte dikhao, warna naam+mobile)
-                        const picked = await bjAskCustomer(cSearchStr, customersCache);
+                        const picked = await bjAskCustomer(cSearchStr, customersCache, (window.BJCustPick ? BJCustPick.mobileOf('uniCustSearch') : ''));
                         if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
                         custObj = picked; cId = picked.id;
                     }
@@ -2794,7 +2801,7 @@
                     let custObj = cId ? customersCache.find(x => String(x.id) === String(cId)) : null;
                     if (!custObj && cSearchStr) {
                         // Naam list me nahi: bina poochhe naya customer nahi (pehle milte-julte dikhao, warna naam+mobile)
-                        const picked = await bjAskCustomer(cSearchStr, customersCache);
+                        const picked = await bjAskCustomer(cSearchStr, customersCache, (window.BJCustPick ? BJCustPick.mobileOf('uniCustSearch') : ''));
                         if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
                         custObj = picked; cId = picked.id;
                     }
@@ -2953,7 +2960,7 @@
                 let isMobile = /^\d+$/.test(custStr) && custStr.length >= 10;
                 const sameMob = isMobile ? customersCache.find(c => String(c.mobile || '').replace(/\D/g, '').slice(-10) === custStr.slice(-10)) : null;
                 // Naya customer sirf poochh kar (nakli 0000000000 nahi)
-                const picked = sameMob || await bjAskCustomer(isMobile ? '' : custStr, customersCache, isMobile ? custStr : '');
+                const picked = sameMob || await bjAskCustomer(isMobile ? '' : custStr, customersCache, isMobile ? custStr : (window.BJCustPick ? BJCustPick.mobileOf('uniCustSearch') : ''));
                 if (!picked) return;
                 custId = picked.id; customerObj = picked;
             } else {
@@ -3859,5 +3866,12 @@
         window.onload = loadPassbookData;
     </script>
 <script src="bottom-nav.js?v=5" defer></script>
+<script>
+// Customer: Naam + Mobile dabba (cust-pick.js)
+BJCustPick.attach({ input: 'uniCustSearch', hide: ['uniCustSuggestions'], list: () => customersCache,
+    onCreated: c => { if (!customersCache.some(x => String(x.id) === String(c.id))) customersCache.push(c); },
+    badge: c => { const t = salesCache.filter(s => String(s.customerId) === String(c.id) && getSafeNum(s.pendingAmount) > 0 && s.status !== 'cancelled').reduce((a, s) => a + getSafeNum(s.pendingAmount), 0) + custUdhariGivenDue(c.id); return t > 0 ? `<small style="color:#d97706; font-weight:700;">Due ₹${t}</small>` : ''; },
+    onSelect: c => bjPickUniCust(c) });
+</script>
 </body>
 </html>

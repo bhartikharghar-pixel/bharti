@@ -1602,6 +1602,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=96"></script>
+    <script src="cust-pick.js?v=1"></script>
 <script src="auto-bhav.js?v=1"></script>
 <script src="new-cust.js?v=1"></script>
 <script src="review-link.js?v=3"></script>
@@ -3426,7 +3427,16 @@
                 const d = document.createElement('div');
                 d.className = 'suggestion-item';
                 d.innerHTML = `<b>${c.name}</b> <small>(${c.mobile || ''})</small> ${dueBadge}`;
-                d.onclick = () => {
+                d.onclick = () => bjPickUniCust(c);
+                box.appendChild(d);
+            });
+        }
+    }
+        function bjPickUniCust(c) {
+            const custSales = bjPendingByCust().get(String(c.id)) || [];
+            const totalDue = custSales.reduce((acc, s) => acc + parseNum(s.pendingAmount), 0);
+            const box = document.getElementById('uniCustSuggestions');
+
                     document.getElementById('uniCustId').value = c.id;
                     document.getElementById('uniCustSaleId').value = custSales.length > 0 ? custSales[0].id : '';
                     document.getElementById('uniCustSearch').style.display = 'none';
@@ -3439,11 +3449,8 @@
                     if (totalDue > 0 && !document.getElementById('uniAmt').value && document.getElementById('uniReason').value === 'customer_in' && document.getElementById('uniCustInSubType').value === 'Purani Udhari Jama') {
                         bjSuggestAmt(totalDue, 'Baaki');
                     }
-                };
-                box.appendChild(d);
-            });
-        }
-    }
+                }
+
 
     // ─── GIRVI (Quick se Loan) ───
     let girviLoansCache = [];
@@ -3994,7 +4001,7 @@
                 let custObj = cId ? allCustomers.find(x => String(x.id) === String(cId)) : null;
                 if (!custObj && cSearchStr) {
                     // Naam list me nahi: bina poochhe naya customer nahi (pehle milte-julte dikhao, warna naam+mobile)
-                    const picked = await bjAskCustomer(cSearchStr, allCustomers);
+                    const picked = await bjAskCustomer(cSearchStr, allCustomers, (window.BJCustPick ? BJCustPick.mobileOf('uniCustSearch') : ''));
                     if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
                     custObj = picked; cId = picked.id;
                     if (!allCustomers.some(x => String(x.id) === String(cId))) allCustomers.push(picked);
@@ -4159,7 +4166,7 @@
                 let custObj = cId ? allCustomers.find(x => String(x.id) === String(cId)) : null;
                 if (!custObj && cSearchStr) {
                     // Naam list me nahi: bina poochhe naya customer nahi (pehle milte-julte dikhao, warna naam+mobile)
-                    const picked = await bjAskCustomer(cSearchStr, allCustomers);
+                    const picked = await bjAskCustomer(cSearchStr, allCustomers, (window.BJCustPick ? BJCustPick.mobileOf('uniCustSearch') : ''));
                     if (!picked) { btn.innerHTML = oldHtml; btn.disabled = false; return; }
                     custObj = picked; cId = picked.id;
                     if (!allCustomers.some(x => String(x.id) === String(cId))) allCustomers.push(picked);
@@ -4331,7 +4338,7 @@
             let isMobile = /^\d+$/.test(custStr) && custStr.length >= 10;
             const sameMob = isMobile ? allCustomers.find(c => String(c.mobile || '').replace(/\D/g, '').slice(-10) === custStr.slice(-10)) : null;
             // Naya customer sirf poochh kar (nakli 0000000000 nahi)
-            const picked = sameMob || await bjAskCustomer(isMobile ? '' : custStr, allCustomers, isMobile ? custStr : '');
+            const picked = sameMob || await bjAskCustomer(isMobile ? '' : custStr, allCustomers, isMobile ? custStr : (window.BJCustPick ? BJCustPick.mobileOf('uniCustSearch') : ''));
             if (!picked) return;
             custId = picked.id; customerObj = picked;
         } else {
@@ -7235,5 +7242,12 @@
     }
 </script>    
 <script src="bottom-nav.js?v=5" defer></script>
+<script>
+// Customer: Naam + Mobile dabba (cust-pick.js)
+BJCustPick.attach({ input: 'uniCustSearch', hide: ['uniCustSuggestions'], list: () => allCustomers,
+    onCreated: c => { if (!allCustomers.some(x => String(x.id) === String(c.id))) allCustomers.push(c); },
+    badge: c => { const t = (bjPendingByCust().get(String(c.id)) || []).reduce((a, s) => a + parseNum(s.pendingAmount), 0); return t > 0 ? `<small style="color:#d97706; font-weight:700;">Due ₹${t}</small>` : ''; },
+    onSelect: c => bjPickUniCust(c) });
+</script>
 </body>
 </html>
