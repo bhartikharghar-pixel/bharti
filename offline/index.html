@@ -1163,6 +1163,26 @@
             return Boolean(customS);
         }
 
+        // Customers > Profile ka "Udhari me lagao" ulta karo: jama wapas deposit me, Udhari Diya ka baaki wapas
+        async function undoUdhariAdjusts(fromDepId, toUdhariId) {
+            const all = (await getAllItems('deposits').catch(() => [])) || [];
+            const outs = all.filter(o => o && o.type === 'OUT' && o.source === 'udhari_adjust' && (
+                (fromDepId != null && String(o.adjFromDepId) === String(fromDepId)) ||
+                (toUdhariId != null && Array.isArray(o.adjTo) && o.adjTo.some(t => t && String(t.depId) === String(toUdhariId)))));
+            for (const o of outs) {
+                for (const t of (Array.isArray(o.adjTo) ? o.adjTo : [])) {
+                    if (!t || (toUdhariId != null && String(t.depId) === String(toUdhariId))) continue; // ye udhari khud hat raha hai
+                    const u = all.find(x => x && String(x.id) === String(t.depId));
+                    if (!u) continue;
+                    u.amount = Math.round((getSafeNum(u.amount) + getSafeNum(t.amount)) * 100) / 100;
+                    if (Array.isArray(u.payments)) u.payments = u.payments.filter(p => !(p && String(p.adjId) === String(o.id)));
+                    await updateItem('deposits', u);
+                }
+                await deleteItem('deposits', o.id);
+            }
+            return outs.length;
+        }
+
         function getSafeMode(modeStr) {
             if(!modeStr) return 'Cash';
             let m = modeStr.toLowerCase();
@@ -3216,17 +3236,17 @@
 
                 // 3b2. Udhari se zyada jama hua tha to uska advance (deposit) bhi hatao
                 if (tx.category === 'Purani Udhari Jama' && tx.advDepId) {
-                    try { await deleteItem('deposits', tx.advDepId); } catch(e) {}
+                    try { await undoUdhariAdjusts(tx.advDepId, null); await deleteItem('deposits', tx.advDepId); } catch(e) {}
                 }
 
                 // 3c. Customer Udhari Given delete -> khate wala baki bhi hatao
                 if (tx.category === 'Customer Udhari Given' && tx.refId) {
-                    try { await deleteItem('deposits', tx.refId); } catch(e) {}
+                    try { await undoUdhariAdjusts(null, tx.refId); await deleteItem('deposits', tx.refId); } catch(e) {}
                 }
 
                 // 4. Reverse Customer Deposit
                 if (tx.category === 'Customer Deposit' && tx.refId) {
-                    try { await deleteItem('deposits', tx.refId); } catch(e) {}
+                    try { await undoUdhariAdjusts(tx.refId, null); await deleteItem('deposits', tx.refId); } catch(e) {}
                 }
 
                 // 5. Reverse Staff Salary Payment

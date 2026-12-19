@@ -2250,8 +2250,12 @@
                     }
                     await updateItem('deposits', d);
                 }
-                if (advRow) await deleteItem('deposits', advRow.id);
-                if (depRow) await deleteItem('deposits', depRow.id);
+                if (advRow) { await undoUdhariAdjusts(advRow.id, null); await deleteItem('deposits', advRow.id); }
+                if (depRow) {
+                    if (depRow.type === 'IN') await undoUdhariAdjusts(depRow.id, null);
+                    else if (depRow.source === 'udhari_given') await undoUdhariAdjusts(null, depRow.id);
+                    await deleteItem('deposits', depRow.id);
+                }
                 if (salRow) await deleteItem('salary_payments', salRow.id);
                 if (contraLeg) await deleteItem('cashflow', contraLeg.id);
                 await deleteItem('cashflow', delId);
@@ -2262,6 +2266,26 @@
                 alert('Delete nahi hua. Dobara try karein.');
             }
             loadMasterLedger();
+        }
+
+        // Customers > Profile ka "Udhari me lagao" ulta karo: jama wapas deposit me, Udhari Diya ka baaki wapas
+        async function undoUdhariAdjusts(fromDepId, toUdhariId) {
+            const all = (await getAllItems('deposits').catch(() => [])) || [];
+            const outs = all.filter(o => o && o.type === 'OUT' && o.source === 'udhari_adjust' && (
+                (fromDepId != null && String(o.adjFromDepId) === String(fromDepId)) ||
+                (toUdhariId != null && Array.isArray(o.adjTo) && o.adjTo.some(t => t && String(t.depId) === String(toUdhariId)))));
+            for (const o of outs) {
+                for (const t of (Array.isArray(o.adjTo) ? o.adjTo : [])) {
+                    if (!t || (toUdhariId != null && String(t.depId) === String(toUdhariId))) continue; // ye udhari khud hat raha hai
+                    const u = all.find(x => x && String(x.id) === String(t.depId));
+                    if (!u) continue;
+                    u.amount = Math.round((getSafeNum(u.amount) + getSafeNum(t.amount)) * 100) / 100;
+                    if (Array.isArray(u.payments)) u.payments = u.payments.filter(p => !(p && String(p.adjId) === String(o.id)));
+                    await updateItem('deposits', u);
+                }
+                await deleteItem('deposits', o.id);
+            }
+            return outs.length;
         }
 
         // --- CONTRA VOUCHER LOGIC ---

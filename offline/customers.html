@@ -126,6 +126,27 @@
         .khata-summary { background: #fff3e0; border: 1px solid #ffe0b2; padding: 15px 20px; border-radius: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;}
         .khata-summary-text { font-size: 1rem; color: #e65100; font-weight: 600; text-transform: uppercase;}
         .khata-summary-val { font-size: 1.6rem; font-weight: 800; color: #d84315; }
+        /* Jama / Nama khata */
+        .jn-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+        .jn-box { border-radius: 10px; padding: 12px 14px; border: 1px solid #e2e8f0; background: #f8fafc; }
+        .jn-box .l { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: 0.4px; }
+        .jn-box .v { font-size: 1.35rem; font-weight: 800; margin-top: 4px; }
+        .jn-box .s { font-size: 0.75rem; color: #64748b; margin-top: 2px; }
+        .jn-box.nama { background: #fff5f5; border-color: #fecaca; } .jn-box.nama .v { color: var(--out-red); }
+        .jn-box.jama { background: #f0fdf4; border-color: #bbf7d0; } .jn-box.jama .v { color: var(--in-green); }
+        .jn-box.net { background: #fff3e0; border-color: #ffe0b2; } .jn-box.net .v { color: #d84315; }
+        .jn-box.net.ok { background: #f0fdf4; border-color: #bbf7d0; } .jn-box.net.ok .v { color: var(--in-green); }
+        .jn-hint { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-bottom: 12px; }
+        .jn-title { font-size: 0.95rem; font-weight: 700; color: #334155; margin: 14px 0 8px; }
+        .jn-tbl td.num, .jn-tbl th.num { text-align: right; white-space: nowrap; }
+        .jn-tbl .jn-nama { color: var(--out-red); font-weight: 700; }
+        .jn-tbl .jn-jama { color: var(--in-green); font-weight: 700; }
+        .jn-tbl .jn-sub { font-size: 0.75rem; color: #64748b; margin-top: 2px; }
+        .jn-tag { display: inline-block; font-size: 0.68rem; font-weight: 800; padding: 2px 6px; border-radius: 4px; margin-right: 6px; letter-spacing: 0.4px; }
+        .jn-tag.n { background: #ffebee; color: #c62828; } .jn-tag.j { background: #e8f5e9; color: #2e7d32; }
+        .jn-adj { margin-top: 6px; background: #fff7ed; color: #9a3412; border: 1px solid #fdba74; border-radius: 6px; padding: 4px 8px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+        .jn-more { background: none; border: 1px solid #cbd5e1; color: #475569; border-radius: 15px; padding: 4px 12px; cursor: pointer; font-size: 0.78rem; }
+        @media (max-width: 600px) { .jn-sum { grid-template-columns: 1fr; } .jn-box .v { font-size: 1.2rem; } }
 
         .table-responsive { overflow-x: auto; border-radius: 10px; border: 1px solid #eee; background: white; }
         .data-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 800px;}
@@ -460,8 +481,24 @@
                 </div>
 
                 <div id="tab-khata" class="tab-content active">
+                    <div class="jn-sum">
+                        <div class="jn-box nama"><div class="l">Kul Nama (lena)</div><div class="v" id="v360KulNama">₹0</div><div class="s">Bill, Udhari Diya, wapas diya</div></div>
+                        <div class="jn-box jama"><div class="l">Kul Jama (aaya)</div><div class="v" id="v360KulJama">₹0</div><div class="s">Bhugtaan, deposit</div></div>
+                        <div class="jn-box net" id="v360NetBox"><div class="l">Shuddh Baaki</div><div class="v" id="v360NetBaaki">₹0</div><div class="s" id="v360NetNote">Nama minus Jama</div></div>
+                    </div>
+                    <div class="jn-hint" id="v360JnHint" style="display:none;"></div>
+                    <div class="jn-title"><i class="fas fa-list"></i> Jama / Nama (tarikh se)</div>
+                    <div class="table-responsive">
+                        <table class="data-table jn-tbl">
+                            <thead>
+                                <tr><th>Date</th><th>Entry</th><th class="num">Nama (−)</th><th class="num">Jama (+)</th><th class="num">Chalta Baaki</th></tr>
+                            </thead>
+                            <tbody id="b360Ledger"></tbody>
+                        </table>
+                    </div>
+                    <div class="jn-title"><i class="fas fa-file-invoice"></i> Bill wise baaki</div>
                     <div class="khata-summary">
-                        <div class="khata-summary-text">Total Outstanding Udhari:</div>
+                        <div class="khata-summary-text">Bill + Udhari Diya ka baaki (deposit ghataye bina):</div>
                         <div class="khata-summary-val" id="v360TotalUdhari">₹0</div>
                     </div>
                     <div class="table-responsive">
@@ -1395,6 +1432,7 @@
                 });
             }
             document.getElementById('v360TotalUdhari').innerText = "₹" + totalUdhari.toLocaleString();
+            renderJamaNama(id, c);
 
             // CRM Inquiries
             const bInquiries = document.getElementById('b360Inquiries');
@@ -1505,7 +1543,7 @@
                 myDeps.forEach(d => {
                     const isIN = d.type === 'IN' || d.type === 'ADV_CORRECTION';
                     const color = isIN ? 'var(--in-green)' : 'var(--out-red)';
-                    const typeLbl = d.type === 'ADV_CORRECTION' ? 'Jama (Correction)' : (d.type === 'DUE_CORRECTION' ? (d.source === 'udhari_given' ? 'Udhari Diya (Baki)' : 'Baki (Correction)') : (isIN ? 'Received' : 'Returned'));
+                    const typeLbl = (d.type === 'OUT' && d.source === 'udhari_adjust') ? 'Udhari Diya me adjust' : d.type === 'ADV_CORRECTION' ? 'Jama (Correction)' : (d.type === 'DUE_CORRECTION' ? (d.source === 'udhari_given' ? 'Udhari Diya (Baki)' : 'Baki (Correction)') : (isIN ? 'Received' : 'Returned'));
                     bDeps.innerHTML += `
                         <tr>
                             <td>${new Date(d.date).toLocaleDateString()}</td>
@@ -1519,6 +1557,187 @@
 
             document.querySelectorAll('#c360Modal .tab')[0].click();
             openModal('c360Modal');
+        }
+
+        // ===== Jama / Nama khata =====
+        // Nama = customer se lena (bill, Udhari Diya, jama wapas diya). Jama = customer ne diya (bhugtaan, deposit).
+        // Shuddh baaki = Nama - Jama = bill/udhari ka baaki - deposit balance (sirf dikhana, data nahi badalta).
+        const jnNum = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+        const jnR = n => Math.round(n * 100) / 100;
+        const jnF = n => '₹' + Math.abs(jnR(n)).toLocaleString('en-IN');
+        const jnD = d => { const t = new Date(d); return isNaN(t) ? '-' : t.toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'}); };
+        // Jama ka kitna hissa "Udhari me lagao" se Udhari Diya me ja chuka hai
+        function jnUsedFromDep(depId) {
+            return jnR((dbDeposits || []).filter(o => o && o.type === 'OUT' && o.source === 'udhari_adjust' && String(o.adjFromDepId) === String(depId))
+                .reduce((a, o) => a + jnNum(o.amount), 0));
+        }
+        function jnOpenUdhari(custId) {
+            return (dbDeposits || []).filter(d => d && d.customerId == custId && d.type === 'DUE_CORRECTION' && d.source === 'udhari_given' && jnNum(d.amount) > 0.005)
+                .sort((a, b) => new Date(a.date) - new Date(b.date));
+        }
+
+        function buildJamaNama(custId) {
+            const rows = [];
+            const push = (date, text, note, nama, jama, extra) => {
+                nama = jnR(nama); jama = jnR(jama);
+                if (jama < 0) { nama = jnR(nama - jama); jama = 0; } // minus bhugtaan = wapas diya
+                if (nama < 0) { jama = jnR(jama - nama); nama = 0; }
+                if (nama < 0.005 && jama < 0.005) return;
+                rows.push(Object.assign({ date, text, note: note || '', nama, jama }, extra || {}));
+            };
+            // Bill: poora bill Nama, us par aaya paisa Jama
+            dbSales.filter(s => s.customerId == custId && s.status !== 'cancelled').forEach(s => {
+                const bNo = s.invoiceNo ? s.invoiceNo : '#' + s.id;
+                const pend = Math.max(0, jnNum(s.pendingAmount));
+                const nama = Math.max(jnNum(s.grandTotal), pend);
+                push(s.date, 'Bill ' + bNo, s.isOldKhataEntry ? (s.note || 'Purana khata') : '', nama, 0, { nm: 'n' });
+                const paid = jnR(nama - pend);
+                if (paid > 0.005) {
+                    const pays = Array.isArray(s.payments) ? s.payments.filter(p => p && jnNum(p.amount) !== 0) : [];
+                    const sumP = pays.reduce((a, p) => a + jnNum(p.amount), 0);
+                    if (pays.length && Math.abs(sumP - paid) < 1) pays.forEach(p => push(p.date || s.date, 'Bill ' + bNo + ' par jama', p.mode || '', 0, jnNum(p.amount), { nm: 'j' }));
+                    else push(s.date, 'Bill ' + bNo + ' par jama', '', 0, paid, { nm: 'j' });
+                }
+            });
+            (dbDeposits || []).filter(d => d && d.customerId == custId).forEach(d => {
+                const amt = jnNum(d.amount);
+                const mode = d.mode ? ' (' + d.mode + ')' : '';
+                if (d.type === 'DUE_CORRECTION' && d.source === 'udhari_given') {
+                    const cur = Math.max(0, amt);
+                    const pays = Array.isArray(d.payments) ? d.payments.filter(p => p && jnNum(p.amount) !== 0) : [];
+                    const adjSum = jnR(pays.filter(p => p.fromDepId != null).reduce((a, p) => a + jnNum(p.amount), 0));
+                    const other = pays.filter(p => p.fromDepId == null);
+                    const otherSum = other.reduce((a, p) => a + jnNum(p.amount), 0);
+                    const orig = Math.max(jnNum(d.origAmount), jnR(cur + adjSum + otherSum));
+                    // Jama se adjust hua hissa yahan Jama me nahi ginte: wo paisa upar "Jama (Deposit)" line me pehle se gina hai
+                    push(d.date, 'Udhari Diya', [d.note || '', adjSum > 0.005 ? jnF(adjSum) + ' jama (deposit) se adjust hua' : ''].filter(Boolean).join(' · '), orig, 0, { nm: 'n' });
+                    const paidOther = jnR(orig - adjSum - cur);
+                    if (paidOther > 0.005) {
+                        if (other.length && Math.abs(otherSum - paidOther) < 1) other.forEach(p => push(p.date || d.date, 'Udhari Diya par jama', p.mode || '', 0, jnNum(p.amount), { nm: 'j' }));
+                        else push(d.date, 'Udhari Diya par jama', '', 0, paidOther, { nm: 'j' });
+                    }
+                } else if (d.type === 'DUE_CORRECTION') {
+                    push(d.date, 'Baki (Correction)', d.note, amt, 0, { nm: 'n' });
+                } else if (d.type === 'IN') {
+                    const used = jnUsedFromDep(d.id);
+                    push(d.date, 'Jama (Deposit)' + mode, [d.note || '', used > 0.005 ? jnF(used) + ' Udhari Diya me lag gaya' : ''].filter(Boolean).join(' · '), 0, amt, { nm: 'j', depIn: d, left: jnR(amt - used) });
+                } else if (d.type === 'ADV_CORRECTION') {
+                    const left = Math.max(0, amt - jnNum(d.appliedToBills)); // bill me laga hissa bill ki line me gina hai
+                    push(d.date, 'Jama (Correction)', d.note, 0, left, { nm: 'j' });
+                } else if (d.type === 'OUT' && d.source === 'udhari_adjust') {
+                    // Jama ko Udhari Diya me lagaya: na naya Nama na naya Jama (dono taraf barabar)
+                } else if (d.type === 'OUT') {
+                    push(d.date, 'Jama wapas diya' + mode, d.note, amt, 0, { nm: 'n' });
+                }
+            });
+            rows.forEach(r => { const t = new Date(r.date).getTime(); r._t = isNaN(t) ? 0 : t; });
+            rows.sort((a, b) => a._t - b._t || (a.nm === 'n' ? -1 : 1));
+            return rows;
+        }
+
+        let jnShowAll = false, jnCustId = null;
+        function toggleJnHistory() { jnShowAll = !jnShowAll; const c = aggregatedCustomers.find(x => x.id == active360CustomerId); if (c) renderJamaNama(c.id, c); }
+
+        function renderJamaNama(custId, c) {
+            if (String(jnCustId) !== String(custId)) { jnCustId = custId; jnShowAll = false; }
+            const rows = buildJamaNama(custId);
+            const tN = jnR(rows.reduce((a, r) => a + r.nama, 0)), tJ = jnR(rows.reduce((a, r) => a + r.jama, 0));
+            const net = jnR(tN - tJ);
+            document.getElementById('v360KulNama').innerText = jnF(tN);
+            document.getElementById('v360KulJama').innerText = jnF(tJ);
+            document.getElementById('v360NetBaaki').innerText = jnF(net);
+            document.getElementById('v360NetNote').innerText = net > 0.5 ? 'Customer se lena hai' : (net < -0.5 ? 'Customer ka jama hai (hume dena hai)' : 'Hisab barabar');
+            document.getElementById('v360NetBox').className = 'jn-box net' + (net > 0.5 ? '' : ' ok');
+
+            // Jama alag pada hai aur Udhari Diya bhi baaki hai -> samjhao
+            const udhOpen = jnR(jnOpenUdhari(custId).reduce((a, d) => a + jnNum(d.amount), 0));
+            const depBal = jnR(c ? c.depBalance : 0);
+            const hint = document.getElementById('v360JnHint');
+            if (udhOpen > 0.5 && depBal > 0.5) {
+                hint.innerHTML = `Customer ka <b>${jnF(depBal)}</b> Jama (Deposit) alag pada hai aur <b>${jnF(udhOpen)}</b> Udhari Diya bhi baaki dikh raha hai. Agar ye jama usi udhari ka paisa tha, to neeche Jama wali line par <b>"Udhari me lagao"</b> dabayein. Shuddh baaki wahi rahega, bas Udhari aur Jama dono ghat jayenge.`;
+                hint.style.display = 'block';
+            } else hint.style.display = 'none';
+
+            const body = document.getElementById('b360Ledger');
+            if (!rows.length) { body.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:#888;">Koi entry nahi hai.</td></tr>'; return; }
+
+            // Jahan baaki ₹0 hua, uske upar ka hisab clear hai -> default me chhupao
+            let cut = -1, chk = 0;
+            rows.forEach((r, i) => { chk += r.nama - r.jama; if (Math.abs(chk) < 0.5) cut = i; });
+            const hide = jnShowAll ? 0 : cut + 1;
+            let html = '';
+            if (cut >= 0) html += `<tr><td colspan="5" style="text-align:center; padding:8px;"><button class="jn-more" onclick="toggleJnHistory()"><i class="fas ${jnShowAll ? 'fa-eye-slash' : 'fa-eye'}"></i> ${jnShowAll ? 'Purani clear entries chhupayein' : `${cut + 1} purani entries clear hain (₹0 ho chuka). Dikhayein`}</button></td></tr>`;
+            if (hide >= rows.length) html += '<tr><td colspan="5" style="text-align:center; padding:12px; color:var(--in-green);">Hisab clear hai, ₹0 baaki.</td></tr>';
+            const canAdj = udhOpen > 0.5 && depBal > 0.5;
+            let run = 0;
+            rows.forEach((r, i) => {
+                run = jnR(run + r.nama - r.jama);
+                if (i < hide) return;
+                const runTxt = run > 0.5 ? `<span class="jn-nama">${jnF(run)} baaki</span>` : (run < -0.5 ? `<span class="jn-jama">${jnF(run)} jama</span>` : '₹0');
+                const tag = r.nama > 0 ? '<span class="jn-tag n">NAMA</span>' : '<span class="jn-tag j">JAMA</span>';
+                let btn = '';
+                if (canAdj && r.depIn && r.left > 0.5) btn = `<div><button class="jn-adj" onclick="applyDepToUdhari('${dupEsc(r.depIn.id)}')"><i class="fas fa-exchange-alt"></i> Udhari me lagao</button></div>`;
+                html += `<tr>
+                    <td style="white-space:nowrap;">${jnD(r.date)}</td>
+                    <td>${tag}<b>${dupEsc(r.text)}</b>${r.note ? `<div class="jn-sub">${dupEsc(r.note)}</div>` : ''}${btn}</td>
+                    <td class="num jn-nama">${r.nama ? jnF(r.nama) : ''}</td>
+                    <td class="num jn-jama">${r.jama ? jnF(r.jama) : ''}</td>
+                    <td class="num">${runTxt}</td>
+                </tr>`;
+            });
+            body.innerHTML = html;
+        }
+
+        // Jama (Deposit) ko Udhari Diya ke baaki me lagao. Cashbook me kuch nahi judta: paisa pehle hi aa chuka hai.
+        async function applyDepToUdhari(depId) {
+            const c = aggregatedCustomers.find(x => x.id == active360CustomerId);
+            if (!c) return;
+            const dep = (dbDeposits || []).find(d => d && String(d.id) === String(depId) && d.type === 'IN' && d.customerId == c.id);
+            if (!dep) return alert('Ye jama entry nahi mili. Page refresh karke dobara try karein.');
+            const left = jnR(jnNum(dep.amount) - jnUsedFromDep(dep.id));
+            const udhs = jnOpenUdhari(c.id);
+            const udhTot = jnR(udhs.reduce((a, d) => a + jnNum(d.amount), 0));
+            const depBal = jnR(c.depBalance);
+            const maxAmt = jnR(Math.min(left, depBal, udhTot));
+            if (maxAmt <= 0.5) return alert('Is jama me se lagane layak raqam nahi bachi, ya koi Udhari Diya baaki nahi hai.');
+
+            const inp = prompt(`Jama (Deposit) ${jnD(dep.date)}: ${jnF(dep.amount)}${left < jnNum(dep.amount) ? ` (bacha ${jnF(left)})` : ''}\nUdhari Diya baaki: ${jnF(udhTot)}\n\nKitna Udhari Diya me lagana hai? (zyada se zyada ${jnF(maxAmt)})`, String(maxAmt));
+            if (inp === null) return;
+            const amt = jnR(parseFloat(String(inp).replace(/[,₹\s]/g, '')));
+            if (!(amt > 0)) return alert('Sahi raqam daalo.');
+            if (amt > maxAmt + 0.005) return alert(`${jnF(maxAmt)} se zyada nahi laga sakte.`);
+
+            const plan = []; let rem = amt;
+            for (const u of udhs) { if (rem <= 0.005) break; const x = jnR(Math.min(jnNum(u.amount), rem)); plan.push({ u, x }); rem = jnR(rem - x); }
+            const rowsNow = buildJamaNama(c.id);
+            const net = jnR(rowsNow.reduce((a, r) => a + r.nama - r.jama, 0));
+            const msg = `Pakka karein (${c.name}):\n\n${jnF(amt)} Jama (Deposit, ${jnD(dep.date)}) ko Udhari Diya me lagana hai:\n`
+                + plan.map(p => `• Udhari Diya ${jnD(p.u.date)}: baaki ${jnF(p.u.amount)} → ${jnF(jnNum(p.u.amount) - p.x)}`).join('\n')
+                + `\n\nIske baad:\nUdhari Diya baaki: ${jnF(udhTot)} → ${jnF(udhTot - amt)}\nJama (Deposit): ${jnF(depBal)} → ${jnF(depBal - amt)}\nShuddh baaki wahi rahega: ${jnF(net)}\n\nCashbook me koi nayi entry nahi banegi (paisa pehle hi aa chuka hai).`;
+            if (!confirm(msg)) return;
+
+            const nowIso = new Date().toISOString();
+            const adjId = String(Date.now());
+            try {
+                await addItem('deposits', {
+                    id: adjId, date: nowIso, customerId: c.id, custName: c.name, type: 'OUT', amount: amt, mode: 'Adjust',
+                    source: 'udhari_adjust', adjFromDepId: dep.id, adjTo: plan.map(p => ({ depId: p.u.id, amount: p.x })),
+                    note: 'Jama se Udhari Diya me adjust (cashbook me nahi)'
+                });
+            } catch (e) { console.error('udhari adjust', e); return alert('Kuch save nahi hua. Internet check karke dobara try karein.'); }
+            const failed = [];
+            for (const { u, x } of plan) {
+                try {
+                    u.amount = jnR(jnNum(u.amount) - x);
+                    if (!Array.isArray(u.payments)) u.payments = [];
+                    u.payments.push({ mode: 'Jama se adjust', amount: x, date: nowIso, note: 'Deposit (jama) se adjust, cashbook me nahi', fromDepId: dep.id, adjId: adjId });
+                    await updateItem('deposits', u);
+                } catch (e) { console.error('udhari adjust update', e); failed.push(`Udhari Diya ${jnD(u.date)}: ${jnF(x)}`); }
+            }
+            if (failed.length) alert(`Jama ghat gaya, par ye Udhari Diya update nahi hua:\n${failed.join('\n')}\n\nInternet check karke Deposits page par is udhari ka baaki haath se theek karein.`);
+            else alert(`${jnF(amt)} Udhari Diya me lag gaya.`);
+            await loadAllData();
+            open360Modal(c.id);
         }
 
         async function redeemCoinsPrompt() {
