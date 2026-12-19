@@ -46,6 +46,22 @@
         .hp-huid .hp-ic { background: #fef3c7; color: #b45309; }
         .hp-photo .hp-ic { background: #dbeafe; color: #1d4ed8; }
         @media (max-width: 380px) { .hp-tiles { grid-template-columns: 1fr; } }
+        .hs-card { background:#fff; border:1px solid #e2e8f0; border-radius:16px; padding:14px; margin-top:14px; box-shadow:0 4px 14px rgba(15,23,42,.06); }
+        .hs-top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
+        .hs-top b { font-size:1rem; color:#0f172a; }
+        .hs-ref { border:1px solid #cbd5e1; background:#fff; border-radius:8px; padding:6px 10px; font-family:inherit; font-size:.78rem; cursor:pointer; color:#334155; }
+        .hs-grid { display:grid; grid-template-columns: minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr); gap:6px; }
+        .hs-h { font-size:.72rem; font-weight:700; color:#64748b; padding:0 4px; }
+        .hs-k { font-weight:800; color:#6c1122; padding:8px 4px; display:flex; align-items:center; }
+        .hs-c { border-radius:10px; padding:7px 8px; line-height:1.25; min-width:0; }
+        .hs-c b { display:block; font-size:1rem; }
+        .hs-c span { font-size:.74rem; color:#475569; }
+        .hs-ok { background:#e8f5e9; } .hs-ok b { color:#2e7d32; }
+        .hs-no { background:#fff4e5; } .hs-no b { color:#c2410c; }
+        .hs-tot .hs-k, .hs-tot.hs-k { color:#0f172a; }
+        .hs-sep { grid-column:1/-1; border-top:1px dashed #cbd5e1; margin:2px 0; }
+        .hs-note { font-size:.74rem; color:#64748b; margin-top:10px; line-height:1.4; }
+        .hs-msg { font-size:.85rem; color:#64748b; padding:10px 0; text-align:center; }
     </style>
     <link rel="stylesheet" href="mobile-fix.css?v=3">
     <link rel="stylesheet" href="ui.css?v=3">
@@ -95,13 +111,17 @@
                 <span>Stock ki photo dekho, lagao, badlo</span>
             </button>
         </div>
+        <div class="hs-card">
+            <div class="hs-top"><b>🏷️ HUID hisaab (stock me)</b><button type="button" class="hs-ref" onclick="huidSummary(true)">🔄 Taaza karo</button></div>
+            <div id="huidSum"><div class="hs-msg">Stock load ho raha hai...</div></div>
+        </div>
     </div>
 
     <script src="db.js"></script>
     <script src="android-bridge.js?v=4"></script>
     <script src="crop-tool.js?v=2"></script>
     <script src="photo-enhance.js?v=5"></script>
-    <script src="huid-box.js?v=11"></script>
+    <script src="huid-box.js?v=12"></script>
     <script src="photo-box.js?v=5"></script>
     <script>
         function toggleSidebar() { document.getElementById('app-sidebar').classList.toggle('open'); document.getElementById('sidebar-overlay').classList.toggle('show'); }
@@ -109,7 +129,59 @@
         window.addEventListener('load', () => {
             const o = new URLSearchParams(location.search).get('open');
             if (o === 'photo') openPhotoBox(); else if (o === 'huid') openHuidBox();
+            huidSummary(false);
         });
+        document.addEventListener('huidbox-closed', () => huidSummary(false));
+
+        // Karat-wise HUID hisaab: sirf dukaan me pada sona (stock / order me rakha), tag wala, 2 g ya upar
+        function hsKarat(p) {
+            const s = String(p || '').toUpperCase().replace(/\s+/g, '');
+            if (/24|999|995/.test(s)) return '24K';
+            if (/22|916|91\.6/.test(s)) return '22K';
+            if (/20|833/.test(s)) return '20K';
+            if (/18|750/.test(s)) return '18K';
+            if (/14|585/.test(s)) return '14K';
+            return s || 'Bina karat';
+        }
+        const HS_ORDER = ['24K', '22K', '20K', '18K', '14K'];
+        const hsEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        let HS_BUSY = false;
+        async function huidSummary(force) {
+            const box = document.getElementById('huidSum');
+            if (!box || HS_BUSY || !window.huidBoxStock) return;
+            HS_BUSY = true;
+            if (force) box.innerHTML = '<div class="hs-msg">Stock load ho raha hai...</div>';
+            try {
+                const all = await window.huidBoxStock(force);
+                const R = window.huidBoxRules;
+                const g = {}; let smallN = 0, smallW = 0;
+                all.filter(R.inStock).filter(i => !R.isSilver(i)).forEach(i => {
+                    const w = R.wtOf(i);
+                    if (w < 2) { smallN++; smallW += w; return; }
+                    const k = hsKarat(i.purity);
+                    const x = g[k] || (g[k] = { dn: 0, dw: 0, bn: 0, bw: 0 });
+                    if (R.hasHuid(i)) { x.dn++; x.dw += w; } else { x.bn++; x.bw += w; }
+                });
+                const keys = Object.keys(g).sort((a, b) => {
+                    const ia = HS_ORDER.indexOf(a), ib = HS_ORDER.indexOf(b);
+                    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+                });
+                if (!keys.length) { box.innerHTML = '<div class="hs-msg">Stock me 2 g se upar ka sone ka koi tag wala item nahi mila.</div>'; return; }
+                const cell = (cls, n, w) => `<div class="hs-c ${cls}"><b>${n} item</b><span>${w.toFixed(3)} g</span></div>`;
+                const T = { dn: 0, dw: 0, bn: 0, bw: 0 };
+                let h = '<div class="hs-grid"><div class="hs-h">Karat</div><div class="hs-h">✅ HUID ho gaya</div><div class="hs-h">⏳ HUID baaki</div>';
+                keys.forEach(k => {
+                    const x = g[k]; T.dn += x.dn; T.dw += x.dw; T.bn += x.bn; T.bw += x.bw;
+                    h += `<div class="hs-k">${hsEsc(k)}</div>` + cell('hs-ok', x.dn, x.dw) + cell('hs-no', x.bn, x.bw);
+                });
+                if (keys.length > 1) h += '<div class="hs-sep"></div><div class="hs-k hs-tot">Kul</div>' + cell('hs-ok', T.dn, T.dw) + cell('hs-no', T.bn, T.bw);
+                h += '</div><div class="hs-note">Sirf dukaan me pada sone ka tag wala maal (order me rakha bhi), 2 g ya upar, net wajan. Bika hua maal, chandi aur loose nahi gine.'
+                    + (smallN ? `<br>2 g se kam ke ${smallN} item (${smallW.toFixed(3)} g) alag hain, unka HUID zaroori nahi.` : '') + '</div>';
+                box.innerHTML = h;
+            } catch (err) {
+                box.innerHTML = '<div class="hs-msg">Stock nahi khula (' + hsEsc(err && err.message || err) + '). "Taaza karo" dabao.</div>';
+            } finally { HS_BUSY = false; }
+        }
     </script>
 <script src="bottom-nav.js?v=5" defer></script>
 <script src="ui.js?v=3"></script>
