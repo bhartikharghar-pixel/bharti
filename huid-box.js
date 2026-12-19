@@ -527,10 +527,14 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
     }
     function closeHuidBox() {
         if (typeof closeModal === 'function') closeModal('huidModal'); else { const m = document.getElementById('huidModal'); if (m) m.style.display = 'none'; }
+        try { document.dispatchEvent(new Event('huidbox-closed')); } catch (e) {} // HUID page ka hisaab taaza ho
     }
 
     window.openHuidBox = openHuidBox;
     window.closeHuidBox = closeHuidBox;
     window.huidBoxBack = () => { CUR = null; NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; AI_NEW = null; renderSearch(); };
     window.huidBoxSave = save;
+    // HUID page ka karat-wise hisaab: wahi stock (dobara Firebase read nahi) aur wahi niyam
+    window.huidBoxStock = force => load(force);
+    window.huidBoxRules = { isSilver, inStock, hasHuid, wtOf };
 })();
