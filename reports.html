@@ -518,7 +518,7 @@
             TAB = t;
             document.querySelectorAll('#tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
             document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'p-' + t));
-            document.getElementById('periodBar').style.display = ['saar', 'bills', 'ca'].includes(t) ? '' : 'none';
+            document.getElementById('periodBar').style.display = ['saar', 'bills'].includes(t) ? '' : 'none';
             try { localStorage.setItem('bharti_reports_tab', t); } catch (e) {}
             renderActive();
         }
@@ -537,8 +537,9 @@
             }
         }
         function printNow() {
-            const sub = ['saar', 'bills', 'ca'].includes(TAB) ? (P.from === P.to ? niceD(P.from) : `${niceD(P.from)} se ${niceD(P.to)}`)
-                : TAB === 'mahina' ? mName(document.getElementById('msMonth').value) : `Aaj tak (${niceD(todayK())})`;
+            const sub = ['saar', 'bills'].includes(TAB) ? (P.from === P.to ? niceD(P.from) : `${niceD(P.from)} se ${niceD(P.to)}`)
+                : TAB === 'mahina' ? mName(document.getElementById('msMonth').value)
+                : TAB === 'ca' ? 'GST ' + mName(gstMonthVal()) : `Aaj tak (${niceD(todayK())})`;
             document.getElementById('printSub').innerHTML = `<b>${TAB_NAMES[TAB]}</b> &nbsp;|&nbsp; ${sub}`;
             window.print();
         }
@@ -821,37 +822,179 @@
             document.getElementById('p-paisa').innerHTML = h;
         }
 
-        // ================= 5. CA / GST =================
-        function caData() {
-            const sales = D.sales.filter(s => validSale(s) && inP(dk(s.date))).sort((a, b) => dk(a.date).localeCompare(dk(b.date)) || String(a.invoiceNo || '').localeCompare(String(b.invoiceNo || '')));
-            const purch = D.purchases.filter(p => !String(p.category || '').startsWith('Jobwork') && p.status !== 'cancelled' && inP(dk(p.date))).sort((a, b) => dk(a.date).localeCompare(dk(b.date)));
-            return { sales, purch };
+        // ================= 5. CA / GST (GSTR-1 + GSTR-3B) =================
+        // Mahine ki GST report. Sirf padhta hai, kuch save nahi karta.
+        // Taxable = wahi rakam jis par GST laga (bill me discount GST ke baad katta hai, isliye discount alag column me).
+        const GST_STATES = { '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim', '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya', '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat', '25': 'Daman and Diu', '26': 'Dadra and Nagar Haveli and Daman and Diu', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman and Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory' };
+        const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const gstDate = k => { if (!k) return ''; const [y, m, d] = k.split('-'); return `${d}-${MON3[+m - 1]}-${y}`; };
+        const cleanGstin = v => String(v || '').toUpperCase().replace(/\s+/g, '');
+        const okGstin = v => /^[0-9]{2}[A-Z0-9]{13}$/.test(v);
+        const posName = code => code ? `${code}-${GST_STATES[code] || ''}` : '';
+        let gstShop = null;
+        async function loadGstShop() {
+            if (gstShop) return gstShop;
+            let c = {};
+            try { const f = await getSetting('bill_print_format'); if (f && f.common) c = f.common; } catch (e) {}
+            const gstin = cleanGstin(c.gstin || '27BGYPJ5125N1ZM');
+            const st = (String(c.state || '').match(/\d{2}/) || [gstin.slice(0, 2) || '27'])[0];
+            gstShop = { gstin, state: st };
+            return gstShop;
         }
-        function renderCA() {
-            const { sales, purch } = caData();
-            const S = { cnt: sales.length, gstCnt: 0, taxable: 0, gst: 0, round: 0, total: 0, og: 0, paid: 0, due: 0 };
-            sales.forEach(s => { const gst = n(s.gst || s.gstAmount); if (gst > 0) S.gstCnt++; S.taxable += n(s.subTotal) - n(s.discount); S.gst += gst; S.round += n(s.roundOff); S.total += billGross(s); S.og += n(s.oldGoldDeduction); S.paid += n(s.paidAmount); S.due += Math.max(0, n(s.pendingAmount)); });
-            const PU = { cnt: purch.length, gstCnt: 0, taxable: 0, gst: 0, total: 0, fine: 0, fixCnt: 0 };
-            purch.forEach(p => { const gst = n(p.gstAmount); if (gst > 0) PU.gstCnt++; PU.gst += gst; PU.total += n(p.totalAmount); PU.taxable += n(p.totalAmount) - gst; if (p.type === 'Unfixed') PU.fine += n(p.totalFineWeight); else PU.fixCnt++; });
-            let ca = ''; try { ca = localStorage.getItem('bharti_ca_email') || ''; } catch (e) {}
+        function gstMonthVal() {
+            const el = document.getElementById('gstMonth');
+            return (el && el.value) || todayK().slice(0, 7);
+        }
+        const isRepairBill = s => s.jobType === 'Repair';
 
-            document.getElementById('p-ca').innerHTML = `
+        function gstData(M) {
+            const SH = gstShop || { gstin: '27BGYPJ5125N1ZM', state: '27' };
+            const inM = k => k && k.slice(0, 7) === M;
+            const all = D.sales.filter(s => s && !s.isOldKhataEntry && inM(dk(s.date)));
+            const live = all.filter(s => s.status !== 'cancelled');
+            const tax = [], est = [], rep = [], warn = [];
+            live.forEach(s => { if (n(s.gst || s.gstAmount) > 0) tax.push(s); else if (isRepairBill(s)) rep.push(s); else est.push(s); });
+            const byDate = (a, b) => dk(a.date).localeCompare(dk(b.date)) || String(a.invoiceNo || '').localeCompare(String(b.invoiceNo || ''), undefined, { numeric: true });
+            tax.sort(byDate);
+
+            // --- har GST bill ---
+            const inv = tax.map(s => {
+                const c = D.custMap[String(s.customerId)] || {};
+                const gstin = cleanGstin(c.gstin);
+                const taxable = n(s.subTotal), gst = n(s.gst || s.gstAmount);
+                const rate = taxable > 0 ? Math.round(gst / taxable * 1000) / 10 : 3;
+                const pos = gstin && okGstin(gstin) ? gstin.slice(0, 2) : SH.state;
+                const value = taxable + gst - n(s.discount) + n(s.roundOff);
+                const [gw, sw] = saleWts(s);
+                const r = { s, k: dk(s.date), no: String(s.invoiceNo || s.id), name: custName(s), mobile: c.mobile || '', pan: c.pan || '', gstin, b2b: !!gstin && okGstin(gstin),
+                    taxable, gst, cgst: gst / 2, sgst: gst / 2, rate, pos, value, disc: n(s.discount), round: n(s.roundOff), og: n(s.oldGoldDeduction), gw, sw, ord: isOrderBill(s) };
+                if (gstin && !okGstin(gstin)) warn.push(`Bill ${r.no} (${r.name}): customer ka GSTIN galat lag raha hai (${gstin}), isliye B2C me rakha.`);
+                if (r.b2b && pos !== SH.state) warn.push(`Bill ${r.no} (${r.name}): customer dusre rajya (${posName(pos)}) ka hai. Is bill par IGST lagna chahiye tha, bill me CGST + SGST hai. CA ko dikhana.`);
+                if (Math.abs(rate - 3) > 0.15) warn.push(`Bill ${r.no} (${r.name}): GST ${rate}% bana hai, 3% nahi. Bill ek baar dekh lo.`);
+                return r;
+            });
+            const b2b = inv.filter(r => r.b2b), b2c = inv.filter(r => !r.b2b);
+
+            // --- B2C chhota (rajya + rate ke hisaab se jod) ---
+            const b2cs = {};
+            b2c.forEach(r => { const key = r.pos + '|' + r.rate; const x = b2cs[key] = b2cs[key] || { pos: r.pos, rate: r.rate, taxable: 0, gst: 0, cnt: 0 }; x.taxable += r.taxable; x.gst += r.gst; x.cnt++; });
+
+            // --- HSN saar (B2B / B2C alag) ---
+            const hsn = { B2B: {}, B2C: {} };
+            inv.forEach(r => {
+                const items = (r.s.items || []).filter(i => !i.isOldGold);
+                const base = items.reduce((a, i) => a + Math.max(0, n(i.baseAmount != null ? i.baseAmount : i.total)), 0);
+                items.forEach(i => {
+                    const share = base > 0 ? Math.max(0, n(i.baseAmount != null ? i.baseAmount : i.total)) / base : 1 / items.length;
+                    const code = String(i.hsn || '7113').replace(/\D/g, '') || '7113';
+                    const key = code + '|' + r.rate;
+                    const bk = hsn[r.b2b ? 'B2B' : 'B2C'];
+                    const x = bk[key] = bk[key] || { hsn: code, rate: r.rate, qty: 0, taxable: 0, gst: 0 };
+                    x.qty += n(i.netWt || i.weight) * (n(i.sellQty) || 1);
+                    x.taxable += r.taxable * share; x.gst += r.gst * share;
+                });
+                if (!items.length) { const bk = hsn[r.b2b ? 'B2B' : 'B2C']; const key = '7113|' + r.rate; const x = bk[key] = bk[key] || { hsn: '7113', rate: r.rate, qty: 0, taxable: 0, gst: 0 }; x.taxable += r.taxable; x.gst += r.gst; }
+            });
+
+            // --- Bill number ki range (Table 13) ---
+            const series = {};
+            all.forEach(s => {
+                const no = String(s.invoiceNo || '').trim(); if (!no) return;
+                let key, num;
+                const m = no.match(/^(.*?)(\d+)$/);
+                if (/^\d{5,}$/.test(no)) { key = no.slice(0, 4) + ' wali series'; num = parseInt(no.slice(4), 10); }
+                else if (m) { key = m[1] || '(number)'; num = parseInt(m[2], 10); }
+                else { key = no; num = 0; }
+                const x = series[key] = series[key] || { key, from: null, to: null, fromN: Infinity, toN: -Infinity, total: 0, cancelled: 0 };
+                x.total++; if (s.status === 'cancelled') x.cancelled++;
+                if (num < x.fromN) { x.fromN = num; x.from = no; }
+                if (num > x.toN) { x.toN = num; x.to = no; }
+            });
+
+            // --- Credit note: pichhle mahine ka GST bill is mahine cancel hua ---
+            const cn = D.sales.filter(s => s && s.status === 'cancelled' && s.cancelledAt && inM(dk(s.cancelledAt)) && dk(s.date).slice(0, 7) < M && n(s.gst || s.gstAmount) > 0).map(s => {
+                const c = D.custMap[String(s.customerId)] || {};
+                return { s, no: String(s.invoiceNo || s.id), k: dk(s.date), ck: dk(s.cancelledAt), name: custName(s), gstin: cleanGstin(c.gstin), taxable: n(s.subTotal), gst: n(s.gst || s.gstAmount) };
+            });
+
+            // --- Khareedi (ITC) ---
+            const purch = D.purchases.filter(p => p && !String(p.category || '').startsWith('Jobwork') && p.status !== 'cancelled' && inM(dk(p.date))).sort((a, b) => dk(a.date).localeCompare(dk(b.date))).map(p => {
+                const m = D.merchMap[String(p.merchantId)] || {};
+                const gstin = cleanGstin(m.gstin);
+                const gst = n(p.gstAmount), total = n(p.totalAmount);
+                const inter = gstin && okGstin(gstin) && gstin.slice(0, 2) !== SH.state;
+                const r = { p, k: dk(p.date), billNo: p.billNo || '', name: m.name || 'Direct', gstin, type: p.type || '', metal: p.metal || (silv(null, p.purity) ? 'Silver' : 'Gold'),
+                    netWt: n(p.totalNetWeight || p.totalWeight), fine: n(p.totalFineWeight), unfixed: p.type === 'Unfixed', taxable: total - gst, gst, igst: inter ? gst : 0, cgst: inter ? 0 : gst / 2, sgst: inter ? 0 : gst / 2, total };
+                if (gst > 0 && !okGstin(gstin)) warn.push(`Khareedi ${r.billNo || dmy(r.k)} (${r.name}): GST diya hai par vyapari ka GSTIN nahi bhara. ITC ke liye Merchants page par GSTIN bharo.`);
+                return r;
+            });
+            const itc = purch.filter(r => r.gst > 0);
+
+            // --- Purana sona (URD) ---
+            const urd = [];
+            live.forEach(s => (s.items || []).forEach(i => { if (!i.isOldGold) return; urd.push({ k: dk(s.date), src: 'Bill me exchange', ref: String(s.invoiceNo || ''), name: custName(s), metal: silv(i.metal, i.purity, i.barcode) ? 'Silver' : 'Gold', purity: i.purity || '', wt: n(i.netWt || i.weight), amt: Math.abs(n(i.total || i.baseAmount)) }); }));
+            D.orders.forEach(o => {
+                if (o.isDeleted || o.status === 'deleted' || (o.jobType && o.jobType !== 'Order')) return;
+                if (!inM(dk(o.orderDate || o.date)) || n(o.oldGoldValue) <= 0 || (o.status === 'cancelled' && o.oldGoldReturned)) return;
+                const snap = o.oldGoldAtOrder; const c = D.custMap[String(o.customerId)] || {};
+                urd.push({ k: dk(o.orderDate || o.date), src: 'Order me liya', ref: String(o.invoiceNo || ''), name: c.name || o.customerName || '', metal: 'Gold/Silver', purity: (snap && snap.purity) || o.oldGoldPurity || '', wt: n(snap ? snap.net : o.oldGoldNet), amt: n(snap ? snap.value : o.oldGoldValue) });
+            });
+            (D.old_gold || []).forEach(g => {
+                if (g.type !== 'BUY' || !inM(dk(g.date))) return;
+                const c = D.custMap[String(g.customerId)] || {};
+                urd.push({ k: dk(g.date), src: 'Seedha kharida', ref: '', name: c.name || '', metal: g.metal || 'Gold', purity: g.purity || '', wt: n(g.netWt), amt: n(g.amount) });
+            });
+            urd.sort((a, b) => a.k.localeCompare(b.k));
+
+            const sum = (arr, f) => arr.reduce((a, x) => a + n(x[f]), 0);
+            const out = { taxable: sum(inv, 'taxable'), gst: sum(inv, 'gst') };
+            const cnT = { taxable: sum(cn, 'taxable'), gst: sum(cn, 'gst') };
+            const itcT = { taxable: sum(itc, 'taxable'), igst: sum(itc, 'igst'), cgst: sum(itc, 'cgst'), sgst: sum(itc, 'sgst') };
+            const netOut = { taxable: out.taxable - cnT.taxable, cgst: (out.gst - cnT.gst) / 2, sgst: (out.gst - cnT.gst) / 2 };
+            const pay = { cgst: netOut.cgst - itcT.cgst, sgst: netOut.sgst - itcT.sgst, igst: -itcT.igst };
+            const estT = { cnt: est.length, amt: est.reduce((a, s) => a + n(s.subTotal) - n(s.discount), 0) };
+            const repT = { cnt: rep.length, amt: rep.reduce((a, s) => a + n(s.grandTotal), 0) };
+            return { M, SH, inv, b2b, b2c, b2cs: Object.values(b2cs), hsn, series: Object.values(series), cn, cnT, purch, itc, itcT, urd, out, netOut, pay, estT, repT, warn };
+        }
+
+        async function renderCA() {
+            await loadGstShop();
+            if (!document.getElementById('gstMonth')) {
+                document.getElementById('p-ca').innerHTML = `
+                <div class="box noprint" style="padding:12px 14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <b><i class="fas fa-calendar-alt" style="color:var(--theme-primary);"></i> GST ka mahina:</b>
+                    <input type="month" id="gstMonth" class="inp" value="${todayK().slice(0, 7)}" onchange="renderCA()">
+                    <span class="muted" style="font-size:0.8rem;" id="gstShopLine"></span>
+                </div>
+                <div id="gstBody"></div>`;
+            }
+            const G = gstData(gstMonthVal());
+            document.getElementById('gstShopLine').textContent = `Dukaan GSTIN: ${G.SH.gstin} · ${posName(G.SH.state)}`;
+            let ca = ''; try { ca = localStorage.getItem('bharti_ca_email') || ''; } catch (e) {}
+            const kv = (a, b, st) => `<div class="kv"><span>${a}</span><b${st ? ` style="${st}"` : ''}>${b}</b></div>`;
+            const rowsT = (arr, cols) => arr.length ? arr.map(r => '<tr>' + cols.map(c => `<td${c.r ? ' class="r"' : ''}>${c.f(r)}</td>`).join('') + '</tr>').join('') : `<tr><td colspan="${cols.length}" class="empty">Kuch nahi</td></tr>`;
+            const hsnAll = [...Object.values(G.hsn.B2B).map(x => ({ ...x, t: 'B2B' })), ...Object.values(G.hsn.B2C).map(x => ({ ...x, t: 'B2C' }))];
+
+            document.getElementById('gstBody').innerHTML = `
+            ${G.warn.length ? `<div class="box" style="border-color:#ffb74d;"><div class="box-h" style="background:#fff8e1;"><h3><i class="fas fa-exclamation-triangle" style="color:#ef6c00;"></i> Dhyan do (${G.warn.length})</h3></div><div class="box-b"><ul style="margin:0; padding-left:18px; font-size:0.85rem; line-height:1.6;">${G.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div></div>` : ''}
             <div class="ca-sum">
-                <div class="box"><div class="box-h"><h3><i class="fas fa-file-invoice"></i> Bikri (Sales)</h3><span class="muted" style="font-size:0.8rem;">${S.cnt} bill · ${S.gstCnt} GST wale</span></div><div class="box-b">
-                    <div class="kv"><span>Taxable value</span><b>${rs(S.taxable)}</b></div>
-                    <div class="kv"><span>CGST (1.5%)</span><b>${rs(S.gst / 2)}</b></div>
-                    <div class="kv"><span>SGST (1.5%)</span><b>${rs(S.gst / 2)}</b></div>
-                    <div class="kv"><span>Kul GST</span><b style="color:#1565c0;">${rs(S.gst)}</b></div>
-                    <div class="kv"><span>Round off</span><b>${rs(S.round)}</b></div>
-                    <div class="kv"><span>Bill total (maal ki keemat)</span><b>${rs(S.total)}</b></div>
-                    <div class="kv"><span>Purana sona kata</span><b>${rs(S.og)}</b></div>
+                <div class="box"><div class="box-h"><h3><i class="fas fa-file-invoice"></i> GSTR-1 (Bikri)</h3><span class="muted" style="font-size:0.8rem;">${G.inv.length} GST bill</span></div><div class="box-b">
+                    ${kv(`B2B (GSTIN wale) · ${G.b2b.length} bill`, rs(G.b2b.reduce((a, r) => a + r.taxable, 0)))}
+                    ${kv(`B2C (baaki sab) · ${G.b2c.length} bill`, rs(G.b2c.reduce((a, r) => a + r.taxable, 0)))}
+                    ${kv('Kul taxable', rs(G.out.taxable))}
+                    ${kv('CGST', rs(G.out.gst / 2))}
+                    ${kv('SGST', rs(G.out.gst / 2))}
+                    ${kv('Kul GST liya', rs(G.out.gst), 'color:#1565c0;')}
+                    ${G.cn.length ? kv(`Credit note banana hai · ${G.cn.length}`, '−' + rs(G.cnT.gst) + ' GST', 'color:#c62828;') : ''}
                 </div></div>
-                <div class="box"><div class="box-h"><h3><i class="fas fa-cart-arrow-down"></i> Khareedi (Purchase)</h3><span class="muted" style="font-size:0.8rem;">${PU.cnt} entry · ${PU.gstCnt} GST bill</span></div><div class="box-b">
-                    <div class="kv"><span>Taxable value</span><b>${rs(PU.taxable)}</b></div>
-                    <div class="kv"><span>GST diya (ITC)</span><b style="color:#1565c0;">${rs(PU.gst)}</b></div>
-                    <div class="kv"><span>Kul (fix bhav wali)</span><b>${rs(PU.total)}</b></div>
-                    <div class="kv"><span>Unfixed (sona khaate me, fine)</span><b>${g3(PU.fine)}</b></div>
-                    <div class="kv"><span>Net GST bharna (andaaz)</span><b style="color:#c62828;">${rs(S.gst - PU.gst)}</b></div>
+                <div class="box"><div class="box-h"><h3><i class="fas fa-calculator"></i> GSTR-3B (andaaz)</h3></div><div class="box-b">
+                    ${kv('3.1(a) Bikri ka taxable', rs(G.netOut.taxable))}
+                    ${kv('GST liya (CGST + SGST)', rs(G.netOut.cgst + G.netOut.sgst))}
+                    ${kv(`4(A)(5) Khareedi ka ITC · ${G.itc.length} bill`, rs(G.itcT.cgst + G.itcT.sgst + G.itcT.igst))}
+                    ${kv('CGST bharna', rs(G.pay.cgst))}
+                    ${kv('SGST bharna', rs(G.pay.sgst))}
+                    ${G.itcT.igst ? kv('IGST ITC (dusre rajya)', rs(G.itcT.igst)) : ''}
+                    ${kv('Kul GST bharna (andaaz)', rs(G.pay.cgst + G.pay.sgst + G.pay.igst), 'color:#c62828;')}
                 </div></div>
             </div>
             <div class="box"><div class="box-h"><h3><i class="fas fa-paper-plane"></i> CA ko bhejo</h3></div><div class="box-b">
@@ -859,48 +1002,120 @@
                     <input class="inp" id="caEmail" type="email" placeholder="CA ka email (ek baar daal do, yaad rahega)" value="${esc(ca)}" onchange="try{localStorage.setItem('bharti_ca_email', this.value.trim())}catch(e){}">
                 </div>
                 <div class="toolbar">
-                    <button class="ibtn green" onclick="downloadSalesCA()"><i class="fas fa-file-excel"></i> Sales Excel</button>
-                    <button class="ibtn green" onclick="downloadPurchCA()"><i class="fas fa-file-excel"></i> Purchase Excel</button>
-                    <button class="ibtn blue" onclick="sendToCA()"><i class="fas fa-envelope"></i> Dono download + Email kholo</button>
+                    <button class="ibtn green" onclick="downloadGstExcel()"><i class="fas fa-file-excel"></i> GST Excel download</button>
+                    <button class="ibtn blue" onclick="sendGstToCA()"><i class="fas fa-envelope"></i> Excel + Email kholo</button>
                 </div>
-                <div class="note">Excel (CSV) file me: tareekh, bill no, customer, mobile, PAN, HSN 7113, sona/chaandi wazan, taxable, CGST, SGST, total. Khareedi me karigar jobwork entries nahi jaati. Email khulne ke baad dono file attach karke bhejna.</div>
+                <div class="note">Ek Excel file me alag sheet: Saar, B2B, B2C, HSN, Bill number, Credit note, Bill list, Khareedi (ITC), Purana sona (URD). Email button sirf aapka mail app kholta hai, khud kuch nahi bhejta. File attach karke aap bhejna.</div>
+            </div></div>
+            <div class="box"><div class="box-h"><h3><i class="fas fa-layer-group"></i> HSN saar</h3></div><div class="tw"><table class="t">
+                <thead><tr><th>Type</th><th>HSN</th><th class="r">Wazan</th><th class="r">Taxable</th><th class="r">GST</th></tr></thead>
+                <tbody>${rowsT(hsnAll, [{ f: r => r.t }, { f: r => esc(r.hsn) + ` <span class="muted">(${r.rate}%)</span>` }, { r: 1, f: r => g3(r.qty) }, { r: 1, f: r => rs(r.taxable) }, { r: 1, f: r => rs(r.gst) }])}</tbody>
+            </table></div></div>
+            <div class="box"><div class="box-h"><h3><i class="fas fa-list-ol"></i> Bill number (is mahine)</h3></div><div class="tw"><table class="t">
+                <thead><tr><th>Series</th><th>Se</th><th>Tak</th><th class="r">Kul</th><th class="r">Cancel</th></tr></thead>
+                <tbody>${rowsT(G.series, [{ f: r => esc(r.key) }, { f: r => esc(r.from || '') }, { f: r => esc(r.to || '') }, { r: 1, f: r => r.total }, { r: 1, f: r => r.cancelled }])}</tbody>
+            </table></div></div>
+            ${G.cn.length ? `<div class="box"><div class="box-h"><h3><i class="fas fa-undo"></i> Credit note banana hai</h3><span class="muted" style="font-size:0.8rem;">Pichhle mahine ke GST bill jo is mahine cancel hue</span></div><div class="tw"><table class="t">
+                <thead><tr><th>Bill</th><th>Bill ki tareekh</th><th>Cancel</th><th>Customer</th><th class="r">Taxable</th><th class="r">GST</th></tr></thead>
+                <tbody>${rowsT(G.cn, [{ f: r => esc(r.no) }, { f: r => dmy(r.k) }, { f: r => dmy(r.ck) }, { f: r => esc(r.name) }, { r: 1, f: r => rs(r.taxable) }, { r: 1, f: r => rs(r.gst) }])}</tbody>
+            </table></div></div>` : ''}
+            <div class="box"><div class="box-h"><h3><i class="fas fa-cart-arrow-down"></i> Khareedi register</h3><span class="muted" style="font-size:0.8rem;">${G.purch.length} entry · ${G.itc.length} GST bill</span></div><div class="tw"><table class="t" style="min-width:640px;">
+                <thead><tr><th>Tareekh</th><th>Bill</th><th>Vyapari</th><th>GSTIN</th><th class="r">Taxable</th><th class="r">GST</th></tr></thead>
+                <tbody>${rowsT(G.purch, [{ f: r => dmy(r.k) }, { f: r => esc(r.billNo) }, { f: r => esc(r.name) + (r.unfixed ? ' <span class="gtag t-ord">Unfixed</span>' : '') }, { f: r => r.gstin ? esc(r.gstin) : '<span class="muted">-</span>' }, { r: 1, f: r => r.unfixed ? g3(r.fine) + ' fine' : rs(r.taxable) }, { r: 1, f: r => r.gst ? rs(r.gst) : '<span class="muted">-</span>' }])}</tbody>
+            </table></div></div>
+            <div class="box"><div class="box-h"><h3><i class="fas fa-info-circle"></i> GST report me nahi</h3></div><div class="box-b">
+                ${kv(`Estimate (bina GST) bill · ${G.estT.cnt}`, rs(G.estT.amt))}
+                ${kv(`Repair bill · ${G.repT.cnt}`, rs(G.repT.amt))}
+                ${kv(`Purana sona liya (URD) · ${G.urd.length} entry`, g3(G.urd.reduce((a, r) => a + r.wt, 0)) + ' · ' + rs(G.urd.reduce((a, r) => a + r.amt, 0)))}
+                <div class="note">Inka kya karna hai, CA se ek baar pooch lena. Purana sona sirf jaankari ke liye Excel ki URD sheet me hai.<br>* 20 Dec 2026 se pehle cancel hue bill ki cancel-tareekh save nahi hai, isliye wo Credit note list me nahi aate.<br>* Saare bill Maharashtra ke maane hain, jab tak customer ka GSTIN dusre rajya ka na ho. GST report andaaz hai, return CA hi bharega.</div>
             </div></div>`;
         }
-        function downloadSalesCA() {
-            const { sales } = caData();
-            if (!sales.length) { alert('Is samay me koi bill nahi'); return false; }
-            const rows = [['Date', 'Invoice No', 'Customer', 'Mobile', 'PAN', 'HSN', 'Gold Wt (g)', 'Silver Wt (g)', 'Taxable Value', 'CGST', 'SGST', 'Total GST', 'Round Off', 'Invoice Total', 'Old Gold Adjusted', 'Received', 'Balance']];
-            sales.forEach(s => {
-                const c = D.custMap[String(s.customerId)] || {};
-                const [gw, sw] = saleWts(s);
-                const gst = n(s.gst || s.gstAmount);
-                rows.push([dmy(dk(s.date)), s.invoiceNo || s.id, custName(s), c.mobile || '', c.pan || '', '7113', gw.toFixed(3), sw.toFixed(3), r2(n(s.subTotal) - n(s.discount)), r2(gst / 2), r2(gst / 2), r2(gst), r2(n(s.roundOff)), r2(billGross(s)), r2(n(s.oldGoldDeduction)), r2(n(s.paidAmount)), r2(Math.max(0, n(s.pendingAmount)))]);
+
+        // SheetJS sirf zarurat par (internet se)
+        let xlsxP = null;
+        function loadXLSX() {
+            if (window.XLSX) return Promise.resolve(window.XLSX);
+            if (!xlsxP) xlsxP = new Promise((ok, bad) => {
+                const s = document.createElement('script');
+                s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+                s.onload = () => window.XLSX ? ok(window.XLSX) : bad(new Error('XLSX nahi mila'));
+                s.onerror = () => { xlsxP = null; bad(new Error('Excel banane wali file load nahi hui. Internet check karo.')); };
+                document.head.appendChild(s);
             });
-            downloadCSV(rows, `Sales_${periodTag()}.csv`);
+            return xlsxP;
+        }
+        function gstSheets(G) {
+            const R = v => r2(v);
+            const T = (rows, keys) => rows.reduce((a, r) => { keys.forEach(k => a[k] = (a[k] || 0) + n(r[k])); return a; }, {});
+            const S = {};
+            S['Saar'] = [
+                ['BHARTI JEWELLERS - GST report'], ['GSTIN', G.SH.gstin], ['Mahina', mName(G.M + '-01')], ['Place of supply', posName(G.SH.state)], [],
+                ['GSTR-1', 'Bill', 'Taxable', 'CGST', 'SGST', 'IGST'],
+                ['B2B (4A)', G.b2b.length, R(T(G.b2b, ['taxable']).taxable || 0), R((T(G.b2b, ['gst']).gst || 0) / 2), R((T(G.b2b, ['gst']).gst || 0) / 2), 0],
+                ['B2C Others (7)', G.b2c.length, R(T(G.b2c, ['taxable']).taxable || 0), R((T(G.b2c, ['gst']).gst || 0) / 2), R((T(G.b2c, ['gst']).gst || 0) / 2), 0],
+                ['Kul', G.inv.length, R(G.out.taxable), R(G.out.gst / 2), R(G.out.gst / 2), 0],
+                ['Credit note (9B) - banana hai', G.cn.length, R(-G.cnT.taxable), R(-G.cnT.gst / 2), R(-G.cnT.gst / 2), 0], [],
+                ['GSTR-3B', 'Taxable', 'IGST', 'CGST', 'SGST'],
+                ['3.1(a) Outward taxable supplies', R(G.netOut.taxable), 0, R(G.netOut.cgst), R(G.netOut.sgst)],
+                ['4(A)(5) All other ITC', R(G.itcT.taxable), R(G.itcT.igst), R(G.itcT.cgst), R(G.itcT.sgst)],
+                ['Net bharna (andaaz, cash ledger se pehle)', '', R(G.pay.igst), R(G.pay.cgst), R(G.pay.sgst)], [],
+                ['GST report me nahi', 'Ginti', 'Rakam'],
+                ['Estimate (bina GST) bill', G.estT.cnt, R(G.estT.amt)],
+                ['Repair bill', G.repT.cnt, R(G.repT.amt)],
+                ['Purana sona liya (URD)', G.urd.length, R(G.urd.reduce((a, r) => a + r.amt, 0))], [],
+                ['Note: taxable = wahi rakam jis par 3% GST laga. Bill me discount GST ke baad katta hai, wo Bill list sheet me alag column me hai.'],
+                ['Note: saare bill Maharashtra (27) ke maane hain, jab tak customer ka GSTIN dusre rajya ka na ho.'],
+                ...(G.warn.length ? [[], ['Dhyan do'], ...G.warn.map(w => [w])] : [])
+            ];
+            S['b2b'] = [['GSTIN/UIN of Recipient', 'Receiver Name', 'Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply', 'Reverse Charge', 'Applicable % of Tax Rate', 'Invoice Type', 'E-Commerce GSTIN', 'Rate', 'Taxable Value', 'Cess Amount', 'CGST', 'SGST']]
+                .concat(G.b2b.map(r => [r.gstin, r.name, r.no, gstDate(r.k), R(r.value), posName(r.pos), 'N', '', 'Regular B2B', '', r.rate, R(r.taxable), 0, R(r.cgst), R(r.sgst)]));
+            S['b2cs'] = [['Type', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN', 'CGST', 'SGST', 'Bill']]
+                .concat(G.b2cs.map(x => ['OE', posName(x.pos), '', x.rate, R(x.taxable), 0, '', R(x.gst / 2), R(x.gst / 2), x.cnt]));
+            const hsnRows = t => Object.values(G.hsn[t]).map(x => [x.hsn, 'Articles of jewellery', 'GMS-GRAMMES', Math.round(x.qty * 1000) / 1000, R(x.taxable + x.gst), x.rate, R(x.taxable), 0, R(x.gst / 2), R(x.gst / 2), 0]);
+            const hsnHead = ['HSN', 'Description', 'UQC', 'Total Quantity', 'Total Value', 'Rate', 'Taxable Value', 'Integrated Tax Amount', 'Central Tax Amount', 'State/UT Tax Amount', 'Cess Amount'];
+            S['hsn(b2b)'] = [hsnHead].concat(hsnRows('B2B'));
+            S['hsn(b2c)'] = [hsnHead].concat(hsnRows('B2C'));
+            S['docs'] = [['Nature of Document', 'Sr. No. From', 'Sr. No. To', 'Total Number', 'Cancelled', 'Series']]
+                .concat(G.series.map(x => ['Invoices for outward supply', x.from || '', x.to || '', x.total, x.cancelled, x.key]))
+                .concat([[], ['Note: is series me estimate aur repair bill bhi gine hain, kyunki unka number bhi isi series se aata hai.']]);
+            S['cdnr-cdnur'] = [['Original Invoice', 'Invoice date', 'Cancel date', 'Customer', 'GSTIN', 'Taxable Value', 'CGST', 'SGST']]
+                .concat(G.cn.map(r => [r.no, gstDate(r.k), gstDate(r.ck), r.name, r.gstin, R(r.taxable), R(r.gst / 2), R(r.gst / 2)]));
+            S['Bill list'] = [['Date', 'Invoice No', 'Customer', 'Mobile', 'PAN', 'GSTIN', 'B2B/B2C', 'Order bill', 'Gold Wt (g)', 'Silver Wt (g)', 'Taxable Value', 'Rate %', 'CGST', 'SGST', 'Discount (GST ke baad)', 'Round Off', 'Invoice Value', 'Old Gold Adjusted']]
+                .concat(G.inv.map(r => [gstDate(r.k), r.no, r.name, r.mobile, r.pan, r.gstin, r.b2b ? 'B2B' : 'B2C', r.ord ? 'Haan' : '', Math.round(r.gw * 1000) / 1000, Math.round(r.sw * 1000) / 1000, R(r.taxable), r.rate, R(r.cgst), R(r.sgst), R(r.disc), R(r.round), R(r.value), R(r.og)]));
+            S['Khareedi (ITC)'] = [['Date', 'Bill No', 'Vyapari', 'GSTIN', 'Type', 'Metal', 'Net Wt (g)', 'Fine Wt (g)', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Total GST', 'Bill Total']]
+                .concat(G.purch.map(r => [gstDate(r.k), r.billNo, r.name, r.gstin, r.unfixed ? 'Unfixed (fine khaata)' : r.type, r.metal, Math.round(r.netWt * 1000) / 1000, Math.round(r.fine * 1000) / 1000, r.unfixed && !r.total ? 0 : R(r.taxable), R(r.igst), R(r.cgst), R(r.sgst), R(r.gst), R(r.total)]));
+            S['Purana sona (URD)'] = [['Date', 'Kahan se', 'Bill/Order', 'Customer', 'Metal', 'Purity', 'Net Wt (g)', 'Amount']]
+                .concat(G.urd.map(r => [gstDate(r.k), r.src, r.ref, r.name, r.metal, r.purity, Math.round(r.wt * 1000) / 1000, R(r.amt)]));
+            return S;
+        }
+        async function downloadGstExcel() {
+            await loadGstShop();
+            const G = gstData(gstMonthVal());
+            if (!G.inv.length && !G.purch.length && !G.estT.cnt) { alert('Is mahine me koi bill ya khareedi nahi'); return false; }
+            let X;
+            try { X = await loadXLSX(); } catch (e) { alert(e.message); return false; }
+            const S = gstSheets(G);
+            const wb = X.utils.book_new();
+            Object.keys(S).forEach(name => {
+                const ws = X.utils.aoa_to_sheet(S[name]);
+                ws['!cols'] = (S[name][0] || []).map((_, ci) => ({ wch: Math.min(40, Math.max(10, ...S[name].slice(0, 200).map(r => String(r[ci] == null ? '' : r[ci]).length + 2))) }));
+                if (name === 'Saar') ws['!cols'][0] = { wch: 44 };
+                X.utils.book_append_sheet(wb, ws, name.slice(0, 31));
+            });
+            const buf = X.write(wb, { bookType: 'xlsx', type: 'array' });
+            const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `GST_${G.SH.gstin}_${G.M}.xlsx`;
+            document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
             return true;
         }
-        function downloadPurchCA() {
-            const { purch } = caData();
-            if (!purch.length) { alert('Is samay me koi khareedi nahi'); return false; }
-            const rows = [['Date', 'Bill No', 'Vyapari', 'Type', 'Metal', 'Category', 'Purity', 'Net Wt (g)', 'Fine Wt (g)', 'Taxable Value', 'GST', 'Total', 'Paid']];
-            purch.forEach(p => {
-                const m = D.merchMap[String(p.merchantId)] || {};
-                const gst = n(p.gstAmount);
-                rows.push([dmy(dk(p.date)), p.billNo || '', m.name || 'Direct', p.type || '', p.metal || (silv(null, p.purity) ? 'Silver' : 'Gold'), p.category || '', p.purity || '', n(p.totalNetWeight || p.totalWeight).toFixed(3), n(p.totalFineWeight).toFixed(3), r2(n(p.totalAmount) - gst), r2(gst), r2(n(p.totalAmount)), r2(n(p.paidAmount))]);
-            });
-            downloadCSV(rows, `Purchase_${periodTag()}.csv`);
-            return true;
-        }
-        function sendToCA() {
-            const okS = downloadSalesCA();
-            setTimeout(() => {
-                downloadPurchCA();
-                const to = (document.getElementById('caEmail') || {}).value || '';
-                const tag = periodTag();
-                const subject = encodeURIComponent(`Bharti Jewellers - Sales & Purchase (${tag})`);
-                const body = encodeURIComponent(`Namaste Sir,\n\nBharti Jewellers ki ${P.from === P.to ? dmy(P.from) : dmy(P.from) + ' se ' + dmy(P.to)} ki Sales aur Purchase file attach hai.\n\nDhanyawad,\nBharti Jewellers`);
-                setTimeout(() => { location.href = `mailto:${encodeURIComponent(to.trim())}?subject=${subject}&body=${body}`; }, 900);
-            }, okS ? 700 : 0);
+        async function sendGstToCA() {
+            const ok = await downloadGstExcel();
+            if (!ok) return;
+            const M = gstMonthVal();
+            const to = (document.getElementById('caEmail') || {}).value || '';
+            const subject = encodeURIComponent(`Bharti Jewellers - GST ${mName(M + '-01')} (GSTR-1 / 3B)`);
+            const body = encodeURIComponent(`Namaste Sir,\n\nBharti Jewellers (GSTIN ${gstShop.gstin}) ki ${mName(M + '-01')} ki GST report (GSTR-1 aur 3B ke hisaab se, bikri aur khareedi) attach hai.\n\nDhanyawad,\nBharti Jewellers`);
+            setTimeout(() => { location.href = `mailto:${encodeURIComponent(to.trim())}?subject=${subject}&body=${body}`; }, 900);
         }
 
         // ================= START =================
