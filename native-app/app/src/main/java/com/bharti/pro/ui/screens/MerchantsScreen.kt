@@ -74,7 +74,7 @@ fun MerchantsScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            if (newM) NewMerchantSheet(nav) { newM = false }
+            if (newM) NewMerchantSheet(nav, onClose = { newM = false })
             TopBar("Merchant (Vyapari)", "${ms.docs.size} vyapari", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(label = "+ Naya") { newM = true } }
             Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stat(Modifier.weight(1f), "KUL DENA", Fmt.rs(dena), C.Red)
