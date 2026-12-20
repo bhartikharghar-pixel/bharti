@@ -175,4 +175,30 @@ object Writer {
     }
 
     private fun trim(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+
+    /**
+     * Girvi jama / chhudana (index.html saveGirviJama): payment jodo, loan-engine se dobara hisaab,
+     * pehle cashbook (din-lock wahin), phir loan. Returns true = loan band ho gaya.
+     */
+    suspend fun girviJama(loanDocId: String, amount: Double, cash: Boolean, lock: Lock?): Boolean {
+        val ref = Repo.db.collection("loans").document(loanDocId)
+        val snap = ref.get().await()
+        val l = LoanEngine.copy(snap.data ?: throw IllegalStateException("Loan nahi mila"))
+        val nowIso = LoanEngine.isoNow()
+        @Suppress("UNCHECKED_CAST")
+        val pays = ((l["payments"] as? List<Any?>) ?: emptyList()).toMutableList()
+        pays.add(linkedMapOf("date" to nowIso, "totalAmount" to LoanEngine.jn(amount), "cashAmount" to LoanEngine.jn(if (cash) amount else 0.0),
+            "bankAmount" to LoanEngine.jn(if (cash) 0.0 else amount), "interestPaid" to 0L, "principalPaid" to 0L))
+        l["payments"] = pays
+        LoanEngine.recalc(l)
+        val no = l.str("loanNo").ifBlank { loanDocId }
+        val fDate = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale("en", "IN")))
+        put(hashMapOf(
+            "date" to dateFor(lock), "type" to "IN", "mode" to if (cash) "Cash" else "Bank", "category" to "Loan Payment",
+            "amount" to amount, "note" to "${if (cash) "Cash" else "Bank"} Jama ($fDate) for Loan #$no", "customerId" to l["customerId"],
+        ))
+        l.remove("_docId")
+        ref.set(l).await()
+        return l["status"] == "closed"
+    }
 }

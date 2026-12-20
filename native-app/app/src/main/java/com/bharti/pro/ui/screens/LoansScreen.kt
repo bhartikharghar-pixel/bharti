@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.bharti.pro.data.Calc
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Fmt
@@ -238,10 +240,12 @@ fun LoanCard(l: Doc, st0: Calc.LoanState? = null, modifier: Modifier = Modifier,
 fun LoanDetailScreen(nav: Nav, docId: String) {
     val loans by remember { Repo.live("loans") }.collectAsStateWithLifecycle()
     val l = loans.docs.firstOrNull { it.str("_docId") == docId }
+    var jama by remember { mutableStateOf(false) }
+    if (jama && l != null) GirviJamaSheet(l) { jama = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(l?.let { "Girvi #" + loanNo(it) } ?: "Girvi", l?.let { loanName(it) }, onBack = nav::back) {
-                if (l != null) HeaderBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Jama / Band") { nav.web("loans.html") }
+                if (l != null && l["status"] == "active") HeaderBtn(label = "Jama / Chhudao") { jama = true }
             }
             if (l == null) { if (loans.loading) ShimmerList() else Empty(Icons.Rounded.Savings, "Loan nahi mila"); return@Column }
             val st = remember(l) { Calc.loan(l) }
@@ -314,6 +318,87 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
                     }
                 }
             }
+        }
+    }
+}
+
+
+/** Girvi me jama ya poora chhudana (website ke Dashboard > Girvi jama jaisa) */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun GirviJamaSheet(l: Doc, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val net = remember(l) { com.bharti.pro.data.LoanEngine.copy(l).also { com.bharti.pro.data.LoanEngine.recalc(it) }.let { com.bharti.pro.data.LoanEngine.net(it) } }
+    var close by remember { mutableStateOf(false) }
+    var amt by remember { mutableStateOf(net.interest.toLong().toString()) }
+    var cash by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var ask by remember { mutableStateOf<String?>(null) }
+    var lock by remember { mutableStateOf<com.bharti.pro.data.Writer.Lock?>(null) }
+
+    fun go(lk: com.bharti.pro.data.Writer.Lock?) {
+        val a = amt.toDoubleOrNull() ?: 0.0
+        busy = true
+        scope.launch {
+            try {
+                val closed = com.bharti.pro.data.Writer.girviJama(l.str("_docId"), a, cash, lk)
+                android.widget.Toast.makeText(ctx, if (closed) "🎉 Loan #${loanNo(l)} poora chhud gaya" else "✅ Loan #${loanNo(l)} me ${Fmt.rs(a)} jama", android.widget.Toast.LENGTH_LONG).show()
+                onClose()
+            } catch (e: Exception) { err = Repo.friendly(e) } finally { busy = false }
+        }
+    }
+    fun check() {
+        err = null
+        val a = amt.toDoubleOrNull() ?: 0.0
+        if (a <= 0) { err = "Sahi raqam daaliye"; return }
+        busy = true
+        scope.launch {
+            val lk = com.bharti.pro.data.Writer.checkLock(); busy = false
+            lock = lk
+            when {
+                close && a < net.net -> ask = "Poora chhudane ke liye ${Fmt.rs(net.net)} chahiye. Aap ${Fmt.rs(a)} le rahe hain, loan chalu rahega. Phir bhi itna jama karein?"
+                lk != null -> ask = "${lk.why}\n\nCashbook entry ${lk.target.dayOfMonth}/${lk.target.monthValue}/${lk.target.year} ki date par hogi."
+                else -> go(null)
+            }
+        }
+    }
+    ask?.let { q ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { ask = null },
+            confirmButton = { androidx.compose.material3.TextButton({ ask = null; go(lock) }) { Text("Haan", color = C.Ink) } },
+            dismissButton = { androidx.compose.material3.TextButton({ ask = null }) { Text("Nahi", color = C.Red) } },
+            title = { Text("Pakka?") }, text = { Text(q) }, containerColor = C.Card,
+        )
+    }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Card,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding()) {
+            Text("Girvi #${loanNo(l)} • ${loanName(l)}", color = C.Text, style = MaterialTheme.typography.titleMedium)
+            Text("Kul baaki ${Fmt.rs(net.net)}  •  Byaaj ${Fmt.rs(net.interest)}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(12.dp))
+            Seg(listOf("Byaaj / Jama", "Poora Chhudao"), if (close) "Poora Chhudao" else "Byaaj / Jama", {
+                close = it == "Poora Chhudao"; amt = (if (close) net.net else net.interest).toLong().toString()
+            })
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(12.dp)).background(C.Field).border(1.dp, C.Stroke, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("₹ ", color = C.GoldDeep, style = MaterialTheme.typography.headlineSmall)
+                androidx.compose.foundation.text.BasicTextField(amt, { v -> amt = v.filter { it.isDigit() || it == '.' }.take(10) }, singleLine = true,
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(color = C.Text),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(C.Gold), modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Seg(listOf("Cash", "Bank / UPI"), if (cash) "Cash" else "Bank / UPI", { cash = it == "Cash" })
+            err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(C.Ink).press { if (!busy) check() }, contentAlignment = Alignment.Center) {
+                if (busy) androidx.compose.material3.CircularProgressIndicator(color = C.Gold, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                else Text(if (close) "Chhudao & Save" else "Jama Save", color = C.Gold, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
