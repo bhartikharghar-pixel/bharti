@@ -79,6 +79,8 @@ fun StockScreen(nav: Nav) {
     var openItem by remember { mutableStateOf<Doc?>(null) }
     var newItem by remember { mutableStateOf(false) }
     if (newItem) NewStockSheet(nav, inv.docs) { newItem = false }
+    var tools by remember { mutableStateOf<Pair<String, String>?>(null) } // StockToolsSheet: tab + barcode
+    tools?.let { (t, c) -> StockToolsSheet(inv.docs, t, c) { tools = null } }
 
     val rows = remember(inv.docs, tab) { Calc.catRows(inv.docs, tab) }
     val search = remember(inv.docs, tab, q) {
@@ -118,6 +120,8 @@ fun StockScreen(nav: Nav) {
                 if (item.num("makingRate") > 0) KV("Making", item.str("makingRate") + " " + item.str("makingType"))
                 if (item.str("status") == "order_reserved") KV("Order", item.str("reservedCustName").ifBlank { "Reserved" }, C.Purple)
                 KV("Stock me aaya", Fmt.date(item["addedDate"]))
+                if (!item.str("barcode").startsWith("LOOSE")) Text("Barcode ka safar dekho", color = C.Blue, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(vertical = 6.dp).press { val c = item.str("barcode"); openItem = null; tools = "Track" to c })
                 item.map("onJangad")?.let { j -> KV("Jangad par", j.str("party") + "  (" + j.str("no") + ")", C.Amber) }
                 val bc = item.str("barcode")
                 if (item.str("status") == "stock" && item.str("category") != "MIX" && !bc.contains("MIX") && !bc.startsWith("LOOSE")) {
@@ -130,7 +134,7 @@ fun StockScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Stock", "${rows.sumOf { it.close }} pcs dukaan me", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(label = "+ Naya item") { newItem = true } }
+            TopBar("Stock", "${rows.sumOf { it.close }} pcs dukaan me", onBack = nav::back) { if (!Repo.isSalesman) { HeaderBtn(label = "Nikalo / Track") { tools = "Nikalo" to "" }; Spacer(Modifier.size(6.dp)); HeaderBtn(label = "+ Naya item") { newItem = true } } }
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding(),
