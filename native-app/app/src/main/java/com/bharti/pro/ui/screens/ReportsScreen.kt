@@ -92,8 +92,8 @@ fun ReportsScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Reports", "Dukaan ka hisaab-kitaab", onBack = nav::back) { HeaderBtn(label = "CA / GST") { nav.web("reports.html") } }
-            Seg(listOf("Saar", "Mahina", "Bikri", "Paisa"), tab, { tab = it }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
+            TopBar("Reports", "Dukaan ka hisaab-kitaab", onBack = nav::back) { HeaderBtn(label = "CA / GST") { tab = "GST" } }
+            Seg(listOf("Saar", "Mahina", "Bikri", "Paisa", "GST"), tab, { tab = it }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
             if (tab == "Saar" || tab == "Bikri") {
                 Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DateBtn("Se", f, { d -> from = d.toString(); if (d > t) to = d.toString(); preset = "" }, Modifier.weight(1f))
@@ -118,6 +118,7 @@ fun ReportsScreen(nav: Nav) {
                 "Saar" -> SaarTab(data, f, t)
                 "Mahina" -> MahinaTab(data, YearMonth.parse(month))
                 "Bikri" -> BillsTab(data, f, t, q, { q = it }, bf, { bf = it }, nav)
+                "GST" -> GstPanel(data)
                 else -> PaisaTab(data, nav)
             }
         }
