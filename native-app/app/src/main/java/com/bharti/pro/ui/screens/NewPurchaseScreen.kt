@@ -128,8 +128,8 @@ fun NewPurchaseScreen(nav: Nav) {
     val mode = PurchaseWriter.categoryMode(cat, cm, gc, sc)
     val n = (pieces.toIntOrNull() ?: 1).coerceIn(1, 200)
     val multi = mode != "bulk" && n > 1
-    val gTot = if (multi) pg.take(n).sumOf { it.toDoubleOrNull() ?: 0.0 }.let { if (it > 0) f3(it).toDouble() else 0.0 } else gross.toDoubleOrNull() ?: 0.0
-    val sTot = if (multi) ps.take(n).sumOf { it.toDoubleOrNull() ?: 0.0 }.let { if (it > 0) f3(it).toDouble() else 0.0 } else stone.toDoubleOrNull() ?: 0.0
+    val gTot = if (multi) pg.take(n).sumOf { it.toDoubleOrNull() ?: 0.0 }.let { if (it > 0) com.bharti.pro.data.jsFixed(it, 3) else 0.0 } else gross.toDoubleOrNull() ?: 0.0
+    val sTot = if (multi) ps.take(n).sumOf { it.toDoubleOrNull() ?: 0.0 }.let { if (it > 0) com.bharti.pro.data.jsFixed(it, 3) else 0.0 } else stone.toDoubleOrNull() ?: 0.0
     val touchV = touch.toDoubleOrNull()?.takeIf { it >= 0 } ?: PurchaseWriter.defaultTouch(purity, rates)
     val unfixed = type == "Unfixed"
     val c = PurchaseWriter.calc(gTot, sTot, touchV, wast.toDoubleOrNull() ?: 0.0, wastPct, slipFine.toDoubleOrNull() ?: 0.0, unfixed,
@@ -263,7 +263,7 @@ fun NewPurchaseScreen(nav: Nav) {
                         if (nb != base995) {
                             val r = rate.toDoubleOrNull() ?: 0.0
                             val today = QuickDay.pf(rates["rate24k"]) / 10
-                            if (r == 0.0 || (today != 0.0 && Math.abs(r - (if (base995) today * 0.995 else today)) < 0.6)) { if (today != 0.0) rate = jsNumStr(String.format(java.util.Locale.US, "%.2f", if (nb) today * 0.995 else today).toDouble()) }
+                            if (r == 0.0 || (today != 0.0 && Math.abs(r - (if (base995) today * 0.995 else today)) < 0.6)) { if (today != 0.0) rate = jsNumStr(com.bharti.pro.data.jsFixed(if (nb) today * 0.995 else today, 2)) }
                             base995 = nb
                         }
                     }); Spacer(Modifier.height(6.dp)) }

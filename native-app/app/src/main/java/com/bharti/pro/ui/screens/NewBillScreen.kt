@@ -102,6 +102,8 @@ fun NewBillScreen(nav: Nav) {
     var itemQ by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Doc?>(null) }
     val cart = remember { mutableStateListOf<CartLine>() }
+    val olds = remember { mutableStateListOf<com.bharti.pro.data.OldLine>() }
+    var oldSheet by remember { mutableStateOf(false) }
     var applyGst by remember { mutableStateOf(true) }
     var disc by remember { mutableStateOf("") }
     val pays = remember { mutableStateListOf<Payment>() }
@@ -116,7 +118,8 @@ fun NewBillScreen(nav: Nav) {
     val sub = cart.sumOf { it.baseAmount }
     val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
     val discount = if (sm) 0.0 else (disc.toDoubleOrNull() ?: 0.0)
-    val grand = sub + gst - discount
+    val oldTot = olds.sumOf { it.value }
+    val grand = sub + gst - oldTot - discount
     val paid = pays.sumOf { it.amount }
     val due = grand - paid
 
@@ -138,7 +141,7 @@ fun NewBillScreen(nav: Nav) {
         busy = true; err = null
         scope.launch {
             try {
-                done = BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target)
+                done = BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList())
             } catch (e: Exception) { err = "Bill save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
@@ -150,10 +153,11 @@ fun NewBillScreen(nav: Nav) {
         err = null
         when {
             cust == null -> err = "Pehle customer chuniye"
-            cart.isEmpty() -> err = "Cart khaali hai"
-            paid > grand + 0.5 -> err = "Jama (${Fmt.rs(paid)}) bill se zyada hai. Zyada paisa / advance wala bill abhi website se banayein."
+            cart.isEmpty() && olds.isEmpty() -> err = "Cart khaali hai"
+            grand < 0 && paid < grand - 0.5 -> err = "Wapas (${Fmt.rs(-paid)}) dene ki rakam ${Fmt.rs(-grand)} se zyada hai"
+            grand >= 0 && paid > grand + 0.5 -> err = "Jama (${Fmt.rs(paid)}) bill se zyada hai. Zyada paisa / advance wala bill abhi website se banayein."
             sm && due > 0.5 -> err = "Abhi ${Fmt.rs(due)} baaki hai. Salesman udhaar bill nahi bana sakta - pura paisa lo."
-            due > 0.5 -> askDue = true
+            due > 0.5 || (grand < 0 && due < -0.5) -> askDue = true
             else -> afterDue()
         }
     }
@@ -162,7 +166,8 @@ fun NewBillScreen(nav: Nav) {
         onDismissRequest = { askDue = false },
         confirmButton = { TextButton({ askDue = false; afterDue() }) { Text("Haan, udhaar me", color = C.Ink) } },
         dismissButton = { TextButton({ askDue = false }) { Text("Nahi", color = C.Text2) } },
-        title = { Text("Baaki rahega") }, text = { Text("Customer ka ${Fmt.rs(due)} baaki rahega aur unke khate me judega. Bill save karein?") },
+        title = { Text(if (due < 0) "Grahak ko dena baaki" else "Baaki rahega") },
+        text = { Text(if (due < 0) "Grahak ko ${Fmt.rs(-due)} abhi dena baaki rahega. Bill save karein?" else "Customer ka ${Fmt.rs(due)} baaki rahega aur unke khate me judega. Bill save karein?") },
         containerColor = C.Card,
     )
     askLock?.let { l ->
@@ -186,6 +191,7 @@ fun NewBillScreen(nav: Nav) {
         )
     }
 
+    if (oldSheet) OldGoldSheet(rates, onAdd = { olds.add(it); oldSheet = false }, onClose = { oldSheet = false })
     picking?.let { item -> ItemSheet(item, rates, modes, gstDefault, sm, onAdd = { cart.add(it); picking = null; itemQ = "" }, onClose = { picking = null }) }
 
     ScreenBg {
@@ -255,7 +261,7 @@ fun NewBillScreen(nav: Nav) {
 
                 // ---- Item ----
                 item {
-                    Seg(listOf("Barcode", "Custom", "Old Gold"), "Barcode", { if (it != "Barcode") nav.web("sales.html") })
+                    Seg(listOf("Barcode", "Custom", "Old Gold"), "Barcode", { if (it == "Old Gold") oldSheet = true else if (it == "Custom") nav.web("sales.html") })
                 }
                 item {
                     Glass(Modifier.fillMaxWidth()) {
@@ -277,10 +283,21 @@ fun NewBillScreen(nav: Nav) {
                 item {
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
                         Row(Modifier.fillMaxWidth().background(C.Ink2).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Cart Items (${cart.size})", color = Color.White, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            if (cart.isNotEmpty()) Text("Clear", color = Color(0xFFFF8A65), style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cart.clear() })
+                            Text("Cart Items (${cart.size + olds.size})", color = Color.White, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            if (cart.isNotEmpty() || olds.isNotEmpty()) Text("Clear", color = Color(0xFFFF8A65), style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cart.clear(); olds.clear() })
                         }
-                        if (cart.isEmpty()) Text("Cart khaali hai", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+                        olds.forEachIndexed { i, o ->
+                            if (i > 0 || cart.isNotEmpty()) Divider()
+                            Row(Modifier.fillMaxWidth().background(Color(0xFFFAF2FC)).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("[Exch] ${o.title} (${if (o.purityPct % 1.0 == 0.0) o.purityPct.toLong() else o.purityPct}%)", color = Color(0xFF8E24AA), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Net ${Fmt.wt(o.netWt)} • Fine ${Fmt.wt(o.fineWt)} • ₹${o.rate}/g", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                }
+                                Text("-" + Fmt.rs(o.value), color = Color(0xFF8E24AA), style = MaterialTheme.typography.titleSmall)
+                                Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.padding(start = 6.dp).size(20.dp).press { olds.removeAt(i) })
+                            }
+                        }
+                        if (cart.isEmpty() && olds.isEmpty()) Text("Cart khaali hai", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
                         cart.forEachIndexed { i, l ->
                             if (i > 0) Divider()
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -308,13 +325,14 @@ fun NewBillScreen(nav: Nav) {
                             Text("Bill Discount (₹)", color = C.Red, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             SmallNum(disc, { disc = it }, Modifier.width(110.dp))
                         }
+                        if (olds.isNotEmpty()) KV("Less: Purana maal (exchange)", "-" + Fmt.rs(oldTot), Color(0xFF8E24AA))
                         Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.GoldSoft).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Grand Total", color = C.GoldDeep, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             Text(Fmt.rs(grand), color = C.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text("RECEIVED PAYMENT", color = C.Text3, style = MaterialTheme.typography.labelSmall)
+                        Text(if (grand < 0) "REFUND TO CUSTOMER (PAYOUT)" else "RECEIVED PAYMENT", color = if (grand < 0) Color(0xFFB45309) else C.Text3, style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MODES.forEach { m ->
@@ -325,22 +343,22 @@ fun NewBillScreen(nav: Nav) {
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SmallNum(payAmt, { payAmt = it }, Modifier.weight(1f), hint = if (due > 0) "${due.toLong()}" else "Amount")
+                            SmallNum(payAmt, { payAmt = it }, Modifier.weight(1f), hint = if (due > 0) "${due.toLong()}" else if (grand < 0 && due < 0) "${(-due).toLong()}" else "Amount")
                             Spacer(Modifier.width(8.dp))
                             Text("+ Jodo", color = C.Gold, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(C.Ink).press {
-                                val a = payAmt.toDoubleOrNull() ?: (if (due > 0) due else 0.0)
-                                if (a > 0) { pays.add(Payment(payMode, a)); payAmt = "" }
+                                val a = payAmt.toDoubleOrNull() ?: (if (due > 0) due else if (grand < 0 && due < 0) -due else 0.0)
+                                if (a != 0.0) { pays.add(Payment(payMode, if (grand < 0) -Math.abs(a) else Math.abs(a))); payAmt = "" }
                             }.padding(horizontal = 14.dp, vertical = 11.dp))
                         }
                         pays.forEachIndexed { i, p ->
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(p.mode, color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                Text(Fmt.rs(p.amount), color = C.Green, style = MaterialTheme.typography.titleSmall)
+                                Text((if (p.amount < 0) "Wapas " else "") + Fmt.rs(kotlin.math.abs(p.amount)), color = if (p.amount < 0) Color(0xFFB45309) else C.Green, style = MaterialTheme.typography.titleSmall)
                                 Icon(Icons.Rounded.Close, null, tint = C.Red, modifier = Modifier.padding(start = 6.dp).size(18.dp).press { pays.removeAt(i) })
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        KV(if (due >= 0) "Baaki" else "Zyada", Fmt.rs(kotlin.math.abs(due)), if (due > 0.5) C.Red else C.Green, bold = true)
+                        KV(if (grand < 0 && due < 0) "Grahak ko dena" else if (due >= 0) "Baaki" else "Zyada", Fmt.rs(kotlin.math.abs(due)), if (due > 0.5) C.Red else if (grand < 0 && due < -0.5) Color(0xFF7B1FA2) else C.Green, bold = true)
                     }
                 }
                 err?.let { e -> item { Text(e, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.RedSoft).padding(10.dp)) } }
@@ -353,7 +371,7 @@ fun NewBillScreen(nav: Nav) {
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (busy) CircularProgressIndicator(color = C.Gold, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                else Text("Save Bill  •  ${Fmt.rs(grand)}", color = C.Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                else Text("Save Bill  •  ${if (grand < 0) "-" else ""}${Fmt.rs(kotlin.math.abs(grand))}", color = C.Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -471,6 +489,68 @@ private fun LabeledNum(label: String, v: String, on: (String) -> Unit, m: Modifi
         if (enabled) SmallNum(v, on, Modifier.fillMaxWidth())
         else Box(Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE8E9EE)).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
             Text(v, color = C.Text2, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+
+/** Purana sona / chaandi exchange (sales.html Old Gold tab) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OldGoldSheet(rates: Map<*, *>?, onAdd: (com.bharti.pro.data.OldLine) -> Unit, onClose: () -> Unit) {
+    var metal by remember { mutableStateOf("Gold") }
+    var name by remember { mutableStateOf("") }
+    var gross by remember { mutableStateOf("") }
+    var stone by remember { mutableStateOf("") }
+    var pur by remember { mutableStateOf("") }
+    var rate by remember { mutableStateOf(com.bharti.pro.data.OldLine.todayRate("Gold", rates).let { if (it > 0) (if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()) else "" }) }
+    var minus by remember { mutableStateOf("") }
+    var byPur by remember { mutableStateOf(true) }
+    var e by remember { mutableStateOf<String?>(null) }
+    fun ns(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+    val g = gross.toDoubleOrNull() ?: 0.0; val st = stone.toDoubleOrNull() ?: 0.0
+    val net = Math.max(0.0, g - st)
+    val mv = minus.toDoubleOrNull() ?: 0.0
+    val (pE, rE) = com.bharti.pro.data.OldLine.adjust(mv, net, pur.toDoubleOrNull() ?: 0.0, rate.toDoubleOrNull() ?: 0.0, byPur)
+    val fine = com.bharti.pro.data.jsFixed(net * (pE / 100), 3)
+    val v = com.bharti.pro.data.OldLine.value(net, pE, rE)
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
+            Text("Purana maal (Exchange)", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Seg(listOf("Gold", "Silver"), metal, { metal = it; rate = com.bharti.pro.data.OldLine.todayRate(it, rates).let { r -> if (r > 0) ns(r) else "" } })
+            Spacer(Modifier.height(8.dp))
+            FField(name, { name = it }, "Naam (jaise Purani chain) — optional")
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FField(gross, { gross = it }, "Gross g", Modifier.weight(1f), number = true)
+                FField(stone, { stone = it }, "Stone g", Modifier.weight(1f), number = true)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FField(if (mv > 0 && byPur && net > 0) ns(pE) else pur, { pur = it; minus = "" }, "Purity % (91.6)", Modifier.weight(1f), number = true)
+                FField(if (mv > 0 && !byPur && net > 0) ns(rE) else rate, { rate = it; minus = "" }, if (metal == "Silver") "Bhav 999 ₹/g" else "Bhav 24K ₹/g", Modifier.weight(1f), number = true)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FField(minus, { minus = it }, "Minus round figure ₹ (optional)", Modifier.weight(1f), number = true)
+                Column(Modifier.width(130.dp)) { FChips(listOf("P", "R"), if (byPur) "P" else "R") { byPur = it == "P" } }
+            }
+            Text("Round figure likho to P = purity, R = bhav apne aap badlega", color = C.Text3, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(8.dp))
+            KV("Net / Fine", "${String.format(Locale.US, "%.3f", net)} g / ${String.format(Locale.US, "%.3f", fine)} g")
+            KV("Bill me minus", "-" + Fmt.rs(if (mv > 0 && Math.abs(mv - v) <= Math.max(50.0, v * 0.005)) mv else v), Color(0xFF8E24AA), bold = true)
+            e?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall) }
+            Spacer(Modifier.height(12.dp))
+            FButton("Cart me jodo") {
+                e = null
+                when {
+                    net <= 0 -> e = "Net wazan 0 se zyada hona chahiye"
+                    pE <= 0 || pE > 100 -> e = "Sahi purity % likho (jaise 91.6, 75, 85)"
+                    rE <= 0 -> e = "Sahi 24K / shuddh bhav likho"
+                    else -> onAdd(com.bharti.pro.data.OldLine.make(metal, name.trim(), g, st, pE, rE, if (mv > 0) mv else null))
+                }
+            }
         }
     }
 }

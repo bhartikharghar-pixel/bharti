@@ -14,7 +14,7 @@ object RepairFlow {
     private fun j(v: Double): Any = OrderWriter.jsNum(v)
     private fun pf(v: Any?) = QuickDay.pf(v)
     private fun r3(v: Double) = Math.round(v * 1000.0) / 1000.0
-    private fun t3(v: Double) = String.format(java.util.Locale.US, "%.3f", v).toDouble()   // parseFloat(x.toFixed(3))
+    private fun t3(v: Double) = jsFixed(v, 3)   // parseFloat(x.toFixed(3))
     private fun lockIso(t: LocalDate) = t.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString()
     /** JS `${n}` */
     fun js(v: Double): String = if (v % 1.0 == 0.0 && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()

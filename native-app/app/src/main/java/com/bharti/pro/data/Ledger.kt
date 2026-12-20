@@ -559,3 +559,7 @@ object RateCutCalc {
 
     fun pureRate(entered: Double, basis995: Boolean): Double = if (entered <= 0) 0.0 else if (basis995) entered / 0.995 else entered
 }
+
+/** JS parseFloat(v.toFixed(d)) — asli binary value par half-up (21.6135 → 21.613, jaisa browser karta hai) */
+fun jsFixed(v: Double, d: Int): Double =
+    if (v.isNaN() || v.isInfinite()) v else java.math.BigDecimal(v).setScale(d, java.math.RoundingMode.HALF_UP).toDouble()

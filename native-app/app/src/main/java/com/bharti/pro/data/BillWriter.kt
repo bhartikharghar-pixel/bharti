@@ -42,6 +42,42 @@ data class CartLine(
 
 data class Payment(val mode: String, val amount: Double)
 
+/** Purana sona/chaandi exchange (sales.html addExchangeToCart hubahu) */
+data class OldLine(
+    val id: String, val metal: String, val title: String, val purityPct: Double, val grossWt: Double, val stoneWt: Double,
+    val netWt: Double, val fineWt: Double, val rate: Double, val value: Double,
+) {
+    private fun j(v: Double): Any = if (v % 1.0 == 0.0 && Math.abs(v) < 1e15) v.toLong() else v
+    private fun ps() = if (purityPct % 1.0 == 0.0) purityPct.toLong().toString() else purityPct.toString()
+    fun toMap(): Map<String, Any?> = linkedMapOf(
+        "id" to id, "isOldGold" to true, "metal" to metal, "barcode" to if (metal == "Silver") "OLD SILVER" else "OLD GOLD",
+        "category" to "$title (${ps()}%)", "purity" to "${ps()}%", "purityPct" to j(purityPct), "weight" to j(netWt), "grossWt" to j(grossWt),
+        "stoneWt" to j(stoneWt), "netWt" to j(netWt), "fineWt" to j(fineWt), "exchangePct" to 100L, "rate" to j(rate), "baseAmount" to 0L,
+        "gstPct" to 0L, "gstAmount" to 0L, "total" to j(-value), "sellQty" to 1L,
+    )
+    companion object {
+        private fun r2(v: Double) = jsFixed(v, 2)
+        private fun r3(v: Double) = jsFixed(v, 3)
+        /** Aaj ka bhav: Silver = rateSilver/1000, Gold = rate24k/10 (toFixed 2) */
+        fun todayRate(metal: String, rates: Map<*, *>?): Double = r2(if (metal == "Silver") anyNum(rates?.get("rateSilver")) / 1000 else anyNum(rates?.get("rate24k")) / 10)
+        fun value(net: Double, pur: Double, rate: Double) = Math.round(r3(net * (pur / 100)) * rate).toDouble()
+        /** minus (round figure) likha: P = purity badle, R = bhav badle. Lautata hai (purity, rate) */
+        fun adjust(minus: Double, net: Double, pur: Double, rate: Double, byPurity: Boolean): Pair<Double, Double> {
+            if (minus <= 0 || net <= 0) return pur to rate
+            return if (byPurity) { if (rate <= 0) pur to rate else r2(minus / (net * rate) * 100) to rate }
+            else { val f = r3(net * pur / 100); if (f <= 0) pur to rate else pur to r2(minus / f) }
+        }
+        fun make(metal: String, name: String, gross: Double, stone: Double, pur: Double, rate: Double, minusFixed: Double?): OldLine {
+            val net = Math.max(0.0, gross - stone)
+            val fine = r3(net * (pur / 100))
+            var v = Math.round(fine * rate).toDouble()
+            if (minusFixed != null && minusFixed > 0 && Math.abs(minusFixed - v) <= Math.max(50.0, v * 0.005)) v = minusFixed
+            val id = "manual_old_" + System.currentTimeMillis() + "_" + (Math.random() * 1000).toInt()
+            return OldLine(id, metal, name.ifBlank { "Old $metal" }, pur, gross, stone, net, fine, rate, v)
+        }
+    }
+}
+
 object BillWriter {
     fun purityFactor(p: String, rates: Map<*, *>?): Double {
         if (p.isBlank()) return 1.0
@@ -99,6 +135,7 @@ object BillWriter {
     suspend fun save(
         customerId: String, cart: List<CartLine>, applyGst: Boolean, discount: Double,
         payments: List<Payment>, modes: Map<*, *>?, rates: Map<*, *>?, lockTarget: LocalDate?,
+        olds: List<OldLine> = emptyList(),
     ): Result {
         val db = Repo.db
         val now = Instant.now()
@@ -107,7 +144,9 @@ object BillWriter {
 
         val sub = cart.sumOf { it.baseAmount }
         val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
-        val grand = sub + gst - discount
+        val oldTot = olds.sumOf { it.value }
+        val exchWt = olds.sumOf { it.netWt }
+        val grand = sub + gst - oldTot - discount
         val paid = payments.sumOf { it.amount }
 
         // Bill number hamesha taaza list se
@@ -141,8 +180,8 @@ object BillWriter {
         // 2) Bill
         val saleId = System.currentTimeMillis().toString()
         val sale = linkedMapOf<String, Any?>(
-            "invoiceNo" to invNo, "date" to dateIso, "customerId" to customerId, "items" to cart.map { it.toMap() },
-            "subTotal" to sub, "gst" to gst, "oldGoldDeduction" to 0.0, "totalExchWt" to 0.0,
+            "invoiceNo" to invNo, "date" to dateIso, "customerId" to customerId, "items" to cart.map { it.toMap() } + olds.map { it.toMap() },
+            "subTotal" to sub, "gst" to gst, "oldGoldDeduction" to oldTot, "totalExchWt" to exchWt,
             "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to 0.0, "roundOff" to 0.0,
             "grandTotal" to grand, "paidAmount" to paid, "pendingAmount" to grand - paid,
             "payments" to payments.map { mapOf("mode" to it.mode, "amount" to it.amount, "date" to dateIso) },
@@ -150,6 +189,19 @@ object BillWriter {
         )
         if (Repo.isSalesman) { sale["salesmanEmail"] = Repo.user.value }
         db.collection("sales").document(saleId).set(sale).await()
+
+        // 2b) Purana sona: old_gold me BUY (POS Exchange)
+        var ot = System.currentTimeMillis() + 500
+        for (o in olds) {
+            val id = (ot++).toString()
+            val m = o.toMap()
+            db.collection("old_gold").document(id).set(linkedMapOf(
+                "saleId" to saleId, "type" to "BUY", "metal" to o.metal, "customerId" to customerId, "date" to dateIso,
+                "description" to m["category"], "purity" to m["purity"], "grossWt" to m["grossWt"], "stoneWt" to m["stoneWt"],
+                "netWt" to m["netWt"], "fineWt" to m["fineWt"], "rate" to m["rate"], "exchPct" to 100L,
+                "amount" to (if (o.value % 1.0 == 0.0) o.value.toLong() else o.value), "mode" to "POS Exchange", "id" to id,
+            )).await()
+        }
 
         // 3) Har payment ki cashflow entry
         var t = System.currentTimeMillis() + 1

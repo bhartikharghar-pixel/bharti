@@ -14,8 +14,8 @@ object PurchaseWriter {
     @Synchronized private fun newId(): String { var n = System.currentTimeMillis(); if (n <= lastId) n = lastId + 1; lastId = n; return n.toString() }
     private fun j(v: Double): Any = OrderWriter.jsNum(v)
     private fun pf(v: Any?) = QuickDay.pf(v)
-    private fun t3(v: Double) = String.format(java.util.Locale.US, "%.3f", v).toDouble()
-    private fun t2(v: Double) = String.format(java.util.Locale.US, "%.2f", v).toDouble()
+    private fun t3(v: Double) = jsFixed(v, 3)
+    private fun t2(v: Double) = jsFixed(v, 2)
 
     val GOLD_CATS = listOf("Ring", "Chain", "Bangle", "Necklace", "Earring", "Pendant", "Mangalsutra")
     val SILVER_CATS = listOf("Payal", "Bracelet", "Ring", "Chain", "Coin", "Idol/Murti", "Utensils")
