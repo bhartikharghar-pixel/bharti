@@ -14,11 +14,11 @@ data class CartLine(
     val rate: Double, val goldValue: Double, val makingType: String, val makingRate: Double,
     val makingAmount: Double, val baseAmount: Double, val gstPct: Double, val gstAmount: Double, val total: Double,
 ) {
-    fun toMap(): Map<String, Any?> = linkedMapOf(
+    fun toMap(): Map<String, Any?> = linkedMapOf<String, Any?>(
         "id" to invId, "isOldGold" to false, "barcode" to barcode, "category" to category, "purity" to purity,
     ).apply {
         if (metal.isNotBlank()) put("metal", metal)
-        putAll(linkedMapOf(
+        putAll(linkedMapOf<String, Any?>(
             "huid" to huid, "weight" to grossWt, "grossWt" to grossWt, "stoneWt" to stoneWt, "netWt" to netWt,
             "sellQty" to sellQty.toLong(), "rate" to rate, "goldValue" to goldValue, "makingType" to makingType,
             "makingRate" to makingRate, "makingAmount" to makingAmount, "baseAmount" to baseAmount,
