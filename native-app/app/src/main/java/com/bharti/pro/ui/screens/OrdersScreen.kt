@@ -153,6 +153,8 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
         }
     }
 
+    var newRep by remember { mutableStateOf(false) }
+    if (newRep) NewRepairSheet { newRep = false }
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
     recvFor?.let { o -> ReceiveSheet(o) { recvFor = null } }
@@ -160,7 +162,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { HeaderBtn(Icons.Rounded.Add, "Naya Repair") { nav.web("repairs.html") } }
+            if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Repair") { newRep = true } }
             else BrandHeader { if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.go("neworder") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Seg(listOf("Sab", "Pending", "Karigar", "Ready", "Billed", "Cancel"), tab, { tab = it }, scroll = true)

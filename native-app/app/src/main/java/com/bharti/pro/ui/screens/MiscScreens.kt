@@ -257,10 +257,12 @@ fun JangadScreen(nav: Nav) {
             .sortedWith(compareByDescending<Doc> { it.str("date") }.thenByDescending { it.str("id") })
     }
     val openJ = jg.docs.filter { it.str("status") != "closed" }
+    var newJ by remember { mutableStateOf(false) }
+    if (newJ) NewJangadSheet(jg.docs) { newJ = false }
     openId?.let { id -> jg.docs.firstOrNull { it.str("_docId") == id }?.let { JangadSheet(it, nav) { openId = null } } ?: run { openId = null } }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Jangad (Approval)", "${openJ.size} khule", onBack = nav::back) { HeaderBtn(label = "+ Naya") { nav.web("jangad.html") } }
+            TopBar("Jangad (Approval)", "${openJ.size} khule", onBack = nav::back) { HeaderBtn(label = "+ Naya") { if (Repo.isSalesman) nav.web("jangad.html") else newJ = true } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "HUMARA BAHAR", com.bharti.pro.data.JangadWriter.wtTxt(openJ.filter { it.str("dir") == "diya" }.flatMap { j -> j.list("items").filter { it.str("status") == "out" } }), Color(0xFF6A1B9A))

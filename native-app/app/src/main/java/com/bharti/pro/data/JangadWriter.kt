@@ -44,4 +44,39 @@ object JangadWriter {
             if (snap.exists() && on != null && on != false && on != "" && on != 0L) ir.set(mapOf("onJangad" to null), SetOptions.merge()).await()
         }
     }
+
+    private var lastId = 0L
+    @Synchronized private fun newId(): String { var n = System.currentTimeMillis(); if (n <= lastId) n = lastId + 1; lastId = n; return n.toString() }
+
+    /** Stock item → jangad row (pickInv) */
+    fun rowFromInv(i: Doc): LinkedHashMap<String, Any?> = linkedMapOf(
+        "invId" to i["id"], "barcode" to i.str("barcode"), "name" to (i.str("category").ifEmpty { i.str("name") }.ifEmpty { "Item" }),
+        "purity" to i.str("purity"), "wt" to OrderWriter.jsNum(if (truthy(i["netWt"])) QuickDay.pf(i["netWt"]) else QuickDay.pf(i["grossWt"])),
+        "grossWt" to OrderWriter.jsNum(QuickDay.pf(i["grossWt"])), "huid" to i.str("huid"), "pcs" to 1L, "metal" to if (isSilv(i)) "Silver" else "Gold")
+
+    /** Haath se row (addLiyaRow) */
+    fun manualRow(name: String, wt: Double, pcs: Int, purity: String, metal: String): LinkedHashMap<String, Any?> =
+        linkedMapOf("name" to name, "wt" to OrderWriter.jsNum(wt), "pcs" to pcs.toLong(), "purity" to purity, "metal" to metal)
+
+    /** saveNew hubahu. Lautata hai jangad no. */
+    suspend fun saveNew(dir: String, party: String, mobile: String, date: String, note: String, rows: List<LinkedHashMap<String, Any?>>, allJ: List<Doc>, merchants: List<Doc>, lock: OfficeWriter.DayLock?): String {
+        if (party.isBlank()) throw IllegalStateException("Party ka naam bharein")
+        if (rows.isEmpty()) throw IllegalStateException("Kam se kam ek maal jodein")
+        val prefix = if (dir == "liya") "JNL-" else "JNG-"
+        val n = allJ.count { it.str("dir") == dir } + 1
+        val m = merchants.firstOrNull { it.str("name").trim().lowercase() == party.trim().lowercase() }
+        val no = prefix + n.toString().padStart(3, '0')
+        val id = newId()
+        val rec = linkedMapOf<String, Any?>("dir" to dir, "no" to no, "party" to party.trim(), "merchantId" to m?.get("id"),
+            "mobile" to (mobile.trim().ifEmpty { m?.str("mobile") ?: "" }), "date" to (lock?.target?.toString() ?: date), "note" to note.trim(),
+            "status" to "open", "createdAt" to java.time.Instant.now().toString(),
+            "items" to rows.map { r -> LinkedHashMap(r).also { it["status"] = "out"; it["closedDate"] = null } }, "id" to id)
+        db.collection("jangads").document(id).set(rec).await()
+        if (dir == "diya") for (r in rows) {
+            val inv = r["invId"]?.toString() ?: continue
+            val ir = db.collection("inventory").document(inv)
+            if (ir.get().await().exists()) ir.set(mapOf("onJangad" to linkedMapOf("id" to id, "no" to no, "party" to party.trim(), "date" to date)), SetOptions.merge()).await()
+        }
+        return no
+    }
 }

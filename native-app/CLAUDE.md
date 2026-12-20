@@ -37,14 +37,14 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Stock | native: tab, category patti, item detail. Tracking/Restore/Remove/Tag print → website |
 | Customers | native list + detail |
 | Merchant (Vyapari) | native: list (stored balance/goldBalance/silverBalance; >0 = Dena), detail len-den, Paisa diya/mila. Purchase / gold hisaab / naya vyapari → website |
-| Repair | native list (orders jobType=Repair) + detail. Naya repair → website |
+| Repair | native list (orders jobType=Repair) + detail + **Naya Repair** (`NewSheets.kt` + `data/RepairWriter.kt` = repairs.html saveJob hubahu: grahak purana/naya, sona/chaandi purity, andaazan extra maal/bhav/majduri, advance Cash/UPI → "Repair Advance", ORD-INVR no). Photo / karigar / bill / receipt → website |
 | Old Metal (UR) | native list (old_gold type BUY). Melt / bechna → website |
 | BC Scheme | native list (Chalu/Matured/Band, kist dabbe) + **kist jama** (chalu scheme dabao; `data/SchemeWriter.kt` = payInstallment hubahu: kai kist ek saath, Cash/UPI/Bank, 11 bhari to bonus + Matured). Nayi scheme / undo / redeem / wapsi → website |
 | Staff (Employees) | native list + is mahine diya/baaki, dabao = salary do. Chhutti / naya staff → website |
 | Kaam & Yaad | native (`KaamScreen` + `data/KaamWriter.kt` = kaam.html hubahu): Late/Aaj/Aage/Bina tarikh, **Ho gaya**, wapas kholo, Kal pe / +1 hafta, note, **Naya kaam** (grahak: purana ya naya, kis liye, budget / dukaan ka kaam). Badalna / hatana → website |
 | Dues & Deposit | native: Udhari diya (lena) + Advance (IN−OUT). Poora milan → website |
 | Cashbook | native: saari entry, samay/IN-OUT/Cash-Bank filter. Cash Milan → Quick Book |
-| Jangad | native list (Diya/Liya, sona+chaandi wazan) + detail: **Wapas aaya / Wapas diya**, **Humne rakh liya** (`data/JangadWriter.kt` = closeItem hubahu, inventory onJangad saaf). Naya jangad / Unhone rakh liya (khaata) / parchi → website |
+| Jangad | native list (Diya/Liya, sona+chaandi wazan) + detail: **Wapas aaya / Wapas diya**, **Humne rakh liya** (`data/JangadWriter.kt` = closeItem hubahu, inventory onJangad saaf). **Naya Jangad** (saveNew hubahu: Diya = stock se + haath se, Liya = haath se; JNG-/JNL- no, stock par onJangad). Unhone rakh liya (khaata) / parchi → website |
 | Purchase | native list. Nayi purchase → website |
 | Quick Book | native: din ki rokad, uchina, sona Net/Old/Mix, IN/OUT list, Paisa aaya/gaya, **Cash Milan** (note gin kar Save & Lock, kam/zyada adjust entry, PIN se Unlock), khulte hi pichhle din **auto-lock** (website jaisa, sirf taaza data par). Uchina dena/wapas / Quick Sale / print → website |
 | Daybook | native: Rojmel (Jama/Nama khaane, opening/closing cash+bank) + Sona / Chaandi stock (inventory match). Metal aamne-samne / print → website |
