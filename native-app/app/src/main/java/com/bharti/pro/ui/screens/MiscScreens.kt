@@ -368,6 +368,8 @@ fun PurchasesScreen(nav: Nav) {
     var tab by rememberSaveable { mutableStateOf("Is mahine") }
     val names = remember(ms.docs) { ms.docs.associate { it.str("id") to it.str("name") } }
     val today = LocalDate.now()
+    var openP by remember { mutableStateOf<String?>(null) }
+    openP?.let { id -> pu.docs.firstOrNull { it.str("_docId") == id }?.let { PurchaseSheet(it, names[it.str("merchantId")] ?: "Vyapari", nav) { openP = null } } ?: run { openP = null } }
     val list = remember(pu.docs, tab) {
         pu.docs.filter { val d = Fmt.day(it["date"]); tab == "Sab" || (d != null && d.year == today.year && d.month == today.month) }
             .sortedByDescending { Fmt.parse(it["date"])?.toString() ?: "" }
@@ -378,7 +380,7 @@ fun PurchasesScreen(nav: Nav) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "KUL RAQAM", Fmt.short(list.sumOf { it.num("totalAmount") }), C.Text)
-                    Stat(Modifier.weight(1f), "FINE", String.format(java.util.Locale.US, "%.3f g", list.sumOf { it.num("totalFine") }), C.GoldDeep)
+                    Stat(Modifier.weight(1f), "FINE", String.format(java.util.Locale.US, "%.3f g", list.sumOf { it.num("totalFineWeight") }), C.GoldDeep)
                     Stat(Modifier.weight(1f), "PIECES", "${list.sumOf { it.num("totalPieces") }.toLong()}", C.Text2)
                 }
                 Seg(listOf("Is mahine", "Sab"), tab, { tab = it })
@@ -387,7 +389,7 @@ fun PurchasesScreen(nav: Nav) {
             if (list.isEmpty()) { Empty(Icons.Rounded.CurrencyRupee, "Koi purchase nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
                 items(list, key = { it.str("_docId") }) { p ->
-                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { openP = p.str("_docId") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(names[p.str("merchantId")]?.ifBlank { null } ?: "Vyapari", color = C.Text, style = MaterialTheme.typography.titleSmall)
@@ -395,11 +397,64 @@ fun PurchasesScreen(nav: Nav) {
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(Fmt.rs(p.num("totalAmount")), color = C.Text, style = MaterialTheme.typography.titleSmall)
-                                if (p.num("totalFine") > 0) Text(String.format(java.util.Locale.US, "Fine %.3f g", p.num("totalFine")), color = C.GoldDeep, style = MaterialTheme.typography.bodySmall)
+                                if (p.num("totalFineWeight") > 0) Text(String.format(java.util.Locale.US, "Fine %.3f g", p.num("totalFineWeight")), color = C.GoldDeep, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
+    val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
+    @Suppress("UNCHECKED_CAST") val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
+    var ask by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    if (ask) androidx.compose.material3.AlertDialog(onDismissRequest = { ask = false },
+        confirmButton = { androidx.compose.material3.TextButton({
+            ask = false; busy = true
+            scope.launch {
+                try { com.bharti.pro.data.PurchaseWriter.delete(p, rates); android.widget.Toast.makeText(ctx, "Purchase hata di, stock aur khaata ulta ho gaya", android.widget.Toast.LENGTH_LONG).show(); onClose() }
+                catch (e: Exception) { err = "Delete nahi hua: " + Repo.friendly(e) } finally { busy = false }
+            }
+        }) { Text("Haan, hatao", color = C.Red) } },
+        dismissButton = { androidx.compose.material3.TextButton({ ask = false }) { Text("Nahi", color = C.Text2) } },
+        title = { Text("Purchase hatayein?") }, text = { Text("Is purchase ka stock, cashbook entry aur vyapari ka khaata ulta ho jayega. Ye wapas nahi hoga.") }, containerColor = C.Card)
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Text("PUR-${p.str("purchaseNo").ifEmpty { p.str("id") }} • $mName", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("${Fmt.date(p["date"])} • ${p.str("type")} • ${p.str("metal")} • ${p.str("category")} ${p.str("purity")}" + if (p.str("billNo").isNotBlank()) " • Bill ${p.str("billNo")}" else "", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            val f3 = { v: Double -> String.format(java.util.Locale.US, "%.3f g", v) }
+            listOf("Gross" to f3(p.num("totalWeight")), "Net" to f3(p.num("totalNetWeight")), "Fine" to f3(p.num("totalFineWeight")),
+                "Kul" to Fmt.rs(p.num("totalAmount")), "Diya" to Fmt.rs(p.num("paidAmount")), "Baaki" to Fmt.rs(p.num("dueAmount"))).forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { Text(k, color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f)); Text(v, color = C.Text, style = MaterialTheme.typography.bodyMedium) }
+            }
+            Spacer(Modifier.height(8.dp))
+            p.list("itemDetails").forEach { i ->
+                val st = inv.docs.firstOrNull { it.str("id") == i.str("id") }?.str("status") ?: "—"
+                Text("${i.str("barcode")} • ${i.str("name")} • ${f3(i.num("netWt"))} • $st", color = if (st == "stock") C.Text else C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
+            }
+            err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            if (!Repo.isSalesman) {
+                Spacer(Modifier.height(12.dp))
+                FButton("Purchase hatao (stock + khaata ulta)", brush = androidx.compose.ui.graphics.SolidColor(C.Red), textColor = Color.White, busy = busy) {
+                    err = null; busy = true
+                    scope.launch {
+                        val why = try { com.bharti.pro.data.PurchaseWriter.deleteBlock(p, inv.docs) } catch (e: Exception) { "Jaanch nahi ho payi: " + Repo.friendly(e) }
+                        busy = false
+                        if (why != null) err = why else ask = true
+                    }
+                }
+                Text("Purchase badalna / photo / tag print → website", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp).press { onClose(); nav.web("purchases.html") })
             }
         }
     }

@@ -233,4 +233,66 @@ object PurchaseWriter {
         }
         return "PUR-$pno"
     }
+
+    // ================= DELETE (deletePurchase + deletePurchaseInternal hubahu) =================
+    private fun isBulkBc(bc: String) = bc.isEmpty() || bc.uppercase().startsWith("LOOSE") || bc.uppercase().startsWith("BL")
+
+    /** null = delete ho sakta hai, warna wajah */
+    suspend fun deleteBlock(p: Doc, inv: List<Doc>): String? {
+        p.list("itemDetails").forEach { i ->
+            if (!isBulkBc(i.str("barcode"))) {
+                val it = inv.firstOrNull { x -> x.str("id") == i.str("id") }
+                if (it != null && it.str("status") != "stock") return "Delete nahi ho sakta: is purchase ka item (${i.str("barcode")}) bik chuka hai."
+            }
+        }
+        if (p.str("type") == "Rate Cut (Settlement)") return "Ye \"Rate Cut (Bhav Kata)\" ki entry hai, khareedi nahi. Ise yahan se hatane se vyapari ka khaata galat ho jayega."
+        if (p.str("category").startsWith("Jobwork Liability")) return "Ye Order/Repair ki karigar wali entry hai, khareedi nahi. Ise Orders page se hi badlein."
+        try {
+            val h = db.collection("settings").document("cash_milan_history").get().await().get("value") as? Map<*, *>
+            val locked = h?.filter { (it.value as? Map<*, *>)?.get("isLocked") == true }?.keys?.map { it.toString() }?.sorted().orEmpty()
+            if (locked.isNotEmpty()) {
+                val day = Fmt.parse(p["date"])?.toLocalDate()?.toString() ?: p.str("date").take(10)
+                val last = locked.last()
+                if (day <= last) return "🔒 Ye purchase ${day.split("-").reversed().joinToString("/")} ki hai, aur ${last.split("-").reversed().joinToString("/")} tak ka hisab LOCK ho chuka hai. Pehle Quick page par us din ko Unlock karein."
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
+    suspend fun delete(p: Doc, rates: Map<String, Any?>) {
+        val oldDue = pf(p["dueAmount"]); val oldFine = pf(p["totalFineWeight"]); val oldPaid = pf(p["paidAmount"])
+        val silv = p["metal"] == "Silver" || isSilver(p.str("purity"), rates)
+        val pid = p.str("id")
+        db.collection("cashflow").get().await().documents.forEach { d ->
+            val f = d.data ?: return@forEach
+            val hit = if (truthy(f["purchaseId"])) f.str("purchaseId") == pid else f.str("note").let { it.contains("PUR-$pid") || it.contains("Purchase #$pid") }
+            if (hit) d.reference.delete().await()
+        }
+        db.collection("purchases").document(p.str("_docId").ifEmpty { pid }).delete().await()
+        for (i in p.list("itemDetails")) {
+            val ref = db.collection("inventory").document(i.str("id"))
+            val it = ref.get().await().data ?: continue
+            if (isBulkBc(i.str("barcode"))) {
+                val g = t3(Math.max(0.0, pf(it["grossWt"]) - pf(i["grossWt"])))
+                val st = t3(Math.max(0.0, pf(it["stoneWt"]) - pf(i["stoneWt"])))
+                val n = t3(Math.max(0.0, pf(it["netWt"]) - pf(i["netWt"])))
+                val fw = t3(Math.max(0.0, pf(it["fineWt"]) - pf(i["fineWt"])))
+                var pcs = Math.max(0L, anyNum(it["pieces"]).toLong() - (anyNum(i["pieces"]).toLong().let { v -> if (v == 0L) 1L else v }))
+                if (g <= 0.001 && n <= 0.001) ref.delete().await()
+                else { if (pcs < 1) pcs = 1; ref.set(mapOf("grossWt" to j(g), "stoneWt" to j(st), "netWt" to j(n), "fineWt" to j(fw), "pieces" to pcs), SetOptions.merge()).await() }
+            } else ref.delete().await()
+        }
+        if (truthy(p["merchantId"])) {
+            val mr = db.collection("merchants").document(p.str("merchantId"))
+            mr.get().await().data?.let { m ->
+                val u = linkedMapOf<String, Any?>()
+                if (p["type"] == "Fixed") u["balance"] = j(pf(m["balance"]) - oldDue)
+                else {
+                    if (silv) u["silverBalance"] = j(pf(m["silverBalance"]) - oldFine) else u["goldBalance"] = j(pf(m["goldBalance"]) - oldFine)
+                    u["balance"] = j(pf(m["balance"]) + oldPaid)
+                }
+                mr.set(u, SetOptions.merge()).await()
+            }
+        }
+    }
 }
