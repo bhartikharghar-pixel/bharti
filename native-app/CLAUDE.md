@@ -35,7 +35,11 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Merchant (Vyapari) | native: list (stored balance/goldBalance/silverBalance; >0 = Dena), detail len-den, Paisa diya/mila. Purchase / gold hisaab / naya vyapari → website |
 | Repair | native list (orders jobType=Repair) + detail. Naya repair → website |
 | Old Metal (UR) | native list (old_gold type BUY). Melt / bechna → website |
-| Baaki sab (Quick, Purchase, HUID, Atki, Jangad, Stock Ledger, Dues, BC, Daybook, Cashbook, Rate Cut, Reports, Staff, Kaam, Settings) | website |
+| BC Scheme | native list (Chalu/Matured/Band, kist dabbe). Nayi scheme / kist / redeem → website |
+| Staff (Employees) | native list + is mahine diya/baaki, dabao = salary do. Chhutti / naya staff → website |
+| Kaam & Yaad | native list (Baaki/Ho gaya). Naya / done → website |
+| Dues & Deposit | native: Udhari diya (lena) + Advance (IN−OUT). Poora milan → website |
+| Baaki sab (Quick, Purchase, HUID, Atki, Jangad, Stock Ledger, Daybook, Cashbook, Rate Cut, Reports, Settings) | website |
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

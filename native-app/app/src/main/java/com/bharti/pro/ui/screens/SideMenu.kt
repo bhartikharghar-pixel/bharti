@@ -81,9 +81,9 @@ private val GROUPS: List<Pair<String, List<MenuItem>>> = listOf(
     ),
     "PAISA & GRAHAK" to listOf(
         MenuItem("Customers", Icons.Rounded.People, C.Blue, "customers.html", "customers"),
-        MenuItem("Dues & Deposit", Icons.Rounded.CurrencyRupee, C.GoldDeep, "deposits.html"),
+        MenuItem("Dues & Deposit", Icons.Rounded.CurrencyRupee, C.GoldDeep, "deposits.html", "dues"),
         MenuItem("Merchant", Icons.Rounded.LocalShipping, Color(0xFFEA580C), "merchants.html", "merchants"),
-        MenuItem("BC Schemes (11+1)", Icons.Rounded.VolunteerActivism, Color(0xFFDB2777), "schemes.html"),
+        MenuItem("BC Schemes (11+1)", Icons.Rounded.VolunteerActivism, Color(0xFFDB2777), "schemes.html", "schemes"),
         MenuItem("Passbook", Icons.AutoMirrored.Rounded.ReceiptLong, C.Blue, "index.html", "passbook"),
         MenuItem("Daybook (Rojmel)", Icons.AutoMirrored.Rounded.MenuBook, C.Ink2, "daybook.html"),
         MenuItem("Cashbook", Icons.Rounded.AccountBalanceWallet, C.Green, "cashflow.html"),
@@ -91,8 +91,8 @@ private val GROUPS: List<Pair<String, List<MenuItem>>> = listOf(
     ),
     "OFFICE" to listOf(
         MenuItem("Reports", Icons.Rounded.Assessment, Color(0xFF4F46E5), "reports.html"),
-        MenuItem("Employees", Icons.Rounded.Badge, Color(0xFF0369A1), "esalary.html"),
-        MenuItem("Kaam & Yaad", Icons.Rounded.AssignmentTurnedIn, Color(0xFF7C2D12), "kaam.html"),
+        MenuItem("Employees", Icons.Rounded.Badge, Color(0xFF0369A1), "esalary.html", "staff"),
+        MenuItem("Kaam & Yaad", Icons.Rounded.AssignmentTurnedIn, Color(0xFF7C2D12), "kaam.html", "kaam"),
         MenuItem("Settings", Icons.Rounded.Settings, C.Text2, "settings.html"),
     ),
 )
