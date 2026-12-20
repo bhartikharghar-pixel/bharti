@@ -86,6 +86,10 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
     var roundOff by remember { mutableStateOf(nstr(anyNum(o["roundOff"]))) }
     var gstOn by remember { mutableStateOf(anyNum(o["gstAmount"]) > 0) }
     val pays = remember { mutableStateListOf<OrderBillWriter.Pay>() }
+    val invLive by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
+    val extras = remember { mutableStateListOf<OrderBillWriter.Extra>() }
+    var exQ by remember { mutableStateOf("") }
+    val extraTot = extras.sumOf { OrderBillWriter.extraTotal(it, rates) }
     var payAmt by remember { mutableStateOf("") }; var payMode by remember { mutableStateOf("Cash") }
     var finalAmt by remember { mutableStateOf("") }; var finalMode by remember { mutableStateOf("Cash") }
     var refundMode by remember { mutableStateOf("Cash") }
@@ -95,7 +99,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
 
     val tickRead = tick // item badalne par dobara hisaab
     val fin = finalAmt.trim().toDoubleOrNull()
-    val c = if (tickRead < 0) error("") else OrderBillWriter.calc(o, items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, discount.toDoubleOrNull() ?: 0.0, gstOn, pays, fin, roundOff.toDoubleOrNull() ?: 0.0, sibAdv)
+    val c = if (tickRead < 0) error("") else OrderBillWriter.calc(o, items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, discount.toDoubleOrNull() ?: 0.0, gstOn, pays, fin, roundOff.toDoubleOrNull() ?: 0.0, sibAdv, extraTot)
     val finLiya = if (fin != null && Math.abs(fin) > 0 && c.side == "liya") Math.round(Math.abs(fin) * 100) / 100.0 else null
     val excess = OrderBillWriter.excessOf(o, c, finLiya)
     val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + o.str("id").padStart(3, '0') }
@@ -106,7 +110,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             try {
                 val cid = o.str("customerId")
                 val r = OrderBillWriter.bill(o, cid, custName, items.toList(), ogs, rates, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0,
-                    discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, refundMode, l, onSibs)
+                    discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, refundMode, l, onSibs, extras.toList())
                 android.widget.Toast.makeText(ctx, "Order ka bill ban gaya ✓", android.widget.Toast.LENGTH_LONG).show()
                 onClose()
                 nav.go("sale/${r.saleDocId}")
@@ -188,6 +192,25 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                         color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
             }
+            Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                CardTitle("Stock se extra item (optional)") { if (extraTot > 0) Text(Fmt.rs(extraTot), color = C.Green, style = MaterialTheme.typography.titleSmall) }
+                extras.forEachIndexed { k, e ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("[${e.barcode}] ${e.category} (${e.weight}g)", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text("~" + Fmt.rs(OrderBillWriter.extraTotal(e, rates)), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.size(20.dp).press { extras.removeAt(k) })
+                    }
+                }
+                FField(exQ, { exQ = it }, "Barcode, category ya naam dhoondho")
+                OrderBillWriter.extraSearch(invLive.docs, exQ.trim()).forEach { i ->
+                    Text("[${i.str("barcode")}] ${i.str("category")} - ${i["netWt"]}g (${i.str("purity")})", color = C.Blue, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().press {
+                            val e = OrderBillWriter.extraOf(i)
+                            if (extras.any { it.id.toString() == e.id.toString() }) err = "Item already added" else { extras.add(e); exQ = ""; err = null }
+                        }.padding(vertical = 6.dp))
+                }
+            }
             if (ogs.isNotEmpty()) Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 CardTitle("Purana maal (order ka)") { Text("−" + Fmt.rs(c.og), color = C.Purple, style = MaterialTheme.typography.titleSmall) }
                 ogs.forEach { g -> Line2("${g["description"]} • ${gram3(anyNum(g["netWt"]))} @ ${g["purity"]}", Fmt.rs(anyNum(g["value"])), C.Purple) }
@@ -205,6 +228,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             }
             Glass(Modifier.fillMaxWidth()) {
                 Line2("Items", Fmt.rs(c.mainBase))
+                if (extraTot > 0) Line2("+ Extra item", Fmt.rs(extraTot))
                 Line2("Taxable", Fmt.rs(c.pure))
                 if (c.gst > 0) Line2("+ GST", Fmt.rs(c.gst))
                 if (c.roundOff != 0.0) Line2("Round off", (if (c.roundOff > 0) "+" else "") + Fmt.rs(c.roundOff, decimals = true))
@@ -252,7 +276,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(14.dp))
             FButton("Bill banao", brush = C.greenBrush, textColor = Color.White, busy = busy) { save() }
-            Text("Stock se extra item → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Purana maal badalna → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(18.dp))
         }
     }

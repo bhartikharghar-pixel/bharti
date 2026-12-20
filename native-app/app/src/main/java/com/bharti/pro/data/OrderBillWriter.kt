@@ -8,7 +8,7 @@ import java.time.ZoneId
 
 /**
  * Tayyar order ka bill (orders.html openBillingModal / makeBillEditItem / calcBillingAdjustment / confirmFinalBill) — hubahu.
- * Order ke hisse: ek saath bill (billSibs / billSibOn / billTotalAdv hubahu). Stock se extra item → website.
+ * Order ke hisse: ek saath bill (billSibs / billSibOn / billTotalAdv hubahu). Stock se extra item (extraBillingItems hubahu).
  */
 object OrderBillWriter {
     private val db get() = Repo.db
@@ -102,6 +102,25 @@ object OrderBillWriter {
 
     class Pay(val mode: String, val amount: Double)
 
+    /** extraBillingItems: stock ka taiyaar item bill me (addExtraItemFromSearch) */
+    class Extra(val id: Any?, val docId: String, val barcode: Any?, val category: Any?, val weight: Any?, val purity: Any?, val makingCharge: Any?)
+    fun extraOf(inv: Doc) = Extra(inv["id"] ?: inv.str("_docId"), inv.str("_docId"), inv["barcode"], inv["category"]?.takeIf { truthy(it) } ?: inv["name"],
+        inv["netWt"]?.takeIf { truthy(it) } ?: 0L, inv["purity"], inv["makingCharge"]?.takeIf { truthy(it) } ?: 0L)
+    /** searchInventoryForBill */
+    fun extraSearch(inv: List<Doc>, term: String): List<Doc> {
+        val t = term.lowercase()
+        if (t.isEmpty()) return emptyList()
+        return inv.filter { it.str("status") == "stock" && pf(it["netWt"]?.takeIf { v -> truthy(v) } ?: it["weight"]) > 0 }
+            .filter { i -> i.str("barcode").lowercase().contains(t) && truthy(i["barcode"]) || i.str("category").lowercase().contains(t) && truthy(i["category"]) || i.str("name").lowercase().contains(t) && truthy(i["name"]) }
+            .take(10)
+    }
+    /** extraItemRate */
+    fun extraRate(p: Any?, rates: Map<String, Any?>): Double {
+        val ps = p?.toString() ?: ""
+        return if (OrderWriter.isSilverPurity(ps)) OrderWriter.silverRatePerGram(ps, rates) else (anyNum(rates["rate24k"]) / 10) * OrderWriter.purityFactor(ps, rates)
+    }
+    fun extraTotal(e: Extra, rates: Map<String, Any?>) = jsRound(pf(e.weight) * extraRate(e.purity, rates) + pf(e.makingCharge))
+
     class Calc(val mainBase: Double, val pure: Double, val gst: Double, val rawGrand: Double, val og: Double, val adv: Double, val paid: Double,
                val roundOff: Double, val grand: Double, val side: String, val need: Double) {
         val netDue get() = grand - og - adv
@@ -110,9 +129,9 @@ object OrderBillWriter {
 
     /** calcBillingAdjustment (manual GST ke bina) */
     fun calc(o: Doc, items: List<Item>, og: List<Map<String, Any?>>, mkAdj: Double, other: Double, discount: Double, gstOn: Boolean,
-             pays: List<Pay>, finalAmt: Double?, roundOffTyped: Double, sibAdv: Double = 0.0): Calc {
+             pays: List<Pay>, finalAmt: Double?, roundOffTyped: Double, sibAdv: Double = 0.0, extraTot: Double = 0.0): Calc {
         val main = items.sumOf { it.rowTotal }
-        val pure = Math.max(0.0, main + mkAdj + other - discount)
+        val pure = Math.max(0.0, main + extraTot + mkAdj + other - discount)
         val gst = if (gstOn) jsRound(pure * OrderWriter.orderGstFrac(o, true) * 0.03) else 0.0
         val raw = pure + gst
         val ogV = og.sumOf { pf(it["value"]) }
@@ -148,7 +167,7 @@ object OrderBillWriter {
     suspend fun bill(
         o: Doc, custId: String, custName: String, items: List<Item>, ogIn: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, other: Double, discount: Double, gstOn: Boolean, pays: List<Pay>, finalAmt: Double?, finalMode: String,
-        roundOffTyped: Double, refundMode: String, locks: Locks, sibs: List<Doc> = emptyList(),
+        roundOffTyped: Double, refundMode: String, locks: Locks, sibs: List<Doc> = emptyList(), extras: List<Extra> = emptyList(),
     ): Result {
         val docId = o.str("_docId"); val oid = o["id"] ?: docId
         val ordRef = db.collection("orders").document(docId)
@@ -156,7 +175,7 @@ object OrderBillWriter {
         val seen = hashSetOf(oid.toString())
         var partsAdv = 0.0
         sibs.forEach { x -> if (seen.add(idOf(x))) partsAdv += pf(x["advancePaid"]) }
-        val c = calc(o, items, ogIn, mkAdj, other, discount, gstOn, pays, finalAmt, roundOffTyped, partsAdv)
+        val c = calc(o, items, ogIn, mkAdj, other, discount, gstOn, pays, finalAmt, roundOffTyped, partsAdv, extras.sumOf { extraTotal(it, rates) })
         val now = Instant.now().toString()
         val billing = ArrayList<LinkedHashMap<String, Any?>>()
         pays.forEach { p -> billing.add(linkedMapOf("mode" to p.mode, "amount" to jsNum(p.amount), "date" to now, "stage" to "billing")) }
@@ -188,8 +207,9 @@ object OrderBillWriter {
         allUpd.forEach { (_, i) -> mainBase += anyNum(i["baseTotal"]) }
         mainItems.forEach { i -> tG += anyNum(i["finalGross"]); tN += anyNum(i["finalNet"]); tF += anyNum(i["finalNet"]) * OrderWriter.purityFactor(i.str("purity"), rates); tMk += anyNum(i["finalMaking"]) }
         upd["finalGross"] = jsNum(tG); upd["finalNet"] = jsNum(tN); upd["finalFineWt"] = jsNum(tF); upd["makingCharge"] = jsNum(tMk)
-        val pure = Math.max(0.0, mainBase + other - discount)
-        val baseAmount = mainBase + other
+        val extraTot = extras.sumOf { extraTotal(it, rates) }
+        val pure = Math.max(0.0, mainBase + extraTot + other - discount)
+        val baseAmount = mainBase + extraTot + other
         // website confirmFinalBill: o.orderItems = naye item, phir unka GST hissa (purane order me order ka GST)
         val gst = if (gstOn) jsRound(pure * OrderWriter.orderGstFrac(linkedMapOf<String, Any?>("orderItems" to mainItems, "gstAmount" to o["gstAmount"]), true) * 0.03) else 0.0
         val grand = pure + gst + roundOff
@@ -216,6 +236,14 @@ object OrderBillWriter {
                 val r = db.collection("inventory").document(sid.toString())
                 if (r.get().await().exists()) r.set(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge()).await()
             }
+        }
+        for (ext in extras) {
+            val rate = extraRate(ext.purity, rates)
+            saleItems.add(linkedMapOf("id" to ext.id, "stockId" to ext.id, "fromInventory" to true, "barcode" to ext.barcode, "category" to ext.category, "purity" to ext.purity,
+                "weight" to ext.weight, "netWt" to ext.weight, "rate" to jsNum(rate), "makingAmount" to (ext.makingCharge?.takeIf { truthy(it) } ?: 0L),
+                "total" to jsNum(extraTotal(ext, rates))))
+            val r = db.collection("inventory").document(ext.docId)
+            if (r.get().await().exists()) r.set(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge()).await()
         }
         val exchWt = ogIn.sumOf { pf(it["netWt"]) }
         val payList = ArrayList<Any?>((o["payments"] as? List<*>) ?: emptyList<Any>())
