@@ -137,6 +137,7 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
     if (m != null) when (tool) {
         "old" -> OldEntrySheet(m) { tool = null }
         "mm" -> MismatchSheet(m) { tool = null }
+        "edit" -> EditMerchantSheet(m) { tool = null }
         "clear" -> {
             val block = com.bharti.pro.data.KhataWriter.clearBlock(m, ordersL.docs)
             val cb = m.num("balance"); val gb = m.num("goldBalance"); val sb = m.num("silverBalance")
@@ -189,7 +190,7 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
                 }
                 if (!Repo.isSalesman) item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("old" to "📜 Purani entry", "mm" to "⚖️ Mismatch", "clear" to "🧹 Hisab Clear").forEach { (k, l) ->
+                        listOf("edit" to "✏️ Badlo", "old" to "📜 Purani", "mm" to "⚖️ Mismatch", "clear" to "🧹 Clear").forEach { (k, l) ->
                             Text(l, color = if (k == "clear") C.Red else C.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).background(C.Field).press { tool = k }.padding(vertical = 10.dp, horizontal = 6.dp))
                         }

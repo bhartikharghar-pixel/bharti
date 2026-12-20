@@ -138,7 +138,9 @@ fun CustomerDetailScreen(nav: Nav, docId: String) {
     val c = cust.docs.firstOrNull { it.str("_docId") == docId }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar(c?.str("name") ?: "Customer", c?.str("city")?.ifBlank { null }, onBack = nav::back)
+            var editC by remember { mutableStateOf(false) }
+            if (editC && c != null) EditCustomerSheet(c) { editC = false }
+            TopBar(c?.str("name") ?: "Customer", c?.str("city")?.ifBlank { null }, onBack = nav::back) { if (c != null && !Repo.isSalesman) HeaderBtn(label = "✏️ Badlo") { editC = true } }
             if (c == null) { if (cust.loading) ShimmerList() else Empty(Icons.Rounded.People, "Grahak nahi mila"); return@Column }
             val id = c.str("id")
             val mySales = remember(sales.docs, id) { sales.docs.filter { it.str("customerId") == id }.sortedByDescending { Fmt.parse(it["date"])?.toString() ?: "" } }
