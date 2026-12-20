@@ -148,6 +148,9 @@ fun StaffScreen(nav: Nav) {
     val sal by remember { Repo.live("salary_payments") }.collectAsStateWithLifecycle()
     var pay by remember { mutableStateOf<Doc?>(null) }
     pay?.let { e -> MoneySheet(false, nav, preCust = e, forStaff = true) { pay = null } }
+    var act by remember { mutableStateOf<Doc?>(null) }; var form by remember { mutableStateOf<Pair<Doc?, Boolean>?>(null) }
+    act?.let { e -> StaffActionsSheet(e, onPay = { pay = e; act = null }, onEdit = { form = e to true; act = null }, onClose = { act = null }) }
+    form?.let { (e, _) -> StaffFormSheet(e) { form = null } }
     val today = LocalDate.now()
     val paidThisMonth = remember(sal.docs) {
         val m = HashMap<String, Double>()
@@ -160,14 +163,14 @@ fun StaffScreen(nav: Nav) {
     val list = emps.docs.filter { it["active"] != false && it.str("status") != "left" }.sortedBy { it.str("name").lowercase() }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Employees", "${list.size} staff • is mahine ka hisaab", onBack = nav::back) { HeaderBtn(label = "Chhutti / Naya") { nav.web("esalary.html") } }
+            TopBar("Employees", "${list.size} staff • is mahine ka hisaab", onBack = nav::back) { HeaderBtn(label = "+ Naya") { form = null to true } }
             if (!emps.loading && (emps.fromCache || emps.error != null)) OfflineBanner(emps.fromCache, emps.error)
             if (emps.loading) { ShimmerList(); return@Column }
             if (list.isEmpty()) { Empty(Icons.Rounded.Badge, "Koi staff nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
                 items(list, key = { it.str("_docId") }) { e ->
                     val salary = e.num("salary"); val paid = (paidThisMonth[e.str("id")] ?: 0.0) + (paidThisMonth[e.str("name")] ?: 0.0)
-                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(10.dp), onClick = { pay = e }) {
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(10.dp), onClick = { act = e }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Avatar(e.str("name"))
                             Spacer(Modifier.width(10.dp))
@@ -182,7 +185,7 @@ fun StaffScreen(nav: Nav) {
                         }
                     }
                 }
-                item { Text("Kisi staff par dabaiye = salary / advance do", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
+                item { Text("Kisi staff par dabaiye = salary / advance, chhutti, details", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
             }
         }
     }
