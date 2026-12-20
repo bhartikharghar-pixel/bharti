@@ -53,7 +53,7 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | HUID | native: karat summary, dhoondho, **HUID bharo** (salesman sirf khaali). Photo → website |
 | Atki | native: is app ki pending writes, bhejo / hatao (clearPersistence + restart). Website pages ki atki → atki.html |
 | Rate Cut | native: history + **naya Rate Cut** (Sona→Paisa, Paisa→Sona, 99.5/Pure) |
-| Settings | native: sona/chaandi bhav + custom purity, billing default, salesman chalu/band, Security PIN. Printer / backup / WhatsApp / naya salesman wagera → website |
+| Settings | native: sona/chaandi bhav + custom purity, billing default, salesman chalu/band, **naya salesman** (`SalesmanWriter` = smAdd hubahu: alag FirebaseApp "smCreator" se login banta hai, malik ka login nahi badalta; pehle hataya login dobara chalu), salesman photo chalu/band, Security PIN. Bill print format / printer / WhatsApp / shopping page / restore → website |
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

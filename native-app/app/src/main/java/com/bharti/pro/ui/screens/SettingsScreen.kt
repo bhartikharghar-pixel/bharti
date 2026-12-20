@@ -62,6 +62,9 @@ fun SettingsScreen(nav: Nav) {
     val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     val defV by remember { Repo.setting("billing_defaults") }.collectAsStateWithLifecycle()
     val smV by remember { Repo.setting("salesmen") }.collectAsStateWithLifecycle()
+    val smPhotoV by remember { Repo.setting("salesman_photo") }.collectAsStateWithLifecycle()
+    var newSm by remember { mutableStateOf(false) }
+    if (newSm) NewSalesmanSheet { newSm = false }
 
     var loaded by remember { mutableStateOf(false) }
     var r24 by remember { mutableStateOf("") }; var r22 by remember { mutableStateOf("") }; var r18 by remember { mutableStateOf("") }
@@ -183,7 +186,7 @@ fun SettingsScreen(nav: Nav) {
                 item {
                     val list = (smV as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.entries?.associate { e -> e.key.toString() to e.value } } ?: emptyList()
                     Glass(Modifier.fillMaxWidth()) {
-                        CardTitle("Salesman (sirf Bill + Girvi)") { Text("+ Naya →", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { nav.web("settings.html") }) }
+                        CardTitle("Salesman (sirf Bill + Girvi)") { Text("+ Naya", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { newSm = true }) }
                         if (list.isEmpty()) Text("Abhi koi salesman nahi bana.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
                         list.forEach { x ->
                             val on = x["active"] != false
@@ -197,6 +200,12 @@ fun SettingsScreen(nav: Nav) {
                                 Text(if (on) "Band karo" else "Chalu karo", color = if (on) C.Red else C.Green, style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.press { if (busy == null) askSm = x })
                             }
+                        }
+                        val ph = smPhotoV == true
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (ph) "Photo: salesman photo daal, badal aur hata sakta hai" else "Photo: salesman sirf bina photo wale gehne me photo daal sakta hai",
+                                color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            androidx.compose.material3.Switch(ph, { v -> act("smph", if (v) "Salesman ab photo badal sakta hai" else "Salesman photo nahi badal sakta") { com.bharti.pro.data.SalesmanWriter.setPhoto(v) } })
                         }
                     }
                 }
@@ -219,7 +228,7 @@ fun SettingsScreen(nav: Nav) {
                 item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.web("settings.html") }) {
                         Text("Baaki settings (website)", color = C.Text, style = MaterialTheme.typography.titleSmall)
-                        Text("Bill print format, Thermal / A4 printer, WhatsApp, Mic, Bhasha, Grahak shopping page, Backup & Restore, Dukaan camera, naya salesman.",
+                        Text("Bill print format, Thermal / A4 printer, WhatsApp, Mic, Bhasha, Grahak shopping page, Restore, Dukaan camera.",
                             color = C.Text3, style = MaterialTheme.typography.bodySmall)
                     }
                 }
