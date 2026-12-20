@@ -122,6 +122,7 @@ fun StockScreen(nav: Nav) {
                 if (item.num("makingRate") > 0) KV("Making", item.str("makingRate") + " " + item.str("makingType"))
                 if (item.str("status") == "order_reserved") KV("Order", item.str("reservedCustName").ifBlank { "Reserved" }, C.Purple)
                 KV("Stock me aaya", Fmt.date(item["addedDate"]))
+                StockPhotoBox(item)
                 if (!item.str("barcode").startsWith("LOOSE")) Text("Barcode ka safar dekho", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(vertical = 6.dp).press { val c = item.str("barcode"); openItem = null; tools = "Track" to c })
                 item.map("onJangad")?.let { j -> KV("Jangad par", j.str("party") + "  (" + j.str("no") + ")", C.Amber) }

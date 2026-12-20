@@ -197,8 +197,9 @@ private fun HuidSheet(i: Doc, nav: Nav, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text("Photo website wale HUID page par lagti hai (crop + saaf).", color = C.Text3, style = MaterialTheme.typography.bodySmall)
-            FButton("Photo lagao (website)", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { onClose(); nav.web("huid.html?open=photo") }
+            StockPhotoBox(i)
+            Text("Photo ko crop karke saaf (background hatana) karna ho to website wala HUID page.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+            FButton("Crop + saaf (website)", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { onClose(); nav.web("huid.html?open=photo") }
             Spacer(Modifier.height(16.dp))
         }
     }

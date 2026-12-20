@@ -306,6 +306,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
                         if (closed && l["closeDate"] != null) KV("Band hua", Fmt.date(l["closeDate"]))
                     }
                 }
+                item { Glass(Modifier.fillMaxWidth()) { GirviPhotoCard(l, loanCust(l, cmap)) } }
                 val tops = l.list("topUps")
                 if (tops.isNotEmpty()) {
                     item { SectionTitle("Top-up (aur paisa diya)", Modifier.padding(top = 2.dp)) }
@@ -528,7 +529,7 @@ private fun NewGirviSheet(nav: Nav, onClose: () -> Unit) {
                 Box(Modifier.weight(1f)) { GField("Kitne mahine", months, { months = it.filter { ch -> ch.isDigit() } }, true) }
             }
             Seg(listOf("Cash", "Bank / UPI"), if (cash) "Cash" else "Bank / UPI", { cash = it == "Cash" })
-            Text("Photo baad me Girvi page (website) par laga sakte hain.", color = C.Orange, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            Text("Gahne ki photo girvi save hone ke baad usi girvi ko kholkar laga sakte hain.", color = C.Orange, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(C.Ink).press { if (!busy) check() }, contentAlignment = Alignment.Center) {

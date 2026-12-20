@@ -470,7 +470,8 @@ private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) 
                             if (why != null) err = why.replace("Delete nahi ho sakta", "Edit nahi ho sakta").replace("hatane se", "badalne se") else { onClose(); nav.go("editpurchase/${p.str("_docId")}") }
                         }
                     }.padding(12.dp))
-                Text("Photo / tag print → website", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp).press { onClose(); nav.web("purchases.html") })
+                PurchasePhotoBox(p)
+                Text("Tag print → website", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp).press { onClose(); nav.web("purchases.html") })
             }
         }
     }

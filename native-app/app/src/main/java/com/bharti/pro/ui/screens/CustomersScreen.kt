@@ -186,6 +186,7 @@ fun CustomerDetailScreen(nav: Nav, docId: String) {
                         if (c.str("gstin").isNotBlank()) KV("GSTIN", c.str("gstin"))
                         if (c.num("bcBalance") != 0.0) KV("BC jama", Fmt.rs(c.num("bcBalance")), C.GoldDeep)
                         KV("Grahak bane", Fmt.date(c["joined"]))
+                        CustomerPhotoCard(c)
                     }
                 }
                 if (myLoans.isNotEmpty()) {
