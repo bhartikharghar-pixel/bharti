@@ -58,6 +58,7 @@ import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.ShimmerList
+import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.TopBar
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
@@ -76,6 +77,8 @@ fun StockScreen(nav: Nav) {
     var q by rememberSaveable { mutableStateOf("") }
     var openCat by remember { mutableStateOf<Calc.CatRow?>(null) }
     var openItem by remember { mutableStateOf<Doc?>(null) }
+    var newItem by remember { mutableStateOf(false) }
+    if (newItem) NewStockSheet(nav, inv.docs) { newItem = false }
 
     val rows = remember(inv.docs, tab) { Calc.catRows(inv.docs, tab) }
     val search = remember(inv.docs, tab, q) {
@@ -116,13 +119,18 @@ fun StockScreen(nav: Nav) {
                 if (item.str("status") == "order_reserved") KV("Order", item.str("reservedCustName").ifBlank { "Reserved" }, C.Purple)
                 KV("Stock me aaya", Fmt.date(item["addedDate"]))
                 item.map("onJangad")?.let { j -> KV("Jangad par", j.str("party") + "  (" + j.str("no") + ")", C.Amber) }
+                val bc = item.str("barcode")
+                if (item.str("status") == "stock" && item.str("category") != "MIX" && !bc.contains("MIX") && !bc.startsWith("LOOSE")) {
+                    Spacer(Modifier.size(12.dp))
+                    FButton("Tag print karo") { val id = item.str("id").ifBlank { item.str("_docId") }; openItem = null; nav.web("inventory.html?print=$id") }
+                }
             }
         }
     }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Stock", "${rows.sumOf { it.close }} pcs dukaan me", onBack = nav::back)
+            TopBar("Stock", "${rows.sumOf { it.close }} pcs dukaan me", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(label = "+ Naya item") { newItem = true } }
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding(),
