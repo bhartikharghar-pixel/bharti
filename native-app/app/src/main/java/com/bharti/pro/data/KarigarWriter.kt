@@ -1,0 +1,376 @@
+package com.bharti.pro.data
+
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.tasks.await
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Order: Karigar ko dena (confirmAssignOrder, naya assign) aur Maal aaya (confirmReceiveOrder + rKgSave) — orders.html hubahu.
+ * Karigar badalna / order ka hissa (split) / karigar ko stock se sona dena (rKg gold) → website.
+ */
+object KarigarWriter {
+    private val db get() = Repo.db
+    private var lastId = 0L
+    @Synchronized private fun newId(): String {
+        var n = System.currentTimeMillis()
+        if (n <= lastId) n = lastId + 1
+        lastId = n
+        return n.toString()
+    }
+    private fun jsNum(v: Double): Any = OrderWriter.jsNum(v)
+    private fun r3(v: Double) = Math.round(v * 1000.0) / 1000.0
+    private fun r2(v: Double) = Math.round(v * 100.0) / 100.0
+    private fun pf(v: Any?) = QuickDay.pf(v)
+    private fun jsStr(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+
+    fun isCustom(i: Map<String, Any?>) = !truthy(i["fromStock"]) && !truthy(i["stockId"])
+    fun itemIsSilver(i: Map<String, Any?>) = if (truthy(i["metal"])) i["metal"] == "Silver" else OrderWriter.isSilverPurity(i["purity"]?.toString() ?: "")
+    fun isSilverOrder(o: Doc): Boolean {
+        val its = o.list("orderItems")
+        return o["metal"] == "Silver" || (!truthy(o["metal"]) && its.isNotEmpty() && its.all { it["metal"] == "Silver" || OrderWriter.isSilverPurity(it.str("purity")) })
+    }
+
+    // ---------------- Assign: sone ka source ----------------
+    private fun ogIsSilver(purity: Any?, rates: Map<String, Any?>): Boolean {
+        if (!truthy(purity)) return false
+        val p = purity.toString().uppercase()
+        @Suppress("UNCHECKED_CAST")
+        val custom = ((rates["customSilverPurities"] as? List<*>) ?: emptyList<Any>()).any { (it as? Map<String, Any?>)?.get("name")?.toString()?.uppercase() == p }
+        if (Regex("^[0-9.]+%$").matches(p)) return custom
+        if (p.contains("SIL") || p.contains("92.5") || p.contains("99.9")) return true
+        return custom
+    }
+
+    /** calcOldGoldBoxAvail: aaya − melt − karigar ko diya */
+    fun oldGoldBox(sales: List<Doc>, orders: List<Doc>, oldGold: List<Doc>, rates: Map<String, Any?>): Double {
+        var t = 0.0
+        sales.forEach { s -> if (s.str("status") == "cancelled") return@forEach; s.list("items").forEach { i -> if (truthy(i["isOldGold"]) && !ogIsSilver(i["purity"], rates)) t += pf(i["weight"]) } }
+        orders.forEach { o -> if (o.str("status") == "cancelled" && truthy(o["oldGoldReturned"])) return@forEach; if (anyNum(o["oldGoldValue"]) > 0 && !ogIsSilver(o["oldGoldPurity"], rates)) t += pf(o["oldGoldNet"]) }
+        oldGold.forEach { d ->
+            val s = if (truthy(d["metal"])) d["metal"] == "Silver" else ogIsSilver(d["purity"], rates)
+            if (s) return@forEach
+            when (d.str("type")) {
+                "MELT", "KARIGAR_ISSUE" -> t -= pf(d["sentWt"])
+                "BUY" -> if (!truthy(d["saleId"]) && !truthy(d["isPos"])) t += pf(d["netWt"])
+            }
+        }
+        return Math.max(0.0, t)
+    }
+
+    /** isFineOrMeltSource (sona) / chandi ka stock */
+    fun sources(inv: List<Doc>, silver: Boolean, rates: Map<String, Any?>): List<Doc> = inv.filter { i ->
+        if (i.str("status") != "stock" || pf(i["netWt"]) <= 0) return@filter false
+        val bc = i.str("barcode").uppercase()
+        if (silver) return@filter bc.startsWith("SIL") || bc.startsWith("BARSLV") || i.str("metal").lowercase() == "silver" || OrderWriter.isSilverPurity(i.str("purity"))
+        val txt = "${i.str("category")} ${i.str("name")} ${i.str("metal")} ${i.str("purity")}".uppercase()
+        if (txt.contains("SILVER") || bc.startsWith("BARSLV")) return@filter false
+        val p = i.str("purity")
+        val f = OrderWriter.purityFactor(if (Regex("^[0-9.]+$").matches(p)) "$p%" else p, rates)
+        bc.startsWith("BARGLD") || txt.contains("MIXED GOLD") || txt.contains("REFINED") || txt.contains("FINE") || p == "24K" || f >= 0.99
+    }
+
+    /** openAssignModal: customer ke stone apne aap */
+    fun defaultStones(o: Doc): Map<String, Any?>? {
+        o.map("issuedStones")?.let { return it }
+        val cs = o.list("orderItems").filter { isCustom(it) && it["stoneOwner"] == "customer" && anyNum(it["stoneWt"]) > 0 }
+        if (cs.isEmpty()) return null
+        val descs = cs.mapNotNull { it["custStoneDesc"]?.toString()?.takeIf { d -> d.isNotEmpty() } }
+        val pcs = cs.sumOf { anyNum(it["custStonePcs"]).toLong() }
+        return mapOf("given" to true, "unit" to "g", "wt" to r3(cs.sumOf { pf(it["stoneWt"]) }), "pcs" to if (pcs > 0) pcs else "",
+            "desc" to "Customer ka stone" + if (descs.isNotEmpty()) ": " + descs.joinToString(", ") else "")
+    }
+
+    /** Naye order ke saare custom item ek hi dhatu ke? (warna website: hissa banta hai) */
+    fun canAssignHere(o: Doc): String? {
+        val st = o.str("status")
+        if (st == "in_progress" || st == "with_karigar") return "Karigar badalna / aur sona dena website ke Order page se."
+        if (st != "pending") return "Is order ko ab karigar ko nahi de sakte."
+        val idx = o.list("orderItems").filter { isCustom(it) }
+        if (idx.isEmpty()) return "Is order me banwane wala koi item nahi (sab stock se)."
+        if (idx.size >= 2 && idx.any { itemIsSilver(it) } && idx.any { !itemIsSilver(it) }) return "Is order me sona aur chandi dono hain — alag karigar ko hissa banta hai. Ye website se karein."
+        return null
+    }
+
+    class Stones(val given: Boolean, val desc: String, val pcs: Int, val wt: Double, val unit: String)
+
+    data class Locks(val rec: OfficeWriter.DayLock?, val cash: Writer.Lock?)
+    suspend fun locks(withCash: Boolean) = Locks(OfficeWriter.recordLock(), if (withCash) Writer.checkLock() else null)
+    private fun lockIso(t: LocalDate) = t.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString()
+
+    /**
+     * confirmAssignOrder (naya). give = sona/chandi do; src = "" (bahar se) / "__oldgold" / inventory doc id.
+     * purity = "" sirf Old Gold Box par (purity baaki).
+     */
+    suspend fun assign(
+        o: Doc, rates: Map<String, Any?>, mId: Any, stones: Stones, note: String,
+        give: Boolean, gross: Double, purity: String, src: String, est: Double?, locks: Locks,
+    ) {
+        canAssignHere(o)?.let { throw IllegalStateException(it) }
+        val docId = o.str("_docId"); val oid = o["id"] ?: docId
+        val metal = if (itemIsSilver(o.list("orderItems").first { isCustom(it) })) "Silver" else "Gold"
+        val fromOld = src == "__oldgold"
+        if (give && gross <= 0) throw IllegalStateException("Dene ka wazan 0 se zyada ho")
+        if (give && purity.isEmpty() && !fromOld) throw IllegalStateException("Purity % bharein")
+        val fine = if (give && purity.isNotEmpty()) r3(gross * OrderWriter.purityFactor(purity, rates)) else 0.0
+        var srcItem: Doc? = null; var srcRef: com.google.firebase.firestore.DocumentReference? = null
+        if (give && src.isNotEmpty() && !fromOld) {
+            srcRef = db.collection("inventory").document(src)
+            srcItem = srcRef.get().await().data
+            if (srcItem == null || srcItem.str("status") != "stock") throw IllegalStateException("Ye stock item ab available nahi hai")
+            if (gross > pf(srcItem["netWt"]) + 0.0005) throw IllegalStateException("Stock me sirf ${gram(pf(srcItem["netWt"]))} hai")
+        }
+        val now = Instant.now().toString()
+        val upd = linkedMapOf<String, Any?>(
+            "metal" to metal, "status" to "in_progress", "assignedDate" to now,
+            "issuedGrossWt" to 0L, "issuedFineWt" to 0L, "issuedPurity" to "N/A", "sourceStockId" to null, "sourceStockBarcode" to "",
+            "issuedFromOldGold" to false, "issuedPurityPending" to false, "issuedEstPurity" to null,
+            "merchantId" to mId,
+            "issuedStones" to if (!stones.given) mapOf("given" to false) else linkedMapOf("given" to true, "desc" to stones.desc.trim(), "pcs" to stones.pcs.toLong(),
+                "wt" to jsNum(stones.wt), "unit" to stones.unit, "wtG" to jsNum(r3(if (stones.unit == "ct") stones.wt * 0.2 else stones.wt)), "date" to now),
+            "karigarNote" to note.trim(),
+        )
+        if (give) {
+            val pending = fromOld && purity.isEmpty()
+            upd["issuedFineWt"] = jsNum(fine)
+            upd["issuedPurity"] = if (pending) "Pending" else purity
+            upd["issuedPurityPending"] = pending
+            upd["issuedEstPurity"] = if (fromOld) est?.let { jsNum(it) } else null
+            upd["issuedFromOldGold"] = fromOld
+            upd["sourceStockId"] = srcItem?.get("id") ?: srcItem?.let { src }
+            upd["sourceStockBarcode"] = srcItem?.str("barcode") ?: ""
+            upd["issuedGrossWt"] = jsNum(r3(gross))
+            val prevIssues = (o["metalIssues"] as? List<*>) ?: emptyList<Any>()
+            upd["metalIssues"] = prevIssues + listOf(linkedMapOf("date" to now, "gross" to jsNum(gross), "purity" to if (pending) "Pending" else purity, "fine" to jsNum(fine),
+                "est" to est?.let { jsNum(it) }, "merchantId" to mId,
+                "source" to if (fromOld) "Purana sona (Old Gold Box)" else if (srcItem != null) "Stock " + srcItem.str("barcode") else "Bahar se"))
+            if (srcItem != null && srcRef != null) {
+                val left = r3(pf(srcItem["netWt"]) - gross)
+                val pfr = if (pf(srcItem["fineWt"]) > 0 && pf(srcItem["netWt"]) > 0) pf(srcItem["fineWt"]) / pf(srcItem["netWt"]) else null
+                var net = Math.max(0.0, left)
+                val iu = linkedMapOf<String, Any?>("grossWt" to jsNum(Math.max(0.0, r3(pf(srcItem["grossWt"]) - gross))))
+                if (pfr != null) iu["fineWt"] = jsNum(r3(net * pfr))
+                val log = ((srcItem["issueLog"] as? List<*>) ?: emptyList<Any>()) + listOf(linkedMapOf("date" to now, "wt" to jsNum(gross), "orderId" to oid, "merchantId" to mId, "note" to "Karigar ko order ke liye diya"))
+                iu["issueLog"] = log
+                if (net <= 0.005) { iu["status"] = "issued_to_karigar"; net = 0.0 }
+                iu["netWt"] = jsNum(net); iu["weight"] = jsNum(Math.max(0.0, left))
+                srcRef.set(iu, SetOptions.merge()).await()
+            }
+            if (fromOld) {
+                val id = newId()
+                db.collection("old_gold").document(id).set(hashMapOf("id" to id, "type" to "KARIGAR_ISSUE", "metal" to "Gold", "status" to if (pending) "PENDING" else "DONE",
+                    "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "sentWt" to jsNum(gross), "purity" to if (pending) "" else purity, "estPurity" to est?.let { jsNum(it) },
+                    "orderId" to oid, "merchantId" to mId, "charges" to 0L)).await()
+            }
+        }
+        db.collection("orders").document(docId).set(upd, SetOptions.merge()).await()
+    }
+
+    private fun gram(v: Double) = String.format(java.util.Locale.US, "%.3f g", v)
+
+    // ---------------- Receive ----------------
+    fun stdTouch(p: String, rates: Map<String, Any?>) = r2(OrderWriter.purityFactor(p, rates) * 100)
+    fun touchOf(i: Map<String, Any?>, rates: Map<String, Any?>): Double = pf(i["karigarTouch"]).takeIf { it > 0 } ?: stdTouch(i.str("purity"), rates)
+
+    /** orderItemMaking */
+    fun making(i: Map<String, Any?>, fNet: Double, goldVal: Double): Double {
+        val v = pf(i["makingVal"])
+        if (v > 0) return if (i["makingType"] == "per_gram") fNet * v else goldVal * v / 100
+        val tot = pf(i["makingTotal"])
+        val estNet = pf(i["netWt"]).takeIf { it != 0.0 } ?: Math.max(0.0, pf(i["grossWt"]) - pf(i["stoneWt"]))
+        if (tot > 0 && estNet > 0) return tot / estNet * fNet
+        return if (tot > 0) tot else 0.0
+    }
+
+    class Line(val gross: Double, val stone: Double, val touchRaw: String, val ghatVal: Double, val ghatMode: String) {
+        val touch get() = touchRaw.trim().toDoubleOrNull() ?: 0.0
+    }
+    class Settle(val fix: Boolean, val bhav: Double, val cash: Double, val upi: Double)
+
+    class Calc(val base: Double, val gst: Double, val grand: Double, val customNet: Double, val fineForDiff: Double, val ghat: Double, val issuedFine: Double, val usedStone: Double) {
+        val diff get() = fineForDiff - issuedFine
+    }
+
+    /** calcReceiveTotals */
+    fun calc(o: Doc, lines: List<Line>, lessStone: Boolean, other: Double, gstOn: Boolean, pendPurity: Double, rates: Map<String, Any?>): Calc {
+        val items = o.list("orderItems")
+        var base = 0.0; var cNet = 0.0; var fine = 0.0; var used = 0.0; var ghat = 0.0
+        items.forEachIndexed { idx, it ->
+            val l = lines[idx]; val cust = isCustom(it)
+            if (cust) used += l.stone
+            val fNet = if (lessStone || !cust) Math.max(0.0, l.gross - l.stone) else l.gross
+            var touch = 0.0
+            if (cust) { touch = if (l.touch > 0) l.touch else stdTouch(it.str("purity"), rates); cNet += fNet; fine += fNet * touch / 100 }
+            val gv = fNet * pf(it["rate"])
+            val mk = making(it, fNet, gv)
+            if (cust) ghat += if (l.ghatMode == "gm") l.ghatVal else Math.max(0.0, l.gross - l.stone) * l.ghatVal / 100
+            base += gv + mk
+        }
+        fine += ghat
+        val issued = if (truthy(o["issuedPurityPending"])) pf(o["issuedGrossWt"]) * pendPurity / 100 else anyNum(o["issuedFineWt"])
+        base += other
+        val gst = if (gstOn) Math.round(base * 0.03).toDouble() else 0.0
+        return Calc(base, gst, base + gst, cNet, fine, ghat, issued, used)
+    }
+
+    private suspend fun nextBarcode(prefix: String): String {
+        var mx = 0
+        db.collection("inventory").get().await().documents.forEach { d ->
+            val bc = d.getString("barcode") ?: (d.get("barcode")?.toString() ?: return@forEach)
+            if (!bc.startsWith(prefix)) return@forEach
+            Regex("^\\d+").find(bc.substring(prefix.length))?.let { m -> val n = m.value.toIntOrNull() ?: 0; if (n > mx) mx = n }
+        }
+        return prefix + (mx + 1).toString().padStart(3, '0')
+    }
+
+    /** confirmReceiveOrder + rKgSave (bina "sona diya") */
+    suspend fun receive(
+        o: Doc, lines: List<Line>, lessStone: Boolean, pcsUsed: Int?, other: Double, gstOn: Boolean,
+        pendPurity: Double, settle: Settle, rates: Map<String, Any?>, locks: Locks,
+    ) {
+        val docId = o.str("_docId"); val oid = o["id"] ?: docId
+        val ordRef = db.collection("orders").document(docId)
+        val items0 = o.list("orderItems")
+        items0.forEachIndexed { i, it -> if (isCustom(it)) { val t = lines[i].touch; if (lines[i].touchRaw.isNotBlank() && !(t > 0 && t <= 100)) throw IllegalStateException("${it.str("category")}: Touch % 0 se 100 ke beech likho") } }
+        items0.forEachIndexed { i, it -> if (lines[i].gross <= 0) throw IllegalStateException("${it.str("category")} ka sahi Gross wazan bharein") }
+        if (settle.fix && settle.bhav <= 0 && o["merchantId"] != null) throw IllegalStateException("Fix chuna hai - bhav likho")
+        var issuedFine = anyNum(o["issuedFineWt"])
+        // fillIssuedPurity
+        if (truthy(o["issuedPurityPending"])) {
+            if (!(pendPurity > 0 && pendPurity <= 100)) throw IllegalStateException("Purity % sahi bharein (jaise 75)")
+            issuedFine = r3(pf(o["issuedGrossWt"]) * pendPurity / 100)
+            ordRef.set(mapOf("issuedPurity" to jsStr(pendPurity) + "%", "issuedFineWt" to jsNum(issuedFine), "issuedPurityPending" to false), SetOptions.merge()).await()
+            try {
+                db.collection("old_gold").get().await().documents.firstOrNull { d -> d.getString("type") == "KARIGAR_ISSUE" && d.get("orderId")?.toString() == oid.toString() }
+                    ?.reference?.set(mapOf("purity" to jsStr(pendPurity) + "%", "status" to "DONE"), SetOptions.merge())?.await()
+            } catch (_: Exception) {}
+        }
+        val items = items0.map { LinkedHashMap(it) }
+        val silv = isSilverOrder(o)
+        val hasNew = items.any { isCustom(it) }
+        val bc = if (hasNew) nextBarcode(if (silv) "SIL-ORD" else "ORD-MTM") else ""
+        val now = Instant.now().toString()
+        var tG = 0.0; var tN = 0.0; var tF = 0.0; var base = 0.0; var kNet = 0.0; var kFine = 0.0
+        val allBc = ArrayList<String>()
+        for ((idx, item) in items.withIndex()) {
+            val l = lines[idx]; val cust = isCustom(item)
+            var fStone = l.stone
+            val touch = if (cust) (if (l.touch > 0) l.touch else stdTouch(item.str("purity"), rates)) else 0.0
+            val ghatBase = Math.max(0.0, l.gross - l.stone)
+            item["stoneNotLessWt"] = 0L
+            if (cust && !lessStone && fStone > 0) { item["stoneNotLessWt"] = jsNum(fStone); fStone = 0.0 }
+            val fNet = Math.max(0.0, l.gross - fStone)
+            val gv = fNet * pf(item["rate"])
+            val mk = making(item, fNet, gv)
+            item["finalGross"] = jsNum(l.gross); item["finalStone"] = jsNum(fStone); item["finalNet"] = jsNum(fNet); item["finalMaking"] = jsNum(mk)
+            if (cust) {
+                item["ghatVal"] = jsNum(l.ghatVal); item["ghatMode"] = l.ghatMode
+                item["ghatWt"] = jsNum(r3(if (l.ghatMode == "gm") l.ghatVal else ghatBase * l.ghatVal / 100))
+                item["karigarTouch"] = jsNum(r2(touch))
+            }
+            tG += l.gross; tN += fNet; tF += fNet * OrderWriter.purityFactor(item.str("purity"), rates); base += gv + mk
+            if (cust) {
+                kNet += fNet; kFine += fNet * touch / 100
+                item["barcode"] = bc; allBc.add(bc)
+                val iid = newId()
+                db.collection("inventory").document(iid).set(hashMapOf("id" to iid, "barcode" to bc, "category" to item["category"], "name" to "Custom: ${item.str("description")}",
+                    "purity" to item["purity"], "metal" to if (silv) "Silver" else "Gold", "grossWt" to jsNum(l.gross), "stoneWt" to jsNum(fStone), "netWt" to jsNum(fNet),
+                    "weight" to jsNum(l.gross), "pieces" to 1L, "status" to "stock", "source" to "order_$oid", "addedDate" to Instant.now().toString())).await()
+            } else if (truthy(item["barcode"])) allBc.add(item.str("barcode"))
+        }
+        val wastage = items.sumOf { if (isCustom(it)) pf(it["ghatWt"]) else 0.0 }
+        val metalDiff = (kFine + wastage) - issuedFine
+        base += other
+        val gst = if (gstOn) Math.round(base * 0.03).toDouble() else 0.0
+        val grand = base + gst
+        val upd = linkedMapOf<String, Any?>(
+            "status" to "completed", "readyDate" to now, "barcode" to allBc.distinct().joinToString(", "),
+            "finalGross" to jsNum(tG), "finalNet" to jsNum(tN), "finalFineWt" to jsNum(tF), "wastageVal" to jsNum(r3(wastage)), "wastageMode" to "gm",
+            "gstAmount" to jsNum(gst), "otherCharge" to jsNum(other), "baseAmount" to jsNum(base), "grandTotal" to jsNum(grand),
+            "orderItems" to items, "stoneLess" to lessStone,
+        )
+        if (o.map("issuedStones")?.get("given") == true) upd["stonePcsUsed"] = pcsUsed?.toLong()
+        ordRef.set(upd, SetOptions.merge()).await()
+
+        val mId = o["merchantId"]
+        if (mId != null && truthy(mId) && hasNew) {
+            val mRef = db.collection("merchants").document(mId.toString())
+            val recvFine = r3(kFine + wastage)
+            val issueFine = issuedFine
+            val ms = mRef.get().await()
+            if (ms.exists()) {
+                val m = HashMap<String, Any?>(ms.data ?: emptyMap())
+                val fk = if (silv) "silverBalance" else "goldBalance"
+                if (metalDiff != 0.0) m[fk] = jsNum(pf(m[fk]) + metalDiff)
+                // rKgSave
+                val mName = m.str("name").ifEmpty { "Karigar" }
+                val metal = if (silv) "Silver" else "Gold"
+                val ref = "Ord #${o.str("invoiceNo").ifEmpty { oid.toString() }}"
+                val recDate = locks.rec?.let { lockIso(it.target) } ?: now
+                val cfDate = locks.cash?.let { lockIso(it.target) } ?: now
+                var fixInfo: Map<String, Any?>? = null
+                if (settle.fix && settle.bhav > 0 && Math.abs(metalDiff) > 0.0005) {
+                    val amt = Math.round(metalDiff * settle.bhav).toDouble()
+                    val pid = newId()
+                    db.collection("purchases").document(pid).set(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to recDate, "type" to "Rate Cut (Settlement)",
+                        "category" to "Jobwork Fix ($ref) @₹${jsStr(settle.bhav)}", "metal" to metal, "totalFineWeight" to jsNum(-r3(metalDiff)), "totalNetWeight" to 0L, "purity" to "",
+                        "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to jsNum(amt), "rate" to jsNum(settle.bhav), "orderId" to oid, "jobworkSide" to "fix")).await()
+                    m[fk] = jsNum(pf(m[fk]) - metalDiff)
+                    m["balance"] = jsNum(pf(m["balance"]) + amt)
+                    fixInfo = mapOf("bhav" to jsNum(settle.bhav), "fine" to jsNum(r3(metalDiff)), "amount" to jsNum(amt))
+                }
+                for ((amt, mode) in listOf(settle.cash to "Cash", settle.upi to "UPI")) {
+                    if (amt <= 0) continue
+                    val mp = newId()
+                    db.collection("merchant_payments").document(mp).set(hashMapOf("id" to mp, "merchantId" to mId, "merchantName" to mName, "purchaseId" to "", "amount" to jsNum(amt), "cash" to jsNum(amt),
+                        "gold" to 0L, "metal" to metal, "goldType" to "unfixed", "rate" to 0L, "paymentType" to "OUT", "date" to recDate, "mode" to mode, "orderId" to oid, "note" to "Karigar payment ($ref)")).await()
+                    val cf = newId()
+                    db.collection("cashflow").document(cf).set(hashMapOf("id" to cf, "date" to cfDate, "type" to "OUT", "mode" to mode, "merchantId" to mId, "merchantName" to mName, "partyName" to mName,
+                        "category" to "Merchant Settlement", "amount" to jsNum(amt), "note" to "Karigar payment - $mName ($ref)")).await()
+                    m["balance"] = jsNum(pf(m["balance"]) - amt)
+                }
+                mRef.set(m, SetOptions.merge()).await()
+                val d = r3(metalDiff)
+                val fixAmt = if (settle.fix) Math.round(d * settle.bhav).toDouble() else 0.0
+                val goldAfter = r3(if (!settle.fix) d else 0.0)
+                val rsAfter = Math.round(fixAmt - (settle.cash + settle.upi)).toDouble()
+                val oUpd = linkedMapOf<String, Any?>("karigarSettle" to linkedMapOf("mode" to if (settle.fix) "fix" else "unfix", "cash" to jsNum(settle.cash), "upi" to jsNum(settle.upi),
+                    "goldFine" to 0L, "goldType" to "unfixed", "goldRate" to 0L, "goldAfter" to jsNum(goldAfter), "rsAfter" to jsNum(rsAfter), "date" to now))
+                if (fixInfo != null) oUpd["karigarFix"] = fixInfo
+                try { ordRef.set(oUpd, SetOptions.merge()).await() } catch (_: Exception) {}
+            }
+            val ad = o["assignedDate"]?.let { Fmt.parse(it) }?.toLocalDate()?.let { " ${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: ""
+            if (issueFine > 0) {
+                val pid = newId()
+                db.collection("purchases").document(pid).set(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
+                    "category" to "Jobwork Liability (Ord #$oid) - ${if (silv) "Chandi" else "Sona"} Diya$ad", "metal" to if (silv) "Silver" else "Gold",
+                    "totalFineWeight" to jsNum(-issueFine), "totalNetWeight" to jsNum(pf(o["issuedGrossWt"])), "purity" to (if (truthy(o["issuedPurityPending"])) jsStr(pendPurity) + "%" else o.str("issuedPurity")),
+                    "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L, "orderId" to oid, "jobworkSide" to "issue")).await()
+            }
+            if (recvFine > 0) {
+                val pid = newId()
+                db.collection("purchases").document(pid).set(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
+                    "category" to "Jobwork Liability (Ord #$oid) - Maal Aaya", "metal" to if (silv) "Silver" else "Gold",
+                    "totalFineWeight" to jsNum(recvFine), "totalNetWeight" to jsNum(r3(kNet)), "purity" to ledgerPurity(items, wastage, rates),
+                    "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L, "orderId" to oid, "jobworkSide" to "receive")).await()
+            }
+        }
+    }
+
+
+    /** rcvLedgerPurityTxt */
+    fun ledgerPurity(items: List<Map<String, Any?>>, wastage: Double, rates: Map<String, Any?>): String {
+        val ts = items.filter { isCustom(it) && pf(it["karigarTouch"]) > 0 && Math.abs(pf(it["karigarTouch"]) - stdTouch(it.str("purity"), rates)) > 0.001 }
+            .map { pf(it["karigarTouch"]) }.distinct()
+        val g = if (wastage != 0.0) "Ghaat ${jsStr(r3(wastage))}g" else ""
+        if (ts.isNotEmpty()) return "Touch ${ts.joinToString("/") { jsStr(it) }}%" + if (g.isNotEmpty()) " + $g" else ""
+        return if (g.isNotEmpty()) "Fine + $g" else ""
+    }
+
+    private suspend fun nextPurchaseNo(): Long {
+        var mx = 0L
+        db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > mx) mx = n }
+        return mx + 1
+    }
+}

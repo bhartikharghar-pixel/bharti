@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.imePadding
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -75,6 +76,8 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     fun cname(o: Doc) = o.str("custName").ifBlank { cmap[o.str("customerId")]?.str("name") ?: "" }
     fun cmob(o: Doc) = o.str("custMobile").ifBlank { cmap[o.str("customerId")]?.str("mobile") ?: "" }
     var payFor by remember { mutableStateOf<Doc?>(null) }
+    var assignFor by remember { mutableStateOf<Doc?>(null) }
+    var recvFor by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
@@ -98,7 +101,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
 
     open?.let { o ->
         ModalBottomSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
-            Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
+            Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(cname(o).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     stLabel(o).let { (l, c) -> Pill(l, c) }
@@ -122,6 +125,20 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     Spacer(Modifier.height(12.dp))
                     FButton("+ Advance / payment jama", brush = C.greenBrush, textColor = androidx.compose.ui.graphics.Color.White) { payFor = o; open = null }
                 }
+                if (!Repo.isSalesman && o.str("jobType") != "Repair" && o["isDeleted"] != true) {
+                    val st = o.str("status")
+                    if (st == "pending") {
+                        val why = com.bharti.pro.data.KarigarWriter.canAssignHere(o)
+                        Spacer(Modifier.height(8.dp))
+                        if (why == null) FButton("Karigar ko do") { assignFor = o; open = null }
+                        else Text(why, color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (st == "in_progress" || st == "with_karigar") {
+                        Spacer(Modifier.height(8.dp))
+                        if (o.str("merchantId").isNotEmpty()) KV("Karigar ko diya", "${Fmt.date(o["assignedDate"])} • ${Fmt.wt(o.num("issuedGrossWt"))} (${o.str("issuedPurity")})")
+                        FButton("Maal aaya (Ready)") { recvFor = o; open = null }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Karigar / Ready / Bill karne ke liye order page kholein →", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().press { open = null; nav.web("orders.html") }.padding(vertical = 8.dp))
@@ -130,6 +147,8 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     }
 
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
+    assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
+    recvFor?.let { o -> ReceiveSheet(o) { recvFor = null } }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
