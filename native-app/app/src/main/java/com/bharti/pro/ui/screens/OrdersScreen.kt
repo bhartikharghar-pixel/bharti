@@ -129,6 +129,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 if (o.num("grandTotal") > 0) KV("Bill", Fmt.rs(o.num("grandTotal")), C.GoldDeep, bold = true)
                 o.list("payments").forEach { p -> KV("   ${Fmt.date(p["date"])} ${p.str("mode")}", Fmt.rs(p.num("amount")), C.Green) }
                 if (o.num("grandTotal") > 0 && o.str("status") !in setOf("billed", "delivered")) KV("Baaki (andaaz)", Fmt.rs(o.num("grandTotal") - o.num("oldGoldValue") - o.num("advancePaid")), C.Red, bold = true)
+                if (o["isDeleted"] != true) OrderPrintButtons(o, orders.docs, cname(o), cmob(o))
                 val canPay = !Repo.isSalesman && o.str("status") !in setOf("billed", "delivered", "cancelled", "deleted") && o["isDeleted"] != true
                 if (canPay) {
                     Spacer(Modifier.height(12.dp))
