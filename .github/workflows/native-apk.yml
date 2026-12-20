@@ -1,0 +1,54 @@
+name: Native APK banao (Bharti Pro)
+
+on:
+  push:
+    branches: [main, native-app]
+    paths:
+      - 'native-app/**'
+      - '.github/workflows/native-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK licence
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: APK build
+        working-directory: native-app
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: APK ka naam
+        run: cp native-app/app/build/outputs/apk/release/app-release.apk BhartiPro.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BhartiPro-apk
+          path: BhartiPro.apk
+
+      - name: Download link (Release) update karo
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: native-latest
+          target_commitish: ${{ github.sha }}
+          name: Bharti Pro (native Android app)
+          body: |
+            Naya native app. Phone me **BhartiPro.apk** download karke install karo.
+            Purana Bharti Jewellers app bhi saath me chalta rahega.
+            Build: ${{ github.sha }}
+          files: BhartiPro.apk
+          prerelease: true
+          make_latest: false
