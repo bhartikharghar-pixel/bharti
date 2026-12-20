@@ -64,7 +64,7 @@ data class MenuItem(val label: String, val icon: ImageVector, val tint: Color, v
 private val GROUPS: List<Pair<String, List<MenuItem>>> = listOf(
     "ROZ KA KAAM" to listOf(
         MenuItem("Dashboard", Icons.Rounded.Home, C.Ink, "index.html", "home"),
-        MenuItem("Quick Book", Icons.Rounded.Bolt, C.Amber, "quick.html"),
+        MenuItem("Quick Book", Icons.Rounded.Bolt, C.Amber, "quick.html", "quick"),
         MenuItem("Sales", Icons.AutoMirrored.Rounded.ReceiptLong, C.GoldDeep, "sales.html", "sales"),
         MenuItem("Order", Icons.Rounded.RoomService, C.Blue, "orders.html", "order"),
         MenuItem("Girvi", Icons.Rounded.Savings, C.Orange, "loans.html", "loans"),
@@ -73,11 +73,11 @@ private val GROUPS: List<Pair<String, List<MenuItem>>> = listOf(
     ),
     "STOCK" to listOf(
         MenuItem("Inventory Stock", Icons.Rounded.Inventory2, C.Green, "inventory.html", "stock"),
-        MenuItem("HUID & Photo", Icons.Rounded.VerifiedUser, Color(0xFF059669), "huid.html"),
-        MenuItem("Atki Entry", Icons.Rounded.Warning, C.Red, "atki.html"),
+        MenuItem("HUID & Photo", Icons.Rounded.VerifiedUser, Color(0xFF059669), "huid.html", "huid"),
+        MenuItem("Atki Entry", Icons.Rounded.Warning, C.Red, "atki.html", "atki"),
         MenuItem("Jangad (Approval)", Icons.Rounded.SyncAlt, C.Purple, "jangad.html", "jangad"),
         MenuItem("Old Metal (UR)", Icons.Rounded.Recycling, C.Amber, "oldgold.html", "oldmetal"),
-        MenuItem("Stock Ledger", Icons.Rounded.MenuBook, Color(0xFF0D9488), "stockledger.html"),
+        MenuItem("Stock Ledger", Icons.Rounded.MenuBook, Color(0xFF0D9488), "stockledger.html", "stockledger"),
     ),
     "PAISA & GRAHAK" to listOf(
         MenuItem("Customers", Icons.Rounded.People, C.Blue, "customers.html", "customers"),
@@ -85,15 +85,15 @@ private val GROUPS: List<Pair<String, List<MenuItem>>> = listOf(
         MenuItem("Merchant", Icons.Rounded.LocalShipping, Color(0xFFEA580C), "merchants.html", "merchants"),
         MenuItem("BC Schemes (11+1)", Icons.Rounded.VolunteerActivism, Color(0xFFDB2777), "schemes.html", "schemes"),
         MenuItem("Passbook", Icons.AutoMirrored.Rounded.ReceiptLong, C.Blue, "index.html", "passbook"),
-        MenuItem("Daybook (Rojmel)", Icons.AutoMirrored.Rounded.MenuBook, C.Ink2, "daybook.html"),
+        MenuItem("Daybook (Rojmel)", Icons.AutoMirrored.Rounded.MenuBook, C.Ink2, "daybook.html", "daybook"),
         MenuItem("Cashbook", Icons.Rounded.AccountBalanceWallet, C.Green, "cashflow.html", "cashbook"),
-        MenuItem("Rate Cuts", Icons.AutoMirrored.Rounded.TrendingDown, C.Red, "ratecut.html"),
+        MenuItem("Rate Cuts", Icons.AutoMirrored.Rounded.TrendingDown, C.Red, "ratecut.html", "ratecut"),
     ),
     "OFFICE" to listOf(
-        MenuItem("Reports", Icons.Rounded.Assessment, Color(0xFF4F46E5), "reports.html"),
+        MenuItem("Reports", Icons.Rounded.Assessment, Color(0xFF4F46E5), "reports.html", "reports"),
         MenuItem("Employees", Icons.Rounded.Badge, Color(0xFF0369A1), "esalary.html", "staff"),
         MenuItem("Kaam & Yaad", Icons.Rounded.AssignmentTurnedIn, Color(0xFF7C2D12), "kaam.html", "kaam"),
-        MenuItem("Settings", Icons.Rounded.Settings, C.Text2, "settings.html"),
+        MenuItem("Settings", Icons.Rounded.Settings, C.Text2, "settings.html", "settings"),
     ),
 )
 private val SALESMAN = setOf("sales.html", "loans.html", "huid.html", "customers.html")

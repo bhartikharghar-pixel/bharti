@@ -19,6 +19,9 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 - `data/BillWriter.kt` — naya bill (sales.html saveSale ka naya-bill hissa + updateStockStatusInternal), naya customer.
 - `data/Writer.kt` — paisa likhna (cashflow). db.js ke niyam: id = Date.now(), Cash Milan **day-lock** (settings/cash_milan_history) par agle khule din 00:05.
 - `data/Fmt.kt` — ₹ Indian format, date parse (ISO / YYYY-MM-DD).
+- `data/Ledger.kt` — website ke hisaab hubahu: `StockDay` (stockledger.html slComputeDay), `Rep` (reports.html calc + renderPaisa), `DayCash` (daybook.html cashflow hissa), `QuickCash` (quick.html rokad: pichhle lock ke snapshot se), `Huid` (huid-box.js niyam), `RateCutCalc`.
+- `data/OfficeWriter.kt` — Rate Cut (merchants + purchases + rate_cuts), HUID save, Settings (gold_rates + shop_public/info, billing_defaults, security_pin, salesmen). Non-cashflow day-lock = sirf locked din.
+- `ui/screens/Forms.kt` — FField, FChips, FButton, DayBar, DateBtn, presets.
 - `ui/theme/Theme.kt` — rang (`C.*`), Poppins font. `ui/components/Components.kt` — Glass card, BrandHeader, TopBar, Seg, SearchBox, Pill...
 - `ui/screens/*` — har page. `Nav.web(page)` = jo page native nahi, wo `web/WebPageActivity` me website se (auto-login, print, BT/A4 printer, camera, voice).
 
@@ -42,9 +45,17 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Cashbook | native: saari entry, samay/IN-OUT/Cash-Bank filter. Cash Milan (day lock) → website |
 | Jangad | native list (Bahar/Band). Naya / wapas → website |
 | Purchase | native list. Nayi purchase → website |
-| Baaki sab (Quick, HUID, Atki, Stock Ledger, Daybook, Rate Cut, Reports, Settings) | website |
+| Quick Book | native: din ki rokad (pichhle LOCK din ke closing se opening, locked din = snapshot), IN/OUT list, milan baaki wale din, Paisa aaya/gaya. Cash Milan (lock) / Uchina / Quick Sale / sona → website |
+| Daybook | native: Rojmel (Jama/Nama khaane, opening/closing cash+bank) + Sona / Chaandi stock (inventory match). Metal aamne-samne / print → website |
+| Reports | native: Saar, Mahina, Bikri Register, Paisa Kahan Hai. CA / GST Excel → website |
+| Stock Ledger | native: din-ba-din category opening/aaya/gaya/closing, metal + category filter |
+| HUID | native: karat summary, dhoondho, **HUID bharo** (salesman sirf khaali). Photo → website |
+| Atki | native: is app ki pending writes, bhejo / hatao (clearPersistence + restart). Website pages ki atki → atki.html |
+| Rate Cut | native: history + **naya Rate Cut** (Sona→Paisa, Paisa→Sona, 99.5/Pure) |
+| Settings | native: sona/chaandi bhav + custom purity, billing default, salesman chalu/band, Security PIN. Printer / backup / WhatsApp / naya salesman wagera → website |
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.
 - Website (`main`) me naya niyam aaye to yahan bhi lagana padta hai — app apne aap nahi badalta.
 - Build yahan nahi hota (Android SDK nahi); push karke Actions ka log `gh run view <id> --log-failed` se dekho.
+- `data/*.kt` ka hisaab bina Android ke `kotlinc` se compile karke website ke JS se mila sakte ho (random data dono me chala kar numbers compare).
