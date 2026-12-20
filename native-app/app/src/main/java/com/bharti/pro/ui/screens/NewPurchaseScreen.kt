@@ -50,6 +50,7 @@ import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import com.bharti.pro.data.list
 
 private fun f3(v: Double) = String.format(java.util.Locale.US, "%.3f", v)
 private fun jsNumStr(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
@@ -65,7 +66,7 @@ private fun PRow(k: String, v: String, col: Color = C.Text, bold: Boolean = fals
 /** purchases.html "New Purchase" (photo / edit → website) */
 @Suppress("UNCHECKED_CAST")
 @Composable
-fun NewPurchaseScreen(nav: Nav) {
+fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val mer by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
@@ -115,7 +116,48 @@ fun NewPurchaseScreen(nav: Nav) {
     var rateInit by remember { mutableStateOf(false) }
 
     fun refillRate() { rate = jsNumStr(PurchaseWriter.autoRate(purity, base995, rates)) }
-    LaunchedEffect(ratesV) { if (!rateInit && ratesV != null) { rateInit = true; refillRate() } }
+    LaunchedEffect(ratesV) { if (!rateInit && ratesV != null && editId == null) { rateInit = true; refillRate() } }
+    // ---- Edit: purani purchase se bharo (editPurchase jaisa) ----
+    val purchL by remember { Repo.live("purchases") }.collectAsStateWithLifecycle()
+    val editDoc = editId?.let { id -> purchL.docs.firstOrNull { it.str("_docId") == id } }
+    var filled by remember { mutableStateOf(editId == null) }
+    LaunchedEffect(editDoc != null, mer.docs.size, ratesV != null) {
+        val p = editDoc
+        if (!filled && p != null && mer.docs.isNotEmpty() && ratesV != null) {
+            filled = true; rateInit = true
+            val iv = p.list("itemDetails").firstOrNull() ?: emptyMap()
+            val pur0 = iv.str("purity").ifEmpty { p.str("purity") }
+            val sv = p["metal"] == "Silver" || PurchaseWriter.isSilver(pur0, rates)
+            merch = mer.docs.firstOrNull { it.str("id") == p.str("merchantId") }
+            date = com.bharti.pro.data.Fmt.day(p["date"]) ?: LocalDate.now()
+            type = p.str("type").ifEmpty { "Fixed" }
+            billNo = p.str("billNo")
+            gstOn = p["isGstBill"] == true
+            gstPct = jsNumStr(QuickDay.pf(p["gstPct"]).takeIf { it != 0.0 } ?: 3.0)
+            metal = if (sv) "Silver" else "Gold"
+            cat = p.str("category").ifEmpty { "MIX" }
+            if (iv.str("name").isNotEmpty() && iv.str("name") != iv.str("category")) subCat = iv.str("name").replace(Regex("\\s+\\d+$"), "").trim()
+            pieces = (QuickDay.pf(p["totalPieces"]).toInt().takeIf { it > 0 } ?: 1).toString()
+            purity = pur0
+            touch = jsNumStr(QuickDay.pf(p["touchPct"]).takeIf { it != 0.0 } ?: QuickDay.pf(iv["touchPct"]).takeIf { it != 0.0 } ?: PurchaseWriter.defaultTouch(pur0, rates))
+            gross = if (QuickDay.pf(p["totalWeight"]) != 0.0) jsNumStr(QuickDay.pf(p["totalWeight"])) else ""
+            stone = jsNumStr(QuickDay.pf(p["totalStoneWeight"]))
+            mark = iv.str("mark")
+            wast = jsNumStr(QuickDay.pf(p["wastageVal"]))
+            wastPct = p.str("wastageMode").ifEmpty { "pct" } == "pct"
+            base995 = p.str("rateBase") == "99.5"
+            rate = if (base995 && com.bharti.pro.data.truthy(p["rateEntered"])) jsNumStr(QuickDay.pf(p["rateEntered"])) else if (com.bharti.pro.data.truthy(iv["rate"])) jsNumStr(QuickDay.pf(iv["rate"])) else ""
+            making = jsNumStr(QuickDay.pf(p["totalMaking"])); other = jsNumStr(QuickDay.pf(p["totalOther"]))
+            cash = if (p.containsKey("paidCash") && p["paidCash"] != null) jsNumStr(QuickDay.pf(p["paidCash"])) else if (p.str("paymentMode") == "Cash") jsNumStr(QuickDay.pf(p["paidAmount"])) else ""
+            bank = if (p.containsKey("paidBank") && p["paidBank"] != null) jsNumStr(QuickDay.pf(p["paidBank"])) else if (p.str("paymentMode") != "Cash") jsNumStr(QuickDay.pf(p["paidAmount"])) else ""
+            if (QuickDay.pf(p["merchantSlipFineWt"]) > 0) slipFine = jsNumStr(QuickDay.pf(p["merchantSlipFineWt"]))
+            disc = if (QuickDay.pf(p["discountAmount"]) > 0) jsNumStr(QuickDay.pf(p["discountAmount"])) else ""
+            slipAmt = if (QuickDay.pf(p["merchantSlipAmount"]) > 0) jsNumStr(QuickDay.pf(p["merchantSlipAmount"])) else ""
+            val k = pieces.toInt(); pg.clear(); ps.clear()
+            val det = p.list("itemDetails")
+            for (i in 0 until k) { pg.add(if (k > 1 && det.size == k) jsNumStr(QuickDay.pf(det[i]["grossWt"])) else ""); ps.add(if (k > 1 && det.size == k) jsNumStr(QuickDay.pf(det[i]["stoneWt"])) else "0") }
+        }
+    }
 
     // vyapari ka metal (Gold / Silver / Both)
     val allowed = when (merch?.str("category")) { "Gold" -> listOf("Gold"); "Silver" -> listOf("Silver"); else -> listOf("Gold", "Silver") }
@@ -145,7 +187,7 @@ fun NewPurchaseScreen(nav: Nav) {
                 val no = PurchaseWriter.save(PurchaseWriter.In(m, metal, type, date.toString(), billNo.trim(), cat, subCat.trim(), purity, touch, mark.trim(), n,
                     gTot, sTot, pg.map { it.toDoubleOrNull() ?: 0.0 }, ps.map { it.toDoubleOrNull() ?: 0.0 }, wast.toDoubleOrNull() ?: 0.0, if (wastPct) "pct" else "gm",
                     rate.toDoubleOrNull() ?: 0.0, base995, making.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, gstOn, gstPct.toDoubleOrNull() ?: 0.0,
-                    slipFine.toDoubleOrNull() ?: 0.0, slipAmt.toDoubleOrNull() ?: 0.0, cash.toDoubleOrNull() ?: 0.0, bank.toDoubleOrNull() ?: 0.0, disc.toDoubleOrNull() ?: 0.0, mode), rates, l)
+                    slipFine.toDoubleOrNull() ?: 0.0, slipAmt.toDoubleOrNull() ?: 0.0, cash.toDoubleOrNull() ?: 0.0, bank.toDoubleOrNull() ?: 0.0, disc.toDoubleOrNull() ?: 0.0, mode), rates, l, editDoc)
                 android.widget.Toast.makeText(ctx, "$no save ho gayi", android.widget.Toast.LENGTH_LONG).show()
                 nav.back()
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
@@ -162,7 +204,7 @@ fun NewPurchaseScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Nayi Purchase", "Vyapari se maal", onBack = nav::back)
+            TopBar(if (editId != null) "Purchase badlo" else "Nayi Purchase", if (editId != null) "PUR-" + (editDoc?.str("purchaseNo")?.ifEmpty { null } ?: editDoc?.str("id") ?: "") else "Vyapari se maal", onBack = nav::back)
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(12.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Glass(Modifier.fillMaxWidth()) {
                     FLabel("Vyapari")

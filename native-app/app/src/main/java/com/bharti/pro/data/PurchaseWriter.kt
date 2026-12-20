@@ -105,7 +105,7 @@ object PurchaseWriter {
     private fun parseIntJs(s: String): Int? = Regex("^\\s*([+-]?\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull()
 
     /** Lautata hai "PUR-<no>" */
-    suspend fun save(x: In, rates: Map<String, Any?>, locks: Locks): String {
+    suspend fun save(x: In, rates: Map<String, Any?>, locks: Locks, edit: Doc? = null): String {
         val m = x.merchant
         val mId = m["id"]
         val mcat = m.str("category")
@@ -130,7 +130,18 @@ object PurchaseWriter {
         val disc = if (unfixed) 0.0 else Math.max(0.0, Math.round(x.discount).toDouble())
         val slipAmtVal = if (unfixed) 0.0 else Math.round(x.slipAmt).toDouble()
         val systemAmt = if (unfixed) 0.0 else c.system
-        val due = if (unfixed) 0.0 else totalBill - paid - disc
+        var due = if (unfixed) 0.0 else totalBill - paid - disc
+        // Edit: baad me vyapari khaate se is purchase par jo paisa diya, wo bhi jama rahe
+        var keepPurchaseNo: Any? = null
+        if (edit != null) {
+            keepPurchaseNo = edit["purchaseNo"]?.takeIf { truthy(it) }
+            var later = 0.0
+            if (!unfixed && edit["type"] == "Fixed" && edit.containsKey("paidCash") && edit["paidCash"] != null) {
+                later = Math.round((pf(edit["paidAmount"]) - pf(edit["paidCash"]) - pf(edit["paidBank"])) * 100) / 100.0
+                if (Math.abs(later) < 0.01) later = 0.0
+            }
+            due -= later
+        }
         val recDate = locks.rec?.let { lockIso(it.target) } ?: fullDate
         val payDate = if (locks.rec != null) recDate else fullDate
         val payments = mutableListOf<Map<String, Any?>>()
@@ -140,11 +151,19 @@ object PurchaseWriter {
         val fineWt = c.effFine
         val totalNet = t3(c.net)   // totalNet input = physicalNet.toFixed(3)
         val catPrefix = if (x.cat == "MIX") "MIX" else if (x.cat.length >= 3) x.cat.substring(0, 3).uppercase() else x.cat.uppercase()
-        val invDocs = db.collection("inventory").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
+        var invDocs = db.collection("inventory").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
         if (x.mode == "bulk" || x.cat == "MIX") {
             val hasInd = invDocs.any { i -> i.str("category") == x.cat && i.str("status") == "stock" && i.str("barcode").isNotEmpty() &&
                 !i.str("barcode").uppercase().startsWith("LOOSE") && !i.str("barcode").uppercase().startsWith("BL") }
             if (hasInd && x.cat != "MIX") throw IllegalStateException("Is category me pehle se alag barcode wale item hain. Bulk aur alag tag mila nahi sakte!")
+        }
+        var keepBarcodes = emptyList<String>()
+        if (edit != null) {
+            val oldInvId = edit.list("itemDetails").firstOrNull()?.str("id") ?: ""
+            if (oldInvId.isNotEmpty()) { val it0 = invDocs.firstOrNull { it.str("id") == oldInvId }; if (it0 != null && it0.str("status") != "stock") throw IllegalStateException("Edit nahi ho sakta: item bik chuka hai") }
+            keepBarcodes = edit.list("itemDetails").map { it.str("barcode") }.filter { it.isNotEmpty() && !it.uppercase().startsWith("LOOSE") && !it.uppercase().startsWith("BL") }
+            delete(edit, rates, keepRecord = true)
+            invDocs = db.collection("inventory").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
         }
         val catOut = if (x.cat == "MIX") "MIX" else x.cat
         val details = mutableListOf<Map<String, Any?>>()
@@ -184,8 +203,7 @@ object PurchaseWriter {
                 val g = if (pieces == 1) x.gross else x.pieceGross.getOrElse(i) { 0.0 }
                 val s = if (pieces == 1) x.stone else x.pieceStone.getOrElse(i) { 0.0 }
                 if (g <= 0) continue
-                mx += 1
-                val bc = prefix + mx.toString().padStart(3, '0')
+                val bc = keepBarcodes.getOrNull(i) ?: run { mx += 1; prefix + mx.toString().padStart(3, '0') }
                 val npp = Math.max(0.0, g - s)
                 val sw = if (wpct) npp * x.wast / 100 else wastPP
                 val sf = npp * factor + sw
@@ -200,10 +218,13 @@ object PurchaseWriter {
             }
         }
         var pno = 0L
-        db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
-        pno += 1
-        val pid = newId()
-        db.collection("purchases").document(pid).set(linkedMapOf(
+        if (edit == null) {
+            db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
+            pno += 1
+        }
+        val pid = edit?.str("id")?.ifEmpty { null } ?: edit?.str("_docId") ?: newId()
+        val pdoc = edit?.str("_docId")?.ifEmpty { null } ?: pid
+        val pRec = (linkedMapOf(
             "merchantId" to mId, "date" to recDate, "type" to x.type, "billNo" to x.billNo, "metal" to if (silv) "Silver" else "Gold",
             "category" to x.cat, "purity" to x.purity, "touchPct" to j(touch), "totalPieces" to pieces.toLong(), "totalWeight" to j(x.gross),
             "totalNetWeight" to j(totalNet), "totalStoneWeight" to j(x.stone), "totalFineWeight" to j(fineWt), "merchantSlipFineWt" to j(x.slipFine),
@@ -212,7 +233,10 @@ object PurchaseWriter {
             "totalMaking" to j(x.making), "totalOther" to j(x.other), "wastageVal" to j(x.wast), "wastageMode" to x.wastMode, "image" to "",
             "itemDetails" to details, "rateBase" to (if (silv) "100" else if (x.base995) "99.5" else "100"), "rateEntered" to j(if (unfixed) 0.0 else x.rateEntered),
             "discountAmount" to j(disc), "merchantSlipAmount" to j(if (slipAmtVal > 0) slipAmtVal else 0.0), "systemAmount" to j(systemAmt),
-            "purchaseNo" to pno, "id" to pid)).await()
+            "purchaseNo" to pno, "id" to pid))
+        if (edit != null) { pRec.remove("purchaseNo"); if (keepPurchaseNo != null) pRec["purchaseNo"] = keepPurchaseNo; pRec["image"] = edit.str("image") }
+        db.collection("purchases").document(pdoc).set(pRec, SetOptions.merge()).await()
+        val pnoTxt = pRec["purchaseNo"]?.takeIf { truthy(it) }?.let { if (it is Number) RepairFlow.js(it.toDouble()) else it.toString() } ?: pid
         val mr = db.collection("merchants").document(mId.toString())
         mr.get().await().data?.let { md ->
             val upd = linkedMapOf<String, Any?>()
@@ -229,9 +253,9 @@ object PurchaseWriter {
             if (amt <= 0) continue
             val id = newId()
             db.collection("cashflow").document(id).set(linkedMapOf("date" to cfDate, "type" to "OUT", "mode" to md, "category" to cfCat, "amount" to j(amt),
-                "merchantId" to mId, "merchantName" to mName, "note" to "Payment for PUR-$pno to $mName", "purchaseId" to pid, "id" to id)).await()
+                "merchantId" to mId, "merchantName" to mName, "note" to "Payment for PUR-$pnoTxt to $mName", "purchaseId" to pid, "id" to id)).await()
         }
-        return "PUR-$pno"
+        return "PUR-$pnoTxt"
     }
 
     // ================= DELETE (deletePurchase + deletePurchaseInternal hubahu) =================
@@ -259,7 +283,7 @@ object PurchaseWriter {
         return null
     }
 
-    suspend fun delete(p: Doc, rates: Map<String, Any?>) {
+    suspend fun delete(p: Doc, rates: Map<String, Any?>, keepRecord: Boolean = false) {
         val oldDue = pf(p["dueAmount"]); val oldFine = pf(p["totalFineWeight"]); val oldPaid = pf(p["paidAmount"])
         val silv = p["metal"] == "Silver" || isSilver(p.str("purity"), rates)
         val pid = p.str("id")
@@ -268,7 +292,7 @@ object PurchaseWriter {
             val hit = if (truthy(f["purchaseId"])) f.str("purchaseId") == pid else f.str("note").let { it.contains("PUR-$pid") || it.contains("Purchase #$pid") }
             if (hit) d.reference.delete().await()
         }
-        db.collection("purchases").document(p.str("_docId").ifEmpty { pid }).delete().await()
+        if (!keepRecord) db.collection("purchases").document(p.str("_docId").ifEmpty { pid }).delete().await()
         for (i in p.list("itemDetails")) {
             val ref = db.collection("inventory").document(i.str("id"))
             val it = ref.get().await().data ?: continue

@@ -456,7 +456,15 @@ private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) 
                         if (why != null) err = why else ask = true
                     }
                 }
-                Text("Purchase badalna / photo / tag print → website", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp).press { onClose(); nav.web("purchases.html") })
+                Text("✏️ Purchase badlo", color = C.Ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).background(C.Field).press {
+                        err = null
+                        scope.launch {
+                            val why = try { com.bharti.pro.data.PurchaseWriter.deleteBlock(p, inv.docs) } catch (e: Exception) { "Jaanch nahi ho payi: " + Repo.friendly(e) }
+                            if (why != null) err = why.replace("Delete nahi ho sakta", "Edit nahi ho sakta").replace("hatane se", "badalne se") else { onClose(); nav.go("editpurchase/${p.str("_docId")}") }
+                        }
+                    }.padding(12.dp))
+                Text("Photo / tag print → website", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp).press { onClose(); nav.web("purchases.html") })
             }
         }
     }
