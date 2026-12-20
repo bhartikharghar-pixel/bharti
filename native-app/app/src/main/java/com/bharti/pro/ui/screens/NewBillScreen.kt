@@ -104,6 +104,7 @@ fun NewBillScreen(nav: Nav) {
     val cart = remember { mutableStateListOf<CartLine>() }
     val olds = remember { mutableStateListOf<com.bharti.pro.data.OldLine>() }
     var oldSheet by remember { mutableStateOf(false) }
+    var customSheet by remember { mutableStateOf(false) }
     var applyGst by remember { mutableStateOf(true) }
     var disc by remember { mutableStateOf("") }
     val pays = remember { mutableStateListOf<Payment>() }
@@ -191,6 +192,7 @@ fun NewBillScreen(nav: Nav) {
         )
     }
 
+    if (customSheet) CustomItemSheet(rates, gstDefault, sm, onAdd = { cart.add(it); customSheet = false }, onClose = { customSheet = false })
     if (oldSheet) OldGoldSheet(rates, onAdd = { olds.add(it); oldSheet = false }, onClose = { oldSheet = false })
     picking?.let { item -> ItemSheet(item, rates, modes, gstDefault, sm, onAdd = { cart.add(it); picking = null; itemQ = "" }, onClose = { picking = null }) }
 
@@ -261,7 +263,7 @@ fun NewBillScreen(nav: Nav) {
 
                 // ---- Item ----
                 item {
-                    Seg(listOf("Barcode", "Custom", "Old Gold"), "Barcode", { if (it == "Old Gold") oldSheet = true else if (it == "Custom") nav.web("sales.html") })
+                    Seg(listOf("Barcode", "Custom", "Old Gold"), "Barcode", { if (it == "Old Gold") oldSheet = true else if (it == "Custom") customSheet = true })
                 }
                 item {
                     Glass(Modifier.fillMaxWidth()) {
