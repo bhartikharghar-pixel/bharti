@@ -63,7 +63,7 @@ import java.time.LocalDate
  * Daybook / Rojmel (daybook.html): ek din ka bahi-khata.
  *  - Rojmel: Jama (aavak) / Nama (javak) har khaane ke hisaab se, opening + closing (cash / bank)
  *  - Sona / Chaandi stock: category ka opening, aaya, gaya, closing (Inventory Match)
- * Metal ka poora aamne-samne hisaab aur print → website
+ *  - Aamne-samne: DayBahiTab (renderDaybook bahi + sone ka wazan). Print → website
  */
 @Composable
 fun DaybookScreen(nav: Nav) {
@@ -96,12 +96,13 @@ fun DaybookScreen(nav: Nav) {
             }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayBar(day, { dayS = it.toString() })
-                Seg(listOf("Rojmel", "Sona stock", "Chaandi stock"), tab, { tab = it })
+                Seg(listOf("Rojmel", "Aamne-samne", "Sona stock", "Chaandi stock"), tab, { tab = it }, scroll = true)
             }
             Spacer(Modifier.height(6.dp))
             if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
             when (tab) {
                 "Rojmel" -> { val c = cash; if (loading || c == null) ShimmerList() else Rojmel(c) }
+                "Aamne-samne" -> DayBahiTab(dayS)
                 else -> {
                     val s = stock
                     if (inv.loading || s == null) ShimmerList() else StockTab(if (tab == "Sona stock") s.first else s.second, tab == "Chaandi stock")
