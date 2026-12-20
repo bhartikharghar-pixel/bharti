@@ -82,7 +82,11 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
     val dh = if (silver) "chandi" else "sona"
     val st0 = remember { KarigarWriter.defaultStones(o) }
 
+    val isChange = o.str("status") == "in_progress" || o.str("status") == "with_karigar"
     var k by remember { mutableStateOf<Doc?>(null) }
+    var kPicked by remember { mutableStateOf(false) }
+    if (isChange && !kPicked && ms.docs.isNotEmpty()) { kPicked = true; k = ms.docs.firstOrNull { it.str("id") == o.str("merchantId") } }
+    var askChange by remember { mutableStateOf<KarigarWriter.Locks?>(null) }
     var kq by remember { mutableStateOf("") }
     var sGiven by remember { mutableStateOf(st0?.get("given") == true) }
     var sDesc by remember { mutableStateOf(st0?.get("desc")?.toString() ?: "") }
@@ -112,10 +116,12 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
         busy = true; err = null
         scope.launch {
             try {
-                KarigarWriter.assign(o, rates, kk["id"] ?: kk.str("_docId"),
-                    KarigarWriter.Stones(sGiven, sDesc, sPcs.toIntOrNull() ?: 0, sWt.toDoubleOrNull() ?: 0.0, sUnit), note,
-                    give, g, if (give) pur else "", if (give) src else "", if (give && src == "__oldgold") est.toDoubleOrNull()?.takeIf { it > 0 } else null, l)
-                android.widget.Toast.makeText(ctx, "Karigar ko de diya ✓", android.widget.Toast.LENGTH_SHORT).show()
+                val stn = KarigarWriter.Stones(sGiven, sDesc, sPcs.toIntOrNull() ?: 0, sWt.toDoubleOrNull() ?: 0.0, sUnit)
+                val estV = if (give && src == "__oldgold") est.toDoubleOrNull()?.takeIf { it > 0 } else null
+                if (isChange) KarigarWriter.change(o, rates, kk["id"] ?: kk.str("_docId"), stn, note, give, g, if (give) pur else "", if (give) src else "", estV, l)
+                else KarigarWriter.assign(o, rates, kk["id"] ?: kk.str("_docId"), stn, note, give, g, if (give) pur else "", if (give) src else "", estV, l)
+                val kch = isChange && o.str("merchantId").isNotEmpty() && (kk["id"] ?: kk.str("_docId")).toString() != o.str("merchantId")
+                android.widget.Toast.makeText(ctx, if (!isChange) "Karigar ko de diya ✓" else if (give) "${dh.replaceFirstChar { it.uppercase() }} diya: ${gram3(g)}" else if (kch) (if (anyNum(o["issuedGrossWt"]) > 0) "Karigar badla. Purana diya maal purane karigar ke khaate me hai." else "Karigar badla!") else "Karigar / Stone updated!", android.widget.Toast.LENGTH_LONG).show()
                 onClose()
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
@@ -132,20 +138,32 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
         scope.launch {
             val l = try { KarigarWriter.locks(false) } catch (_: Exception) { KarigarWriter.Locks(null, null) }
             busy = false
-            if (give && src == "__oldgold" && l.rec != null) lockAsk = l else doSave(l)
+            val kch = isChange && o.str("merchantId").isNotEmpty() && (k?.get("id") ?: k?.str("_docId")).toString() != o.str("merchantId")
+            if (kch && anyNum(o["issuedGrossWt"]) > 0) askChange = l
+            else if ((give && src == "__oldgold" && l.rec != null) || (kch && l.rec != null && anyNum(o["issuedGrossWt"]) > 0)) lockAsk = l else doSave(l)
         }
     }
 
+    askChange?.let { l ->
+        val oldK = ms.docs.firstOrNull { it.str("id") == o.str("merchantId") }
+        AlertDialog(onDismissRequest = { askChange = null },
+            confirmButton = { TextButton({ askChange = null; if (l.rec != null || (give && src == "__oldgold" && l.rec != null)) lockAsk = l else doSave(l) }) { Text("Haan, karigar badlo", color = C.Ink) } },
+            dismissButton = { TextButton({ askChange = null }) { Text("Nahi", color = C.Red) } },
+            title = { Text("Karigar badlein?") },
+            text = { Text("${oldK?.str("name") ?: "Purane karigar"} ko ${gram3(anyNum(o["issuedGrossWt"]))} $dh (${gram3(anyNum(o["issuedFineWt"]))} fine) diya hua hai.\n\n- Ye $dh unke khaate me NAAM (unse lena) rahega, jab tak wapas na mile.\n- ${k?.str("name") ?: "Naye karigar"} ke khaate me sirf ab se diya $dh / maal / majdoori judegi.") },
+            containerColor = C.Card)
+    }
     lockAsk?.let { l ->
         AlertDialog(onDismissRequest = { lockAsk = null },
             confirmButton = { TextButton({ lockAsk = null; doSave(l) }) { Text("Haan, agle din par", color = C.Ink) } },
             dismissButton = { TextButton({ lockAsk = null }) { Text("Nahi", color = C.Red) } },
-            title = { Text("Din lock hai") }, text = { Text("${l.rec?.why}\nPurane sone ki entry agle khule din par darj hogi.") }, containerColor = C.Card)
+            title = { Text("Din lock hai") }, text = { Text("${l.rec?.why}\nKhaata / purane sone ki entry agle khule din par darj hogi.") }, containerColor = C.Card)
     }
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
-            Text("Karigar ko do", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(if (isChange) "Karigar badlo / aur $dh do" else "Karigar ko do", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (isChange && anyNum(o["issuedGrossWt"]) > 0) Text("Abhi diya: ${gram3(anyNum(o["issuedGrossWt"]))} (${o.str("issuedPurity")})", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Text("${o.str("invoiceNo")} • ${o.str("description")}" + if (silver) " • Chandi" else "", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(12.dp))
             FLabel("Karigar")
@@ -177,7 +195,7 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
             FLabel("Karigar ke liye note")
             FField(note, { note = it }, "Jaise: size 14, halki design")
             Spacer(Modifier.height(10.dp))
-            SwitchRow("Karigar ko $dh do", give) { give = it }
+            SwitchRow(if (isChange && anyNum(o["issuedGrossWt"]) > 0) "Aur $dh do" else "Karigar ko $dh do", give) { give = it }
             if (give) {
                 FLabel("Kahan se?")
                 val opts = listOf("" to "Bahar se") + (if (!silver) listOf("__oldgold" to "Old Gold Box (~${f3(box)} g)") else emptyList()) +

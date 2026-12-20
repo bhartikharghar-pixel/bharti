@@ -115,6 +115,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 }
                 Text(listOf(o.str("invoiceNo"), cmob(o)).filter { it.isNotBlank() }.joinToString(" • "), color = C.Text2, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
+                if (o.str("jobType") != "Repair") OrderDesignBox(orders.docs.firstOrNull { it.str("_docId") == o.str("_docId") } ?: o, orders.docs, !Repo.isSalesman && o["isDeleted"] != true)
                 KV("Kaam", o.str("description").ifBlank { o.str("category") }.ifBlank { "—" })
                 o.list("orderItems").forEach { i -> KV("• " + i.str("category").ifBlank { i.str("name") } + (if (i.str("description").isNotBlank()) " – " + i.str("description") else ""),
                     listOf(i.str("purity"), (i.num("netWt").takeIf { it > 0 } ?: i.num("weight")).let { w -> if (w > 0) Fmt.wt(w) else "" }).filter { it.isNotBlank() }.joinToString(" ")) }
@@ -144,6 +145,8 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                         Spacer(Modifier.height(8.dp))
                         if (o.str("merchantId").isNotEmpty()) KV("Karigar ko diya", "${Fmt.date(o["assignedDate"])} • ${Fmt.wt(o.num("issuedGrossWt"))} (${o.str("issuedPurity")})")
                         FButton("Maal aaya (Ready)") { recvFor = o; open = null }
+                        Text("Karigar badlo / aur ${if (com.bharti.pro.data.KarigarWriter.isSilverOrder(o)) "chandi" else "sona"} do", color = C.Blue, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.fillMaxWidth().press { assignFor = o; open = null }.padding(vertical = 10.dp))
                     }
                     if (st == "completed" || st == "ready") {
                         val why = com.bharti.pro.data.OrderBillWriter.canBillHere(o, orders.docs)

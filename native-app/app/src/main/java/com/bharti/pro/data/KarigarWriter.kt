@@ -167,6 +167,109 @@ object KarigarWriter {
         db.collection("orders").document(docId).set(upd, SetOptions.merge()).await()
     }
 
+    /** Karigar ke paas wale order par: karigar badlo aur/ya aur sona do (confirmAssignOrder ka isChange hissa hubahu) */
+    fun canChangeHere(o: Doc): String? {
+        val st = o.str("status")
+        if (st != "in_progress" && st != "with_karigar") return "Ye order karigar ke paas nahi hai"
+        return null
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    suspend fun change(
+        o: Doc, rates: Map<String, Any?>, mId: Any, stones: Stones, note: String,
+        give: Boolean, gross: Double, purity: String, src: String, est: Double?, locks: Locks,
+    ) {
+        canChangeHere(o)?.let { throw IllegalStateException(it) }
+        val docId = o.str("_docId"); val oid = o["id"] ?: docId
+        val kChange = truthy(o["merchantId"]) && mId.toString() != o.str("merchantId")
+        val outGross = if (kChange) pf(o["issuedGrossWt"]) else 0.0
+        if (kChange && outGross > 0 && truthy(o["issuedPurityPending"])) throw IllegalStateException("Purane karigar ko diye sone ki purity baaki hai. Pehle wo bharo (order kholke), phir karigar badlo.")
+        val prevGross = if (!kChange) pf(o["issuedGrossWt"]) else 0.0
+        val fromOld = src == "__oldgold"
+        if (give && gross <= 0) throw IllegalStateException("Dene ka wazan 0 se zyada ho")
+        if (give && purity.isEmpty() && !fromOld) throw IllegalStateException("Purity % bharein")
+        if (give && prevGross > 0 && truthy(o["issuedPurityPending"])) throw IllegalStateException("Pehle diye sone ki purity abhi baaki hai. Pehle wo bharo (order kholke), phir aur sona do.")
+        if (give && prevGross > 0 && purity.isEmpty()) throw IllegalStateException("Aur sona dete waqt purity bharni zaroori hai")
+        val fine = if (give && purity.isNotEmpty()) r3(gross * OrderWriter.purityFactor(purity, rates)) else 0.0
+        var srcItem: Doc? = null; var srcRef: com.google.firebase.firestore.DocumentReference? = null
+        if (give && src.isNotEmpty() && !fromOld) {
+            srcRef = db.collection("inventory").document(src)
+            srcItem = srcRef.get().await().data
+            if (srcItem == null || srcItem.str("status") != "stock") throw IllegalStateException("Ye stock item ab available nahi hai")
+            if (gross > pf(srcItem["netWt"]) + 0.0005) throw IllegalStateException("Stock me sirf ${gram(pf(srcItem["netWt"]))} hai")
+        }
+        val now = Instant.now().toString()
+        val upd = linkedMapOf<String, Any?>()
+        var curFine = pf(o["issuedFineWt"])
+        var metalIssues = ((o["metalIssues"] as? List<*>) ?: emptyList<Any>()).map { (it as? Map<String, Any?>)?.let { m -> LinkedHashMap(m) } ?: LinkedHashMap() }
+        if (kChange) {
+            val oldMid = o["merchantId"]; val oldFine = pf(o["issuedFineWt"]); val silvK = isSilverOrder(o)
+            if (outGross > 0 && oldFine > 0.0005) {
+                val id = newId()
+                var pno = 0L
+                db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
+                db.collection("purchases").document(id).set(linkedMapOf("merchantId" to oldMid, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
+                    "category" to "Jobwork Liability (Ord #${o.str("id")}) - Karigar badla, ${if (silvK) "chandi" else "sona"} karigar ke paas", "metal" to if (silvK) "Silver" else "Gold",
+                    "totalFineWeight" to jsNum(-oldFine), "totalNetWeight" to jsNum(outGross), "purity" to o.str("issuedPurity"), "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L,
+                    "orderId" to oid, "jobworkSide" to "karigar_change", "purchaseNo" to pno + 1, "id" to id)).await()
+                val mr = db.collection("merchants").document(o.str("merchantId"))
+                mr.get().await().data?.let { m -> val fk = if (silvK) "silverBalance" else "goldBalance"; mr.set(mapOf(fk to jsNum(r3(pf(m[fk]) - oldFine))), SetOptions.merge()).await() }
+            }
+            upd["karigarHistory"] = ((o["karigarHistory"] as? List<*>) ?: emptyList<Any>()) + listOf(linkedMapOf("merchantId" to oldMid, "assignedDate" to o["assignedDate"], "changedDate" to now,
+                "newMerchantId" to mId, "issuedGrossWt" to jsNum(outGross), "issuedFineWt" to jsNum(oldFine), "issuedPurity" to o.str("issuedPurity"),
+                "issuedFromOldGold" to truthy(o["issuedFromOldGold"]), "sourceStockId" to o["sourceStockId"]?.takeIf { truthy(it) }, "sourceStockBarcode" to o.str("sourceStockBarcode")))
+            metalIssues = metalIssues.map { x -> if (truthy(x["merchantId"])) x else LinkedHashMap(x).also { it["merchantId"] = oldMid } }
+            upd["assignedDate"] = now
+            upd["issuedGrossWt"] = 0L; upd["issuedFineWt"] = 0L; upd["issuedPurity"] = "N/A"; upd["sourceStockId"] = null; upd["sourceStockBarcode"] = ""
+            upd["issuedFromOldGold"] = false; upd["issuedPurityPending"] = false; upd["issuedEstPurity"] = null
+            curFine = 0.0
+        }
+        upd["merchantId"] = mId
+        upd["issuedStones"] = if (!stones.given) mapOf("given" to false) else linkedMapOf("given" to true, "desc" to stones.desc.trim(), "pcs" to stones.pcs.toLong(),
+            "wt" to jsNum(stones.wt), "unit" to stones.unit, "wtG" to jsNum(r3(if (stones.unit == "ct") stones.wt * 0.2 else stones.wt)), "date" to now)
+        upd["karigarNote"] = note.trim()
+        if (give) {
+            val pending = fromOld && purity.isEmpty()
+            val newGross = r3(prevGross + gross)
+            if (prevGross > 0) {
+                val nf = r3(curFine + fine)
+                upd["issuedFineWt"] = jsNum(nf)
+                upd["issuedPurity"] = "${RepairFlow.js(jsFixed(nf / newGross * 100, 2))}%"
+            } else {
+                upd["issuedFineWt"] = jsNum(fine)
+                upd["issuedPurity"] = if (pending) "Pending" else purity
+                upd["issuedPurityPending"] = pending
+                upd["issuedEstPurity"] = if (fromOld) est?.let { jsNum(it) } else null
+                upd["issuedFromOldGold"] = fromOld
+                upd["sourceStockId"] = srcItem?.get("id") ?: srcItem?.let { src }
+                upd["sourceStockBarcode"] = srcItem?.str("barcode") ?: ""
+            }
+            upd["issuedGrossWt"] = jsNum(newGross)
+            metalIssues = metalIssues + listOf(linkedMapOf("date" to now, "gross" to jsNum(gross), "purity" to if (pending) "Pending" else purity, "fine" to jsNum(fine),
+                "est" to est?.let { jsNum(it) }, "merchantId" to mId,
+                "source" to if (fromOld) "Purana sona (Old Gold Box)" else if (srcItem != null) "Stock " + srcItem.str("barcode") else "Bahar se"))
+            if (srcItem != null && srcRef != null) {
+                val left = r3(pf(srcItem["netWt"]) - gross)
+                val pfr = if (pf(srcItem["fineWt"]) > 0 && pf(srcItem["netWt"]) > 0) pf(srcItem["fineWt"]) / pf(srcItem["netWt"]) else null
+                var net = Math.max(0.0, left)
+                val iu = linkedMapOf<String, Any?>("grossWt" to jsNum(Math.max(0.0, r3(pf(srcItem["grossWt"]) - gross))))
+                if (pfr != null) iu["fineWt"] = jsNum(r3(net * pfr))
+                iu["issueLog"] = ((srcItem["issueLog"] as? List<*>) ?: emptyList<Any>()) + listOf(linkedMapOf("date" to now, "wt" to jsNum(gross), "orderId" to oid, "merchantId" to mId, "note" to "Karigar ko order ke liye diya"))
+                if (net <= 0.005) { iu["status"] = "issued_to_karigar"; net = 0.0 }
+                iu["netWt"] = jsNum(net); iu["weight"] = jsNum(net)
+                srcRef.set(iu, SetOptions.merge()).await()
+            }
+            if (fromOld) {
+                val id = newId()
+                db.collection("old_gold").document(id).set(hashMapOf("id" to id, "type" to "KARIGAR_ISSUE", "metal" to "Gold", "status" to if (pending) "PENDING" else "DONE",
+                    "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "sentWt" to jsNum(gross), "purity" to if (pending) "" else purity, "estPurity" to est?.let { jsNum(it) },
+                    "orderId" to oid, "merchantId" to mId, "charges" to 0L)).await()
+            }
+        }
+        if (kChange || give) upd["metalIssues"] = metalIssues
+        db.collection("orders").document(docId).set(upd, SetOptions.merge()).await()
+    }
+
     private fun gram(v: Double) = String.format(java.util.Locale.US, "%.3f g", v)
 
     // ---------------- Receive ----------------
