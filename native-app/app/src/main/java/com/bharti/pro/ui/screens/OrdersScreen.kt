@@ -85,6 +85,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var repRecv by remember { mutableStateOf<Doc?>(null) }
     var repBill by remember { mutableStateOf<Doc?>(null) }
     var cancelFor by remember { mutableStateOf<Doc?>(null) }
+    var swapFor by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
@@ -135,6 +136,9 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 }
                 if (!Repo.isSalesman && o.str("jobType") != "Repair" && o["isDeleted"] != true) {
                     val st = o.str("status")
+                    if (st in setOf("pending", "in_progress", "with_karigar", "completed", "ready") && com.bharti.pro.data.SwapWriter.customIdx(o).isNotEmpty())
+                        Text("🔄 Stock se badlo (ready item)", color = androidx.compose.ui.graphics.Color(0xFF6A1B9A), style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.fillMaxWidth().press { swapFor = o; open = null }.padding(vertical = 8.dp))
                     if (st == "pending") {
                         val why = com.bharti.pro.data.KarigarWriter.canAssignHere(o)
                         Spacer(Modifier.height(8.dp))
@@ -183,6 +187,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     repRecv?.let { o -> RepReceiveSheet(o) { repRecv = null } }
     repBill?.let { o -> RepBillSheet(o, cname(o)) { repBill = null } }
     cancelFor?.let { o -> CancelSheet(o, orders.docs) { cancelFor = null } }
+    swapFor?.let { o -> SwapSheet(o, cname(o)) { swapFor = null } }
     if (newRep) NewRepairSheet { newRep = false }
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }

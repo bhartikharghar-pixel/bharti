@@ -75,7 +75,7 @@ object CancelWriter {
     }
 
     /** moveRecvToShopStock: karigar ka maal naye tag ke saath Tagged stock me. Lautata hai naye barcode */
-    private suspend fun moveRecv(items: List<Doc>, o: Doc): List<String> {
+    suspend fun moveRecv(items: List<Doc>, o: Doc): List<String> {
         val moved = mutableListOf<String>()
         for (inv in items) {
             val cat = inv.str("category").ifEmpty { "Other" }
