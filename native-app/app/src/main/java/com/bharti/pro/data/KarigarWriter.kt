@@ -89,8 +89,73 @@ object KarigarWriter {
         if (st != "pending") return "Is order ko ab karigar ko nahi de sakte."
         val idx = o.list("orderItems").filter { isCustom(it) }
         if (idx.isEmpty()) return "Is order me banwane wala koi item nahi (sab stock se)."
-        if (idx.size >= 2 && idx.any { itemIsSilver(it) } && idx.any { !itemIsSilver(it) }) return "Is order me sona aur chandi dono hain — alag karigar ko hissa banta hai. Ye website se karein."
         return null
+    }
+
+    /** Naye order ke custom item ke index (assignCustomIdx) */
+    fun customIdx(o: Doc): List<Int> = o.list("orderItems").mapIndexedNotNull { k, it -> if (isCustom(it)) k else null }
+
+    /** orderTotalsFromItems hubahu */
+    fun totalsFromItems(items: List<Map<String, Any?>>, gstOn: Boolean, roundOff: Double, rates: Map<String, Any?>): LinkedHashMap<String, Any?> {
+        var tG = 0.0; var tS = 0.0; var tN = 0.0; var tF = 0.0; var tMk = 0.0; var tB = 0.0
+        items.forEach { i -> tG += pf(i["grossWt"]); tS += pf(i["stoneWt"]); tN += pf(i["netWt"]); tF += pf(i["netWt"]) * OrderWriter.purityFactor(i.str("purity"), rates); tMk += pf(i["makingTotal"]); tB += pf(i["baseTotal"]) }
+        val stoneSum = items.sumOf { pf(it["stoneAmt"]) }
+        tB += stoneSum
+        val gstBase = items.sumOf { i -> if (if (i.containsKey("gstOn")) truthy(i["gstOn"]) else gstOn) pf(i["baseTotal"]) + pf(i["stoneAmt"]) else 0.0 }
+        val gst = Math.floor(gstBase * 0.03 + 0.5)
+        val grand = tB + gst + roundOff
+        return linkedMapOf("category" to items.joinToString(", ") { it["category"]?.toString() ?: "" },
+            "description" to items.joinToString(" | ") { it["description"]?.toString() ?: "" },
+            "purity" to if (items.size == 1) items[0]["purity"] else "Mixed",
+            "grossWt" to jsNum(tG), "stoneWt" to jsNum(tS), "netWt" to jsNum(tN), "fineWt" to jsNum(tF), "makingCharge" to jsNum(tMk), "baseAmount" to jsNum(tB),
+            "otherCharge" to jsNum(stoneSum), "gstAmount" to jsNum(gst), "estAmount" to jsNum(grand), "grandTotal" to jsNum(grand))
+    }
+
+    /** metalOfItems */
+    fun metalOfItems(items: List<Map<String, Any?>>): String {
+        if (items.isEmpty()) return "Gold"
+        val sv = items.count { itemIsSilver(it) }
+        return if (sv == items.size) "Silver" else if (sv > 0) "Mix" else "Gold"
+    }
+
+    private fun localDay(v: Any?): LocalDate? {
+        val s = v?.toString() ?: return null
+        return try { if (s.contains('T')) Instant.parse(s).atZone(ZoneId.systemDefault()).toLocalDate() else LocalDate.parse(s.take(10)) } catch (_: Exception) { null }
+    }
+
+    /** splitOffOrderPart hubahu: chune item ka naya hissa (ORD-INV012-2); advance / purana sona main order pe hi */
+    suspend fun splitOff(parent: Doc, idxList: List<Int>, orders: List<Doc>, rates: Map<String, Any?>): Doc {
+        val pick = idxList.toSet()
+        val all = parent.list("orderItems")
+        val moved = all.filterIndexed { k, _ -> k in pick }
+        val kept = all.filterIndexed { k, _ -> k !in pick }
+        val pDocId = parent.str("_docId"); val pid = (parent["id"] ?: pDocId).toString()
+        val rootId = parent.str("parentOrderId").ifEmpty { pid }
+        val root = orders.firstOrNull { (it["id"] ?: it.str("_docId")).toString() == rootId } ?: parent
+        val rootInv = root.str("invoiceNo").ifEmpty { "ORD-INV" + rootId.padStart(3, '0') }
+        val partNo = (listOf(1L) + orders.filter { it.str("parentOrderId") == rootId }.map { it.str("partNo").toLongOrNull() ?: it.str("partNo").toDoubleOrNull()?.toLong() ?: 1L }).max() + 1
+        val gstOn = pf(parent["gstAmount"]) > 0
+        var orderDate = parent["orderDate"]
+        localDay(orderDate)?.let { d -> OfficeWriter.recordLock(d)?.let { l -> orderDate = lockIso(l.target) } }
+        val childId = newId()
+        val child = linkedMapOf<String, Any?>(
+            "jobType" to "Order", "parentOrderId" to rootId, "partNo" to partNo, "invoiceNo" to "$rootInv-$partNo",
+            "metal" to metalOfItems(moved), "customerId" to parent["customerId"],
+            "orderDate" to orderDate, "dueDate" to parent["dueDate"], "rateLock" to (parent["rateLock"]?.takeIf { truthy(it) } ?: "locked"),
+            "designPhoto" to "", "designThumb" to (parent["designThumb"]?.takeIf { truthy(it) } ?: ""), "designFromOrderId" to (parent["id"] ?: pDocId),
+            "orderItems" to moved, "oldGoldItems" to emptyList<Any>(), "oldGoldGross" to 0L, "oldGoldStone" to 0L, "oldGoldNet" to 0L, "oldGoldFine" to 0L, "oldGoldValue" to 0L,
+            "finalGross" to 0L, "finalNet" to 0L, "finalFineWt" to 0L, "barcode" to "", "roundOff" to 0L,
+            "status" to "pending", "advancePaid" to 0L, "payments" to emptyList<Any>(), "splitDate" to Instant.now().toString(),
+        )
+        child.putAll(totalsFromItems(moved, gstOn, 0.0, rates))
+        child["id"] = childId
+        db.collection("orders").document(childId).set(child).await()
+        val pu = linkedMapOf<String, Any?>("orderItems" to kept)
+        pu.putAll(totalsFromItems(kept, gstOn, pf(parent["roundOff"]), rates))
+        pu["metal"] = metalOfItems(kept)
+        if (!truthy(parent["parentOrderId"])) pu["partNo"] = 1L
+        db.collection("orders").document(pDocId).set(pu, SetOptions.merge()).await()
+        return LinkedHashMap<String, Any?>(child).also { it["_docId"] = childId }
     }
 
     class Stones(val given: Boolean, val desc: String, val pcs: Int, val wt: Double, val unit: String)
@@ -106,10 +171,16 @@ object KarigarWriter {
     suspend fun assign(
         o: Doc, rates: Map<String, Any?>, mId: Any, stones: Stones, note: String,
         give: Boolean, gross: Double, purity: String, src: String, est: Double?, locks: Locks,
-    ) {
-        canAssignHere(o)?.let { throw IllegalStateException(it) }
-        val docId = o.str("_docId"); val oid = o["id"] ?: docId
-        val metal = if (itemIsSilver(o.list("orderItems").first { isCustom(it) })) "Silver" else "Gold"
+        picked: List<Int>? = null, orders: List<Doc> = emptyList(),
+    ): Doc? {
+        val o0 = o
+        canAssignHere(o0)?.let { throw IllegalStateException(it) }
+        val cIdx = customIdx(o0)
+        val pickIdx = picked ?: cIdx
+        if (pickIdx.isEmpty()) throw IllegalStateException("Kam se kam ek item tick karo")
+        val its0 = o0.list("orderItems")
+        if (pickIdx.any { itemIsSilver(its0[it]) } && pickIdx.any { !itemIsSilver(its0[it]) }) throw IllegalStateException("Ek karigar ko ek baar me ek hi dhatu ke item. Sona aur chandi alag-alag do.")
+        val metal = if (itemIsSilver(its0[pickIdx[0]])) "Silver" else "Gold"
         val fromOld = src == "__oldgold"
         if (give && gross <= 0) throw IllegalStateException("Dene ka wazan 0 se zyada ho")
         if (give && purity.isEmpty() && !fromOld) throw IllegalStateException("Purity % bharein")
@@ -121,6 +192,10 @@ object KarigarWriter {
             if (srcItem == null || srcItem.str("status") != "stock") throw IllegalStateException("Ye stock item ab available nahi hai")
             if (gross > pf(srcItem["netWt"]) + 0.0005) throw IllegalStateException("Stock me sirf ${gram(pf(srcItem["netWt"]))} hai")
         }
+        // Kuch hi item is karigar ko: unka alag hissa banao, baaki main order me
+        val o = if (picked != null && picked.size < cIdx.size) splitOff(o0, picked, orders, rates) else o0
+        val split = o !== o0
+        val docId = o.str("_docId"); val oid = o["id"] ?: docId
         val now = Instant.now().toString()
         val upd = linkedMapOf<String, Any?>(
             "metal" to metal, "status" to "in_progress", "assignedDate" to now,
@@ -165,6 +240,7 @@ object KarigarWriter {
             }
         }
         db.collection("orders").document(docId).set(upd, SetOptions.merge()).await()
+        return if (split) o else null
     }
 
     /** Karigar ke paas wale order par: karigar badlo aur/ya aur sona do (confirmAssignOrder ka isChange hissa hubahu) */

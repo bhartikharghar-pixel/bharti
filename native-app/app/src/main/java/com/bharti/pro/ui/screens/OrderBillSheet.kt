@@ -59,16 +59,27 @@ private fun nstr(v: Double) = OrderWriter.jsNum(v).toString()
 /** Tayyar order ka bill (orders.html billingModal + confirmFinalBill) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrderBillSheet(o: Doc, custName: String, nav: Nav, onClose: () -> Unit) {
+fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, orders: List<Doc> = emptyList()) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     @Suppress("UNCHECKED_CAST")
     val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
-    val items = remember(rates.isEmpty()) { mutableStateListOf<OrderBillWriter.Item>().also { l -> o.list("orderItems").forEach { l.add(OrderBillWriter.editItem(it, o, rates)) } } }
+    // Hissa khola ho aur main order tayyar ho to main order se ek saath bill
+    val o = remember { OrderBillWriter.billRoot(o0, orders) }
+    val sibs = remember { OrderBillWriter.sibs(o, orders) }
+    val notReady = remember { OrderBillWriter.notReady(o, orders) }
+    val sibOn = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>().also { m -> sibs.forEach { m[it.str("_docId")] = true } } }
+    val allItems = remember(rates.isEmpty()) { mutableStateListOf<OrderBillWriter.Item>().also { l ->
+        o.list("orderItems").forEach { l.add(OrderBillWriter.editItem(it, o, rates)) }
+        sibs.forEach { x -> x.list("orderItems").forEach { l.add(OrderBillWriter.editItem(it, x, rates).also { e -> e.fromOrder = x }) } }
+    } }
+    val items = allItems.filter { it.fromOrder == null || sibOn[it.fromOrder!!.str("_docId")] == true }
+    val onSibs = sibs.filter { sibOn[it.str("_docId")] == true }
+    val sibAdv = run { val seen = hashSetOf((o["id"] ?: o.str("_docId")).toString()); onSibs.sumOf { x -> if (seen.add((x["id"] ?: x.str("_docId")).toString())) anyNum(x["advancePaid"]) else 0.0 } }
     val ogs = remember(rates.isEmpty()) { OrderBillWriter.oldGold(o, rates) }
     var tick by remember { mutableIntStateOf(0) }
-    val edits = remember(rates.isEmpty()) { mutableStateListOf<Triple<String, String, String>>().also { l -> items.forEach { l.add(Triple(nstr(it.net), nstr(it.rate), nstr(it.mkVal))) } } }
+    val edits = remember(rates.isEmpty()) { mutableStateListOf<Triple<String, String, String>>().also { l -> allItems.forEach { l.add(Triple(nstr(it.net), nstr(it.rate), nstr(it.mkVal))) } } }
     var mkAdj by remember { mutableStateOf("") }
     var other by remember { mutableStateOf(nstr(anyNum(o["otherCharge"]))) }
     var discount by remember { mutableStateOf(nstr(anyNum(o["discount"]))) }
@@ -84,7 +95,7 @@ fun OrderBillSheet(o: Doc, custName: String, nav: Nav, onClose: () -> Unit) {
 
     val tickRead = tick // item badalne par dobara hisaab
     val fin = finalAmt.trim().toDoubleOrNull()
-    val c = if (tickRead < 0) error("") else OrderBillWriter.calc(o, items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, discount.toDoubleOrNull() ?: 0.0, gstOn, pays, fin, roundOff.toDoubleOrNull() ?: 0.0)
+    val c = if (tickRead < 0) error("") else OrderBillWriter.calc(o, items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, discount.toDoubleOrNull() ?: 0.0, gstOn, pays, fin, roundOff.toDoubleOrNull() ?: 0.0, sibAdv)
     val finLiya = if (fin != null && Math.abs(fin) > 0 && c.side == "liya") Math.round(Math.abs(fin) * 100) / 100.0 else null
     val excess = OrderBillWriter.excessOf(o, c, finLiya)
     val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + o.str("id").padStart(3, '0') }
@@ -95,7 +106,7 @@ fun OrderBillSheet(o: Doc, custName: String, nav: Nav, onClose: () -> Unit) {
             try {
                 val cid = o.str("customerId")
                 val r = OrderBillWriter.bill(o, cid, custName, items.toList(), ogs, rates, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0,
-                    discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, refundMode, l)
+                    discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, refundMode, l, onSibs)
                 android.widget.Toast.makeText(ctx, "Order ka bill ban gaya ✓", android.widget.Toast.LENGTH_LONG).show()
                 onClose()
                 nav.go("sale/${r.saleDocId}")
@@ -136,12 +147,31 @@ fun OrderBillSheet(o: Doc, custName: String, nav: Nav, onClose: () -> Unit) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Order ka bill • $inv", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(custName.ifBlank { "Grahak" } + if (o["rateLock"] == "delivery") " • Bhav: aaj ka (delivery)" else " • Bhav: order ke din ka", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            if (o !== o0) Text("Main order ${o.str("invoiceNo")} se ek saath bill", color = C.Purple, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            if (sibs.isNotEmpty() || notReady.isNotEmpty()) Glass(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("Isi order ke hisse - ek saath bill", color = C.Purple, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                sibs.forEach { x ->
+                    val k = x.str("_docId")
+                    val amt = Math.round(x.list("orderItems").sumOf { i -> (if (i["finalNet"] != null) anyNum(i["finalNet"]) else anyNum(i["netWt"])) * anyNum(i["rate"]) + (if (i["finalMaking"] != null) anyNum(i["finalMaking"]) else anyNum(i["makingTotal"])) }).toDouble()
+                    Row(Modifier.fillMaxWidth().press { sibOn[k] = sibOn[k] != true; tick++ }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(sibOn[k] == true, null)
+                        Column(Modifier.weight(1f)) {
+                            Text(x.str("invoiceNo"), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                            Text(x.list("orderItems").joinToString(", ") { it.str("category") } + " · Tayyar" + (if (anyNum(x["advancePaid"]) > 0) " · Adv " + Fmt.rs(anyNum(x["advancePaid"])) else ""),
+                                color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(Fmt.rs(amt), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                notReady.forEach { x -> Text("${x.str("invoiceNo")} - abhi tayyar nahi, uska bill baad me alag banega", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp)) }
+            }
             Spacer(Modifier.height(10.dp))
-            items.forEachIndexed { idx, it ->
+            allItems.forEachIndexed { idx, it ->
+                if (it.fromOrder != null && sibOn[it.fromOrder!!.str("_docId")] != true) return@forEachIndexed
                 val e = edits[idx]
                 Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${it.src.str("category")} – ${it.src.str("description")} (${it.src.str("purity")})", color = C.Blue, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text((it.fromOrder?.let { f -> "[" + f.str("invoiceNo") + "] " } ?: "") + "${it.src.str("category")} – ${it.src.str("description")} (${it.src.str("purity")})", color = C.Blue, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Text(Fmt.rs(it.rowTotal), color = C.Text, style = MaterialTheme.typography.titleSmall)
                     }
                     Spacer(Modifier.height(6.dp))
@@ -222,7 +252,7 @@ fun OrderBillSheet(o: Doc, custName: String, nav: Nav, onClose: () -> Unit) {
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(14.dp))
             FButton("Bill banao", brush = C.greenBrush, textColor = Color.White, busy = busy) { save() }
-            Text("Order ke hisse ek saath / stock se extra item → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Stock se extra item → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(18.dp))
         }
     }

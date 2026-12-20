@@ -78,7 +78,15 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
     val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     @Suppress("UNCHECKED_CAST")
     val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
-    val silver = o.list("orderItems").firstOrNull { KarigarWriter.isCustom(it) }?.let { KarigarWriter.itemIsSilver(it) } ?: false
+    val isChange0 = o.str("status") == "in_progress" || o.str("status") == "with_karigar"
+    val its = o.list("orderItems")
+    val cIdx = remember(o) { KarigarWriter.customIdx(o) }
+    val showPick = !isChange0 && cIdx.size >= 2
+    // renderAssignPick: pehle sona wale item tick (sona na ho to chandi)
+    val picked = remember { mutableStateListOf<Int>().also { l -> val anyGold = cIdx.any { !KarigarWriter.itemIsSilver(its[it]) }; l.addAll(cIdx.filter { KarigarWriter.itemIsSilver(its[it]) == !anyGold }) } }
+    val silver = if (isChange0) KarigarWriter.isSilverOrder(o)
+        else if (showPick && picked.isNotEmpty()) KarigarWriter.itemIsSilver(its[picked[0]])
+        else o.list("orderItems").firstOrNull { KarigarWriter.isCustom(it) }?.let { KarigarWriter.itemIsSilver(it) } ?: false
     val dh = if (silver) "chandi" else "sona"
     val st0 = remember { KarigarWriter.defaultStones(o) }
 
@@ -99,6 +107,8 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
     var gross by remember { mutableStateOf("") }
     var purity by remember { mutableStateOf(if (silver) "Silver 99.9" else "22K") }
     var customPct by remember { mutableStateOf("") }
+    var lastSilver by remember { mutableStateOf(silver) }
+    if (lastSilver != silver) { lastSilver = silver; purity = if (silver) "Silver 99.9" else "22K"; src = "" }
     var est by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -119,7 +129,14 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
                 val stn = KarigarWriter.Stones(sGiven, sDesc, sPcs.toIntOrNull() ?: 0, sWt.toDoubleOrNull() ?: 0.0, sUnit)
                 val estV = if (give && src == "__oldgold") est.toDoubleOrNull()?.takeIf { it > 0 } else null
                 if (isChange) KarigarWriter.change(o, rates, kk["id"] ?: kk.str("_docId"), stn, note, give, g, if (give) pur else "", if (give) src else "", estV, l)
-                else KarigarWriter.assign(o, rates, kk["id"] ?: kk.str("_docId"), stn, note, give, g, if (give) pur else "", if (give) src else "", estV, l)
+                else {
+                    val part = KarigarWriter.assign(o, rates, kk["id"] ?: kk.str("_docId"), stn, note, give, g, if (give) pur else "", if (give) src else "", estV, l,
+                        if (showPick) picked.toList().sorted() else null, ords.docs)
+                    if (part != null) {
+                        android.widget.Toast.makeText(ctx, "${part.str("invoiceNo")} karigar ko diya. Baaki item ${o.str("invoiceNo")} me hain - unhe bhi karigar ko dena.", android.widget.Toast.LENGTH_LONG).show()
+                        onClose(); return@launch
+                    }
+                }
                 val kch = isChange && o.str("merchantId").isNotEmpty() && (kk["id"] ?: kk.str("_docId")).toString() != o.str("merchantId")
                 android.widget.Toast.makeText(ctx, if (!isChange) "Karigar ko de diya ✓" else if (give) "${dh.replaceFirstChar { it.uppercase() }} diya: ${gram3(g)}" else if (kch) (if (anyNum(o["issuedGrossWt"]) > 0) "Karigar badla. Purana diya maal purane karigar ke khaate me hai." else "Karigar badla!") else "Karigar / Stone updated!", android.widget.Toast.LENGTH_LONG).show()
                 onClose()
@@ -129,6 +146,7 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
     fun save() {
         err = null
         if (k == null) { err = "Karigar chuniye"; return }
+        if (showPick && picked.isEmpty()) { err = "Kam se kam ek item tick karo"; return }
         if (sGiven && (sPcs.toIntOrNull() ?: 0) <= 0 && (sWt.toDoubleOrNull() ?: 0.0) <= 0) { err = "Stone ke pieces ya wazan bharein (ya tick hata dein)"; return }
         if (give && g <= 0) { err = "Dene ka wazan bharein"; return }
         if (give && pur.isEmpty() && src != "__oldgold") { err = "Purity % bharein"; return }
@@ -165,6 +183,22 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
             Text(if (isChange) "Karigar badlo / aur $dh do" else "Karigar ko do", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (isChange && anyNum(o["issuedGrossWt"]) > 0) Text("Abhi diya: ${gram3(anyNum(o["issuedGrossWt"]))} (${o.str("issuedPurity")})", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Text("${o.str("invoiceNo")} • ${o.str("description")}" + if (silver) " • Chandi" else "", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            if (showPick) {
+                Spacer(Modifier.height(10.dp))
+                FLabel("Kaun se item is karigar ko? (baaki alag hissa banega)")
+                cIdx.forEach { kx ->
+                    val it0 = its[kx]; val sv = KarigarWriter.itemIsSilver(it0)
+                    Row(Modifier.fillMaxWidth().press {
+                        if (picked.contains(kx)) picked.remove(kx)
+                        else if (picked.any { KarigarWriter.itemIsSilver(its[it]) != sv }) android.widget.Toast.makeText(ctx, "Ek karigar ko ek baar me ek hi dhatu ke item. Sona aur chandi alag-alag do.", android.widget.Toast.LENGTH_SHORT).show()
+                        else picked.add(kx)
+                    }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(picked.contains(kx), null)
+                        Text((if (sv) "⚪ " else "🟡 ") + it0.str("category") + " — " + it0.str("description") + "  (" + gram3(anyNum(it0["netWt"])) + ", " + it0.str("purity") + ")",
+                            color = C.Text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             FLabel("Karigar")
             val kk = k

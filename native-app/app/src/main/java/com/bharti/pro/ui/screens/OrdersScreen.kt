@@ -192,7 +192,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
     recvFor?.let { o -> ReceiveSheet(o) { recvFor = null } }
-    billFor?.let { o -> OrderBillSheet(o, cname(o), nav) { billFor = null } }
+    billFor?.let { o -> OrderBillSheet(o, cname(o), nav, { billFor = null }, orders.docs) }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {

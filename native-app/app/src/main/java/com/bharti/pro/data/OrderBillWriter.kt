@@ -8,7 +8,7 @@ import java.time.ZoneId
 
 /**
  * Tayyar order ka bill (orders.html openBillingModal / makeBillEditItem / calcBillingAdjustment / confirmFinalBill) — hubahu.
- * Order ke hisse (ek saath bill) aur stock se extra item → website.
+ * Order ke hisse: ek saath bill (billSibs / billSibOn / billTotalAdv hubahu). Stock se extra item → website.
  */
 object OrderBillWriter {
     private val db get() = Repo.db
@@ -33,12 +33,28 @@ object OrderBillWriter {
     fun canBillHere(o: Doc, orders: List<Doc>): String? {
         val st = o.str("status")
         if (st != "completed" && st != "ready" || truthy(o["isDeleted"])) return "Sirf tayyar (Ready) order ka bill banta hai."
-        val id = o.str("id")
-        if (truthy(o["parentOrderId"]) || orders.any { it.str("parentOrderId") == id }) return "Is order ke hisse hain — ek saath bill website ke Order page se banayein."
         return null
     }
 
-    class Item(val src: Map<String, Any?>, var net: Double, var rate: Double, var mkType: String, var mkVal: Double, var mkAmt: Double) {
+    private fun idOf(x: Doc) = (x["id"] ?: x.str("_docId")).toString()
+    fun isReadyOrd(x: Doc) = (x.str("status") == "completed" || x.str("status") == "ready") && !truthy(x["isDeleted"])
+    /** orderGroup: main + saare hisse */
+    fun group(o: Doc, orders: List<Doc>): List<Doc> {
+        val r = o.str("parentOrderId").ifEmpty { idOf(o) }
+        return orders.filter { idOf(it) == r || it.str("parentOrderId") == r }
+    }
+    /** openBillingModal: hissa khola ho aur main order bhi tayyar ho to main order se ek saath bill */
+    fun billRoot(o: Doc, orders: List<Doc>): Doc {
+        if (!truthy(o["parentOrderId"])) return o
+        val root = orders.firstOrNull { idOf(it) == o.str("parentOrderId") }
+        return if (root != null && isReadyOrd(root)) root else o
+    }
+    /** billSibs: isi order ke baaki tayyar hisse */
+    fun sibs(o: Doc, orders: List<Doc>) = group(o, orders).filter { idOf(it) != idOf(o) && isReadyOrd(it) }
+    /** Abhi tayyar nahi wale hisse (unka bill baad me alag) */
+    fun notReady(o: Doc, orders: List<Doc>) = group(o, orders).filter { idOf(it) != idOf(o) && !isReadyOrd(it) && it.str("status") !in setOf("billed", "delivered", "cancelled", "deleted") && !truthy(it["isDeleted"]) }
+
+    class Item(val src: Map<String, Any?>, var net: Double, var rate: Double, var mkType: String, var mkVal: Double, var mkAmt: Double, var fromOrder: Doc? = null) {
         /** updateBillOrderItem: kuch badla to making dobara */
         fun recalc() { val gv = net * rate; mkAmt = jsRound(if (mkType == "pct") gv * (mkVal / 100) else net * mkVal) }
         val rowTotal get() = jsRound(net * rate + mkAmt)
@@ -94,13 +110,13 @@ object OrderBillWriter {
 
     /** calcBillingAdjustment (manual GST ke bina) */
     fun calc(o: Doc, items: List<Item>, og: List<Map<String, Any?>>, mkAdj: Double, other: Double, discount: Double, gstOn: Boolean,
-             pays: List<Pay>, finalAmt: Double?, roundOffTyped: Double): Calc {
+             pays: List<Pay>, finalAmt: Double?, roundOffTyped: Double, sibAdv: Double = 0.0): Calc {
         val main = items.sumOf { it.rowTotal }
         val pure = Math.max(0.0, main + mkAdj + other - discount)
         val gst = if (gstOn) jsRound(pure * OrderWriter.orderGstFrac(o, true) * 0.03) else 0.0
         val raw = pure + gst
         val ogV = og.sumOf { pf(it["value"]) }
-        val adv = pf(o["advancePaid"])
+        val adv = pf(o["advancePaid"]) + sibAdv
         val paid = pays.sumOf { it.amount }
         val rawNet = raw - ogV - adv - paid
         val side = if (rawNet < 0) "diya" else "liya"
@@ -121,7 +137,7 @@ object OrderBillWriter {
     /** Zyada advance (refund) kitna banega — save se pehle poochhne ke liye */
     fun excessOf(o: Doc, c: Calc, finalLiya: Double?): Double {
         val newlyPaid = c.paid + (finalLiya ?: 0.0)
-        val total = pf(o["advancePaid"]) + newlyPaid
+        val total = c.adv + newlyPaid
         val ogVal = c.og
         val grand = c.pure + c.gst + c.roundOff
         return jsRound(Math.max(0.0, total + ogVal - grand))
@@ -132,11 +148,15 @@ object OrderBillWriter {
     suspend fun bill(
         o: Doc, custId: String, custName: String, items: List<Item>, ogIn: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, other: Double, discount: Double, gstOn: Boolean, pays: List<Pay>, finalAmt: Double?, finalMode: String,
-        roundOffTyped: Double, refundMode: String, locks: Locks,
+        roundOffTyped: Double, refundMode: String, locks: Locks, sibs: List<Doc> = emptyList(),
     ): Result {
         val docId = o.str("_docId"); val oid = o["id"] ?: docId
         val ordRef = db.collection("orders").document(docId)
-        val c = calc(o, items, ogIn, mkAdj, other, discount, gstOn, pays, finalAmt, roundOffTyped)
+        // billTotalAdv: har saath jode hisse ka apna advance (ek hi baar)
+        val seen = hashSetOf(oid.toString())
+        var partsAdv = 0.0
+        sibs.forEach { x -> if (seen.add(idOf(x))) partsAdv += pf(x["advancePaid"]) }
+        val c = calc(o, items, ogIn, mkAdj, other, discount, gstOn, pays, finalAmt, roundOffTyped, partsAdv)
         val now = Instant.now().toString()
         val billing = ArrayList<LinkedHashMap<String, Any?>>()
         pays.forEach { p -> billing.add(linkedMapOf("mode" to p.mode, "amount" to jsNum(p.amount), "date" to now, "stage" to "billing")) }
@@ -150,12 +170,14 @@ object OrderBillWriter {
             val stone = (if (it.src.containsKey("finalStone")) pfn(it.src["finalStone"]) else pfn(it.src["stoneWt"])) ?: 0.0
             val fg = it.net + stone
             val bt = jsRound(it.net * it.rate + fm)
-            LinkedHashMap(it.src).also { m ->
+            it.fromOrder to LinkedHashMap(it.src).also { m ->
                 m["netWt"] = jsNum(it.net); m["grossWt"] = jsNum(fg); m["finalNet"] = jsNum(it.net); m["finalGross"] = jsNum(fg)
                 m["rate"] = jsNum(it.rate); m["makingType"] = it.mkType; m["makingVal"] = jsNum(it.mkVal); m["makingTotal"] = jsNum(fm); m["finalMaking"] = jsNum(fm); m["baseTotal"] = jsNum(bt)
             }
         }
-        val upd = linkedMapOf<String, Any?>("otherCharge" to jsNum(other), "discount" to jsNum(discount), "roundOff" to jsNum(roundOff), "orderItems" to updated)
+        val allUpd = updated
+        val mainItems = allUpd.filter { it.first == null }.map { it.second }
+        val upd = linkedMapOf<String, Any?>("otherCharge" to jsNum(other), "discount" to jsNum(discount), "roundOff" to jsNum(roundOff), "orderItems" to mainItems)
         if (o["oldGoldAtOrder"] == null) upd["oldGoldAtOrder"] = linkedMapOf("value" to jsNum(pf(o["oldGoldValue"])), "net" to jsNum(pf(o["oldGoldNet"])),
             "gross" to jsNum(pf(o["oldGoldGross"])), "stone" to jsNum(pf(o["oldGoldStone"])), "purity" to o.str("oldGoldPurity"))
         upd["oldGoldItems"] = ogIn
@@ -163,28 +185,30 @@ object OrderBillWriter {
         upd.putAll(ogf)
         val ogValue = anyNum(ogf["oldGoldValue"])
         var mainBase = 0.0; var tG = 0.0; var tN = 0.0; var tF = 0.0; var tMk = 0.0
-        updated.forEach { i -> mainBase += anyNum(i["baseTotal"]); tG += anyNum(i["finalGross"]); tN += anyNum(i["finalNet"]); tF += anyNum(i["finalNet"]) * OrderWriter.purityFactor(i.str("purity"), rates); tMk += anyNum(i["finalMaking"]) }
+        allUpd.forEach { (_, i) -> mainBase += anyNum(i["baseTotal"]) }
+        mainItems.forEach { i -> tG += anyNum(i["finalGross"]); tN += anyNum(i["finalNet"]); tF += anyNum(i["finalNet"]) * OrderWriter.purityFactor(i.str("purity"), rates); tMk += anyNum(i["finalMaking"]) }
         upd["finalGross"] = jsNum(tG); upd["finalNet"] = jsNum(tN); upd["finalFineWt"] = jsNum(tF); upd["makingCharge"] = jsNum(tMk)
         val pure = Math.max(0.0, mainBase + other - discount)
         val baseAmount = mainBase + other
         // website confirmFinalBill: o.orderItems = naye item, phir unka GST hissa (purane order me order ka GST)
-        val gst = if (gstOn) jsRound(pure * OrderWriter.orderGstFrac(linkedMapOf<String, Any?>("orderItems" to updated, "gstAmount" to o["gstAmount"]), true) * 0.03) else 0.0
+        val gst = if (gstOn) jsRound(pure * OrderWriter.orderGstFrac(linkedMapOf<String, Any?>("orderItems" to mainItems, "gstAmount" to o["gstAmount"]), true) * 0.03) else 0.0
         val grand = pure + gst + roundOff
         upd["baseAmount"] = jsNum(baseAmount); upd["gstAmount"] = jsNum(gst); upd["grandTotal"] = jsNum(grand)
         val newly = billing.sumOf { anyNum(it["amount"]) }
         val adv = pf(o["advancePaid"])
-        val totalCash = adv + newly
+        val totalCash = adv + partsAdv + newly
         val remaining = Math.max(0.0, grand - ogValue - totalCash)
         val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + oid.toString().padStart(3, '0') }
         val excess = jsRound(Math.max(0.0, totalCash + ogValue - grand))
-        val silverOrder = KarigarWriter.isSilverOrder(o)
 
         val saleItems = ArrayList<LinkedHashMap<String, Any?>>()
-        for (i in updated) {
+        for ((fo, i) in allUpd) {
+            val io = fo ?: o
+            val silverOrder = KarigarWriter.isSilverOrder(io)
             val w = anyNum(i["finalNet"]); val mk = anyNum(i["finalMaking"]); val rate = anyNum(i["rate"])
             val metalSilver = if (truthy(i["metal"])) i["metal"] == "Silver" else (silverOrder || OrderWriter.isSilverPurity(i.str("purity")))
             saleItems.add(linkedMapOf("id" to (i["stockId"].takeIf { truthy(it) } ?: i["id"]), "stockId" to (i["stockId"].takeIf { truthy(it) }), "fromInventory" to true,
-                "barcode" to (i["barcode"].takeIf { truthy(it) } ?: o["barcode"].takeIf { truthy(it) } ?: "NO-BC"), "category" to i["category"], "purity" to i["purity"],
+                "barcode" to (i["barcode"].takeIf { truthy(it) } ?: io["barcode"].takeIf { truthy(it) } ?: "NO-BC"), "category" to i["category"], "purity" to i["purity"],
                 "metal" to if (metalSilver) "Silver" else "Gold", "weight" to jsNum(w), "netWt" to jsNum(w), "rate" to jsNum(rate), "makingAmount" to jsNum(mk),
                 "grossWt" to (i["finalGross"]?.takeIf { it != "" } ?: jsNum(w)), "sellQty" to 1L, "total" to jsNum(jsRound(w * rate + mk))))
             val sid = i["stockId"]
@@ -195,6 +219,7 @@ object OrderBillWriter {
         }
         val exchWt = ogIn.sumOf { pf(it["netWt"]) }
         val payList = ArrayList<Any?>((o["payments"] as? List<*>) ?: emptyList<Any>())
+        sibs.forEach { x -> ((x["payments"] as? List<*>) ?: emptyList<Any>()).forEach { p -> payList.add(LinkedHashMap((p as? Map<String, Any?>) ?: emptyMap()).also { it["partInvoiceNo"] = x.str("invoiceNo") }) } }
         payList.addAll(billing)
         if (excess > 0) payList.add(linkedMapOf("mode" to if (refundMode == "ADV") "Advance" else refundMode, "amount" to jsNum(-excess), "date" to Instant.now().toString(),
             "stage" to "billing", "note" to if (refundMode == "ADV") "Zyada advance: khaate me jama" else "Zyada advance wapas"))
@@ -205,14 +230,14 @@ object OrderBillWriter {
             "date" to recDate, "customerId" to custId, "jobType" to "Order", "invoiceNo" to inv, "orderId" to oid,
             "items" to saleItems, "subTotal" to jsNum(baseAmount), "discount" to jsNum(discount), "gst" to jsNum(gst), "oldGoldDeduction" to jsNum(ogValue),
             "roundOff" to jsNum(roundOff), "grandTotal" to jsNum(grand), "paidAmount" to jsNum(billPaid), "pendingAmount" to jsNum(if (excess > 0) 0.0 else remaining),
-            "status" to "completed", "isGstBill" to (gst > 0), "totalExchWt" to jsNum(exchWt), "orderPayments" to payList, "orderIds" to listOf(oid), "id" to saleId,
+            "status" to "completed", "isGstBill" to (gst > 0), "totalExchWt" to jsNum(exchWt), "orderPayments" to payList, "orderIds" to listOf(oid) + sibs.map { it["id"] ?: it.str("_docId") }, "id" to saleId,
         )).await()
 
-        val idS = oid.toString()
+        val billedIds = listOf(oid.toString()) + sibs.map { idOf(it) }
         db.collection("inventory").get().await().documents.forEach { d ->
             val r = d.data ?: return@forEach
             if (r.str("status") == "sold") return@forEach
-            if (r.str("source") == "order_$idS" || r.str("reservedOrderId") == idS)
+            if (billedIds.any { idS -> r.str("source") == "order_$idS" || r.str("reservedOrderId") == idS })
                 d.reference.set(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge()).await()
         }
         if (ogValue > 0) for (og in ogIn) {
@@ -225,8 +250,22 @@ object OrderBillWriter {
         val billedDate = Instant.now().toString()
         val pays2 = ArrayList<Any?>((o["payments"] as? List<*>) ?: emptyList<Any>()); pays2.addAll(billing)
         upd["status"] = "billed"; upd["billedDate"] = billedDate; upd["customerId"] = custId; upd["billedSaleId"] = saleId
-        upd["partsAdvancePaid"] = 0L; upd["payments"] = pays2
+        if (sibs.isNotEmpty()) upd["billedWithParts"] = sibs.map { it.str("invoiceNo").ifEmpty { null } ?: (it["id"] ?: it.str("_docId")) }
+        upd["partsAdvancePaid"] = jsNum(partsAdv); upd["payments"] = pays2
         ordRef.set(upd, SetOptions.merge()).await()
+        // Saath jode hisse: unka maal bhi bik gaya, bill isi number me
+        for (so in sibs) {
+            val its = allUpd.filter { it.first != null && idOf(it.first!!) == idOf(so) }.map { it.second }
+            val su = linkedMapOf<String, Any?>("orderItems" to its,
+                "finalGross" to jsNum(its.sumOf { pf(it["finalGross"]) }), "finalNet" to jsNum(its.sumOf { pf(it["finalNet"]) }),
+                "finalFineWt" to jsNum(its.sumOf { pf(it["finalNet"]) * OrderWriter.purityFactor(it.str("purity"), rates) }),
+                "makingCharge" to jsNum(its.sumOf { pf(it["finalMaking"]) }))
+            val base = its.sumOf { pf(it["baseTotal"]) }
+            su["baseAmount"] = jsNum(base); su["grandTotal"] = jsNum(base); su["gstAmount"] = 0L
+            su["status"] = "billed"; su["billedDate"] = billedDate; su["customerId"] = custId
+            su["billedWithOrderId"] = oid; su["billedInvoiceNo"] = inv; su["billedSaleId"] = saleId
+            db.collection("orders").document(so.str("_docId").ifEmpty { idOf(so) }).set(su, SetOptions.merge()).await()
+        }
 
         val cfDate = locks.cash?.let { lockIso(it.target) }
         for (p in billing) {
