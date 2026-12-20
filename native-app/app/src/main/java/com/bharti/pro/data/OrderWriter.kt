@@ -246,10 +246,11 @@ object OrderWriter {
     /** addAdvance: pehle cashbook, phir order me payment */
     @Suppress("UNCHECKED_CAST")
     suspend fun addPayment(orderDocId: String, amtIn: Double, mode: String, cashLock: Writer.Lock?) {
-        val amt = amtIn.roundToLong().toDouble()
-        if (amt <= 0) throw IllegalStateException("Sahi rakam likhein")
         val ref = db.collection("orders").document(orderDocId)
         val o = ref.get().await().data ?: throw IllegalStateException("Order nahi mila")
+        if (o["jobType"] == "Repair") { addRepairPayment(ref, o, amtIn, mode, cashLock); return }
+        val amt = amtIn.roundToLong().toDouble()
+        if (amt <= 0) throw IllegalStateException("Sahi rakam likhein")
         if (o.str("status") in setOf("billed", "delivered", "cancelled", "deleted") || truthy(o["isDeleted"])) throw IllegalStateException("Is order me ab advance nahi jud sakta")
         val oid = o.str("id").ifEmpty { orderDocId }
         val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + oid.padStart(3, '0') }
@@ -260,5 +261,19 @@ object OrderWriter {
         val pays = ((o["payments"] as? List<*>) ?: emptyList<Any>()).toMutableList<Any?>()
         pays.add(hashMapOf("date" to now, "amount" to jsNum(amt), "mode" to mode))
         ref.set(mapOf("advancePaid" to jsNum(n(o["advancePaid"]) + amt), "payments" to pays), SetOptions.merge()).await()
+    }
+
+    /** repairs.html addAdvance hubahu: category "Repair Payment", rakam jaisi likhi */
+    private suspend fun addRepairPayment(ref: com.google.firebase.firestore.DocumentReference, o: Map<String, Any?>, amt: Double, mode: String, cashLock: Writer.Lock?) {
+        if (amt <= 0) throw IllegalStateException("Sahi rakam likhein")
+        if (o.str("status") in setOf("completed", "cancelled", "billed", "ready", "delivered")) throw IllegalStateException("Is repair me ab advance nahi jud sakta")
+        val inv = o.str("invoiceNo").ifEmpty { "ORD-INVR" + o.str("id").padStart(3, '0') }
+        val now = Instant.now().toString()
+        val pays = ((o["payments"] as? List<*>) ?: emptyList<Any>()).toMutableList<Any?>()
+        pays.add(linkedMapOf("date" to now, "amount" to jsNum(amt), "mode" to mode))
+        ref.set(mapOf("advancePaid" to jsNum(n(o["advancePaid"]) + amt), "payments" to pays), SetOptions.merge()).await()
+        val cid = newId()
+        db.collection("cashflow").document(cid).set(linkedMapOf("date" to (cashLock?.let { lockIso(it.target) } ?: now), "type" to "IN", "mode" to mode,
+            "category" to "Repair Payment", "amount" to jsNum(amt), "note" to "Payment for $inv", "id" to cid)).await()
     }
 }

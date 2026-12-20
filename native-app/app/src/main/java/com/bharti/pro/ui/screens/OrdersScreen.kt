@@ -79,6 +79,9 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var assignFor by remember { mutableStateOf<Doc?>(null) }
     var recvFor by remember { mutableStateOf<Doc?>(null) }
     var billFor by remember { mutableStateOf<Doc?>(null) }
+    var repAssign by remember { mutableStateOf<Doc?>(null) }
+    var repRecv by remember { mutableStateOf<Doc?>(null) }
+    var repBill by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
@@ -146,6 +149,16 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                         else Text(why, color = C.Text3, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                if (!Repo.isSalesman && o.str("jobType") == "Repair" && o["isDeleted"] != true) {
+                    val st = o.str("status")
+                    Spacer(Modifier.height(8.dp))
+                    when (st) {
+                        "pending" -> FButton("Karigar ko do") { repAssign = o; open = null }
+                        "in_progress", "with_karigar" -> FButton("Maal aaya (Ready)") { repRecv = o; open = null }
+                        "ready", "completed" -> FButton("Bill karo", brush = C.greenBrush, textColor = androidx.compose.ui.graphics.Color.White) { repBill = o; open = null }
+                        else -> {}
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Karigar / Ready / Bill karne ke liye order page kholein →", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().press { open = null; nav.web("orders.html") }.padding(vertical = 8.dp))
@@ -154,6 +167,9 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     }
 
     var newRep by remember { mutableStateOf(false) }
+    repAssign?.let { o -> RepAssignSheet(o) { repAssign = null } }
+    repRecv?.let { o -> RepReceiveSheet(o) { repRecv = null } }
+    repBill?.let { o -> RepBillSheet(o, cname(o)) { repBill = null } }
     if (newRep) NewRepairSheet { newRep = false }
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
