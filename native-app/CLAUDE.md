@@ -39,7 +39,10 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Staff (Employees) | native list + is mahine diya/baaki, dabao = salary do. Chhutti / naya staff → website |
 | Kaam & Yaad | native list (Baaki/Ho gaya). Naya / done → website |
 | Dues & Deposit | native: Udhari diya (lena) + Advance (IN−OUT). Poora milan → website |
-| Baaki sab (Quick, Purchase, HUID, Atki, Jangad, Stock Ledger, Daybook, Cashbook, Rate Cut, Reports, Settings) | website |
+| Cashbook | native: saari entry, samay/IN-OUT/Cash-Bank filter. Cash Milan (day lock) → website |
+| Jangad | native list (Bahar/Band). Naya / wapas → website |
+| Purchase | native list. Nayi purchase → website |
+| Baaki sab (Quick, HUID, Atki, Stock Ledger, Daybook, Rate Cut, Reports, Settings) | website |
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

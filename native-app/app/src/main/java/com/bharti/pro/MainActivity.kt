@@ -167,6 +167,9 @@ private fun AppShell() {
             composable("staff") { com.bharti.pro.ui.screens.StaffScreen(nav) }
             composable("kaam") { com.bharti.pro.ui.screens.KaamScreen(nav) }
             composable("dues") { com.bharti.pro.ui.screens.DuesScreen(nav) }
+            composable("cashbook") { com.bharti.pro.ui.screens.CashbookScreen(nav) }
+            composable("jangad") { com.bharti.pro.ui.screens.JangadScreen(nav) }
+            composable("purchases") { com.bharti.pro.ui.screens.PurchasesScreen(nav) }
             composable("repairs") { OrdersScreen(nav, PaddingValues(bottom = 16.dp), repairOnly = true) }
             composable("passbook") { PassbookScreen(nav) }
             composable("customer/{id}") { CustomerDetailScreen(nav, it.arguments?.getString("id") ?: "") }

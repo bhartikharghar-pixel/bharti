@@ -271,3 +271,84 @@ fun DuesScreen(nav: Nav) {
     }
 }
 
+
+// ============================ JANGAD (Approval) ============================
+@Composable
+fun JangadScreen(nav: Nav) {
+    val jg by remember { Repo.live("jangads") }.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf("Bahar") }
+    val list = remember(jg.docs, tab) {
+        jg.docs.filter { val st = it.str("status"); if (tab == "Bahar") st != "closed" else st == "closed" }
+            .sortedByDescending { Fmt.parse(it["date"])?.toString() ?: "" }
+    }
+    ScreenBg {
+        Column(Modifier.fillMaxSize()) {
+            TopBar("Jangad (Approval)", "${jg.docs.count { it.str("status") != "closed" }} bahar", onBack = nav::back) { HeaderBtn(label = "+ Naya / Wapas") { nav.web("jangad.html") } }
+            Seg(listOf("Bahar", "Band"), tab, { tab = it }, Modifier.padding(12.dp))
+            if (jg.loading) { ShimmerList(); return@Column }
+            if (list.isEmpty()) { Empty(Icons.Rounded.AssignmentTurnedIn, "Koi jangad nahi"); return@Column }
+            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
+                items(list, key = { it.str("_docId") }) { j ->
+                    val items = j.list("items"); val out = items.filter { it.str("status").ifBlank { "out" } == "out" }
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(j.str("party").ifBlank { "Party" }, color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text("Jangad #${j.str("no")} • ${Fmt.date(j["date"])} • ${items.size} item", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(String.format(java.util.Locale.US, "%.3f g", out.sumOf { it.num("wt") }), color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
+                                Pill(if (j.str("status") == "closed") "Band" else "${out.size} bahar", if (j.str("status") == "closed") C.Green else C.Amber)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================ PURCHASE ============================
+@Composable
+fun PurchasesScreen(nav: Nav) {
+    val pu by remember { Repo.live("purchases") }.collectAsStateWithLifecycle()
+    val ms by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf("Is mahine") }
+    val names = remember(ms.docs) { ms.docs.associate { it.str("id") to it.str("name") } }
+    val today = LocalDate.now()
+    val list = remember(pu.docs, tab) {
+        pu.docs.filter { val d = Fmt.day(it["date"]); tab == "Sab" || (d != null && d.year == today.year && d.month == today.month) }
+            .sortedByDescending { Fmt.parse(it["date"])?.toString() ?: "" }
+    }
+    ScreenBg {
+        Column(Modifier.fillMaxSize()) {
+            TopBar("Purchase", "Vyapari se khareeda maal", onBack = nav::back) { HeaderBtn(label = "+ Nayi Purchase") { nav.web("purchases.html") } }
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stat(Modifier.weight(1f), "KUL RAQAM", Fmt.short(list.sumOf { it.num("totalAmount") }), C.Text)
+                    Stat(Modifier.weight(1f), "FINE", String.format(java.util.Locale.US, "%.3f g", list.sumOf { it.num("totalFine") }), C.GoldDeep)
+                    Stat(Modifier.weight(1f), "PIECES", "${list.sumOf { it.num("totalPieces") }.toLong()}", C.Text2)
+                }
+                Seg(listOf("Is mahine", "Sab"), tab, { tab = it })
+            }
+            if (pu.loading) { ShimmerList(); return@Column }
+            if (list.isEmpty()) { Empty(Icons.Rounded.CurrencyRupee, "Koi purchase nahi"); return@Column }
+            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
+                items(list, key = { it.str("_docId") }) { p ->
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(names[p.str("merchantId")]?.ifBlank { null } ?: "Vyapari", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text("#${p.str("purchaseNo")} • ${Fmt.date(p["date"])} • ${p.str("metal")} • ${p.num("totalPieces").toLong()} pcs", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(Fmt.rs(p.num("totalAmount")), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                if (p.num("totalFine") > 0) Text(String.format(java.util.Locale.US, "Fine %.3f g", p.num("totalFine")), color = C.GoldDeep, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
