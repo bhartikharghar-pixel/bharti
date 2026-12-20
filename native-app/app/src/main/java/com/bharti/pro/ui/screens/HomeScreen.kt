@@ -114,8 +114,13 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
         containerColor = C.Card,
     )
 
+    var slipOpen by remember { mutableStateOf(false) }
+    var voiceOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
+        if (slipOpen) PhotoSlipSheet(nav) { slipOpen = false }
+        if (voiceOpen) VoiceSheet(nav) { voiceOpen = false }
         BrandHeader {
+            if (!sm) { HeaderBtn(label = "📷") { slipOpen = true }; Spacer(Modifier.width(6.dp)); HeaderBtn(label = "🎤") { voiceOpen = true }; Spacer(Modifier.width(6.dp)) }
             if (!sm) HeaderBtn(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide" else "Show") { show = !show }
             Spacer(Modifier.width(8.dp))
             HeaderBtn(Icons.AutoMirrored.Rounded.Logout) { askLogout = true }

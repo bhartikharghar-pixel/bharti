@@ -96,10 +96,12 @@ object KaamWriter {
     @Synchronized private fun newId(): Long { var n = System.currentTimeMillis(); if (n <= lastId) n = lastId + 1; lastId = n; return n }
 
     /** saveForm (naya): dukaan ka kaam */
-    suspend fun addShop(title: String, party: String, due: String, note: String) {
+    suspend fun addShop(title: String, party: String, due: String, note: String, viaVoice: Boolean = false) {
         val id = newId().toString()
-        db.collection("kaam").document(id).set(linkedMapOf("title" to title, "party" to party, "dueDate" to due, "status" to "Active", "createdAt" to Instant.now().toString(),
-            "history" to listOf("[${stamp()}] Kaam joda" + if (note.isNotEmpty()) ": $note" else ""), "id" to id)).await()
+        val m = linkedMapOf<String, Any?>("title" to title, "party" to party, "dueDate" to due, "status" to "Active", "createdAt" to Instant.now().toString())
+        if (viaVoice) m["viaVoice"] = true // smart-voice.js jaisa
+        m["history"] = listOf("[${stamp()}] Kaam joda" + (if (viaVoice) " (🎤 se)" else "") + if (note.isNotEmpty()) ": $note" else ""); m["id"] = id
+        db.collection("kaam").document(id).set(m).await()
     }
 
     /** saveForm (naya): grahak ka kaam — purana grahak (docId) ya naya (naam + mobile) */
