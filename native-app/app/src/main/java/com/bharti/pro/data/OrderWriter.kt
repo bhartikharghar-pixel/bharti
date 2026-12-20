@@ -212,6 +212,7 @@ object OrderWriter {
         custId: String, itemsIn: List<LinkedHashMap<String, Any?>>, og: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, roundOff: Double, pays: List<Pair<Double, String>>,
         orderDay: LocalDate, dueDay: LocalDate, rateLock: String, locks: Locks,
+        extra: Map<String, Any?> = emptyMap(), photo: String = "",
     ): String {
         val items = itemsIn.map { LinkedHashMap(it) }
         if (items.isEmpty()) throw IllegalStateException("Kam se kam ek item jodiye")
@@ -260,7 +261,9 @@ object OrderWriter {
         job["gstAmount"] = jsNum(gst); job["estAmount"] = jsNum(grand); job["grandTotal"] = jsNum(grand)
         job["status"] = "pending"; job["advancePaid"] = jsNum(adv); job["payments"] = payments
         job["invoiceNo"] = inv; job["id"] = id
+        job.putAll(extra) // photo se bana order: kitaab ka OD No (njExtraOrderFields)
         db.collection("orders").document(id).set(job).await()
+        OrderSlip.savePhoto(id, photo)
 
         val cfDate = locks.cash?.let { lockIso(it.target) } ?: payIso
         for ((a, m) in pays) {

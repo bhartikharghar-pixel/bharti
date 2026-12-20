@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Fmt
+import com.bharti.pro.data.OrderSlip
 import com.bharti.pro.data.OrderWriter
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.anyNum
@@ -93,6 +94,31 @@ fun NewOrderScreen(nav: Nav) {
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lockAsk by remember { mutableStateOf<OrderWriter.Locks?>(null) }
+    // 📷 Order Book ki parchi se bhara (photo-slip.js createOrderHere)
+    val slip = remember { OrderSlip.pending.also { OrderSlip.pending = null } }
+    var slipWarns by remember { mutableStateOf<List<String>>(emptyList()) }
+    var slipDone by remember { mutableStateOf(false) }
+    LaunchedEffect(rates, custs.docs.size) {
+        val p = slip ?: return@LaunchedEffect
+        if (slipDone || rates.isEmpty() || (p.custId.isNotEmpty() && custs.docs.isEmpty())) return@LaunchedEffect
+        slipDone = true; OrderSlip.pending = null
+        val known = if (p.custId.isNotEmpty()) custs.docs.firstOrNull { it.str("id") == p.custId } else null
+        if (known != null) cust = known else { newCust = true; ncName = p.name; ncMob = p.mobile }
+        p.delivery?.let { dueDay = it }
+        val b = OrderSlip.build(p, rates, GOLD_CATS, SILVER_CATS)
+        items.addAll(b.items)
+        if (b.mkAdj != 0.0) mkAdj = OrderWriter.jsNum(b.mkAdj).toString()
+        if (p.advance > 0) { pays.add(p.advance to p.advMode) }
+        val w = b.warns.toMutableList()
+        if (known == null && (p.name.isBlank() || p.mobile.length != 10)) w.add("Grahak ka naam aur 10 ank ka mobile daalo")
+        if (p.advance > 0 && p.advGuess) w.add("Parchi par advance ka mode nahi mila, Cash maana hai")
+        if (p.delivery == null) w.add("Delivery date nahi likhi thi: aaj se 10 din baad rakhi hai")
+        if (p.total > 0 && b.items.isNotEmpty() && b.warns.isEmpty()) {
+            val got = OrderWriter.totals(b.items, emptyList(), b.mkAdj, 0.0, 0.0).grand
+            if (Math.abs(got - p.total) > 1) w.add("Total ${Fmt.rs(got)} bana, parchi par ${Fmt.rs(p.total)} tha")
+        }
+        slipWarns = w
+    }
 
     val typedAdv = Math.round(advAmt.toDoubleOrNull() ?: 0.0).toDouble()
     val allPays = pays.toList() + if (typedAdv > 0) listOf(typedAdv to advMode) else emptyList()
@@ -103,8 +129,10 @@ fun NewOrderScreen(nav: Nav) {
         scope.launch {
             try {
                 val cid = cust?.str("id") ?: OrderWriter.newCustomer(ncName, ncMob)
+                val sp = slip
                 val inv = OrderWriter.saveOrder(cid, items.toList(), ogs.toList(), rates, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0,
-                    allPays, oDay, dueDay, rateLock, l)
+                    allPays, oDay, dueDay, rateLock, l,
+                    extra = if (sp != null) linkedMapOf("bookNo" to sp.bookNo, "viaPhoto" to true) else emptyMap(), photo = sp?.photo ?: "")
                 android.widget.Toast.makeText(ctx, "Order save ho gaya: $inv", android.widget.Toast.LENGTH_LONG).show()
                 nav.back()
             } catch (e: Exception) {
@@ -143,6 +171,17 @@ fun NewOrderScreen(nav: Nav) {
         Column(Modifier.fillMaxSize()) {
             TopBar("Naya Order", "Grahak ka custom kaam", onBack = nav::back)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                slip?.let { p ->
+                    Glass(Modifier.fillMaxWidth()) {
+                        CardTitle("📷 Parchi se bhara")
+                        Text(listOfNotNull(p.name.takeIf { it.isNotBlank() }, p.bookNo.takeIf { it.isNotBlank() }?.let { "OD $it" },
+                            p.total.takeIf { it > 0 }?.let { Fmt.rs(it) }, p.advance.takeIf { it > 0 }?.let { "advance ${Fmt.rs(it)}" }).joinToString(" · "),
+                            color = C.Text, style = MaterialTheme.typography.titleSmall)
+                        slipWarns.forEach { Text("• $it", color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp)) }
+                        Text("Aaj ka bhav laga hai, making itni rakhi hai ki total parchi ke barabar aaye. Parchi ki photo order ke saath lagegi. Sab dekh kar neeche Order save karo dabao.",
+                            color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
                 // ---------- grahak ----------
                 Glass(Modifier.fillMaxWidth()) {
                     CardTitle("Grahak") {
@@ -250,7 +289,7 @@ fun NewOrderScreen(nav: Nav) {
 
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodyMedium) }
                 FButton("Order save karo", busy = busy) { save() }
-                Text("Stock se item, design photo, kitaab OD no → website ka Order page", color = C.Blue, style = MaterialTheme.typography.labelLarge,
+                Text("Stock se item, design photo → website ka Order page", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().press { nav.web("orders.html") }.padding(vertical = 6.dp))
                 Spacer(Modifier.height(20.dp).navigationBarsPadding())
             }

@@ -38,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.AiPrompts
+import com.bharti.pro.data.Fmt
 import com.bharti.pro.data.Gemini
 import com.bharti.pro.data.KaamWriter
 import com.bharti.pro.data.Repo
@@ -164,7 +166,7 @@ private fun readBitmap(ctx: android.content.Context, uri: Uri): String {
     return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }
 
-/** 📷 Slip ki photo -> Gemini padhta hai (website photo-slip.js ka PROMPT). Kharcha yahin save; sale / order ki parchi abhi website par */
+/** 📷 Slip ki photo -> Gemini padhta hai (website photo-slip.js ka PROMPT). Kharcha yahin save, order ki parchi Naya Order me bharti hai; sale ki parchi abhi website par */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
@@ -175,6 +177,8 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var res by remember { mutableStateOf<JSONObject?>(null) }
     val rows = remember { mutableStateListOf<KhRow>() }
+    var lastB64 by remember { mutableStateOf("") }
+    val custs by remember { com.bharti.pro.data.Repo.live("customers") }.collectAsStateWithLifecycle()
     val camFile = remember { File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "slip.jpg") }
     val camUri = remember { FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", camFile) }
 
@@ -183,6 +187,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
         scope.launch {
             try {
                 val b64 = withContext(Dispatchers.IO) { readBitmap(ctx, uri) }
+                lastB64 = b64
                 step = "Gemini se jawab"
                 val parts = JSONArray().put(JSONObject().put("text", AiPrompts.SLIP)).put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
                 var r = Gemini.ask(ctx, parts)
@@ -202,7 +207,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("📷 Slip ki photo", color = C.Text, style = MaterialTheme.typography.titleMedium)
-            Text("Kharcha ki parchi yahin save hoti hai. Save aap khud dabate ho.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+            Text("Kharcha yahin save hota hai, order ki parchi Naya Order me bharti hai. Save aap khud dabate ho.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(10.dp))
             if (!hasKey) { KeyBox { hasKey = true }; Spacer(Modifier.height(20.dp)); return@Column }
             val r = res
@@ -219,8 +224,14 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
                     Text("📒 Order Book ki parchi", color = C.Text, style = MaterialTheme.typography.titleSmall)
                     Text(listOfNotNull(r.optString("customer_name").takeIf { it.isNotBlank() && it != "null" }, r.optString("mobile").takeIf { it.isNotBlank() && it != "null" },
                         o?.optString("book_no")?.takeIf { it.isNotBlank() && it != "null" }?.let { "OD No. $it" }).joinToString(" · "), color = C.Text2, style = MaterialTheme.typography.bodySmall)
-                    Text("Order ki parchi se order banana abhi website ke Order page par hota hai. Wahan 📷 dabakar yahi photo daalo.", color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-                    Spacer(Modifier.height(8.dp)); FButton("Order page kholo") { onClose(); nav.web("orders.html") }
+                    val items = o?.optJSONArray("items")
+                    Text("${items?.length() ?: 0} item" + (o?.optDouble("total")?.takeIf { !it.isNaN() && it > 0 }?.let { " · total ${Fmt.rs(it)}" } ?: "") +
+                        (o?.optDouble("advance")?.takeIf { !it.isNaN() && it > 0 }?.let { " · advance ${Fmt.rs(it)}" } ?: ""), color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                    Text("Naya Order khulega aur parchi se bhara milega. Order apne-aap save nahi hoga: dekh kar Order save karo khud dabao.", color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.height(8.dp)); FButton("📒 Naya Order me bharo") {
+                        com.bharti.pro.data.OrderSlip.pending = com.bharti.pro.data.OrderSlip.fromSlip(r, custs.docs, lastB64)
+                        onClose(); nav.go("neworder")
+                    }
                 }
                 else -> {
                     Text("🧾 Sale / estimate ki parchi", color = C.Text, style = MaterialTheme.typography.titleSmall)
