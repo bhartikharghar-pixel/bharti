@@ -18,6 +18,8 @@ import androidx.compose.material.icons.rounded.RoomService
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.imePadding
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -68,11 +70,16 @@ private fun stLabel(o: Doc): Pair<String, androidx.compose.ui.graphics.Color> = 
 @Composable
 fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false) {
     val orders by remember { Repo.live("orders") }.collectAsStateWithLifecycle()
+    val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
+    val cmap = remember(custs.docs) { custs.docs.associateBy { it.str("id") } }
+    fun cname(o: Doc) = o.str("custName").ifBlank { cmap[o.str("customerId")]?.str("name") ?: "" }
+    fun cmob(o: Doc) = o.str("custMobile").ifBlank { cmap[o.str("customerId")]?.str("mobile") ?: "" }
+    var payFor by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
     val today = LocalDate.now()
-    val shown = remember(orders.docs, tab, q, repairOnly) {
+    val shown = remember(orders.docs, cmap, tab, q, repairOnly) {
         val t = q.trim().lowercase()
         orders.docs.filter { o -> !repairOnly || o.str("jobType") == "Repair" }.filter { o ->
             val st = o.str("status"); val del = o["isDeleted"] == true
@@ -84,7 +91,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 "Cancel" -> st == "cancelled" || st == "deleted" || del
                 else -> (st in ACTIVE && !del) || (t.isNotEmpty() && st != "deleted" && !del)
             }
-            okTab && (t.isEmpty() || o.str("custName").lowercase().contains(t) || o.str("custMobile").contains(t) ||
+            okTab && (t.isEmpty() || cname(o).lowercase().contains(t) || cmob(o).contains(t) ||
                 o.str("description").lowercase().contains(t) || o.str("invoiceNo").lowercase().contains(t) || o.str("bookNo").lowercase().contains(t))
         }.sortedWith(compareBy<Doc> { Fmt.day(it["dueDate"]) ?: LocalDate.MAX }.thenByDescending { it.str("id") })
     }
@@ -93,13 +100,14 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
         ModalBottomSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(o.str("custName").ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(cname(o).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     stLabel(o).let { (l, c) -> Pill(l, c) }
                 }
-                Text(listOf(o.str("invoiceNo"), o.str("custMobile")).filter { it.isNotBlank() }.joinToString(" • "), color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                Text(listOf(o.str("invoiceNo"), cmob(o)).filter { it.isNotBlank() }.joinToString(" • "), color = C.Text2, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
                 KV("Kaam", o.str("description").ifBlank { o.str("category") }.ifBlank { "—" })
-                o.list("orderItems").forEach { i -> KV("• " + i.str("category").ifBlank { i.str("name") }, listOf(i.str("purity"), if (i.num("weight") > 0) Fmt.wt(i.num("weight")) else "").filter { it.isNotBlank() }.joinToString(" ")) }
+                o.list("orderItems").forEach { i -> KV("• " + i.str("category").ifBlank { i.str("name") } + (if (i.str("description").isNotBlank()) " – " + i.str("description") else ""),
+                    listOf(i.str("purity"), (i.num("netWt").takeIf { it > 0 } ?: i.num("weight")).let { w -> if (w > 0) Fmt.wt(w) else "" }).filter { it.isNotBlank() }.joinToString(" ")) }
                 if (o.num("grossWt") > 0) KV("Wazan", Fmt.wt(o.num("grossWt")))
                 if (o.str("bookNo").isNotBlank()) KV("Kitaab OD No", o.str("bookNo"))
                 KV("Order date", Fmt.date(o["orderDate"]))
@@ -107,6 +115,13 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 if (o.num("estAmount") > 0) KV("Andaaz raqam", Fmt.rs(o.num("estAmount")))
                 if (o.num("advancePaid") > 0) KV("Advance mila", Fmt.rs(o.num("advancePaid")), C.Green, bold = true)
                 if (o.num("grandTotal") > 0) KV("Bill", Fmt.rs(o.num("grandTotal")), C.GoldDeep, bold = true)
+                o.list("payments").forEach { p -> KV("   ${Fmt.date(p["date"])} ${p.str("mode")}", Fmt.rs(p.num("amount")), C.Green) }
+                if (o.num("grandTotal") > 0 && o.str("status") !in setOf("billed", "delivered")) KV("Baaki (andaaz)", Fmt.rs(o.num("grandTotal") - o.num("oldGoldValue") - o.num("advancePaid")), C.Red, bold = true)
+                val canPay = !Repo.isSalesman && o.str("status") !in setOf("billed", "delivered", "cancelled", "deleted") && o["isDeleted"] != true
+                if (canPay) {
+                    Spacer(Modifier.height(12.dp))
+                    FButton("+ Advance / payment jama", brush = C.greenBrush, textColor = androidx.compose.ui.graphics.Color.White) { payFor = o; open = null }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Karigar / Ready / Bill karne ke liye order page kholein →", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().press { open = null; nav.web("orders.html") }.padding(vertical = 8.dp))
@@ -114,10 +129,12 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
         }
     }
 
+    payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
+
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { HeaderBtn(Icons.Rounded.Add, "Naya Repair") { nav.web("repairs.html") } }
-            else BrandHeader { HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.web("orders.html") } }
+            else BrandHeader { if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.go("neworder") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Seg(listOf("Sab", "Pending", "Karigar", "Ready", "Billed", "Cancel"), tab, { tab = it }, scroll = true)
                 SearchBox(q, { q = it }, "Naam, mobile, OD no ya kaam...")
@@ -136,7 +153,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     Glass(Modifier.fillMaxWidth().animateItem(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { open = o }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(o.str("custName").ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(cname(o).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(listOf(o.str("description").ifBlank { o.str("category") }, o.str("invoiceNo")).filter { it.isNotBlank() }.joinToString(" • "),
                                     color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -149,6 +166,59 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     }
                 }
             }
+        }
+    }
+}
+
+/** addAdvance: order me advance / payment jama (pehle cashbook, phir order) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OrderPaySheet(o: Doc, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var amt by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("Cash") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var ask by remember { mutableStateOf<com.bharti.pro.data.Writer.Lock?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    val a = Math.round(amt.toDoubleOrNull() ?: 0.0).toDouble()
+    fun doSave(l: com.bharti.pro.data.Writer.Lock?) {
+        busy = true; err = null
+        scope.launch {
+            try {
+                com.bharti.pro.data.OrderWriter.addPayment(o.str("_docId"), a, mode, l)
+                android.widget.Toast.makeText(ctx, "${Fmt.rs(a)} $mode jama ho gaya", android.widget.Toast.LENGTH_SHORT).show()
+                onClose()
+            } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Payment nahi judi: " + Repo.friendly(e) } finally { busy = false }
+        }
+    }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        confirmButton = { androidx.compose.material3.TextButton({
+            confirm = false; busy = true
+            scope.launch { val l = try { com.bharti.pro.data.Writer.checkLock() } catch (_: Exception) { null }; busy = false; if (l != null) ask = l else doSave(null) }
+        }) { Text("Haan, jama karo", color = C.Ink) } },
+        dismissButton = { androidx.compose.material3.TextButton({ confirm = false }) { Text("Nahi", color = C.Text2) } },
+        title = { Text("${Fmt.rs(a)} $mode jama karein?") }, text = { Text("Jama hone ke baad ye payment badli ya hatayi nahi ja sakti.") }, containerColor = C.Card,
+    )
+    ask?.let { l -> androidx.compose.material3.AlertDialog(
+        onDismissRequest = { ask = null },
+        confirmButton = { androidx.compose.material3.TextButton({ ask = null; doSave(l) }) { Text("Haan, agle din par", color = C.Ink) } },
+        dismissButton = { androidx.compose.material3.TextButton({ ask = null }) { Text("Entry mat karo", color = C.Red) } },
+        title = { Text("Din lock hai") }, text = { Text("${l.why}\n\nCashbook entry ${l.target.dayOfMonth}/${l.target.monthValue}/${l.target.year} ki date par darj hogi.") }, containerColor = C.Card,
+    ) }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
+            Text("Advance / payment jama", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(o.str("invoiceNo") + " • abhi tak ${Fmt.rs(o.num("advancePaid"))}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(12.dp))
+            FField(amt, { amt = it }, "Raqam", digitsOnly = true, prefix = "₹")
+            Spacer(Modifier.height(10.dp))
+            FChips(listOf("Cash", "UPI"), mode) { mode = it }
+            err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(14.dp))
+            FButton("Jama karo", busy = busy) { if (a <= 0) err = "Sahi rakam likhein" else confirm = true }
         }
     }
 }

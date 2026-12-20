@@ -1,0 +1,384 @@
+package com.bharti.pro.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bharti.pro.data.Doc
+import com.bharti.pro.data.Fmt
+import com.bharti.pro.data.OrderWriter
+import com.bharti.pro.data.Repo
+import com.bharti.pro.data.anyNum
+import com.bharti.pro.data.str
+import com.bharti.pro.ui.components.CardTitle
+import com.bharti.pro.ui.components.Glass
+import com.bharti.pro.ui.components.ScreenBg
+import com.bharti.pro.ui.components.SearchBox
+import com.bharti.pro.ui.components.Seg
+import com.bharti.pro.ui.components.TopBar
+import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.theme.C
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
+
+private val GOLD_CATS = listOf("Ring", "Chain", "Bangle", "Necklace", "Earring", "Pendant", "Mangalsutra")
+private val SILVER_CATS = listOf("Payal", "Bichhiya", "Kada", "Chain", "Ring", "Bracelet", "Glass / Thali", "Murti")
+
+/** Naya Order (orders.html saveJob): grahak, item(s), purana sona, GST, advance. Stock se item / design photo → website */
+@Composable
+fun NewOrderScreen(nav: Nav) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
+    val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
+    @Suppress("UNCHECKED_CAST")
+    val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
+
+    // grahak
+    var cust by remember { mutableStateOf<Doc?>(null) }
+    var cq by remember { mutableStateOf("") }
+    var newCust by remember { mutableStateOf(false) }
+    var ncName by remember { mutableStateOf("") }; var ncMob by remember { mutableStateOf("") }
+    // tareekh (date input jaisa: UTC ka din)
+    val todayUtc = LocalDate.now(ZoneOffset.UTC)
+    var oDay by remember { mutableStateOf(todayUtc) }
+    var dueDay by remember { mutableStateOf(todayUtc.plusDays(10)) }
+    val items = remember { mutableStateListOf<LinkedHashMap<String, Any?>>() }
+    val ogs = remember { mutableStateListOf<LinkedHashMap<String, Any?>>() }
+    val pays = remember { mutableStateListOf<Pair<Double, String>>() }
+    var gstOn by remember { mutableStateOf(false) }
+    var mkAdj by remember { mutableStateOf("") }; var roundOff by remember { mutableStateOf("") }
+    var rateLock by remember { mutableStateOf("locked") }
+    var advAmt by remember { mutableStateOf("") }; var advMode by remember { mutableStateOf("Cash") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var lockAsk by remember { mutableStateOf<OrderWriter.Locks?>(null) }
+
+    val typedAdv = Math.round(advAmt.toDoubleOrNull() ?: 0.0).toDouble()
+    val allPays = pays.toList() + if (typedAdv > 0) listOf(typedAdv to advMode) else emptyList()
+    val tot = OrderWriter.totals(items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0, gstOn, allPays.sumOf { it.first })
+
+    fun doSave(l: OrderWriter.Locks) {
+        busy = true; err = null
+        scope.launch {
+            try {
+                val cid = cust?.str("id") ?: OrderWriter.newCustomer(ncName, ncMob)
+                val inv = OrderWriter.saveOrder(cid, items.toList(), ogs.toList(), rates, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0, gstOn,
+                    allPays, oDay, dueDay, rateLock, l)
+                android.widget.Toast.makeText(ctx, "Order save ho gaya: $inv", android.widget.Toast.LENGTH_LONG).show()
+                nav.back()
+            } catch (e: Exception) {
+                err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e)
+            } finally { busy = false }
+        }
+    }
+    fun save() {
+        err = null
+        if (items.isEmpty()) { err = "Kam se kam ek order item jodiye"; return }
+        if (cust == null && !newCust) { err = "Grahak chuniye"; return }
+        if (cust == null && (ncName.isBlank() || ncMob.isBlank())) { err = "Naye grahak ka naam aur mobile daaliye"; return }
+        busy = true
+        scope.launch {
+            val l = try { OrderWriter.locks(oDay, allPays.isNotEmpty()) } catch (_: Exception) { OrderWriter.Locks(null, null) }
+            busy = false
+            if (l.order != null || l.cash != null) lockAsk = l else doSave(l)
+        }
+    }
+
+    lockAsk?.let { l ->
+        AlertDialog(
+            onDismissRequest = { lockAsk = null },
+            confirmButton = { TextButton({ lockAsk = null; doSave(l) }) { Text("Haan, agle din par", color = C.Ink) } },
+            dismissButton = { TextButton({ lockAsk = null }) { Text("Entry mat karo", color = C.Red) } },
+            title = { Text("Din lock hai") },
+            text = {
+                Text(listOfNotNull(l.order?.let { "${it.why}\nOrder ${it.target.dayOfMonth}/${it.target.monthValue}/${it.target.year} ki date par darj hoga." },
+                    l.cash?.let { "${it.why}\nAdvance ki cashbook entry ${it.target.dayOfMonth}/${it.target.monthValue}/${it.target.year} par darj hogi." }).joinToString("\n\n"))
+            },
+            containerColor = C.Card,
+        )
+    }
+
+    ScreenBg {
+        Column(Modifier.fillMaxSize()) {
+            TopBar("Naya Order", "Grahak ka custom kaam", onBack = nav::back)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // ---------- grahak ----------
+                Glass(Modifier.fillMaxWidth()) {
+                    CardTitle("Grahak") {
+                        Text(if (newCust) "Purana chuno" else "+ Naya grahak", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { newCust = !newCust; cust = null })
+                    }
+                    val c = cust
+                    when {
+                        c != null -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Field).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(c.str("name"), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text(c.str("mobile"), color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("Badlo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cust = null })
+                        }
+                        newCust -> {
+                            FField(ncName, { ncName = it }, "Naam")
+                            Spacer(Modifier.height(8.dp))
+                            FField(ncMob, { ncMob = it.take(10) }, "Mobile (10 ank)", digitsOnly = true)
+                        }
+                        else -> {
+                            SearchBox(cq, { cq = it }, "Naam ya mobile")
+                            val qq = cq.trim().lowercase(); val dg = qq.filter { it.isDigit() }
+                            if (qq.length >= 2) custs.docs.filter { it.str("name").lowercase().contains(qq) || (dg.length >= 3 && it.str("mobile").contains(dg)) }.take(6).forEach { r ->
+                                Row(Modifier.fillMaxWidth().press { cust = r; cq = "" }.padding(vertical = 8.dp)) {
+                                    Text(r.str("name"), color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    Text(r.str("mobile"), color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DateBtn("Order date", oDay, { oDay = it }, Modifier.weight(1f))
+                        DateBtn("Delivery date", dueDay, { dueDay = it }, Modifier.weight(1f))
+                    }
+                }
+
+                // ---------- items ----------
+                if (items.isNotEmpty()) Glass(Modifier.fillMaxWidth()) {
+                    CardTitle("Order items (${items.size})")
+                    items.forEachIndexed { idx, i ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${i["category"]} • ${i["description"]}", color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${gram3(anyNum(i["netWt"]))} ${i["purity"]} • ₹${OrderWriter.jsNum(anyNum(i["rate"]))}/g • Mk ${Fmt.rs(anyNum(i["makingTotal"]))}" +
+                                    (if (i["metal"] == "Silver") " • Chandi" else ""), color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(Fmt.rs(anyNum(i["baseTotal"]) + anyNum(i["stoneAmt"])), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                            Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.padding(start = 8.dp).size(20.dp).press { items.removeAt(idx) })
+                        }
+                    }
+                }
+                ItemForm(rates) { items.add(it) }
+
+                // ---------- purana maal ----------
+                OldGoldForm(rates, ogs, defaultSilver = items.isNotEmpty() && items.all { it["metal"] == "Silver" })
+
+                // ---------- hisaab ----------
+                Glass(Modifier.fillMaxWidth()) {
+                    CardTitle("Bhav aur hisaab")
+                    FChips(listOf("Bhav fix (aaj ka)", "Delivery ke din ka bhav"), if (rateLock == "delivery") "Delivery ke din ka bhav" else "Bhav fix (aaj ka)") {
+                        rateLock = if (it.startsWith("Delivery")) "delivery" else "locked"
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("GST 3% lagao", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(gstOn, { gstOn = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Ink, checkedThumbColor = C.Gold))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) { FLabel("Making kam/zyada (₹)"); FField(mkAdj, { v -> mkAdj = v.filter { it.isDigit() || it == '.' || it == '-' } }, "-500 / 200") }
+                        Column(Modifier.weight(1f)) { FLabel("Round off (₹)"); FField(roundOff, { v -> roundOff = v.filter { it.isDigit() || it == '.' || it == '-' } }, "0") }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Line2("Order ki raqam", Fmt.rs(tot.base))
+                    if (tot.gst > 0) Line2("+ GST", Fmt.rs(tot.gst))
+                    Line2("Kul", Fmt.rs(tot.grand), bold = true)
+                    if (tot.og > 0) Line2("− Purana maal", Fmt.rs(tot.og), C.Purple)
+                    if (tot.adv > 0) Line2("− Advance", Fmt.rs(tot.adv), C.Green)
+                    Line2(if (tot.pending < 0) "Refund dena (andaaz)" else "Baaki (andaaz)", Fmt.rs(Math.abs(tot.pending)), if (tot.pending < 0) C.Purple else C.Red, bold = true)
+                }
+
+                // ---------- advance ----------
+                Glass(Modifier.fillMaxWidth()) {
+                    CardTitle("Advance")
+                    pays.forEachIndexed { k, (a, m) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${Fmt.rs(a)}  $m", color = C.Green, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.size(20.dp).press { pays.removeAt(k) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FField(advAmt, { advAmt = it }, "Raqam", Modifier.weight(1f), digitsOnly = true, prefix = "₹")
+                        Text("+ Jodo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+                            if (typedAdv > 0) { pays.add(typedAdv to advMode); advAmt = "" }
+                        })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FChips(listOf("Cash", "UPI"), advMode) { advMode = it }
+                    Text("🔒 Order save hone ke baad payment badli ya hatayi nahi ja sakti. Har mode ki alag cashbook entry banegi.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                }
+
+                err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodyMedium) }
+                FButton("Order save karo", busy = busy) { save() }
+                Text("Stock se item, design photo, kitaab OD no → website ka Order page", color = C.Blue, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.fillMaxWidth().press { nav.web("orders.html") }.padding(vertical = 6.dp))
+                Spacer(Modifier.height(20.dp).navigationBarsPadding())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemForm(rates: Map<String, Any?>, onAdd: (LinkedHashMap<String, Any?>) -> Unit) {
+    var metal by remember { mutableStateOf("Gold") }
+    val silver = metal == "Silver"
+    var cat by remember { mutableStateOf(GOLD_CATS.first()) }
+    var desc by remember { mutableStateOf("") }; var size by remember { mutableStateOf("") }
+    var purity by remember { mutableStateOf("22K") }
+    var rate by remember { mutableStateOf("") }
+    var gross by remember { mutableStateOf("") }; var stone by remember { mutableStateOf("") }
+    var mkType by remember { mutableStateOf("pct") }; var mkVal by remember { mutableStateOf("12") }
+    var owner by remember { mutableStateOf("customer") }
+    var sPcs by remember { mutableStateOf("") }; var sDesc by remember { mutableStateOf("") }; var sAmt by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    val purities = if (silver) OrderWriter.silverList(rates).map { it.first } else OrderWriter.goldPurities(rates)
+    LaunchedEffect(metal) {
+        cat = if (silver) SILVER_CATS.first() else GOLD_CATS.first()
+        purity = if (silver) "Silver 92.5" else "22K"
+        mkVal = if (silver) "25" else "12"
+    }
+    LaunchedEffect(purity, rates) { val r = OrderWriter.ratePerGram(purity, rates); rate = if (r > 0) OrderWriter.jsNum(r).toString() else "" }
+
+    val g = gross.toDoubleOrNull() ?: 0.0; val s = stone.toDoubleOrNull() ?: 0.0
+    val net = Math.max(0.0, g - s); val rt = rate.toDoubleOrNull() ?: 0.0
+    val goldVal = net * rt
+    val mk = if (mkType == "pct") goldVal * ((mkVal.toDoubleOrNull() ?: 0.0) / 100) else net * (mkVal.toDoubleOrNull() ?: 0.0)
+    val stAmt = if (s > 0 && owner == "shop") (sAmt.toDoubleOrNull() ?: 0.0) else 0.0
+
+    Glass(Modifier.fillMaxWidth()) {
+        CardTitle("Item jodo")
+        Seg(listOf("Sona", "Chandi"), if (silver) "Chandi" else "Sona", { metal = if (it == "Chandi") "Silver" else "Gold" })
+        Spacer(Modifier.height(10.dp))
+        FChips(if (silver) SILVER_CATS else GOLD_CATS, cat, scroll = true) { cat = it }
+        Spacer(Modifier.height(8.dp))
+        FField(desc, { desc = it }, if (silver) "Design (jaise Payal jodi, Kada)" else "Design (jaise Mens Gold Ring)")
+        Spacer(Modifier.height(8.dp))
+        FField(size, { size = it }, "Size / naap (jaise 14 / 20 inch)")
+        Spacer(Modifier.height(8.dp))
+        FChips(purities, purity, scroll = true) { purity = it }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) { FLabel("Gross (g)"); FField(gross, { gross = it }, "0.000", number = true) }
+            Column(Modifier.weight(1f)) { FLabel("Stone (g)"); FField(stone, { stone = it }, "0", number = true) }
+            Column(Modifier.weight(1f)) { FLabel("Bhav ₹/g"); FField(rate, { rate = it }, "Rate", number = true) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) { FLabel("Making"); FChips(listOf("%", "₹/g"), if (mkType == "pct") "%" else "₹/g") { mkType = if (it == "%") "pct" else "per_gram" } }
+            Column(Modifier.weight(1f)) { FField(mkVal, { mkVal = it }, "12", number = true) }
+        }
+        if (s > 0) {
+            Spacer(Modifier.height(8.dp))
+            FLabel("Stone kiska?")
+            FChips(listOf("Customer ka", "Dukan ka"), if (owner == "customer") "Customer ka" else "Dukan ka") { owner = if (it == "Customer ka") "customer" else "shop" }
+            Spacer(Modifier.height(6.dp))
+            if (owner == "customer") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FField(sPcs, { sPcs = it }, "Pcs", Modifier.weight(0.6f), digitsOnly = true)
+                FField(sDesc, { sDesc = it }, "Stone kaisa", Modifier.weight(1.4f))
+            } else FField(sAmt, { sAmt = it }, "Stone ka paisa", number = true, prefix = "₹")
+            Text("Sona (iska bill): ${gram3(net)} | Stone: ${gram3(s)} | Kul: ${gram3(g)}", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Item andaaz: ${Fmt.rs((goldVal + mk + stAmt))}", color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
+        err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall) }
+        Spacer(Modifier.height(8.dp))
+        FButton("+ Item jodo", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) {
+            err = null
+            if (desc.isBlank() || g <= 0) { err = "Design aur Gross wazan bharein"; return@FButton }
+            onAdd(OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
+                owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0)))
+            desc = ""; size = ""; gross = ""; stone = ""; sPcs = ""; sDesc = ""; sAmt = ""; owner = "customer"; mkVal = if (silver) "25" else "12"
+        }
+    }
+}
+
+@Composable
+private fun OldGoldForm(rates: Map<String, Any?>, ogs: MutableList<LinkedHashMap<String, Any?>>, defaultSilver: Boolean) {
+    var metal by remember { mutableStateOf(if (defaultSilver) "Silver" else "Gold") }
+    val silver = metal == "Silver"
+    var desc by remember { mutableStateOf("") }; var gross by remember { mutableStateOf("") }; var stone by remember { mutableStateOf("") }
+    var pp by remember { mutableStateOf("") }; var rate by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(metal, rates) {
+        val r = if (silver) Math.round(anyNum(rates["rateSilver"]) / 1000).toDouble() else Math.round(anyNum(rates["rate24k"]) / 10).toDouble()
+        rate = OrderWriter.jsNum(r).toString()
+    }
+    val g = gross.toDoubleOrNull() ?: 0.0; val s = stone.toDoubleOrNull() ?: 0.0; val p = pp.toDoubleOrNull() ?: 0.0; val r = rate.toDoubleOrNull() ?: 0.0
+    val net = Math.max(0.0, g - s); val fine = Math.round(net * p / 100 * 1000) / 1000.0
+    Glass(Modifier.fillMaxWidth()) {
+        CardTitle("Purana maal (exchange)") { if (ogs.isNotEmpty()) Text(Fmt.rs(ogs.sumOf { anyNum(it["value"]) }), color = C.Purple, style = MaterialTheme.typography.titleSmall) }
+        ogs.forEachIndexed { k, o ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${o["description"]}" + if (o["metal"] == "Silver") " (Chandi)" else "", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                    Text("${gram3(anyNum(o["netWt"]))} × ${o["purity"]} = ${gram3(anyNum(o["fineWt"]))} pure", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(Fmt.rs(anyNum(o["value"])), color = C.Purple, style = MaterialTheme.typography.titleSmall)
+                Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.padding(start = 8.dp).size(20.dp).press { ogs.removeAt(k) })
+            }
+        }
+        Seg(listOf("Purana sona", "Purani chandi"), if (silver) "Purani chandi" else "Purana sona", { metal = if (it == "Purani chandi") "Silver" else "Gold" })
+        Spacer(Modifier.height(8.dp))
+        FField(desc, { desc = it }, if (silver) "Purani chandi (jaise tooti payal)" else "Purana item (jaise 2 tooti ring)")
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) { FLabel("Wazan (g)"); FField(gross, { gross = it }, "0.000", number = true) }
+            Column(Modifier.weight(1f)) { FLabel("Kam (g)"); FField(stone, { stone = it }, "0", number = true) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) { FLabel("Purity %"); FField(pp, { pp = it }, if (silver) "70" else "75", number = true) }
+            Column(Modifier.weight(1f)) { FLabel(if (silver) "Bhav chandi /g" else "Bhav 24K /g"); FField(rate, { rate = it }, "Rate", number = true) }
+        }
+        if (g > 0) Text("${String.format(Locale.US, "%.3f", g)} − ${String.format(Locale.US, "%.3f", s)} = ${gram3(net)} × ${pp}% = ${gram3(fine)} pure × ₹$rate = ${Fmt.rs(Math.round(fine * r).toDouble())}",
+            color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+        err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall) }
+        Spacer(Modifier.height(8.dp))
+        FButton(if (silver) "+ Purani chandi jodo" else "+ Purana sona jodo", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) {
+            err = null
+            when {
+                g <= 0 -> err = (if (silver) "Purani chandi" else "Old Gold") + " ka wazan bharein"
+                p <= 0 || p > 100 -> err = "Purity % sahi bharein (jaise 75)"
+                s >= g -> err = "Kam (stone/mitti) wazan se zyada nahi ho sakta"
+                else -> { ogs.add(OrderWriter.makeOldGold(desc, metal, p, r, g, s)); desc = ""; gross = ""; stone = ""; pp = "" }
+            }
+        }
+    }
+}
+
