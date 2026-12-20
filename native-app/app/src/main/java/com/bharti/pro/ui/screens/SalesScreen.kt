@@ -147,7 +147,11 @@ fun SaleDetailScreen(nav: Nav, docId: String) {
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(s?.let { invNo(it) } ?: "Bill", s?.let { Fmt.date(it["date"]) + "  " + Fmt.time(it["date"]) }, onBack = nav::back) {
-                if (s != null) HeaderBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Print / Jama") { nav.web("sales.html") }
+                if (s != null) {
+                    HeaderBtn(label = "Print") { nav.go("billprint/$docId") }
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    HeaderBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Jama / Edit") { nav.web("sales.html") }
+                }
             }
             if (s == null) { if (sales.loading) ShimmerList() else Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Bill nahi mila"); return@Column }
             val c = cust.docs.firstOrNull { it.str("id") == s.str("customerId") }

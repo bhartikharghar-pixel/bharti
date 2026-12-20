@@ -183,6 +183,7 @@ private fun AppShell() {
             composable("passbook") { PassbookScreen(nav) }
             composable("customer/{id}") { CustomerDetailScreen(nav, it.arguments?.getString("id") ?: "") }
             composable("sale/{id}") { SaleDetailScreen(nav, it.arguments?.getString("id") ?: "") }
+            composable("billprint/{id}") { com.bharti.pro.ui.screens.BillPrintScreen(nav, it.arguments?.getString("id") ?: "") }
             composable("loan/{id}") { LoanDetailScreen(nav, it.arguments?.getString("id") ?: "") }
             composable("girvi/{key}") { CustomerLoansScreen(nav, Uri.decode(it.arguments?.getString("key") ?: "")) }
         }

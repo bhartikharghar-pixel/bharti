@@ -8,3 +8,7 @@
 -keep class android.print.** { *; }
 -keep class com.bharti.pro.web.** { *; }
 -dontwarn android.print.**
+# Native Bill print page ka JS bridge (anonymous class) - methods ke naam na badlein
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
