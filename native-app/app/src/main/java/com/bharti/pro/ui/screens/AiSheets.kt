@@ -166,7 +166,7 @@ private fun readBitmap(ctx: android.content.Context, uri: Uri): String {
     return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }
 
-/** 📷 Slip ki photo -> Gemini padhta hai (website photo-slip.js ka PROMPT). Kharcha yahin save, order ki parchi Naya Order me bharti hai; sale ki parchi abhi website par */
+/** 📷 Slip ki photo -> Gemini padhta hai (website photo-slip.js ka PROMPT). Kharcha yahin save, order ki parchi Naya Order me aur sale ki parchi Naya Bill me bharti hai */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
@@ -207,7 +207,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("📷 Slip ki photo", color = C.Text, style = MaterialTheme.typography.titleMedium)
-            Text("Kharcha yahin save hota hai, order ki parchi Naya Order me bharti hai. Save aap khud dabate ho.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+            Text("Kharcha yahin save hota hai, order ya sale ki parchi Naya Order / Naya Bill me bharti hai. Save aap khud dabate ho.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(10.dp))
             if (!hasKey) { KeyBox { hasKey = true }; Spacer(Modifier.height(20.dp)); return@Column }
             val r = res
@@ -235,9 +235,14 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
                 }
                 else -> {
                     Text("🧾 Sale / estimate ki parchi", color = C.Text, style = MaterialTheme.typography.titleSmall)
-                    Text("Sale ki parchi se bill abhi website ke Sales page par banta hai (native Naya Bill me ye dost ke exchange wale kaam ke baad aayega). Wahan 📷 dabakar yahi photo daalo.",
+                    Text(listOfNotNull(r.optString("customer_name").takeIf { it.isNotBlank() && it != "null" }, r.optString("mobile").takeIf { it.isNotBlank() && it != "null" },
+                        r.optJSONArray("items")?.length()?.takeIf { it > 0 }?.let { "$it item" }).joinToString(" · "), color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                    Text("Naya Bill khulega aur parchi se bhara milega. Bill apne-aap save nahi hoga: dekh kar Save khud dabao.",
                         color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-                    Spacer(Modifier.height(8.dp)); FButton("Sales page kholo") { onClose(); nav.web("sales.html") }
+                    Spacer(Modifier.height(8.dp)); FButton("🧾 Naya Bill me bharo") {
+                        com.bharti.pro.data.SaleSlip.pending = com.bharti.pro.data.SaleSlip.Pre(r)
+                        onClose(); nav.go("newbill")
+                    }
                 }
             }
             if (r != null && step == null) Text("Dusri photo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp).press { res = null; rows.clear() })

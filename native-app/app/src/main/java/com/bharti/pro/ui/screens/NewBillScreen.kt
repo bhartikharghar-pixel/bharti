@@ -116,6 +116,17 @@ fun NewBillScreen(nav: Nav) {
     var askDue by remember { mutableStateOf(false) }
     var askLock by remember { mutableStateOf<Writer.Lock?>(null) }
     var done by remember { mutableStateOf<BillWriter.Result?>(null) }
+    // 📷 Sale ki parchi se bhara (SaleSlip.kt)
+    val slip = remember { com.bharti.pro.data.SaleSlip.pending.also { com.bharti.pro.data.SaleSlip.pending = null } }
+    var slipWarns by remember { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(rates, inv.docs.size, custs.docs.size) {
+        if (slip == null || slipWarns != null || rates.isNullOrEmpty() || inv.docs.isEmpty() || custs.docs.isEmpty()) return@LaunchedEffect
+        val b = com.bharti.pro.data.SaleSlip.build(slip, inv.docs, custs.docs, rates, modes, gstDefault, applyGst)
+        if (b.cust != null) cust = b.cust else { newCust = true; ncName = b.name; ncMob = b.mobile }
+        cart.addAll(b.lines); olds.addAll(b.olds); pays.addAll(b.pays)
+        if (b.discount > 0 && !sm) disc = com.bharti.pro.data.OrderWriter.jsNum(b.discount).toString()
+        slipWarns = b.warns + (if (b.discount > 0 && sm) listOf("Parchi par discount hai, salesman discount nahi de sakta") else emptyList())
+    }
 
     val sub = cart.sumOf { it.baseAmount }
     val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
@@ -209,6 +220,7 @@ fun NewBillScreen(nav: Nav) {
                 Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                slipWarns?.let { w -> item { SaleSlipBanner(w) } }
                 // ---- Customer ----
                 item {
                     Glass(Modifier.fillMaxWidth()) {
