@@ -124,11 +124,13 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
     val purch by remember { Repo.live("purchases") }.collectAsStateWithLifecycle()
     val m = ms.docs.firstOrNull { it.str("_docId") == docId }
     var money by remember { mutableStateOf<Boolean?>(null) }
+    var settle by remember { mutableStateOf(false) }
+    if (m != null && settle) SettleSheet(m) { settle = false }
     if (m != null) money?.let { d -> MoneySheet(d, nav, preCust = m, forVyapari = true) { money = null } }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(m?.str("name") ?: "Vyapari", m?.str("mobile")?.ifBlank { null }, onBack = nav::back) {
-                HeaderBtn(label = "Purchase / Gold") { nav.web("merchants.html") }
+                HeaderBtn(label = "Poora khaata") { nav.web("merchants.html") }
             }
             if (m == null) { if (ms.loading) ShimmerList() else Empty(Icons.Rounded.LocalShipping, "Vyapari nahi mila"); return@Column }
             val id = m.str("id")
@@ -136,7 +138,7 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
             val rows = remember(pays.docs, purch.docs, id) {
                 (pays.docs.filter { it.str("merchantId") == id }.map {
                     Row2(it.str("date"), if (it.str("paymentType") == "IN") "Paisa mila" else "Paisa diya", listOf(it.str("mode"), it.str("note")).filter { s -> s.isNotBlank() }.joinToString(" • ") +
-                        if (it.num("gold") != 0.0) " • Sona ${g3(it.num("gold"))} g" else "", it.num("cash").let { c -> if (c != 0.0) c else it.num("amount") }, it.str("paymentType") == "IN")
+                        if (it.num("gold") != 0.0) " • ${if (it.str("metal") == "Silver") "Chaandi" else "Sona"} ${g3(it.num("gold"))} g" else "", it.num("cash").let { c -> if (c != 0.0) c else it.num("amount") }, it.str("paymentType") == "IN")
                 } + purch.docs.filter { it.str("merchantId") == id }.map {
                     Row2(it.str("date"), "Purchase #${it.str("purchaseNo").ifBlank { it.str("id").takeLast(4) }}", listOf(it.str("metal"), it.str("paymentMode")).filter { s -> s.isNotBlank() }.joinToString(" • "), it.num("totalAmount"), false)
                 }).sortedByDescending { Fmt.parse(it.at)?.toString() ?: "" }.take(80)
@@ -148,6 +150,9 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
                         ActBtn(Modifier.weight(1f), Icons.Rounded.LocalShipping, "Paisa Diya", C.Red) { money = false }
                         ActBtn(Modifier.weight(1f), Icons.Rounded.LocalShipping, "Paisa Mila", C.Green) { money = true }
                     }
+                }
+                if (!Repo.isSalesman) item {
+                    ActBtn(Modifier.fillMaxWidth(), Icons.Rounded.LocalShipping, "Sona / Chaandi hisaab (aaya / gaya)", C.GoldDeep) { settle = true }
                 }
                 item { SectionTitle("Len-den (${rows.size})", Modifier.padding(top = 2.dp)) }
                 item {
