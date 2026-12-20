@@ -90,6 +90,34 @@ object KaamWriter {
 
     suspend fun note(x: K, text: String) = mutate(x) { q -> hist(q, "[${stamp()}] 📝 $text") }
 
+    /** saveForm (badlo) hubahu */
+    suspend fun edit(x: K, title: String, reason: String, price: String, party: String, due: String, note: String) = mutate(x) { q ->
+        if (x.src == "c") {
+            q["item"] = title; if (q["reason"] == "Kaam (Yaad)") q["task"] = title
+            q["reason"] = reason; q["price"] = price; q["dueDate"] = due; if (q["reason"] == "Kaam (Yaad)") q["date"] = due
+        } else { q["title"] = title; q["party"] = party.trim(); q["dueDate"] = due }
+        hist(q, "[${stamp()}] Badla" + if (note.isNotEmpty()) ": $note" else "")
+    }
+
+    /** del hubahu: grahak ka kaam inquiries se nikalo, dukaan ka kaam mitao */
+    @Suppress("UNCHECKED_CAST")
+    suspend fun delete(x: K) {
+        if (x.src == "c") {
+            val ref = db.collection("customers").document(x.cid)
+            val c = ref.get().await().data ?: throw IllegalStateException("Customer nahi mila")
+            val inq = ((c["inquiries"] as? List<*>) ?: throw IllegalStateException("Customer nahi mila")).toMutableList()
+            var i = if (x.qid != null) inq.indexOfFirst { (it as? Map<String, Any?>)?.get("id")?.toString() == x.qid.toString() } else -1
+            if (i < 0) i = x.idx
+            if (inq.getOrNull(i) == null) throw IllegalStateException("Kaam nahi mila")
+            inq.removeAt(i)
+            ref.set(mapOf("inquiries" to inq), SetOptions.merge()).await()
+        } else {
+            val ref = db.collection("kaam").document(x.id)
+            if (!ref.get().await().exists()) throw IllegalStateException("Kaam nahi mila")
+            ref.delete().await()
+        }
+    }
+
     fun fmtD(s: String): String = try { LocalDate.parse(s).format(DateTimeFormatter.ofPattern("d MMM", Locale("en", "IN"))) } catch (_: Exception) { s }
 
     private var lastId = 0L

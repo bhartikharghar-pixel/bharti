@@ -96,6 +96,8 @@ fun KaamScreen(nav: Nav) {
     }
 
     if (add) NewKaamSheet(custs.docs) { add = false }
+    var editFor by remember { mutableStateOf<KaamWriter.K?>(null) }
+    editFor?.let { x -> EditKaamSheet(x) { editFor = null } }
     noteFor?.let { x ->
         var txt by remember { mutableStateOf("") }
         AlertDialog(onDismissRequest = { noteFor = null },
@@ -144,10 +146,10 @@ fun KaamScreen(nav: Nav) {
                             onShift = { n -> act(x, null) { val d = KaamWriter.shift(x, n); android.widget.Toast.makeText(ctx, "Tarikh: ${KaamWriter.fmtD(d)}", android.widget.Toast.LENGTH_SHORT).show() } },
                             onNote = { noteFor = x },
                             onCall = { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + x.mobile.filter { it.isDigit() })).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-                            onEdit = { nav.web("kaam.html") })
+                            onEdit = { editFor = x })
                     }
                 }
-                item { Text("Kaam badalna / hatana → website ka Kaam page (✏️)", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
+                item { Text("✏️ = kaam badlo ya hatao", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
             }
         }
     }
@@ -275,6 +277,69 @@ private fun NewKaamSheet(custs: List<Doc>, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(18.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditKaamSheet(x: KaamWriter.K, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf(x.title) }
+    var reason by remember { mutableStateOf(x.reason.ifEmpty { "Kaam (Yaad)" }) }
+    var price by remember { mutableStateOf(x.price) }
+    var party by remember { mutableStateOf(if (x.src == "s" && x.name != "Dukaan") x.name else "") }
+    var due by remember { mutableStateOf(x.due) }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var askDel by remember { mutableStateOf(false) }
+    val today = LocalDate.now()
+    if (askDel) AlertDialog(onDismissRequest = { askDel = false },
+        confirmButton = { TextButton({
+            askDel = false; busy = true
+            scope.launch {
+                try { KaamWriter.delete(x); android.widget.Toast.makeText(ctx, "Hata diya", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
+                catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Nahi hua: " + Repo.friendly(e) } finally { busy = false }
+            }
+        }) { Text("Haan, hatao", color = C.Red) } },
+        dismissButton = { TextButton({ askDel = false }) { Text("Nahi", color = C.Text2) } },
+        title = { Text("Kaam hatayein?") }, text = { Text("\"${x.title}\" ko hamesha ke liye hatana hai?") }, containerColor = C.Card)
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
+            Text("Kaam badlo", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(if (x.src == "c") "${x.name} ${x.mobile}" else "🏪 Dukaan ka kaam", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            if (x.src == "c") {
+                FLabel("Kis liye?")
+                val lbl = KaamWriter.REASONS.firstOrNull { it.first == reason }?.second
+                FChips(KaamWriter.REASONS.map { it.second }, lbl ?: "", scroll = true) { sv -> reason = KaamWriter.REASONS.first { it.second == sv }.first }
+                Spacer(Modifier.height(8.dp))
+            } else { FField(party, { party = it }, "Kiska / kahan (zaroori nahi)"); Spacer(Modifier.height(8.dp)) }
+            FField(title, { title = it }, "Kaam kya hai")
+            if (x.src == "c") { Spacer(Modifier.height(8.dp)); FField(price, { price = it }, "Budget ₹ (zaroori nahi)", digitsOnly = true) }
+            Spacer(Modifier.height(10.dp))
+            FLabel("Kab tak?")
+            val opts = listOf("Aaj" to today.toString(), "Kal" to today.plusDays(1).toString(), "7 din" to today.plusDays(7).toString(), "Bina tarikh" to "")
+            FChips(opts.map { it.first }, opts.firstOrNull { it.second == due }?.first ?: "", scroll = true) { sv -> due = opts.first { it.first == sv }.second }
+            Spacer(Modifier.height(6.dp))
+            if (due.isNotEmpty()) DateBtn("Tarikh", try { LocalDate.parse(due) } catch (_: Exception) { today }, { due = it.toString() }, Modifier.width(180.dp))
+            Spacer(Modifier.height(8.dp))
+            FField(note, { note = it }, "Kya badla? (zaroori nahi)")
+            err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(12.dp))
+            FButton("Save", busy = busy) {
+                err = null
+                if (title.isBlank()) { err = "Kaam kya hai, likho"; return@FButton }
+                busy = true
+                scope.launch {
+                    try { KaamWriter.edit(x, title.trim(), reason, price, party, due, note.trim()); android.widget.Toast.makeText(ctx, "Save ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
+                    catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
+                }
+            }
+            Text("🗑 Kaam hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 12.dp).press { askDel = true })
+            Spacer(Modifier.height(10.dp))
         }
     }
 }

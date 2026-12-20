@@ -306,6 +306,8 @@ private fun JangadSheet(j: Doc, nav: Nav, onClose: () -> Unit) {
     val isL = j.str("dir") == "liya"
     val canEdit = !Repo.isSalesman
     var ask by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var sellK by remember { mutableStateOf<Int?>(null) }
+    sellK?.let { kk -> JangadSellSheet(j, kk) { sellK = null } }
     var busy by remember { mutableStateOf(false) }
     ask?.let { (k, how) ->
         val it0 = j.list("items")[k]
@@ -347,15 +349,15 @@ private fun JangadSheet(j: Doc, nav: Nav, onClose: () -> Unit) {
                         "out" -> if (canEdit) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(if (isL) "Wapas diya" else "Wapas aaya", color = C.Green, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Field).press { ask = k to "returned" }.padding(horizontal = 12.dp, vertical = 7.dp))
-                            Text(if (isL) "Humne rakh liya" else "Unhone rakh liya ↗", color = C.Blue, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Field).press { if (isL) ask = k to "kept" else nav.web("jangad.html") }.padding(horizontal = 12.dp, vertical = 7.dp))
+                            Text(if (isL) "Humne rakh liya" else "Unhone rakh liya", color = C.Blue, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Field).press { if (isL) ask = k to "kept" else sellK = k }.padding(horizontal = 12.dp, vertical = 7.dp))
                         } else Pill(if (isL) "Humare paas" else "Bahar", C.Amber)
                         "returned" -> Pill("Wapas ${Fmt.date(i["closedDate"])}", C.Green)
                         else -> Pill((if (isL) "Humne rakh liya " else "Unhone rakh liya ") + Fmt.date(i["closedDate"]), C.Blue)
                     }
                 }
             }
-            if (!isL && canEdit) Text("Unhone rakh liya (khaate me hisaab) / parchi / WhatsApp → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            if (!isL && canEdit) Text("Parchi / WhatsApp → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
