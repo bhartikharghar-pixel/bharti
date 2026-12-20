@@ -16,6 +16,7 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 - `MainActivity.kt` — login gate, NavHost routes, neeche ki patti (Home, Sales, Order, Girvi, Menu), daayein se sidebar.
 - `data/Repo.kt` — Firebase init, login (Malik email / Salesman `<mobile>@bhartisales.in`), `live(collection)` snapshot flows, `setting(key)`.
 - `data/Calc.kt` — website ke hisaab hubahu: passbook/balance (index.html), girvi byaaj (loan-engine.js), stock tab aur silver pehchaan (inventory.html), mahine ka kharcha (isExpenseFlow).
+- `data/BillWriter.kt` — naya bill (sales.html saveSale ka naya-bill hissa + updateStockStatusInternal), naya customer.
 - `data/Writer.kt` — paisa likhna (cashflow). db.js ke niyam: id = Date.now(), Cash Milan **day-lock** (settings/cash_milan_history) par agle khule din 00:05.
 - `data/Fmt.kt` — ₹ Indian format, date parse (ISO / YYYY-MM-DD).
 - `ui/theme/Theme.kt` — rang (`C.*`), Poppins font. `ui/components/Components.kt` — Glass card, BrandHeader, TopBar, Seg, SearchBox, Pill...
@@ -26,7 +27,7 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 |---|---|
 | Login, Home/Dashboard, Passbook | native |
 | Money IN/OUT | native: Kharcha, Bank me jama/nikala, Others. Customer/Vyapari/Staff/Girvi/Quick sale → website |
-| Sales | native: History · Baaki list + bill detail. **Naya Bill → website (agla kaam)** |
+| Sales | native: History · Baaki list + bill detail + **Naya Bill** (barcode item, making/GST, payment, stock ghatana, MMYY bill no). Custom item / Old Gold exchange / BC wallet / zyada paisa (advance) / bill edit / print → website |
 | Order | native list + detail. Naya order / status badalna → website |
 | Girvi | native: 4 dabbe, grahak ke hisaab se list, loan detail + byaaj. Jama/band → website |
 | Stock | native: tab, category patti, item detail. Tracking/Restore/Remove/Tag print → website |

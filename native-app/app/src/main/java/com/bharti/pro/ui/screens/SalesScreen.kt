@@ -89,9 +89,9 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            BrandHeader { HeaderBtn(Icons.Rounded.Add, "Naya Bill") { nav.web("sales.html") } }
+            BrandHeader { HeaderBtn(Icons.Rounded.Add, "Naya Bill") { nav.go("newbill") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") nav.web("sales.html") })
+                Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") nav.go("newbill") })
                 SearchBox(q, { q = it }, "Bill number ya grahak")
             }
             Spacer(Modifier.height(8.dp))

@@ -149,7 +149,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
 
             item {
                 val chips: List<Pair<String, () -> Unit>> = listOf(
-                    "New Bill" to { nav.web("sales.html") },
+                    "New Bill" to { nav.go("newbill") },
                     "Loans" to { nav.go("loans") },
                     "Orders" to { nav.go("order") },
                     "Customers" to { nav.go("customers") },

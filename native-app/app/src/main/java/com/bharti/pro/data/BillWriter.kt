@@ -1,0 +1,183 @@
+package com.bharti.pro.data
+
+import kotlinx.coroutines.tasks.await
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.max
+import kotlin.math.roundToLong
+
+/** Bill ki ek line (sales.html addToCart jaisi) */
+data class CartLine(
+    val invId: String, val barcode: String, val category: String, val purity: String, val metal: String,
+    val huid: String, val grossWt: Double, val stoneWt: Double, val netWt: Double, val sellQty: Int,
+    val rate: Double, val goldValue: Double, val makingType: String, val makingRate: Double,
+    val makingAmount: Double, val baseAmount: Double, val gstPct: Double, val gstAmount: Double, val total: Double,
+) {
+    fun toMap(): Map<String, Any?> = linkedMapOf(
+        "id" to invId, "isOldGold" to false, "barcode" to barcode, "category" to category, "purity" to purity,
+    ).apply {
+        if (metal.isNotBlank()) put("metal", metal)
+        putAll(linkedMapOf(
+            "huid" to huid, "weight" to grossWt, "grossWt" to grossWt, "stoneWt" to stoneWt, "netWt" to netWt,
+            "sellQty" to sellQty.toLong(), "rate" to rate, "goldValue" to goldValue, "makingType" to makingType,
+            "makingRate" to makingRate, "makingAmount" to makingAmount, "baseAmount" to baseAmount,
+            "gstPct" to gstPct, "gstAmount" to gstAmount, "total" to total,
+        ))
+    }
+
+    companion object {
+        /** Hubahu website ka hisaab: sona round, making round, GST round */
+        fun make(item: Doc, grossWt: Double, stoneWt: Double, qty: Int, rate: Double, mkType: String, mkVal: Double, gstPct: Double): CartLine {
+            val net = max(0.0, grossWt - stoneWt)
+            val gold = (net * rate).roundToLong().toDouble()
+            val mk = when (mkType) { "pct" -> net * rate * mkVal / 100; "gm" -> net * mkVal; else -> mkVal }.roundToLong().toDouble()
+            val base = gold + mk
+            val gst = (base * gstPct / 100).roundToLong().toDouble()
+            return CartLine(item.str("id"), item.str("barcode"), item.str("category"), item.str("purity"), item.str("metal"),
+                item.str("huid").ifBlank { item.str("mark") }, grossWt, stoneWt, net, qty, rate, gold, mkType, mkVal, mk, base, gstPct, gst, base + gst)
+        }
+    }
+}
+
+data class Payment(val mode: String, val amount: Double)
+
+object BillWriter {
+    fun purityFactor(p: String, rates: Map<*, *>?): Double {
+        if (p.isBlank()) return 1.0
+        if (p.endsWith("%")) p.dropLast(1).trim().toDoubleOrNull()?.let { return it / 100 }
+        when (p) { "24K", "Silver" -> return 1.0; "22K" -> return 0.9166; "18K" -> return 0.75; "Silver 92.5%" -> return 0.925 }
+        listOf("customPurities", "customSilverPurities").forEach { k ->
+            (rates?.get(k) as? List<*>)?.forEach { cp -> val m = cp as? Map<*, *>; if (m?.get("name") == p) return anyNum(m["pct"]) / 100 }
+        }
+        return 1.0
+    }
+
+    /** sales.html: item chunne par rate */
+    fun rateFor(item: Doc, rates: Map<*, *>?): Double {
+        val r24 = anyNum(rates?.get("rate24k")); val r22 = anyNum(rates?.get("rate22k"))
+        val r18 = anyNum(rates?.get("rate18k")); val rs = anyNum(rates?.get("rateSilver"))
+        val sil = Calc.isSilver(item)
+        val p = item.str("purity")
+        val r = when {
+            p == "22K" -> r22 / 10
+            p == "18K" -> (if (r18 > 0) r18 else r22 * 0.82) / 10
+            else -> (if (sil) rs / 1000 else r24 / 10) * purityFactor(p, rates)
+        }
+        return Math.round(r * 100) / 100.0
+    }
+
+    fun isLot(item: Doc, modes: Map<*, *>?): Boolean {
+        val c = item.str("category"); val u = c.uppercase()
+        val bulk = u == "MIX" || u.contains("LOOSE") || u.contains("BULK") || modes?.get(c) == "bulk"
+        return Calc.isSilver(item) || bulk || item.str("barcode").startsWith("LOOSE") || (item.num("pieces").toInt() > 1)
+    }
+
+    private fun nextInvSeq(list: List<Doc>, prefix: String): Int {
+        var mx = 0
+        list.forEach { s ->
+            val inv = s.str("invoiceNo")
+            if (inv.startsWith(prefix)) Regex("^(\\d+)").find(inv.substring(prefix.length))?.value?.toIntOrNull()?.let { mx = max(mx, it) }
+        }
+        return mx + 1
+    }
+
+    private suspend fun lockedDays(): List<String> = try {
+        val d = Repo.db.collection("settings").document("cash_milan_history").get().await()
+        @Suppress("UNCHECKED_CAST")
+        val h = (d.get("value") as? Map<String, Any?>) ?: emptyMap()
+        h.filter { (_, v) -> (v as? Map<*, *>)?.get("isLocked") == true }.keys.sorted()
+    } catch (_: Exception) { emptyList() }
+
+    data class Result(val docId: String, val invoiceNo: String)
+
+    /**
+     * Naya bill save (sales.html saveSale ka naya-bill hissa):
+     * bill number MMYY+seq, stock ghatao, bill likho, har payment ki cashflow entry.
+     * lockTarget != null = din lock tha, user ne agle din par haan kaha.
+     */
+    suspend fun save(
+        customerId: String, cart: List<CartLine>, applyGst: Boolean, discount: Double,
+        payments: List<Payment>, modes: Map<*, *>?, rates: Map<*, *>?, lockTarget: LocalDate?,
+    ): Result {
+        val db = Repo.db
+        val now = Instant.now()
+        val dateIso = if (lockTarget != null) lockTarget.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString() else now.toString()
+        val local = Instant.parse(dateIso).atZone(ZoneId.systemDefault())
+
+        val sub = cart.sumOf { it.baseAmount }
+        val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
+        val grand = sub + gst - discount
+        val paid = payments.sumOf { it.amount }
+
+        // Bill number hamesha taaza list se
+        val all = db.collection("sales").get().await().documents.map { it.data ?: emptyMap() }
+        val prefix = String.format("%02d", local.monthValue) + (local.year % 100).toString().padStart(2, '0')
+        val invNo = prefix + nextInvSeq(all, prefix)
+
+        // 1) Stock ghatao
+        for (l in cart) {
+            if (l.invId.startsWith("manual_")) continue
+            val ref = db.collection("inventory").document(l.invId)
+            val snap = ref.get().await()
+            if (!snap.exists()) continue
+            val item = snap.data ?: continue
+            val up = HashMap<String, Any?>()
+            if (isLot(item, modes)) {
+                val pcs = max(0, (item.num("pieces").toInt().let { if (it == 0) 1 else it }) - l.sellQty)
+                val g = max(0.0, item.num("grossWt") - l.grossWt)
+                val st = max(0.0, item.num("stoneWt") - l.stoneWt)
+                val n = max(0.0, item.num("netWt") - l.netWt)
+                up["grossWt"] = g; up["stoneWt"] = st; up["netWt"] = n; up["weight"] = g
+                up["fineWt"] = n * purityFactor(item.str("purity"), rates)
+                if (n <= 0.01) { up["status"] = "sold"; up["soldDate"] = now.toString(); up["pieces"] = 0L }
+                else { up["status"] = "stock"; up["pieces"] = (if (pcs <= 0) 1 else pcs).toLong() }
+            } else {
+                up["status"] = "sold"; up["soldDate"] = now.toString()
+            }
+            ref.update(up).await()
+        }
+
+        // 2) Bill
+        val saleId = System.currentTimeMillis().toString()
+        val sale = linkedMapOf<String, Any?>(
+            "invoiceNo" to invNo, "date" to dateIso, "customerId" to customerId, "items" to cart.map { it.toMap() },
+            "subTotal" to sub, "gst" to gst, "oldGoldDeduction" to 0.0, "totalExchWt" to 0.0,
+            "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to 0.0, "roundOff" to 0.0,
+            "grandTotal" to grand, "paidAmount" to paid, "pendingAmount" to grand - paid,
+            "payments" to payments.map { mapOf("mode" to it.mode, "amount" to it.amount, "date" to dateIso) },
+            "isGstBill" to applyGst, "status" to "completed", "id" to saleId, "madeIn" to "BhartiPro",
+        )
+        if (Repo.isSalesman) { sale["salesmanEmail"] = Repo.user.value }
+        db.collection("sales").document(saleId).set(sale).await()
+
+        // 3) Har payment ki cashflow entry
+        var t = System.currentTimeMillis() + 1
+        for (p in payments) {
+            val id = (t++).toString()
+            db.collection("cashflow").document(id).set(hashMapOf(
+                "id" to id, "date" to dateIso, "type" to if (p.amount < 0) "OUT" else "IN", "mode" to p.mode,
+                "category" to if (p.amount < 0) "POS Refund (Payout)" else "POS Sale",
+                "amount" to kotlin.math.abs(p.amount), "note" to "Payment for Bill #$invNo",
+            )).await()
+        }
+        return Result(saleId, invNo)
+    }
+
+    /** Lock: aaj ki entry locked din me? (cashflow niyam: aakhri locked din tak) */
+    suspend fun lockFor(): Writer.Lock? = Writer.checkLock()
+
+    /** Naya grahak (new-cust.js jaisa), mobile pehle se ho to mana */
+    suspend fun newCustomer(name: String, mobile: String, existing: List<Doc>): String {
+        val d = mobile.filter { it.isDigit() }.takeLast(10)
+        if (d.length == 10 && existing.any { it.str("mobile").filter { c -> c.isDigit() }.takeLast(10) == d })
+            throw IllegalStateException("Ye mobile pehle se kisi grahak ka hai")
+        val id = System.currentTimeMillis().toString()
+        Repo.db.collection("customers").document(id).set(hashMapOf(
+            "id" to id, "name" to name.trim(), "mobile" to if (d.length == 10) d else "", "city" to "", "bcBalance" to 0L,
+            "tags" to emptyList<String>(), "redeemedCoins" to 0L, "joined" to Instant.now().toString(), "inquiries" to emptyList<Any>(),
+        )).await()
+        return id
+    }
+
+}

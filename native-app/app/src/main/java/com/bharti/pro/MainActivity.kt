@@ -70,6 +70,7 @@ import com.bharti.pro.ui.screens.LoansScreen
 import com.bharti.pro.ui.screens.LoginScreen
 import com.bharti.pro.ui.screens.SideMenu
 import com.bharti.pro.ui.screens.OrdersScreen
+import com.bharti.pro.ui.screens.NewBillScreen
 import com.bharti.pro.ui.screens.CustomerLoansScreen
 import com.bharti.pro.ui.screens.Nav
 import com.bharti.pro.ui.screens.PassbookScreen
@@ -158,6 +159,7 @@ private fun AppShell() {
             composable("loans", enterTransition = { fadeIn(tween(200)) }) { LoansScreen(nav, barPad) }
             composable("customers") { CustomersScreen(nav) }
             composable("stock") { StockScreen(nav) }
+            composable("newbill") { NewBillScreen(nav) }
             composable("passbook") { PassbookScreen(nav) }
             composable("customer/{id}") { CustomerDetailScreen(nav, it.arguments?.getString("id") ?: "") }
             composable("sale/{id}") { SaleDetailScreen(nav, it.arguments?.getString("id") ?: "") }
