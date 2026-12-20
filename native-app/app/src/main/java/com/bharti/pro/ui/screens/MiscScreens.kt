@@ -418,6 +418,8 @@ fun PurchasesScreen(nav: Nav) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) {
+    var purTags by remember { mutableStateOf<List<String>?>(null) }
+    purTags?.let { TagPrintSheet(it, nav) { purTags = null } }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
@@ -471,7 +473,7 @@ private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) 
                         }
                     }.padding(12.dp))
                 PurchasePhotoBox(p)
-                Text("Tag print → website", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp).press { onClose(); nav.web("purchases.html") })
+                Text("🖨 Tag print", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp).press { purTags = p.list("itemDetails").map { it.str("barcode") }.filter { it.isNotBlank() } })
             }
         }
     }

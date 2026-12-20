@@ -14,6 +14,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.mutableStateListOf
+import com.bharti.pro.ui.components.SearchBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -61,7 +67,7 @@ fun TagPrintSheet(ids: List<String>, nav: Nav, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
-    val items = ids.mapNotNull { id -> inv.docs.firstOrNull { it.str("id") == id || it.str("_docId") == id } }.filter(::tagPrintable)
+    val items = ids.mapNotNull { id -> inv.docs.firstOrNull { it.str("id") == id || it.str("_docId") == id } ?: inv.docs.firstOrNull { id.isNotBlank() && it.str("barcode") == id } }.filter(::tagPrintable)
     val prefs = remember { ctx.getSharedPreferences("bj_tag", Context.MODE_PRIVATE) }
     var flip by remember { mutableStateOf(prefs.getBoolean("flip", false)) }
     var shift by remember { mutableStateOf(prefs.getInt("shift", 0)) }
@@ -99,6 +105,51 @@ fun TagPrintSheet(ids: List<String>, nav: Nav, onClose: () -> Unit) {
             }
             Text("Purane tarike se (website ka print page)", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.padding(top = 14.dp).press { onClose(); nav.web("inventory.html?print=" + ids.joinToString(",")) })
+        }
+    }
+}
+
+/** inventory.html openSelectPrintModal: stock (aur order ke liye rakhe) tag wale item chuno, phir TagPrintSheet */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TagPickSheet(nav: Nav, onClose: () -> Unit) {
+    val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
+    var q by remember { mutableStateOf("") }
+    val picked = remember { mutableStateListOf<String>() }
+    var go by remember { mutableStateOf<List<String>?>(null) }
+    go?.let { TagPrintSheet(it, nav) { go = null; onClose() } }
+    val all = remember(inv.docs) {
+        inv.docs.filter { (it.str("status") == "stock" || it.str("status") == "order_reserved") && it.str("category") != "MIX" && !it.str("barcode").contains("MIX") && !it.str("barcode").startsWith("LOOSE") && it.str("barcode").isNotBlank() }
+            .sortedByDescending { it.str("addedDate") }
+    }
+    val t = q.trim().uppercase()
+    val list = if (t.isEmpty()) all else all.filter { it.str("barcode").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("purity").uppercase().contains(t) }
+    fun key(i: Doc) = i.str("id").ifBlank { i.str("_docId") }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 18.dp).navigationBarsPadding()) {
+            Text("Tag print: item chuno", color = C.Ink, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            SearchBox(q, { q = it }, "Barcode, category, purity")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val allOn = list.isNotEmpty() && list.all { key(it) in picked }
+                Checkbox(allOn, { on -> list.forEach { val k = key(it); if (on) { if (k !in picked) picked.add(k) } else picked.remove(k) } })
+                Text("Sab chuno (${list.size})", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("${picked.size} chune", color = C.GoldDeep, style = MaterialTheme.typography.labelLarge)
+            }
+            LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
+                items(list, key = { key(it) }) { i ->
+                    val k = key(i)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().press { if (k in picked) picked.remove(k) else picked.add(k) }) {
+                        Checkbox(k in picked, { on -> if (on) picked.add(k) else picked.remove(k) })
+                        Column(Modifier.weight(1f)) {
+                            Text(i.str("barcode"), color = C.Blue, style = MaterialTheme.typography.labelLarge)
+                            Text("${i.str("category")} | ${i.str("purity")} | ${toTag(i).gross} g", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            FButton("🖨 ${picked.size} tag chhapo") { if (picked.isNotEmpty()) go = picked.toList() }
         }
     }
 }

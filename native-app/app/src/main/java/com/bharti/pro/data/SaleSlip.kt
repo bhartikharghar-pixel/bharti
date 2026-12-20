@@ -12,6 +12,20 @@ object SaleSlip {
     class Pre(val raw: JSONObject)
     @Volatile var pending: Pre? = null
 
+    /** 🎤 boli hui sale ({intent:"sale", sale:{amount,item_name,item_code,metal,purity,weight_g,payments,customer_name,mobile}}) -> parchi jaisa JSON */
+    fun fromVoice(r: JSONObject): JSONObject {
+        val v = r.optJSONObject("sale") ?: JSONObject()
+        fun g(k: String) = v.opt(k)?.takeIf { it != JSONObject.NULL }
+        val item = JSONObject()
+        g("item_code")?.let { item.put("code", it) }; g("item_name")?.let { item.put("name", it) }
+        g("metal")?.let { item.put("metal", it) }; g("purity")?.let { item.put("purity", it) }
+        g("weight_g")?.let { item.put("gross_g", it) }; g("amount")?.let { item.put("amount", it) }
+        val o = JSONObject().put("type", "sale").put("items", org.json.JSONArray().put(item))
+        g("payments")?.let { o.put("payments", it) }
+        g("customer_name")?.let { o.put("customer_name", it) }; g("mobile")?.let { o.put("mobile", it) }
+        return o
+    }
+
     class Built(
         val cust: Doc?, val name: String, val mobile: String,
         val lines: List<CartLine>, val olds: List<OldLine>, val discount: Double, val pays: List<Payment>, val warns: List<String>,

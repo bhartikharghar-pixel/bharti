@@ -217,7 +217,7 @@ fun NewBillScreen(nav: Nav) {
         AlertDialog(
             onDismissRequest = {},
             confirmButton = { TextButton({ done = null; nav.back(); nav.go("sale/${r.docId}") }) { Text("Bill dekhein", color = C.Ink) } },
-            dismissButton = { TextButton({ done = null; nav.back(); nav.web("sales.html") }) { Text("Print (Sales page)", color = C.Blue) } },
+            dismissButton = { TextButton({ done = null; nav.back(); nav.go("billprint/${r.docId}") }) { Text("Print", color = C.Blue) } },
             title = { Text("✓ Bill #${r.invoiceNo} " + if (edit != null) "badal gaya" else "ban gaya") },
             text = { Text("Stock ghat gaya aur payment passbook me chadh gaya.") },
             containerColor = C.Card,

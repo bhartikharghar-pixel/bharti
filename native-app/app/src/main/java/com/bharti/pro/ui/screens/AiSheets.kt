@@ -339,8 +339,11 @@ fun VoiceSheet(nav: Nav, onClose: () -> Unit) {
                         Text("Kisi ko paisa diya / liya: Home par Money In / Out se darj karo.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
                     }
                     "sale" -> {
-                        Text("Bol kar sale abhi website ke Sales page par banti hai (native Naya Bill me ye dost ke exchange wale kaam ke baad aayega).", color = C.Text2, style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(8.dp)); FButton("Sales page kholo") { onClose(); nav.web("sales.html") }
+                        val sj = com.bharti.pro.data.SaleSlip.fromVoice(r)
+                        Text("🧾 Sale: " + listOfNotNull(sj.optString("customer_name").takeIf { it.isNotBlank() }, sj.optJSONArray("items")?.optJSONObject(0)?.optString("name")?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            color = C.Text, style = MaterialTheme.typography.titleSmall)
+                        Text("Naya Bill khulega aur boli hui sale se bhara milega. Bill apne-aap save nahi hoga: dekh kar Save khud dabao.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(8.dp)); FButton("🧾 Naya Bill me bharo") { com.bharti.pro.data.SaleSlip.pending = com.bharti.pro.data.SaleSlip.Pre(sj); onClose(); nav.go("newbill") }
                     }
                     else -> Text("Samajh nahi aaya. Dobara bolo, jaise \"500 ka kharch chai\".", color = C.Orange, style = MaterialTheme.typography.bodyMedium)
                 }

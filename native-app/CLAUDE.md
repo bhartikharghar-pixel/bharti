@@ -77,6 +77,8 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v62 Photo: girvi gahna, grahak photo + KYC, purchase, stock / HUID item (db.js updateItem chhupe page se)
 - Bantwara ka print + photo hissa poora
 - v63 Quick Book upar ka dabba website jaisa + Gina gaya ka farak sirf galle se (pehle uchina bhi ginta tha)
+- v65 Website wale 4 purane button app me: Stock ke Tracking / Restore / Remove → StockToolsSheet, Tag Print → `TagPickSheet` (kai item tick, TSC); Naya Bill ke baad Print → billprint; 🎤 sale → Naya Bill (`SaleSlip.fromVoice`); Purchase Tag print → TagPrintSheet (itemDetails barcode)
+- Agla (haan ke baad): Sales bill Jama (saveDuePayment), Stock History + Excel, Naye Order me stock se item, HUID photo crop + model photo
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.
