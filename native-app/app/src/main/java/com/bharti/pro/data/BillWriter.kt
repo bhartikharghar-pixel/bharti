@@ -136,6 +136,7 @@ object BillWriter {
         customerId: String, cart: List<CartLine>, applyGst: Boolean, discount: Double,
         payments: List<Payment>, modes: Map<*, *>?, rates: Map<*, *>?, lockTarget: LocalDate?,
         olds: List<OldLine> = emptyList(),
+        bcInfo: BcWallet.Info? = null, bcApplied: Double = 0.0,
     ): Result {
         val db = Repo.db
         val now = Instant.now()
@@ -146,7 +147,7 @@ object BillWriter {
         val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
         val oldTot = olds.sumOf { it.value }
         val exchWt = olds.sumOf { it.netWt }
-        val grand = sub + gst - oldTot - discount
+        val grand = sub + gst - oldTot - discount - bcApplied
         val paid = payments.sumOf { it.amount }
 
         // Bill number hamesha taaza list se
@@ -182,13 +183,14 @@ object BillWriter {
         val sale = linkedMapOf<String, Any?>(
             "invoiceNo" to invNo, "date" to dateIso, "customerId" to customerId, "items" to cart.map { it.toMap() } + olds.map { it.toMap() },
             "subTotal" to sub, "gst" to gst, "oldGoldDeduction" to oldTot, "totalExchWt" to exchWt,
-            "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to 0.0, "roundOff" to 0.0,
+            "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to bcApplied, "roundOff" to 0.0,
             "grandTotal" to grand, "paidAmount" to paid, "pendingAmount" to grand - paid,
             "payments" to payments.map { mapOf("mode" to it.mode, "amount" to it.amount, "date" to dateIso) },
             "isGstBill" to applyGst, "status" to "completed", "id" to saleId, "madeIn" to "BhartiPro",
         )
         if (Repo.isSalesman) { sale["salesmanEmail"] = Repo.user.value }
         db.collection("sales").document(saleId).set(sale).await()
+        bcInfo?.let { BcWallet.settle(it, bcApplied) }
 
         // 2b) Purana sona: old_gold me BUY (POS Exchange)
         var ot = System.currentTimeMillis() + 500

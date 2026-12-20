@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,7 +121,12 @@ fun NewBillScreen(nav: Nav) {
     val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
     val discount = if (sm) 0.0 else (disc.toDoubleOrNull() ?: 0.0)
     val oldTot = olds.sumOf { it.value }
-    val grand = sub + gst - oldTot - discount
+    // BC wallet (BcWallet.kt): grahak chunte hi wallet + poori hui BC padho
+    var bc by remember { mutableStateOf<com.bharti.pro.data.BcWallet.Info?>(null) }
+    var useBc by remember { mutableStateOf(false) }
+    LaunchedEffect(cust?.str("id")) { bc = null; useBc = false; cust?.str("id")?.let { id -> bc = runCatching { com.bharti.pro.data.BcWallet.load(id) }.getOrNull() } }
+    val bcAmt = com.bharti.pro.data.BcWallet.applied(bc, useBc, sub + gst - oldTot - discount)
+    val grand = sub + gst - oldTot - discount - bcAmt
     val paid = pays.sumOf { it.amount }
     val due = grand - paid
 
@@ -142,7 +148,7 @@ fun NewBillScreen(nav: Nav) {
         busy = true; err = null
         scope.launch {
             try {
-                done = BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList())
+                done = BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt)
             } catch (e: Exception) { err = "Bill save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
@@ -223,8 +229,7 @@ fun NewBillScreen(nav: Nav) {
                                 }
                                 Icon(Icons.Rounded.Close, "Badlo", tint = C.Text2, modifier = Modifier.size(22.dp).press { cust = null })
                             }
-                            if (c.num("bcBalance") > 0) Text("BC wallet me ${Fmt.rs(c.num("bcBalance"))} hai - BC se katna ho to bill website se banayein.",
-                                color = C.Amber, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                            bc?.takeIf { it.available > 0 }?.let { b -> BcWalletRow(b, useBc) { useBc = !useBc } }
                         } else if (newCust) {
                             Field("Naam", ncName, { ncName = it }, KeyboardType.Text)
                             Spacer(Modifier.height(6.dp))
@@ -328,6 +333,7 @@ fun NewBillScreen(nav: Nav) {
                             SmallNum(disc, { disc = it }, Modifier.width(110.dp))
                         }
                         if (olds.isNotEmpty()) KV("Less: Purana maal (exchange)", "-" + Fmt.rs(oldTot), Color(0xFF8E24AA))
+                        if (bcAmt > 0) KV("Less: BC wallet", "-" + Fmt.rs(bcAmt), Color(0xFF8E24AA))
                         Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.GoldSoft).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Grand Total", color = C.GoldDeep, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
