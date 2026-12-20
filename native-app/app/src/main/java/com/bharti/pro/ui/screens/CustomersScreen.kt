@@ -71,6 +71,7 @@ fun CustomersScreen(nav: Nav) {
     val loans by remember { Repo.live("loans") }.collectAsStateWithLifecycle()
     var q by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("Sab") }
+    var newCust by remember { mutableStateOf(false) }
 
     val rows = remember(cust.docs, sales.docs, loans.docs) {
         val due = HashMap<String, Double>()
@@ -91,9 +92,10 @@ fun CustomersScreen(nav: Nav) {
         }
     }
 
+    if (newCust) NewCustomerSheet(false, { newCust = false }) { id, _, _ -> nav.go("customer/$id") }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Customers", "${rows.size} grahak", onBack = nav::back) { HeaderBtn(label = "+ Naya") { nav.web("customers.html") } }
+            TopBar("Customers", "${rows.size} grahak", onBack = nav::back) { HeaderBtn(label = "+ Naya") { newCust = true } }
             SearchBox(q, { q = it }, "Naam, mobile ya shahar", Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
             FilterChips(listOf("Sab", "Udhari", "Girvi"), filter, { filter = it },
                 mapOf("Udhari" to rows.count { it.due > 0.5 }, "Girvi" to rows.count { it.loanCount > 0 }))

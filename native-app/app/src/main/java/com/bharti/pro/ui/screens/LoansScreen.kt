@@ -445,6 +445,10 @@ private fun NewGirviSheet(nav: Nav, onClose: () -> Unit) {
     val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
     var cust by remember { mutableStateOf<Doc?>(null) }
     var cq by remember { mutableStateOf("") }
+    var newCust by remember { mutableStateOf(false) }
+    if (newCust) NewCustomerSheet(true, { newCust = false }) { id, nm, mob ->
+        cust = custs.docs.firstOrNull { it.str("_docId") == id } ?: linkedMapOf<String, Any?>("id" to id, "_docId" to id, "name" to nm, "mobile" to mob)
+    }
     var amt by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
     var wt by remember { mutableStateOf("") }
@@ -470,7 +474,7 @@ private fun NewGirviSheet(nav: Nav, onClose: () -> Unit) {
     }
     fun check() {
         err = when {
-            cust == null -> "Customer chuniye (naya customer Customers page se)"
+            cust == null -> "Customer chuniye (ya + Naya grahak)"
             (amt.toDoubleOrNull() ?: 0.0) <= 0 -> "Loan ki raqam daaliye"
             desc.isBlank() -> "Gehne ka naam daaliye"
             (rate.toDoubleOrNull() ?: -1.0) < 0 -> "Byaaj % daaliye"
@@ -507,6 +511,7 @@ private fun NewGirviSheet(nav: Nav, onClose: () -> Unit) {
                         Text(r.str("name"), color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)); Text(r.str("mobile"), color = C.Text3, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                Text("+ Naya grahak", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { newCust = true }.padding(vertical = 8.dp))
             }
             Spacer(Modifier.height(10.dp))
             GField("Loan raqam (₹) *", amt, { amt = it.filter { ch -> ch.isDigit() || ch == '.' } }, true)
