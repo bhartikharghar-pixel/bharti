@@ -1,0 +1,39 @@
+# Bharti Pro — native Android app (Kotlin + Jetpack Compose)
+
+Ye Bharti Jewellers ki website (repo ki root me `*.html`, `db.js`) ka **native Android** roop hai.
+Data wahi Firebase project (`thegoldflow-c0826`) — app aur website dono ek hi data padhte/likhte hain.
+Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + safed compact card (website jaisa, aur premium).
+
+## Branch, build, APK
+- Saara kaam **`native-app` branch** me. `main` (live website, GitHub Pages) ko mat chhedo.
+- Push karte hi `.github/workflows/native-apk.yml` APK banata hai aur Release `native-latest` me daalta hai:
+  https://github.com/bhartikharghar-pixel/bharti/releases/download/native-latest/BhartiPro.apk
+- Har release par `app/build.gradle.kts` me `versionCode` / `versionName` badhao.
+- applicationId `com.bharti.jewellers.pro` (purana WebView app `com.bharti.jewellers` alag hai, saath chalta hai).
+- Release build minify hota hai; `proguard-rules.pro` me web bridge aur `android.print` keep hai.
+
+## Dhaancha (app/src/main/java/com/bharti/pro)
+- `MainActivity.kt` — login gate, NavHost routes, neeche ki patti (Home, Sales, Order, Girvi, Menu), daayein se sidebar.
+- `data/Repo.kt` — Firebase init, login (Malik email / Salesman `<mobile>@bhartisales.in`), `live(collection)` snapshot flows, `setting(key)`.
+- `data/Calc.kt` — website ke hisaab hubahu: passbook/balance (index.html), girvi byaaj (loan-engine.js), stock tab aur silver pehchaan (inventory.html), mahine ka kharcha (isExpenseFlow).
+- `data/Writer.kt` — paisa likhna (cashflow). db.js ke niyam: id = Date.now(), Cash Milan **day-lock** (settings/cash_milan_history) par agle khule din 00:05.
+- `data/Fmt.kt` — ₹ Indian format, date parse (ISO / YYYY-MM-DD).
+- `ui/theme/Theme.kt` — rang (`C.*`), Poppins font. `ui/components/Components.kt` — Glass card, BrandHeader, TopBar, Seg, SearchBox, Pill...
+- `ui/screens/*` — har page. `Nav.web(page)` = jo page native nahi, wo `web/WebPageActivity` me website se (auto-login, print, BT/A4 printer, camera, voice).
+
+## Kaun sa page native hai
+| Page | Haal |
+|---|---|
+| Login, Home/Dashboard, Passbook | native |
+| Money IN/OUT | native: Kharcha, Bank me jama/nikala, Others. Customer/Vyapari/Staff/Girvi/Quick sale → website |
+| Sales | native: History · Baaki list + bill detail. **Naya Bill → website (agla kaam)** |
+| Order | native list + detail. Naya order / status badalna → website |
+| Girvi | native: 4 dabbe, grahak ke hisaab se list, loan detail + byaaj. Jama/band → website |
+| Stock | native: tab, category patti, item detail. Tracking/Restore/Remove/Tag print → website |
+| Customers | native list + detail |
+| Baaki sab (Quick, Purchase, Repair, HUID, Atki, Jangad, Old Metal, Stock Ledger, Dues, Merchant, BC, Daybook, Cashbook, Rate Cut, Reports, Staff, Kaam, Settings) | website |
+
+## Niyam
+- Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.
+- Website (`main`) me naya niyam aaye to yahan bhi lagana padta hai — app apne aap nahi badalta.
+- Build yahan nahi hota (Android SDK nahi); push karke Actions ka log `gh run view <id> --log-failed` se dekho.

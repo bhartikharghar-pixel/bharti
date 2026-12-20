@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +68,7 @@ import com.bharti.pro.ui.screens.HomeScreen
 import com.bharti.pro.ui.screens.LoanDetailScreen
 import com.bharti.pro.ui.screens.LoansScreen
 import com.bharti.pro.ui.screens.LoginScreen
-import com.bharti.pro.ui.screens.MenuScreen
+import com.bharti.pro.ui.screens.SideMenu
 import com.bharti.pro.ui.screens.OrdersScreen
 import com.bharti.pro.ui.screens.CustomerLoansScreen
 import com.bharti.pro.ui.screens.Nav
@@ -133,8 +134,11 @@ private fun AppShell() {
     val route = entry?.destination?.route
     val showBar = tabs.any { it.route == route }
     val barPad = PaddingValues(bottom = 84.dp)
+    var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val goTab: (String) -> Unit = { r ->
-        ctl.navigate(r) {
+        if (r == "menu") menuOpen = true
+        else ctl.navigate(r) {
             popUpTo(ctl.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true; restoreState = true
         }
@@ -152,7 +156,6 @@ private fun AppShell() {
             composable("sales", enterTransition = { fadeIn(tween(200)) }) { SalesScreen(nav, barPad) }
             composable("order", enterTransition = { fadeIn(tween(200)) }) { OrdersScreen(nav, barPad) }
             composable("loans", enterTransition = { fadeIn(tween(200)) }) { LoansScreen(nav, barPad) }
-            composable("menu", enterTransition = { fadeIn(tween(200)) }) { MenuScreen(nav, barPad, goTab) }
             composable("customers") { CustomersScreen(nav) }
             composable("stock") { StockScreen(nav) }
             composable("passbook") { PassbookScreen(nav) }
@@ -162,7 +165,36 @@ private fun AppShell() {
             composable("girvi/{key}") { CustomerLoansScreen(nav, Uri.decode(it.arguments?.getString("key") ?: "")) }
         }
 
-        if (showBar) BottomBar(route, Modifier.align(Alignment.BottomCenter), goTab)
+        if (showBar) BottomBar(if (menuOpen) "menu" else route, Modifier.align(Alignment.BottomCenter), goTab)
+
+        // Sidebar: website jaisa daayein (right) se khulta hai
+        androidx.activity.compose.BackHandler(menuOpen) { menuOpen = false }
+        androidx.compose.animation.AnimatedVisibility(menuOpen, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).press { menuOpen = false })
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            menuOpen, modifier = Modifier.align(Alignment.CenterEnd),
+            enter = androidx.compose.animation.slideInHorizontally(tween(260)) { it },
+            exit = androidx.compose.animation.slideOutHorizontally(tween(220)) { it },
+        ) {
+            Box(Modifier.shadow(16.dp)) {
+                SideMenu(route, onPick = { m ->
+                    menuOpen = false
+                    when {
+                        m.route != null && m.route in setOf("home", "sales", "order", "loans") -> goTab(m.route)
+                        m.route != null -> nav.go(m.route)
+                        else -> nav.web(m.page)
+                    }
+                }, onLogout = { menuOpen = false; askLogout = true })
+            }
+        }
+        if (askLogout) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askLogout = false },
+            confirmButton = { androidx.compose.material3.TextButton({ askLogout = false; Repo.logout() }) { Text("Logout", color = C.Red) } },
+            dismissButton = { androidx.compose.material3.TextButton({ askLogout = false }) { Text("Nahi", color = C.Text2) } },
+            title = { Text("Logout karein?") }, text = { Text("Dobara kholne par password daalna hoga.") },
+            containerColor = C.Card,
+        )
     }
 }
 
