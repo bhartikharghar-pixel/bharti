@@ -68,6 +68,7 @@ import com.bharti.pro.ui.screens.LoanDetailScreen
 import com.bharti.pro.ui.screens.LoansScreen
 import com.bharti.pro.ui.screens.LoginScreen
 import com.bharti.pro.ui.screens.MenuScreen
+import com.bharti.pro.ui.screens.OrdersScreen
 import com.bharti.pro.ui.screens.CustomerLoansScreen
 import com.bharti.pro.ui.screens.Nav
 import com.bharti.pro.ui.screens.PassbookScreen
@@ -133,8 +134,7 @@ private fun AppShell() {
     val showBar = tabs.any { it.route == route }
     val barPad = PaddingValues(bottom = 84.dp)
     val goTab: (String) -> Unit = { r ->
-        if (r == "order") nav.web("orders.html")
-        else ctl.navigate(r) {
+        ctl.navigate(r) {
             popUpTo(ctl.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true; restoreState = true
         }
@@ -150,6 +150,7 @@ private fun AppShell() {
         ) {
             composable("home", enterTransition = { fadeIn(tween(200)) }) { HomeScreen(nav, barPad) }
             composable("sales", enterTransition = { fadeIn(tween(200)) }) { SalesScreen(nav, barPad) }
+            composable("order", enterTransition = { fadeIn(tween(200)) }) { OrdersScreen(nav, barPad) }
             composable("loans", enterTransition = { fadeIn(tween(200)) }) { LoansScreen(nav, barPad) }
             composable("menu", enterTransition = { fadeIn(tween(200)) }) { MenuScreen(nav, barPad, goTab) }
             composable("customers") { CustomersScreen(nav) }

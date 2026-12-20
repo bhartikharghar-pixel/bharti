@@ -63,7 +63,7 @@ private val ALL = listOf(
     M("Dashboard", Icons.Rounded.Home, C.Ink, "index.html", "home"),
     M("Quick Book", Icons.Rounded.Bolt, C.Amber, "quick.html"),
     M("Sales", Icons.AutoMirrored.Rounded.ReceiptLong, C.GoldDeep, "sales.html", "sales"),
-    M("Order", Icons.Rounded.RoomService, C.Blue, "orders.html"),
+    M("Order", Icons.Rounded.RoomService, C.Blue, "orders.html", "order"),
     M("Girvi", Icons.Rounded.Savings, C.Orange, "loans.html", "loans"),
     M("Purchase", Icons.Rounded.ShoppingCart, Color(0xFF0891B2), "purchases.html"),
     M("Repair", Icons.Rounded.Build, Color(0xFF475569), "repairs.html"),
@@ -91,7 +91,7 @@ private val SALESMAN = setOf("sales.html", "loans.html", "huid.html", "customers
 @Composable
 fun MenuScreen(nav: Nav, bottomPad: PaddingValues, onTab: (String) -> Unit) {
     val list = if (Repo.isSalesman) ALL.filter { it.page in SALESMAN } else ALL
-    val tabs = setOf("home", "sales", "loans")
+    val tabs = setOf("home", "sales", "order", "loans")
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             BrandHeader()

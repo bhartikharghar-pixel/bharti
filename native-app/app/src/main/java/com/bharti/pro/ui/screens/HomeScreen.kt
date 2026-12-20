@@ -87,6 +87,8 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
     var show by rememberSaveable { mutableStateOf(false) }
     var monthOff by rememberSaveable { mutableIntStateOf(0) }
     var askLogout by remember { mutableStateOf(false) }
+    var money by remember { mutableStateOf<Boolean?>(null) }
+    money?.let { d -> MoneySheet(d, nav) { money = null } }
 
     val book = remember(cf.docs) { Calc.cashbook(cf.docs) }
     val rates = remember(ratesRaw) { Calc.rates(ratesRaw) }
@@ -140,8 +142,8 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
 
             if (!sm) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MoneyBtn(Modifier.weight(1f), "+ MONEY IN (जमा)", "Customer, Quick Sale, Vyapari, Bank", C.greenBrush) { nav.web("index.html") }
-                    MoneyBtn(Modifier.weight(1f), "− MONEY OUT (नामे)", "Expense, Vyapari, Staff, Customer, Bank", C.redBrush) { nav.web("index.html") }
+                    MoneyBtn(Modifier.weight(1f), "+ MONEY IN (जमा)", "Customer, Quick Sale, Vyapari, Bank", C.greenBrush) { money = true }
+                    MoneyBtn(Modifier.weight(1f), "− MONEY OUT (नामे)", "Expense, Vyapari, Staff, Customer, Bank", C.redBrush) { money = false }
                 }
             }
 
@@ -149,7 +151,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
                 val chips: List<Pair<String, () -> Unit>> = listOf(
                     "New Bill" to { nav.web("sales.html") },
                     "Loans" to { nav.go("loans") },
-                    "Orders" to { nav.web("orders.html") },
+                    "Orders" to { nav.go("order") },
                     "Customers" to { nav.go("customers") },
                     "Stock" to { nav.go("stock") },
                 )
