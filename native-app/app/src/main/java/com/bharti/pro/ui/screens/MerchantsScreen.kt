@@ -25,6 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import com.bharti.pro.ui.components.press
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -126,6 +130,35 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
     var money by remember { mutableStateOf<Boolean?>(null) }
     var settle by remember { mutableStateOf(false) }
     if (m != null && settle) SettleSheet(m) { settle = false }
+    var tool by remember { mutableStateOf<String?>(null) }
+    val ordersL by remember { Repo.live("orders") }.collectAsStateWithLifecycle()
+    val scopeK = androidx.compose.runtime.rememberCoroutineScope()
+    val ctxK = androidx.compose.ui.platform.LocalContext.current
+    if (m != null) when (tool) {
+        "old" -> OldEntrySheet(m) { tool = null }
+        "mm" -> MismatchSheet(m) { tool = null }
+        "clear" -> {
+            val block = com.bharti.pro.data.KhataWriter.clearBlock(m, ordersL.docs)
+            val cb = m.num("balance"); val gb = m.num("goldBalance"); val sb = m.num("silverBalance")
+            val zero = Math.abs(cb) < 0.5 && Math.abs(gb) < 0.0005 && Math.abs(sb) < 0.0005
+            androidx.compose.material3.AlertDialog(onDismissRequest = { tool = null },
+                confirmButton = { if (block == null) androidx.compose.material3.TextButton({
+                    tool = null
+                    scopeK.launch {
+                        try { com.bharti.pro.data.KhataWriter.clear(m); android.widget.Toast.makeText(ctxK, "✅ ${m.str("name")} ka hisab fresh Zero ho gaya!", android.widget.Toast.LENGTH_LONG).show() }
+                        catch (e: Exception) { android.widget.Toast.makeText(ctxK, "Hisab clear nahi hua: " + Repo.friendly(e), android.widget.Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("Haan, Zero karo", color = C.Red) } },
+                dismissButton = { androidx.compose.material3.TextButton({ tool = null }) { Text(if (block == null) "Nahi" else "Theek hai", color = C.Text2) } },
+                title = { Text("🧹 Hisab Clear / Neel (Zero)") },
+                text = { Text(block ?: ("Party: ${m.str("name")}\n\n" + if (zero) "Hisab pehle se hi Zero (0) hai. Kya aap is history ko band karke ek naya (fresh) page shuru karna chahte hain?"
+                    else "Abhi ka baaki hisab:\n" + listOfNotNull(if (Math.abs(cb) >= 0.5) "• Cash: ${Fmt.rs(Math.abs(cb))} (${if (cb > 0) "Dena" else "Lena"})" else null,
+                        if (Math.abs(gb) >= 0.0005) "• Sona: ${g3(Math.abs(gb))} g (${if (gb > 0) "Dena" else "Lena"})" else null,
+                        if (Math.abs(sb) >= 0.0005) "• Chaandi: ${g3(Math.abs(sb))} g (${if (sb > 0) "Dena" else "Lena"})" else null).joinToString("\n") +
+                        "\n\nKya aap is hisab ko poora CLEAR (ZERO) karke naye sire se shuru karna chahte hain?")) },
+                containerColor = C.Card)
+        }
+    }
     if (m != null) money?.let { d -> MoneySheet(d, nav, preCust = m, forVyapari = true) { money = null } }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
@@ -153,6 +186,14 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
                 }
                 if (!Repo.isSalesman) item {
                     ActBtn(Modifier.fillMaxWidth(), Icons.Rounded.LocalShipping, "Sona / Chaandi hisaab (aaya / gaya)", C.GoldDeep) { settle = true }
+                }
+                if (!Repo.isSalesman) item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("old" to "📜 Purani entry", "mm" to "⚖️ Mismatch", "clear" to "🧹 Hisab Clear").forEach { (k, l) ->
+                            Text(l, color = if (k == "clear") C.Red else C.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).background(C.Field).press { tool = k }.padding(vertical = 10.dp, horizontal = 6.dp))
+                        }
+                    }
                 }
                 item { SectionTitle("Len-den (${rows.size})", Modifier.padding(top = 2.dp)) }
                 item {
