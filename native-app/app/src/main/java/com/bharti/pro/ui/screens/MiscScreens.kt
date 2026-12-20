@@ -374,7 +374,7 @@ fun PurchasesScreen(nav: Nav) {
     }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Purchase", "Vyapari se khareeda maal", onBack = nav::back) { HeaderBtn(label = "+ Nayi Purchase") { nav.web("purchases.html") } }
+            TopBar("Purchase", "Vyapari se khareeda maal", onBack = nav::back) { HeaderBtn(label = "+ Nayi Purchase") { if (Repo.isSalesman) nav.web("purchases.html") else nav.go("newpurchase") } }
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "KUL RAQAM", Fmt.short(list.sumOf { it.num("totalAmount") }), C.Text)

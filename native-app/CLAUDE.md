@@ -45,7 +45,7 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Dues & Deposit | native: Udhari diya (lena) + Advance (IN−OUT). Poora milan → website |
 | Cashbook | native: saari entry, samay/IN-OUT/Cash-Bank filter. Cash Milan → Quick Book |
 | Jangad | native list (Diya/Liya, sona+chaandi wazan) + detail: **Wapas aaya / Wapas diya**, **Humne rakh liya** (`data/JangadWriter.kt` = closeItem hubahu, inventory onJangad saaf). **Naya Jangad** (saveNew hubahu: Diya = stock se + haath se, Liya = haath se; JNG-/JNL- no, stock par onJangad). Unhone rakh liya (khaata) / parchi → website |
-| Purchase | native list. Nayi purchase → website |
+| Purchase | native list + **Nayi Purchase** (`NewPurchaseScreen` + `data/PurchaseWriter.kt` = savePurchase hubahu: vyapari (Gold/Silver/Both), Fixed/Unfixed, category (MIX/bulk = LOOSE tag, warna har piece ka barcode), purity + touch, wastage %/gram, 100/99.5 bhav, making/other/GST, parchi ka fine/total, Cash/Bank diya, discount; stock + khaata + cashbook). Photo / edit / delete / tag print / naya vyapari → website |
 | Quick Book | native: din ki rokad, uchina, sona Net/Old/Mix, IN/OUT list, Paisa aaya/gaya, **Cash Milan** (note gin kar Save & Lock, kam/zyada adjust entry, PIN se Unlock), khulte hi pichhle din **auto-lock** (website jaisa, sirf taaza data par). Uchina dena/wapas / Quick Sale / print → website |
 | Daybook | native: Rojmel (Jama/Nama khaane, opening/closing cash+bank) + Sona / Chaandi stock (inventory match). Metal aamne-samne / print → website |
 | Reports | native: Saar, Mahina, Bikri Register, Paisa Kahan Hai. CA / GST Excel → website |

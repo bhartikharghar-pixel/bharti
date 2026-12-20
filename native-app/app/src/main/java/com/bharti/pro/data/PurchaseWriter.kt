@@ -1,0 +1,236 @@
+package com.bharti.pro.data
+
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.tasks.await
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** purchases.html savePurchase hubahu (nayi purchase; photo / edit ke bina) */
+object PurchaseWriter {
+    private val db get() = Repo.db
+    private var lastId = 0L
+    @Synchronized private fun newId(): String { var n = System.currentTimeMillis(); if (n <= lastId) n = lastId + 1; lastId = n; return n.toString() }
+    private fun j(v: Double): Any = OrderWriter.jsNum(v)
+    private fun pf(v: Any?) = QuickDay.pf(v)
+    private fun t3(v: Double) = String.format(java.util.Locale.US, "%.3f", v).toDouble()
+    private fun t2(v: Double) = String.format(java.util.Locale.US, "%.2f", v).toDouble()
+
+    val GOLD_CATS = listOf("Ring", "Chain", "Bangle", "Necklace", "Earring", "Pendant", "Mangalsutra")
+    val SILVER_CATS = listOf("Payal", "Bracelet", "Ring", "Chain", "Coin", "Idol/Murti", "Utensils")
+
+    @Suppress("UNCHECKED_CAST")
+    private fun cps(rates: Map<String, Any?>, k: String) = (rates[k] as? List<*>)?.mapNotNull { it as? Map<String, Any?> } ?: emptyList()
+
+    fun isSilver(purity: String, rates: Map<String, Any?>): Boolean {
+        if (purity.isEmpty()) return false
+        val p = purity.uppercase()
+        if (p.contains("SIL") || p.contains("92.5") || p.contains("99.9")) return true
+        return cps(rates, "customSilverPurities").any { it.str("name").uppercase() == p }
+    }
+
+    fun defaultTouch(key: String, rates: Map<String, Any?>): Double {
+        if (key.isEmpty()) return 100.0
+        when (key) { "24K" -> return 100.0; "22K" -> return 91.66; "18K" -> return 75.0; "Silver" -> return 99.9; "Silver 92.5%" -> return 92.5 }
+        cps(rates, "customPurities").firstOrNull { it.str("name") == key }?.let { return pf(it["pct"]).takeIf { v -> v != 0.0 } ?: 100.0 }
+        cps(rates, "customSilverPurities").firstOrNull { it.str("name") == key }?.let { return pf(it["pct"]).takeIf { v -> v != 0.0 } ?: 100.0 }
+        return 100.0
+    }
+
+    fun purities(metal: String, rates: Map<String, Any?>): List<String> =
+        if (metal == "Gold") listOf("24K", "22K", "18K") + cps(rates, "customPurities").map { it.str("name") }
+        else listOf("Silver", "Silver 92.5%") + cps(rates, "customSilverPurities").map { it.str("name") }
+
+    /** populateCategoryDropdown: MIX pehle, phir settings ki category, phir Other */
+    fun categories(metal: String, goldCats: List<String>?, silverCats: List<String>?): List<String> {
+        val g = (goldCats ?: GOLD_CATS).toMutableList()
+        if (g.none { it.lowercase() == "fine" }) g.add("Fine")
+        val use = if (metal == "Silver") (silverCats ?: SILVER_CATS) else g
+        return listOf("MIX") + use.filter { it != "MIX" } + "Other"
+    }
+
+    fun categoryMode(cat: String, modes: Map<String, Any?>?, goldCats: List<String>?, silverCats: List<String>?): String {
+        if (cat.isEmpty()) return "individual"
+        val up = cat.uppercase()
+        if (up == "MIX") return "bulk"
+        val m: Map<String, Any?> = modes ?: run {
+            val d = linkedMapOf<String, Any?>()
+            ((goldCats ?: GOLD_CATS).let { if (it.none { c -> c.lowercase() == "fine" }) it + "Fine" else it } + (silverCats ?: SILVER_CATS)).forEach { d[it] = "individual" }
+            d["MIX"] = "bulk"; d
+        }
+        m[cat]?.let { if (truthy(it)) return it.toString() }
+        if (up.contains("LOOSE") || up.contains("BULK")) return "bulk"
+        return "individual"
+    }
+
+    /** autoFillRate: Silver = rateSilver/1000, Gold = rate24k/10 (99.5 par ×0.995), toFixed(2) */
+    fun autoRate(purity: String, base995: Boolean, rates: Map<String, Any?>): Double {
+        val s = isSilver(purity, rates)
+        var r = if (s) pf(rates["rateSilver"]) / 1000 else pf(rates["rate24k"]) / 10
+        if (!s && base995) r *= 0.995
+        return t2(r)
+    }
+
+    class Calc(val net: Double, val pure: Double, val fine: Double, val effFine: Double, val gst: Double, val system: Double, val bill: Double)
+
+    fun calc(gross: Double, stone: Double, touch: Double, wast: Double, wastPct: Boolean, slipFine: Double, unfixed: Boolean,
+             rateEntered: Double, base995: Boolean, silver: Boolean, making: Double, other: Double, gstOn: Boolean, gstPct: Double, slipAmt: Double): Calc {
+        val net = Math.max(0.0, gross - stone)
+        val pure = net * (touch / 100)
+        val w = if (wastPct) (net * wast) / 100 else wast
+        val fine = pure + w
+        val eff = if (slipFine > 0) slipFine else fine
+        if (unfixed) return Calc(net, pure, fine, eff, 0.0, 0.0, 0.0)
+        val rate = if (!silver && base995) rateEntered / 0.995 else rateEntered
+        val sub = eff * rate + making + other
+        val g = if (gstOn) Math.round(sub * (if (gstOn) gstPct else 0.0) / 100).toDouble() else 0.0
+        val total = Math.round(sub + g).toDouble()
+        val slip = Math.round(slipAmt).toDouble()
+        return Calc(net, pure, fine, eff, g, total, if (slip > 0) slip else total)
+    }
+
+    class In(
+        val merchant: Doc, val metal: String, val type: String, val dateYmd: String, val billNo: String, val cat: String, val subCat: String,
+        val purity: String, val touchText: String, val mark: String, val pieces: Int, val gross: Double, val stone: Double,
+        val pieceGross: List<Double>, val pieceStone: List<Double>, val wast: Double, val wastMode: String, val rateEntered: Double, val base995: Boolean,
+        val making: Double, val other: Double, val gstOn: Boolean, val gstPct: Double, val slipFine: Double, val slipAmt: Double,
+        val paidCash: Double, val paidBank: Double, val discount: Double, val mode: String,
+    )
+
+    class Locks(val rec: OfficeWriter.DayLock?, val cash: Writer.Lock?)
+    suspend fun locks(day: LocalDate, withCash: Boolean) = Locks(OfficeWriter.recordLock(day), if (withCash) Writer.checkLock(day) else null)
+    private fun lockIso(t: LocalDate) = t.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString()
+
+    private fun parseIntJs(s: String): Int? = Regex("^\\s*([+-]?\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** Lautata hai "PUR-<no>" */
+    suspend fun save(x: In, rates: Map<String, Any?>, locks: Locks): String {
+        val m = x.merchant
+        val mId = m["id"]
+        val mcat = m.str("category")
+        if ((mcat == "Gold" && x.metal != "Gold") || (mcat == "Silver" && x.metal != "Silver"))
+            throw IllegalStateException("${m.str("name")} sirf $mcat ka vyapari hai. ${x.metal} ki purchase iske naam nahi ho sakti.")
+        val pieces = if (x.pieces == 0) 1 else x.pieces
+        if (x.gross <= 0) throw IllegalStateException("Sahi wazan bhariye")
+        val unfixed = x.type == "Unfixed"
+        val fullDate = x.dateYmd + "T" + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+        val touch = x.touchText.toDoubleOrNull()?.takeIf { it != 0.0 && !it.isNaN() } ?: defaultTouch(x.purity, rates)
+        val factor = touch / 100
+        val silv = isSilver(x.purity, rates)
+        val rateVal = t2(if (!silv && x.base995) x.rateEntered / 0.995 else x.rateEntered)
+        val finalName = x.subCat.ifEmpty { x.cat }
+        if (!unfixed && rateVal <= 0) throw IllegalStateException("Fixed purchase ke liye sahi bhav bhariye")
+        val c = calc(x.gross, x.stone, touch, x.wast, x.wastMode == "pct", x.slipFine, unfixed, x.rateEntered, x.base995, silv, x.making, x.other, x.gstOn, x.gstPct, x.slipAmt)
+        val totalBill = if (unfixed) 0.0 else c.bill
+        val gstAmt = if (unfixed) 0.0 else c.gst
+        val applyGst = !unfixed && x.gstOn
+        val gstPct = if (applyGst) x.gstPct else 0.0
+        val paidCash = Math.max(0.0, x.paidCash); val paidBank = Math.max(0.0, x.paidBank); val paid = paidCash + paidBank
+        val disc = if (unfixed) 0.0 else Math.max(0.0, Math.round(x.discount).toDouble())
+        val slipAmtVal = if (unfixed) 0.0 else Math.round(x.slipAmt).toDouble()
+        val systemAmt = if (unfixed) 0.0 else c.system
+        val due = if (unfixed) 0.0 else totalBill - paid - disc
+        val recDate = locks.rec?.let { lockIso(it.target) } ?: fullDate
+        val payDate = if (locks.rec != null) recDate else fullDate
+        val payments = mutableListOf<Map<String, Any?>>()
+        if (paidCash > 0) payments += linkedMapOf("mode" to "Cash", "amount" to j(paidCash), "date" to payDate)
+        if (paidBank > 0) payments += linkedMapOf("mode" to "Bank Transfer", "amount" to j(paidBank), "date" to payDate)
+        val payMode = if (paidCash > 0 && paidBank > 0) "Cash + Bank" else if (paidBank > 0) "Bank Transfer" else "Cash"
+        val fineWt = c.effFine
+        val totalNet = t3(c.net)   // totalNet input = physicalNet.toFixed(3)
+        val catPrefix = if (x.cat == "MIX") "MIX" else if (x.cat.length >= 3) x.cat.substring(0, 3).uppercase() else x.cat.uppercase()
+        val invDocs = db.collection("inventory").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
+        if (x.mode == "bulk" || x.cat == "MIX") {
+            val hasInd = invDocs.any { i -> i.str("category") == x.cat && i.str("status") == "stock" && i.str("barcode").isNotEmpty() &&
+                !i.str("barcode").uppercase().startsWith("LOOSE") && !i.str("barcode").uppercase().startsWith("BL") }
+            if (hasInd && x.cat != "MIX") throw IllegalStateException("Is category me pehle se alag barcode wale item hain. Bulk aur alag tag mila nahi sakte!")
+        }
+        val catOut = if (x.cat == "MIX") "MIX" else x.cat
+        val details = mutableListOf<Map<String, Any?>>()
+        if (x.mode == "bulk") {
+            val clean = x.purity.replace(Regex("[^a-zA-Z0-9]"), "").uppercase()
+            val loose = "LOOSE-$catPrefix-$clean"
+            val ex = invDocs.firstOrNull { it.str("barcode") == loose && it["purity"] == x.purity && it.str("status") == "stock" }
+            val invId: Any?
+            if (ex != null) {
+                db.collection("inventory").document(ex.str("_docId")).set(linkedMapOf(
+                    "grossWt" to j(t3(pf(ex["grossWt"]) + x.gross)), "stoneWt" to j(t3(pf(ex["stoneWt"]) + x.stone)),
+                    "netWt" to j(t3(pf(ex["netWt"]) + totalNet)), "fineWt" to j(t3(pf(ex["fineWt"]) + fineWt)),
+                    "pieces" to (pf(ex["pieces"]).toLong() + pieces)), SetOptions.merge()).await()
+                invId = ex["id"] ?: ex.str("_docId")
+            } else {
+                val id = newId()
+                db.collection("inventory").document(id).set(linkedMapOf(
+                    "barcode" to loose, "merchantId" to mId, "purchaseDate" to x.dateYmd, "category" to catOut,
+                    "name" to (if (pieces > 1) "Loose / Bulk $finalName (${x.purity})" else "Loose $finalName (${x.purity})"),
+                    "purity" to x.purity, "touchPct" to j(touch), "mark" to x.mark, "pieces" to pieces.toLong(),
+                    "grossWt" to j(x.gross), "stoneWt" to j(x.stone), "netWt" to j(totalNet), "fineWt" to j(fineWt),
+                    "wastageVal" to j(x.wast), "wastageMode" to x.wastMode, "rate" to j(if (unfixed) 0.0 else rateVal), "making" to j(x.making), "other" to j(x.other),
+                    "status" to "stock", "source" to "purchase", "image" to "", "addedDate" to fullDate, "id" to id)).await()
+                invId = id
+            }
+            details += linkedMapOf("id" to invId, "barcode" to loose, "category" to catOut, "name" to "Loose $finalName (${x.purity})", "purity" to x.purity,
+                "touchPct" to j(touch), "mark" to x.mark, "pieces" to pieces.toLong(), "grossWt" to j(x.gross), "stoneWt" to j(x.stone),
+                "netWt" to j(totalNet), "fineWt" to j(fineWt), "rate" to j(if (unfixed) 0.0 else rateVal))
+        } else {
+            val mkPP = x.making / pieces; val otPP = x.other / pieces
+            val wpct = x.wastMode == "pct"
+            val wastPP = if (wpct) x.wast else x.wast / pieces
+            val prefix = if (silv) "S$catPrefix" else catPrefix
+            var mx = 0
+            invDocs.forEach { i -> val b = i.str("barcode"); if (b.isNotEmpty() && b.uppercase().startsWith(prefix.uppercase())) parseIntJs(b.substring(prefix.length))?.let { if (it > mx) mx = it } }
+            for (i in 0 until pieces) {
+                val g = if (pieces == 1) x.gross else x.pieceGross.getOrElse(i) { 0.0 }
+                val s = if (pieces == 1) x.stone else x.pieceStone.getOrElse(i) { 0.0 }
+                if (g <= 0) continue
+                mx += 1
+                val bc = prefix + mx.toString().padStart(3, '0')
+                val npp = Math.max(0.0, g - s)
+                val sw = if (wpct) npp * x.wast / 100 else wastPP
+                val sf = npp * factor + sw
+                val id = newId()
+                val item = linkedMapOf<String, Any?>("barcode" to bc, "merchantId" to mId, "purchaseDate" to x.dateYmd, "category" to catOut,
+                    "name" to (if (pieces > 1) "$finalName ${i + 1}" else finalName), "purity" to x.purity, "touchPct" to j(touch), "mark" to x.mark, "pieces" to 1L,
+                    "grossWt" to j(g), "stoneWt" to j(s), "netWt" to j(npp), "fineWt" to j(sf), "wastageVal" to j(x.wast), "wastageMode" to x.wastMode,
+                    "rate" to j(if (unfixed) 0.0 else rateVal), "making" to j(mkPP), "other" to j(otPP), "status" to "stock", "source" to "purchase", "image" to "",
+                    "addedDate" to fullDate, "id" to id)
+                db.collection("inventory").document(id).set(item).await()
+                details += item
+            }
+        }
+        var pno = 0L
+        db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
+        pno += 1
+        val pid = newId()
+        db.collection("purchases").document(pid).set(linkedMapOf(
+            "merchantId" to mId, "date" to recDate, "type" to x.type, "billNo" to x.billNo, "metal" to if (silv) "Silver" else "Gold",
+            "category" to x.cat, "purity" to x.purity, "touchPct" to j(touch), "totalPieces" to pieces.toLong(), "totalWeight" to j(x.gross),
+            "totalNetWeight" to j(totalNet), "totalStoneWeight" to j(x.stone), "totalFineWeight" to j(fineWt), "merchantSlipFineWt" to j(x.slipFine),
+            "isGstBill" to applyGst, "gstPct" to j(gstPct), "gstAmount" to j(gstAmt), "totalAmount" to j(totalBill), "paidAmount" to j(paid),
+            "paidCash" to j(paidCash), "paidBank" to j(paidBank), "paymentMode" to payMode, "payments" to payments, "dueAmount" to j(due),
+            "totalMaking" to j(x.making), "totalOther" to j(x.other), "wastageVal" to j(x.wast), "wastageMode" to x.wastMode, "image" to "",
+            "itemDetails" to details, "rateBase" to (if (silv) "100" else if (x.base995) "99.5" else "100"), "rateEntered" to j(if (unfixed) 0.0 else x.rateEntered),
+            "discountAmount" to j(disc), "merchantSlipAmount" to j(if (slipAmtVal > 0) slipAmtVal else 0.0), "systemAmount" to j(systemAmt),
+            "purchaseNo" to pno, "id" to pid)).await()
+        val mr = db.collection("merchants").document(mId.toString())
+        mr.get().await().data?.let { md ->
+            val upd = linkedMapOf<String, Any?>()
+            if (unfixed) {
+                if (silv) upd["silverBalance"] = j(pf(md["silverBalance"]) + fineWt) else upd["goldBalance"] = j(pf(md["goldBalance"]) + fineWt)
+                upd["balance"] = j(pf(md["balance"]) - paid)
+            } else upd["balance"] = j(pf(md["balance"]) + due)
+            mr.set(upd, SetOptions.merge()).await()
+        }
+        val mName = m.str("name")
+        val cfCat = if (unfixed) "Merchant Advance" else "Purchase Payment"
+        val cfDate = locks.cash?.let { lockIso(it.target) } ?: fullDate
+        for ((md, amt) in listOf("Cash" to paidCash, "Bank Transfer" to paidBank)) {
+            if (amt <= 0) continue
+            val id = newId()
+            db.collection("cashflow").document(id).set(linkedMapOf("date" to cfDate, "type" to "OUT", "mode" to md, "category" to cfCat, "amount" to j(amt),
+                "merchantId" to mId, "merchantName" to mName, "note" to "Payment for PUR-$pno to $mName", "purchaseId" to pid, "id" to id)).await()
+        }
+        return "PUR-$pno"
+    }
+}
