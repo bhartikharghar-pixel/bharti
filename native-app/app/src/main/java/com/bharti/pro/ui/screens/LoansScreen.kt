@@ -70,13 +70,26 @@ import com.bharti.pro.ui.theme.C
 import java.time.LocalDateTime
 import java.util.Locale
 
-private fun loanName(l: Doc) = l.str("custName").ifBlank { l.str("customerName") }.ifBlank { "Grahak" }
+// Naam / mobile pehle grahak ki list se (loans.html jaisa: customerId se customer), na mile to girvi par likha hua
+private fun loanCust(l: Doc, cm: Map<String, Doc>) = cm[l.str("customerId")]
+private fun loanName(l: Doc, cm: Map<String, Doc> = emptyMap()) =
+    loanCust(l, cm)?.str("name")?.takeIf { it.isNotBlank() } ?: l.str("custName").ifBlank { l.str("customerName") }.ifBlank { "Grahak" }
+private fun loanMobile(l: Doc, cm: Map<String, Doc> = emptyMap()) =
+    loanCust(l, cm)?.str("mobile")?.takeIf { it.isNotBlank() } ?: l.str("custMobile")
+
+/** customers khaata: id -> customer */
+@Composable
+private fun rememberCustMap(): Map<String, Doc> {
+    val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
+    return remember(custs.docs) { custs.docs.associateBy { it.str("id") } }
+}
 private fun loanNo(l: Doc) = l.str("loanNo").ifBlank { l.str("id").takeLast(4) }
 
 /** Girvi: website jaisa - upar 4 dabbe, phir grahak ke hisaab se list */
 @Composable
 fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
     val loans by remember { Repo.live("loans") }.collectAsStateWithLifecycle()
+    val cmap = rememberCustMap()
     val ratesRaw by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     var q by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf("Chalu") }
@@ -86,7 +99,7 @@ fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
     val r22 = Calc.rates(ratesRaw).r22
     val now = remember { LocalDateTime.now() }
     val states = remember(loans.docs) { loans.docs.associate { it.str("_docId") to Calc.loan(it, now) } }
-    val groups = remember(loans.docs, states, r22) { Calc.loanGroups(loans.docs, states, r22) }
+    val groups = remember(loans.docs, states, r22, cmap) { Calc.loanGroups(loans.docs, states, r22, cmap) }
     val act = groups.filter { it.active.isNotEmpty() }
     val tabGroups = if (tab == "Chalu") act else groups.filter { it.closed.isNotEmpty() }
     val term = q.trim().lowercase()
@@ -128,6 +141,12 @@ fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
                 if (!loans.loading && (loans.fromCache || loans.error != null)) item { OfflineBanner(loans.fromCache, loans.error) }
                 if (loans.loading) item { ShimmerList(5) }
                 else {
+                    // website jaisa: 1-3 akshar par abhi dhyan dene wale hi, naam 4 akshar se dhoondha jaata hai
+                    val typed = term.replace(" ", "").length
+                    if (attention && typed in 1..3) item {
+                        Text("Naam ya mobile ke kam se kam 4 akshar likho ($typed/4)", color = C.Text2, style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+                    }
                     if (attention && tabGroups.isNotEmpty()) item {
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.GoldSoft).border(1.dp, C.GoldLight, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 7.dp),
@@ -167,14 +186,13 @@ private fun GroupRow(g: Calc.LoanGroup, closedTab: Boolean, modifier: Modifier, 
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(g.name, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.mobile.ifBlank { "Mobile nahi" }, color = C.Text3, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.width(6.dp))
-                    when {
-                        closedTab -> Pill("${g.closed.size} band", C.Green)
-                        g.risky -> Pill("⚠ Sone se zyada", C.Red)
-                        else -> Pill("${g.active.size} chalu", C.GoldDeep)
-                    }
+                Text(g.mobile.ifBlank { "Mobile nahi" }, color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                // dabba alag line par, taaki poora likha dikhe (jagah kam ho to kat jaata tha)
+                Spacer(Modifier.height(3.dp))
+                when {
+                    closedTab -> Pill("${g.closed.size} band", C.Green)
+                    g.risky -> Pill("⚠ Sone se zyada", C.Red)
+                    else -> Pill("${g.active.size} chalu", C.GoldDeep)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -195,13 +213,14 @@ private fun GroupRow(g: Calc.LoanGroup, closedTab: Boolean, modifier: Modifier, 
 @Composable
 fun CustomerLoansScreen(nav: Nav, custKey: String) {
     val loans by remember { Repo.live("loans") }.collectAsStateWithLifecycle()
+    val cmap = rememberCustMap()
     val mine = remember(loans.docs, custKey) {
         loans.docs.filter { it.str("customerId").ifBlank { it.str("custName") } == custKey }.sortedByDescending { it.num("loanNo") }
     }
-    val name = mine.firstOrNull()?.let { loanName(it) } ?: "Girvi"
+    val name = mine.firstOrNull()?.let { loanName(it, cmap) } ?: "Girvi"
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar(name, mine.firstOrNull()?.str("custMobile"), onBack = nav::back)
+            TopBar(name, mine.firstOrNull()?.let { loanMobile(it, cmap) }, onBack = nav::back)
             if (loans.loading) { ShimmerList(); return@Column }
             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
                 items(mine, key = { it.str("_docId") }) { l -> LoanCard(l, inset = false) { nav.go("loan/${l.str("_docId")}") } }
@@ -243,11 +262,12 @@ fun LoanCard(l: Doc, st0: Calc.LoanState? = null, modifier: Modifier = Modifier,
 fun LoanDetailScreen(nav: Nav, docId: String) {
     val loans by remember { Repo.live("loans") }.collectAsStateWithLifecycle()
     val l = loans.docs.firstOrNull { it.str("_docId") == docId }
+    val cmap = rememberCustMap()
     var jama by remember { mutableStateOf(false) }
     if (jama && l != null) GirviJamaSheet(l) { jama = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar(l?.let { "Girvi #" + loanNo(it) } ?: "Girvi", l?.let { loanName(it) }, onBack = nav::back) {
+            TopBar(l?.let { "Girvi #" + loanNo(it) } ?: "Girvi", l?.let { loanName(it, cmap) }, onBack = nav::back) {
                 if (l != null && l["status"] == "active") HeaderBtn(label = "Jama / Chhudao") { jama = true }
             }
             if (l == null) { if (loans.loading) ShimmerList() else Empty(Icons.Rounded.Savings, "Loan nahi mila"); return@Column }
@@ -274,7 +294,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
                 }
                 item {
                     Glass(Modifier.fillMaxWidth()) {
-                        KV("Grahak", loanName(l)); if (l.str("custMobile").isNotBlank()) KV("Mobile", l.str("custMobile"))
+                        KV("Grahak", loanName(l, cmap)); loanMobile(l, cmap).takeIf { it.isNotBlank() }?.let { KV("Mobile", it) }
                         KV("Saaman", l.str("description").ifBlank { "Gahna" })
                         if (l.num("weight") > 0) KV("Wazan", Fmt.wt(l.num("weight")) + if (l.str("purity").isNotBlank()) "  (${l.str("purity")})" else "")
                         KV("Loan raqam", Fmt.rs(l.num("amount")), C.GoldDeep, bold = true)
@@ -330,6 +350,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun GirviJamaSheet(l: Doc, onClose: () -> Unit) {
+    val jamaCm = rememberCustMap()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val net = remember(l) { com.bharti.pro.data.LoanEngine.copy(l).also { com.bharti.pro.data.LoanEngine.recalc(it) }.let { com.bharti.pro.data.LoanEngine.net(it) } }
@@ -384,7 +405,7 @@ private fun GirviJamaSheet(l: Doc, onClose: () -> Unit) {
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Card,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding()) {
-            Text("Girvi #${loanNo(l)} • ${loanName(l)}", color = C.Text, style = MaterialTheme.typography.titleMedium)
+            Text("Girvi #${loanNo(l)} • ${loanName(l, jamaCm)}", color = C.Text, style = MaterialTheme.typography.titleMedium)
             Text("Kul baaki ${Fmt.rs(net.net)}  •  Byaaj ${Fmt.rs(net.interest)}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(12.dp))
             Seg(listOf("Byaaj / Jama", "Poora Chhudao", "Top-up"), if (topup) "Top-up" else if (close) "Poora Chhudao" else "Byaaj / Jama", {

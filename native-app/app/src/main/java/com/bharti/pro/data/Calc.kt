@@ -312,7 +312,8 @@ object Calc {
         return weight * r22 / 10 * f
     }
 
-    fun loanGroups(loans: List<Doc>, states: Map<String, LoanState>, r22: Double): List<LoanGroup> {
+    /** custs: customers id -> customer (loans.html jaisa naam / mobile grahak ki list se) */
+    fun loanGroups(loans: List<Doc>, states: Map<String, LoanState>, r22: Double, custs: Map<String, Doc> = emptyMap()): List<LoanGroup> {
         val g = LinkedHashMap<String, MutableList<Doc>>()
         loans.forEach { g.getOrPut(it.str("customerId").ifBlank { it.str("custName") }) { ArrayList() }.add(it) }
         return g.map { (id, list) ->
@@ -326,7 +327,10 @@ object Calc {
                 if (mv > 0 && st.principalLeft + st.interestDue > mv) risky = true
             }
             val f = list.first()
-            LoanGroup(id, f.str("custName").ifBlank { "Grahak" }, f.str("custMobile"), act, cls, p, i, cls.sumOf { it.num("amount") }, risky)
+            val c = custs[f.str("customerId")]
+            val nm = c?.str("name")?.takeIf { it.isNotBlank() } ?: f.str("custName").ifBlank { "Grahak" }
+            val mob = c?.str("mobile")?.takeIf { it.isNotBlank() } ?: f.str("custMobile")
+            LoanGroup(id, nm, mob, act, cls, p, i, cls.sumOf { it.num("amount") }, risky)
         }
     }
 }
