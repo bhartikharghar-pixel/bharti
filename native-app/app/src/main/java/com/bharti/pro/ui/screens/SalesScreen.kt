@@ -150,7 +150,16 @@ fun SaleDetailScreen(nav: Nav, docId: String) {
                 if (s != null) {
                     HeaderBtn(label = "Print") { nav.go("billprint/$docId") }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                    HeaderBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Jama / Edit") { nav.web("sales.html") }
+                    HeaderBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Jama") { nav.web("sales.html") }
+                    if (!Repo.isSalesman) {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                        HeaderBtn(label = "Edit") {
+                            val why = com.bharti.pro.data.BillEdit.blockReason(s)
+                            if (why != null) android.widget.Toast.makeText(ctx, why, android.widget.Toast.LENGTH_LONG).show()
+                            else { com.bharti.pro.data.BillEdit.pending = s; nav.go("newbill") }
+                        }
+                    }
                 }
             }
             if (s == null) { if (sales.loading) ShimmerList() else Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Bill nahi mila"); return@Column }

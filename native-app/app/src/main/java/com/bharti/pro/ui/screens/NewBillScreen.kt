@@ -128,6 +128,18 @@ fun NewBillScreen(nav: Nav) {
         slipWarns = b.warns + (if (b.discount > 0 && sm) listOf("Parchi par discount hai, salesman discount nahi de sakta") else emptyList())
     }
 
+    // Bill edit (BillEdit.kt): Sales ke bill se purana bill bhara khulta hai
+    val edit = remember { com.bharti.pro.data.BillEdit.pending.also { com.bharti.pro.data.BillEdit.pending = null }?.let { com.bharti.pro.data.BillEdit.Session(it) } }
+    var askOver by remember { mutableStateOf(false) }
+    LaunchedEffect(custs.docs.size) {
+        val e = edit ?: return@LaunchedEffect
+        if (e.loaded || custs.docs.isEmpty()) return@LaunchedEffect
+        e.loaded = true
+        cust = custs.docs.firstOrNull { it.str("id") == e.custId }
+        cart.addAll(e.lines); olds.addAll(e.olds); applyGst = e.applyGst
+        if (e.discount > 0) disc = com.bharti.pro.data.OrderWriter.jsNum(e.discount).toString()
+    }
+
     val sub = cart.sumOf { it.baseAmount }
     val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
     val discount = if (sm) 0.0 else (disc.toDoubleOrNull() ?: 0.0)
@@ -135,10 +147,10 @@ fun NewBillScreen(nav: Nav) {
     // BC wallet (BcWallet.kt): grahak chunte hi wallet + poori hui BC padho
     var bc by remember { mutableStateOf<com.bharti.pro.data.BcWallet.Info?>(null) }
     var useBc by remember { mutableStateOf(false) }
-    LaunchedEffect(cust?.str("id")) { bc = null; useBc = false; cust?.str("id")?.let { id -> bc = runCatching { com.bharti.pro.data.BcWallet.load(id) }.getOrNull() } }
-    val bcAmt = com.bharti.pro.data.BcWallet.applied(bc, useBc, sub + gst - oldTot - discount)
+    LaunchedEffect(cust?.str("id")) { bc = null; useBc = false; cust?.str("id")?.let { id -> bc = runCatching { com.bharti.pro.data.BcWallet.load(id) }.getOrNull()?.let { edit?.bcFor(it) ?: it }; useBc = edit?.bcOnFor(id) ?: false } }
+    val bcAmt = com.bharti.pro.data.BcWallet.applied(bc, useBc, sub + gst - oldTot - discount, edit?.lockedFor(cust?.str("id")) ?: 0.0)
     val grand = sub + gst - oldTot - discount - bcAmt
-    val paid = pays.sumOf { it.amount }
+    val paid = pays.sumOf { it.amount } + (edit?.oldPaid() ?: 0.0)
     val due = grand - paid
 
     val inCart = cart.map { it.invId }.toSet()
@@ -159,7 +171,8 @@ fun NewBillScreen(nav: Nav) {
         busy = true; err = null
         scope.launch {
             try {
-                done = BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt)
+                done = if (edit != null) com.bharti.pro.data.BillEdit.save(edit, cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt)
+                    else BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt)
             } catch (e: Exception) { err = "Bill save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
@@ -173,6 +186,7 @@ fun NewBillScreen(nav: Nav) {
             cust == null -> err = "Pehle customer chuniye"
             cart.isEmpty() && olds.isEmpty() -> err = "Cart khaali hai"
             grand < 0 && paid < grand - 0.5 -> err = "Wapas (${Fmt.rs(-paid)}) dene ki rakam ${Fmt.rs(-grand)} se zyada hai"
+            edit != null && grand >= 0 && paid > grand + 0.5 -> askOver = true
             grand >= 0 && paid > grand + 0.5 -> err = "Jama (${Fmt.rs(paid)}) bill se zyada hai. Zyada paisa / advance wala bill abhi website se banayein."
             sm && due > 0.5 -> err = "Abhi ${Fmt.rs(due)} baaki hai. Salesman udhaar bill nahi bana sakta - pura paisa lo."
             due > 0.5 || (grand < 0 && due < -0.5) -> askDue = true
@@ -180,6 +194,7 @@ fun NewBillScreen(nav: Nav) {
         }
     }
 
+    if (askOver) BillEditOverDialog(paid - grand, onPick = { a -> askOver = false; edit?.overAdv = a; afterDue() }, onClose = { askOver = false })
     if (askDue) AlertDialog(
         onDismissRequest = { askDue = false },
         confirmButton = { TextButton({ askDue = false; afterDue() }) { Text("Haan, udhaar me", color = C.Ink) } },
@@ -203,7 +218,7 @@ fun NewBillScreen(nav: Nav) {
             onDismissRequest = {},
             confirmButton = { TextButton({ done = null; nav.back(); nav.go("sale/${r.docId}") }) { Text("Bill dekhein", color = C.Ink) } },
             dismissButton = { TextButton({ done = null; nav.back(); nav.web("sales.html") }) { Text("Print (Sales page)", color = C.Blue) } },
-            title = { Text("✓ Bill #${r.invoiceNo} ban gaya") },
+            title = { Text("✓ Bill #${r.invoiceNo} " + if (edit != null) "badal gaya" else "ban gaya") },
             text = { Text("Stock ghat gaya aur payment passbook me chadh gaya.") },
             containerColor = C.Card,
         )
@@ -215,7 +230,7 @@ fun NewBillScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Naya Bill", cust?.str("name"), onBack = nav::back)
+            TopBar(edit?.let { "Bill edit #${it.invNo}" } ?: "Naya Bill", cust?.str("name"), onBack = nav::back)
             LazyColumn(
                 Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -241,7 +256,7 @@ fun NewBillScreen(nav: Nav) {
                                 }
                                 Icon(Icons.Rounded.Close, "Badlo", tint = C.Text2, modifier = Modifier.size(22.dp).press { cust = null })
                             }
-                            bc?.takeIf { it.available > 0 }?.let { b -> BcWalletRow(b, useBc) { useBc = !useBc } }
+                            bc?.takeIf { it.available > 0 }?.let { b -> BcWalletRow(b, useBc) { useBc = !useBc; edit?.bcLocked = 0.0 } }
                         } else if (newCust) {
                             Field("Naam", ncName, { ncName = it }, KeyboardType.Text)
                             Spacer(Modifier.height(6.dp))
@@ -370,6 +385,7 @@ fun NewBillScreen(nav: Nav) {
                                 if (a != 0.0) { pays.add(Payment(payMode, if (grand < 0) -Math.abs(a) else Math.abs(a))); payAmt = "" }
                             }.padding(horizontal = 14.dp, vertical = 11.dp))
                         }
+                        edit?.let { BillEditOldPays(it) }
                         pays.forEachIndexed { i, p ->
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(p.mode, color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))

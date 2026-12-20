@@ -24,14 +24,18 @@ object BcWallet {
     }
 
     /** calcBillSummary: kitna katega (bill ke total se zyada nahi) */
-    fun applied(info: Info?, use: Boolean, totalBeforeBc: Double): Double =
-        if (info == null || !use || info.available <= 0) 0.0 else min(info.available, max(0.0, totalBeforeBc))
+    fun applied(info: Info?, use: Boolean, totalBeforeBc: Double, locked: Double = 0.0): Double = when {
+        !use -> 0.0
+        locked > 0 -> min(locked, max(0.0, totalBeforeBc)) // bill edit: pehle jitna kata tha (lockedEditBcAmount)
+        info == null || info.available <= 0 -> 0.0
+        else -> min(info.available, max(0.0, totalBeforeBc))
+    }
 
     private fun j(v: Double): Any = if (v % 1.0 == 0.0 && Math.abs(v) < 1e15) v.toLong() else v
 
     /** saveBill: bill banne ke baad wallet aur scheme ka hisaab */
-    suspend fun settle(info: Info, applied: Double) {
-        if (applied <= 0 && info.maturedTotal <= 0) return
+    suspend fun settle(info: Info, applied: Double, returned: Double = 0.0) {
+        if (applied <= 0 && info.maturedTotal <= 0 && returned <= 0) return
         val db = Repo.db
         var t = System.currentTimeMillis() + 50
         for (s in info.matured) {
@@ -47,6 +51,6 @@ object BcWallet {
         }
         val ref = db.collection("customers").document(info.custId)
         val cur = QuickDay.pf(ref.get().await().data?.get("bcBalance"))
-        ref.update("bcBalance", j(cur + info.maturedTotal - applied)).await()
+        ref.update("bcBalance", j(cur + info.maturedTotal + returned - applied)).await()
     }
 }
