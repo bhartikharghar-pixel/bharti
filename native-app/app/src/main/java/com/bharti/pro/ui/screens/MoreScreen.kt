@@ -9,8 +9,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -155,7 +153,7 @@ fun WebModuleScreen(nav: Nav, page: String, title: String) {
                 RoundBtn(Icons.Rounded.Refresh) { web?.reload() }
             }
             Box(Modifier.fillMaxWidth().height(2.dp)) {
-                AnimatedVisibility(progress in 1..99, exit = fadeOut()) {
+                if (progress in 1..99) {
                     LinearProgressIndicator(progress = { progress / 100f }, color = C.Gold, trackColor = Color.Transparent, modifier = Modifier.fillMaxWidth())
                 }
             }
