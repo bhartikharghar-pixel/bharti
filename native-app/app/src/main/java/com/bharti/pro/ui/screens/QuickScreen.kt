@@ -138,26 +138,12 @@ fun QuickScreen(nav: Nav) {
                     else Banner(Icons.Rounded.LockOpen, C.Text2, if (isToday) "Din khula hai. Dukaan band karte waqt Cash Milan karke lock karein." else "Ye din abhi lock nahi hua.",
                         "Cash Milan →") { milanOpen = true }
                 }
-                item {
-                    Glass(Modifier.fillMaxWidth(), highlight = true) {
-                        Text("GALLE ME HONA CHAHIYE", color = C.Text2, style = MaterialTheme.typography.labelSmall)
-                        Text(Fmt.rs(fd?.closeGalla ?: r.closeCash), color = C.Ink, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        if (fd != null && fd.closeUchinaSum > 0) Text("Uchina (bahar diya) ${Fmt.rs(fd.closeUchinaSum)}: " + fd.closeUchina.joinToString(" | ") { "${it["name"]} ${Fmt.rs(com.bharti.pro.data.anyNum(it["amount"]))}" },
-                            color = C.Amber, style = MaterialTheme.typography.bodySmall)
-                        Text("Bank / UPI: ${Fmt.rs(r.closeBank)} • Kul ${Fmt.rs(r.closeCash + r.closeBank)}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
-                        r.counted?.let { c ->
-                            val diff = c - r.closeCash
-                            Spacer(Modifier.height(4.dp))
-                            Text("Gina gaya: ${Fmt.rs(c)} • " + when { Math.abs(diff) < 0.5 -> "100% sahi ✓"; diff < 0 -> "${Fmt.rs(-diff)} kam"; else -> "${Fmt.rs(diff)} zyada" },
-                                color = if (Math.abs(diff) < 0.5) C.Green else C.Red, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
+                item { QuickTopCard(r, fd) }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box3(Modifier.weight(1f), "OPENING", r.openCash, r.openBank, C.Text, if (r.prevLock != null) "Lock ${Fmt.dateNoYear(r.prevLock)} se" else null)
-                        Box3(Modifier.weight(1f), "AAYA (IN)", r.inCash, r.inBank, C.Green, null)
-                        Box3(Modifier.weight(1f), "GAYA (OUT)", r.outCash, r.outBank, C.Red, null)
+                        Box3(Modifier.weight(1f), "JAMA (IN)", r.inCash, r.inBank, C.Green, null)
+                        Box3(Modifier.weight(1f), "NAAME (OUT)", r.outCash, r.outBank, C.Red, null)
                     }
                 }
                 if (!Repo.isSalesman) item {
