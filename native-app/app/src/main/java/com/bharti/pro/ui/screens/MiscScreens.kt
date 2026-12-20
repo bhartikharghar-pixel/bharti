@@ -208,7 +208,7 @@ fun DuesScreen(nav: Nav) {
     }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Dues & Deposit", null, onBack = nav::back) { HeaderBtn(label = "Poora page") { nav.web("deposits.html") } }
+            TopBar("Dues & Deposit", null, onBack = nav::back) { HeaderBtn(label = "Poora khata") { nav.go("custkhata") } }
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "UDHARI DIYA (LENA)", Fmt.rs(udh.sumOf { it.num("amount") }), C.Red)
@@ -242,7 +242,7 @@ fun DuesScreen(nav: Nav) {
                         }
                     }
                 }
-                item { Text("Advance ka hisaab IN − OUT se. Barabar milan ke liye 'Poora page' dekhein.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
+                item { Text("Advance ka hisaab IN − OUT se. Barabar milan / payment / refund ke liye 'Poora khata' dabao.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
             }
         }
     }
