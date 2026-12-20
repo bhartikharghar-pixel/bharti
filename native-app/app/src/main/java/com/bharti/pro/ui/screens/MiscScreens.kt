@@ -79,9 +79,12 @@ fun SchemesScreen(nav: Nav) {
     val active = sc.docs.filter { it.str("status") == "active" }
     var kist by remember { mutableStateOf<Doc?>(null) }
     kist?.let { s -> KistSheet(s) { kist = null } }
+    var manage by remember { mutableStateOf<Doc?>(null) }; var newBc by remember { mutableStateOf(false) }
+    manage?.let { s -> SchemeManageSheet(s, onKist = { kist = s; manage = null }, onClose = { manage = null }) }
+    if (newBc) NewSchemeSheet { newBc = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("BC Schemes (11+1)", "${active.size} chalu", onBack = nav::back) { HeaderBtn(label = "+ Nayi / Redeem") { nav.web("schemes.html") } }
+            TopBar("BC Schemes (11+1)", "${active.size} chalu", onBack = nav::back) { HeaderBtn(label = "+ Nayi") { newBc = true } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "CHALU", "${active.size}", C.Text)
@@ -96,8 +99,8 @@ fun SchemesScreen(nav: Nav) {
             if (sc.loading) { ShimmerList(); return@Column }
             if (list.isEmpty()) { Empty(Icons.Rounded.VolunteerActivism, "Is tab me koi scheme nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
-                items(list, key = { it.str("_docId") }) { s -> SchemeCard(s, if (s.str("status") == "active") ({ kist = s }) else null) }
-                if (tab == "Chalu") item { Text("Chalu scheme par dabaiye = kist jama", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
+                items(list, key = { it.str("_docId") }) { s -> SchemeCard(s) { manage = s } }
+                if (tab == "Chalu") item { Text("Scheme par dabaiye = kist jama, undo, redeem, paisa wapas", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
             }
         }
     }
