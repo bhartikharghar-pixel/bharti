@@ -72,7 +72,8 @@ fun QuickScreen(nav: Nav) {
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
     val milan by remember { Repo.setting("cash_milan_history") }.collectAsStateWithLifecycle()
     var dayS by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var dir by rememberSaveable { mutableStateOf("Sab") }
+    var dir by rememberSaveable { mutableStateOf("Khaane") }
+    val khOpen = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     var money by remember { mutableStateOf<Boolean?>(null) }
     money?.let { d -> MoneySheet(d, nav) { money = null } }
     val day = LocalDate.parse(dayS)
@@ -98,6 +99,7 @@ fun QuickScreen(nav: Nav) {
                 (milan as? Map<String, Any?>) ?: emptyMap(), uchina, QuickDay.ctx(rates, gCats, sCats)), dayS)
         }
     }
+    val khaane = rememberQuickKhaane(dayS, full, lists, rates, gCats, sCats)
     var milanOpen by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // Website jaisa: Quick khulte hi pichhle bina-lock din (farak 0) apne aap lock — sirf taaza data par, ek baar
@@ -169,11 +171,14 @@ fun QuickScreen(nav: Nav) {
                         FButton("− Paisa Gaya", Modifier.weight(1f), brush = C.redBrush, textColor = Color.White) { money = false }
                     }
                 }
-                item { Seg(listOf("Sab", "IN", "OUT"), dir, { dir = it }) }
+                item { Seg(listOf("Khaane", "Sab", "IN", "OUT"), dir, { dir = it }) }
+                if (dir == "Khaane") { val kh = khaane; if (kh == null) item { ShimmerList() } else khaaneItems(kh, khOpen) }
+                else {
                 if (lines.isEmpty()) item { Empty(Icons.Rounded.Bolt, "Is din koi entry nahi") }
                 items(lines, key = { it.doc.str("_docId") }) { l -> QLine(l) }
+                }
                 item {
-                    Text("Print (🖨) lock hue din ka website jaisa Hindi rojmel chhapta hai. Metal / system wali entry yahan nahi gini jaati.",
+                    Text("Print (🖨) lock hue din ka website jaisa Hindi rojmel chhapta hai. Khaane website jaise (sona-chaandi ke saath); Sab / IN / OUT me sirf paisa wali entry.",
                         color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp))
                 }
             }
