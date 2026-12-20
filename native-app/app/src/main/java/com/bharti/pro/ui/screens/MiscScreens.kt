@@ -35,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.launch
+import com.bharti.pro.ui.components.press
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,14 +77,16 @@ fun SchemesScreen(nav: Nav) {
         }.sortedByDescending { Fmt.parse(it["startDate"])?.toString() ?: "" }
     }
     val active = sc.docs.filter { it.str("status") == "active" }
+    var kist by remember { mutableStateOf<Doc?>(null) }
+    kist?.let { s -> KistSheet(s) { kist = null } }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("BC Schemes (11+1)", "${active.size} chalu", onBack = nav::back) { HeaderBtn(label = "+ Nayi / Kist") { nav.web("schemes.html") } }
+            TopBar("BC Schemes (11+1)", "${active.size} chalu", onBack = nav::back) { HeaderBtn(label = "+ Nayi / Redeem") { nav.web("schemes.html") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "CHALU", "${active.size}", C.Text)
                     Stat(Modifier.weight(1f), "HAR MAHINE", Fmt.short(active.sumOf { it.num("amount") }), C.GoldDeep)
-                    Stat(Modifier.weight(1f), "JAMA HUA", Fmt.short(active.sumOf { it.num("amount") * it.num("paidMonths") }), C.Green)
+                    Stat(Modifier.weight(1f), "JAMA HUA", Fmt.short(active.sumOf { it.num("amount") * paidOf(it) }), C.Green)
                 }
                 Seg(listOf("Chalu", "Matured", "Band"), tab, { tab = it })
                 SearchBox(q, { q = it }, "Grahak ya BC number")
@@ -91,26 +96,27 @@ fun SchemesScreen(nav: Nav) {
             if (sc.loading) { ShimmerList(); return@Column }
             if (list.isEmpty()) { Empty(Icons.Rounded.VolunteerActivism, "Is tab me koi scheme nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
-                items(list, key = { it.str("_docId") }) { s -> SchemeCard(s) }
+                items(list, key = { it.str("_docId") }) { s -> SchemeCard(s, if (s.str("status") == "active") ({ kist = s }) else null) }
+                if (tab == "Chalu") item { Text("Chalu scheme par dabaiye = kist jama", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp)) }
             }
         }
     }
 }
 
 @Composable
-private fun SchemeCard(s: Doc) {
+private fun SchemeCard(s: Doc, onClick: (() -> Unit)? = null) {
     val paidReq = s.num("paidMonthsRequired").toInt().let { if (it <= 0) 11 else it }
     val bonusReq = s.num("bonusMonthsRequired").toInt().let { if (it <= 0) 1 else it }
     val total = paidReq + bonusReq
     val ledger = s.list("ledger")
-    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
+    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(s.str("custName").ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("BC-${s.str("schemeNo").ifBlank { s.str("id").takeLast(4) }} • ${Fmt.rs(s.num("amount"))}/mahina • Shuru ${Fmt.date(s["startDate"])}", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
             when (s.str("status")) {
-                "active" -> Pill("${s.num("paidMonths").toInt()}/$total Paid", C.Amber)
+                "active" -> Pill("${paidOf(s)}/$total Paid", C.Amber)
                 "completed" -> Pill("Matured - Ready", C.Purple)
                 else -> Pill("Band", C.Green)
             }
@@ -179,41 +185,6 @@ fun StaffScreen(nav: Nav) {
     }
 }
 
-// ============================ KAAM & YAAD ============================
-@Composable
-fun KaamScreen(nav: Nav) {
-    val kaam by remember { Repo.live("kaam") }.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf("Baaki") }
-    val today = LocalDate.now()
-    val list = remember(kaam.docs, tab) {
-        kaam.docs.filter { (it.str("status") == "Done") == (tab == "Ho gaya") }
-            .sortedWith(compareBy<Doc> { Fmt.day(it["dueDate"]) ?: LocalDate.MAX })
-    }
-    ScreenBg {
-        Column(Modifier.fillMaxSize()) {
-            TopBar("Kaam & Yaad", "${kaam.docs.count { it.str("status") != "Done" }} baaki", onBack = nav::back) { HeaderBtn(label = "+ Naya / Done") { nav.web("kaam.html") } }
-            Seg(listOf("Baaki", "Ho gaya"), tab, { tab = it }, Modifier.padding(12.dp))
-            if (kaam.loading) { ShimmerList(); return@Column }
-            if (list.isEmpty()) { Empty(Icons.Rounded.AssignmentTurnedIn, "Koi kaam nahi"); return@Column }
-            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
-                items(list, key = { it.str("_docId") }) { k ->
-                    val due = Fmt.day(k["dueDate"]); val late = tab == "Baaki" && due != null && due < today
-                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(k.str("title"), color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (k.str("party").isNotBlank()) Text(k.str("party"), color = C.Text3, style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (due != null) Text(when { due == today -> "Aaj"; due == today.plusDays(1) -> "Kal"; else -> Fmt.dateNoYear(k["dueDate"]) },
-                                color = if (late) C.Red else C.Text2, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ============================ DUES & DEPOSIT ============================
 @Composable
 fun DuesScreen(nav: Nav) {
@@ -277,33 +248,112 @@ fun DuesScreen(nav: Nav) {
 fun JangadScreen(nav: Nav) {
     val jg by remember { Repo.live("jangads") }.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf("Bahar") }
-    val list = remember(jg.docs, tab) {
+    var q by rememberSaveable { mutableStateOf("") }
+    var openId by remember { mutableStateOf<String?>(null) }
+    val list = remember(jg.docs, tab, q) {
+        val t = q.trim().lowercase()
         jg.docs.filter { val st = it.str("status"); if (tab == "Bahar") st != "closed" else st == "closed" }
-            .sortedByDescending { Fmt.parse(it["date"])?.toString() ?: "" }
+            .filter { j -> t.isEmpty() || j.str("party").lowercase().contains(t) || j.str("no").lowercase().contains(t) || j.list("items").any { it.str("barcode").lowercase().contains(t) || it.str("name").lowercase().contains(t) } }
+            .sortedWith(compareByDescending<Doc> { it.str("date") }.thenByDescending { it.str("id") })
     }
+    val openJ = jg.docs.filter { it.str("status") != "closed" }
+    openId?.let { id -> jg.docs.firstOrNull { it.str("_docId") == id }?.let { JangadSheet(it, nav) { openId = null } } ?: run { openId = null } }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Jangad (Approval)", "${jg.docs.count { it.str("status") != "closed" }} bahar", onBack = nav::back) { HeaderBtn(label = "+ Naya / Wapas") { nav.web("jangad.html") } }
-            Seg(listOf("Bahar", "Band"), tab, { tab = it }, Modifier.padding(12.dp))
+            TopBar("Jangad (Approval)", "${openJ.size} khule", onBack = nav::back) { HeaderBtn(label = "+ Naya") { nav.web("jangad.html") } }
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stat(Modifier.weight(1f), "HUMARA BAHAR", com.bharti.pro.data.JangadWriter.wtTxt(openJ.filter { it.str("dir") == "diya" }.flatMap { j -> j.list("items").filter { it.str("status") == "out" } }), Color(0xFF6A1B9A))
+                    Stat(Modifier.weight(1f), "UNKA HUMARE PAAS", com.bharti.pro.data.JangadWriter.wtTxt(openJ.filter { it.str("dir") == "liya" }.flatMap { j -> j.list("items").filter { it.str("status") == "out" } }), C.Blue)
+                }
+                Seg(listOf("Bahar", "Band"), tab, { tab = it })
+                SearchBox(q, { q = it }, "Party, jangad no, barcode")
+            }
+            Spacer(Modifier.height(6.dp))
             if (jg.loading) { ShimmerList(); return@Column }
-            if (list.isEmpty()) { Empty(Icons.Rounded.AssignmentTurnedIn, "Koi jangad nahi"); return@Column }
+            if (list.isEmpty()) { Empty(Icons.Rounded.AssignmentTurnedIn, if (tab == "Bahar") "Koi khula jangad nahi" else "Koi band jangad nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
                 items(list, key = { it.str("_docId") }) { j ->
-                    val items = j.list("items"); val out = items.filter { it.str("status").ifBlank { "out" } == "out" }
-                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+                    val items = j.list("items"); val out = items.filter { it.str("status") == "out" }
+                    val isL = j.str("dir") == "liya"
+                    val days = try { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(j.str("date")), LocalDate.now()).coerceAtLeast(0) } catch (_: Exception) { 0L }
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { openId = j.str("_docId") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
+                                Text((if (isL) "← LIYA " else "DIYA → ") + j.str("no"), color = if (isL) C.Blue else Color(0xFF6A1B9A), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 Text(j.str("party").ifBlank { "Party" }, color = C.Text, style = MaterialTheme.typography.titleSmall)
-                                Text("Jangad #${j.str("no")} • ${Fmt.date(j["date"])} • ${items.size} item", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                                Text("${Fmt.date(j["date"])} • " + (if (j.str("status") == "closed") "Band ${Fmt.date(j["closedDate"])}" else "$days din se") + " • ${items.size} item", color = if (j.str("status") != "closed" && days >= 7) C.Red else C.Text3, style = MaterialTheme.typography.bodySmall)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(String.format(java.util.Locale.US, "%.3f g", out.sumOf { it.num("wt") }), color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
-                                Pill(if (j.str("status") == "closed") "Band" else "${out.size} bahar", if (j.str("status") == "closed") C.Green else C.Amber)
+                                Text(com.bharti.pro.data.JangadWriter.wtTxt(if (j.str("status") == "closed") items else out), color = C.GoldDeep, style = MaterialTheme.typography.labelLarge)
+                                Pill(if (j.str("status") == "closed") "Band" else "${out.size} ${if (isL) "paas" else "bahar"}", if (j.str("status") == "closed") C.Green else C.Amber)
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun JangadSheet(j: Doc, nav: Nav, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val isL = j.str("dir") == "liya"
+    val canEdit = !Repo.isSalesman
+    var ask by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    ask?.let { (k, how) ->
+        val it0 = j.list("items")[k]
+        val minD = try { LocalDate.parse(j.str("date")) } catch (_: Exception) { LocalDate.now().minusYears(5) }
+        var d by remember { mutableStateOf(LocalDate.now().let { if (it < minD) minD else it }) }
+        val label = if (how == "returned") (if (isL) "Wapas diya" else "Wapas aaya") else (if (isL) "Humne rakh liya" else "Unhone rakh liya")
+        androidx.compose.material3.AlertDialog(onDismissRequest = { if (!busy) ask = null },
+            confirmButton = { androidx.compose.material3.TextButton({
+                busy = true
+                scope.launch {
+                    try {
+                        com.bharti.pro.data.JangadWriter.closeItem(j.str("_docId"), k, how, d.toString())
+                        ask = null
+                        android.widget.Toast.makeText(ctx, if (how == "kept") "Ab Purchases me \"${it0.str("name")}\" (${com.bharti.pro.data.JangadWriter.f3(it0.num("wt"))} g) ki khareedi ki entry kar dein." else "$label ✓", android.widget.Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) { android.widget.Toast.makeText(ctx, if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e), android.widget.Toast.LENGTH_LONG).show() } finally { busy = false }
+                }
+            }, enabled = !busy) { Text(if (busy) "..." else label, color = C.Ink) } },
+            dismissButton = { androidx.compose.material3.TextButton({ ask = null }, enabled = !busy) { Text("Nahi", color = C.Text2) } },
+            title = { Text(label) },
+            text = { Column { Text("${it0.str("name")} ${it0.str("barcode")} (${com.bharti.pro.data.JangadWriter.f3(it0.num("wt"))} g)", color = C.Text2); Spacer(Modifier.height(10.dp)); DateBtn("Tareekh", d, { x -> d = if (x < minD) minD else x }) } },
+            containerColor = C.Card)
+    }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Text((if (isL) "← LIYA " else "DIYA → ") + j.str("no") + "  " + j.str("party"), color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("${Fmt.date(j["date"])}${if (j.str("mobile").isNotBlank()) " • " + j.str("mobile") else ""} • Kul ${com.bharti.pro.data.JangadWriter.wtTxt(j.list("items"))}${if (j.str("note").isNotBlank()) " • " + j.str("note") else ""}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            j.list("items").forEachIndexed { k, i ->
+                val st = i.str("status")
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(i.str("name") + (if (i.num("pcs") > 1) " (${i.num("pcs").toInt()} pcs)" else ""), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                            Text(listOf(i.str("barcode"), i.str("purity"), if (com.bharti.pro.data.JangadWriter.isSilv(i)) "Chaandi" else "", if (i.str("huid").isNotBlank()) "HUID " + i.str("huid") else "").filter { it.isNotBlank() }.joinToString(" • "), color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("${com.bharti.pro.data.JangadWriter.f3(i.num("wt"))} g", color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
+                    }
+                    when (st) {
+                        "out" -> if (canEdit) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (isL) "Wapas diya" else "Wapas aaya", color = C.Green, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Field).press { ask = k to "returned" }.padding(horizontal = 12.dp, vertical = 7.dp))
+                            Text(if (isL) "Humne rakh liya" else "Unhone rakh liya ↗", color = C.Blue, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Field).press { if (isL) ask = k to "kept" else nav.web("jangad.html") }.padding(horizontal = 12.dp, vertical = 7.dp))
+                        } else Pill(if (isL) "Humare paas" else "Bahar", C.Amber)
+                        "returned" -> Pill("Wapas ${Fmt.date(i["closedDate"])}", C.Green)
+                        else -> Pill((if (isL) "Humne rakh liya " else "Unhone rakh liya ") + Fmt.date(i["closedDate"]), C.Blue)
+                    }
+                }
+            }
+            if (!isL && canEdit) Text("Unhone rakh liya (khaate me hisaab) / parchi / WhatsApp → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
@@ -347,6 +397,68 @@ fun PurchasesScreen(nav: Nav) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Kitni kist bhari (ledger se: paid + bonus) */
+private fun paidOf(s: Doc): Int = s.list("ledger").count { it.str("status") == "paid" || it.str("status") == "bonus_applied" }.let { if (it == 0) s.num("paidMonths").toInt() else it }
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun KistSheet(s: Doc, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val base = s.num("amount")
+    var amt by remember { mutableStateOf(if (base % 1.0 == 0.0) base.toLong().toString() else base.toString()) }
+    var mode by remember { mutableStateOf("Cash") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var ask by remember { mutableStateOf<Pair<String, com.bharti.pro.data.Writer.Lock?>?>(null) }
+    val a = amt.toDoubleOrNull() ?: 0.0
+    val months = if (base > 0) Math.floor(a / base).toInt() else 0
+    val pending = s.list("ledger").count { it.str("status") == "pending" }
+    fun doSave(l: com.bharti.pro.data.Writer.Lock?) {
+        busy = true; err = null
+        scope.launch {
+            try {
+                val r = com.bharti.pro.data.SchemeWriter.payKist(s.str("_docId"), a, mode, l)
+                android.widget.Toast.makeText(ctx, "${r.months} kist jama ho gayi ($mode)" + if (r.matured) " 🎉 Bonus mila, scheme Matured" else "", android.widget.Toast.LENGTH_LONG).show()
+                onClose()
+            } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
+        }
+    }
+    ask?.let { (t, l) ->
+        androidx.compose.material3.AlertDialog(onDismissRequest = { ask = null },
+            confirmButton = { androidx.compose.material3.TextButton({ ask = null; doSave(l) }) { Text("Haan, jama karo", color = C.Ink) } },
+            dismissButton = { androidx.compose.material3.TextButton({ ask = null }) { Text("Nahi", color = C.Red) } },
+            title = { Text("Kist jama karein?") }, text = { Text(t) }, containerColor = C.Card)
+    }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
+            Text("Kist jama • BC-${s.str("schemeNo").ifBlank { s.str("id").takeLast(4) }}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("${s.str("custName")} • ${Fmt.rs(base)}/mahina • $pending kist baaki", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(12.dp))
+            FField(amt, { amt = it }, "Raqam", number = true, prefix = "₹")
+            Text(if (months > 0) "$months kist jama hogi = ${Fmt.rs(months * base)}" else "Kam se kam ${Fmt.rs(base)} (1 kist)", color = C.GoldDeep, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(10.dp))
+            FChips(listOf("Cash", "UPI", "Bank"), mode) { mode = it }
+            err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(14.dp))
+            FButton("Kist jama karo", busy = busy) {
+                err = null
+                if (a < base) { err = "Kam se kam ${Fmt.rs(base)} (1 kist) daaliye"; return@FButton }
+                if (pending == 0) { err = "Koi kist baaki nahi hai!"; return@FButton }
+                busy = true
+                scope.launch {
+                    val l = try { com.bharti.pro.data.Writer.checkLock() } catch (_: Exception) { null }
+                    busy = false
+                    val rem = a % base
+                    val t = (if (rem != 0.0) "${Fmt.rs(a)} kist ${Fmt.rs(base)} ka poora guna nahi hai. Sirf ${months.coerceAtMost(pending)} kist jama hogi (${Fmt.rs(months.coerceAtMost(pending) * base)}).\n\n" else "${months.coerceAtMost(pending)} kist = ${Fmt.rs(months.coerceAtMost(pending) * base)} ($mode)") +
+                        (l?.let { "\n\n${it.why}\nCashbook entry agle khule din par." } ?: "")
+                    ask = t to l
                 }
             }
         }
