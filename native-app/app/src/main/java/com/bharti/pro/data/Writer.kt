@@ -78,4 +78,101 @@ object Writer {
         if (deposit) { put(row("OUT", "Cash")); put(row("IN", "Bank Transfer")) }
         else { put(row("OUT", "Bank Transfer")); put(row("IN", "Cash")) }
     }
+
+    data class DuePlan(val totalOpen: Double, val advance: Double)
+
+    private fun num(v: Any?) = anyNum(v)
+
+    /** Kul baaki (bill + "udhari diya") - zyada paisa ho to advance poochhne ke liye */
+    suspend fun duePlan(custId: String, amount: Double): DuePlan {
+        val db = Repo.db
+        val sales = db.collection("sales").get().await().documents.mapNotNull { it.data }.filter { it.str("customerId") == custId }
+            .filter { num(it["pendingAmount"]) > 0 && it["status"] != "cancelled" }
+        val udh = db.collection("deposits").get().await().documents.mapNotNull { it.data }.filter { it.str("customerId") == custId }
+            .filter { it["type"] == "DUE_CORRECTION" && it["source"] == "udhari_given" && num(it["amount"]) > 0 }
+        val open = sales.sumOf { num(it["pendingAmount"]) } + udh.sumOf { num(it["amount"]) }
+        val adv = Math.round((amount - open) * 100) / 100.0
+        return DuePlan(open, if (adv > 0) adv else 0.0)
+    }
+
+    /**
+     * Customer se paisa (index.html customer_in): "Purani Udhari Jama" (purane bill pehle, phir udhari diya, bacha advance)
+     * ya "Customer Deposit". Pehle cashflow row, phir bill/udhar/advance.
+     */
+    suspend fun customerIn(
+        custId: String, custName: String, amount: Double, cash: Boolean, deposit: Boolean,
+        note: String, specificSaleId: String?, lock: Lock?, keepAdvance: Boolean,
+    ): List<String> {
+        val db = Repo.db
+        val mode = if (cash) "Cash" else "Bank Transfer"
+        val dateIso = dateFor(lock)
+        val subType = if (deposit) "Customer Deposit" else "Purani Udhari Jama"
+        val salePlan = ArrayList<Pair<com.google.firebase.firestore.DocumentSnapshot, Double>>()
+        val udhPlan = ArrayList<Pair<com.google.firebase.firestore.DocumentSnapshot, Double>>()
+        val billNos = ArrayList<String>()
+        val salesMeta = ArrayList<Map<String, Any?>>(); val udhMeta = ArrayList<Map<String, Any?>>()
+        var advAmt = 0.0; var advDepId = ""; var depRefId = ""
+        if (!deposit) {
+            var rem = amount
+            val sales = db.collection("sales").get().await().documents.filter { (it.data ?: emptyMap()).str("customerId") == custId }
+                .filter { num(it.get("pendingAmount")) > 0 && it.get("status") != "cancelled" }
+                .sortedWith(compareBy<com.google.firebase.firestore.DocumentSnapshot>({ if (specificSaleId != null && it.id == specificSaleId) 0 else 1 }, { Fmt.parse(it.get("date"))?.k() ?: 0L }))
+            val udh = db.collection("deposits").get().await().documents.filter { (it.data ?: emptyMap()).str("customerId") == custId }
+                .filter { it.get("type") == "DUE_CORRECTION" && it.get("source") == "udhari_given" && num(it.get("amount")) > 0 }
+                .sortedBy { Fmt.parse(it.get("date"))?.k() ?: 0L }
+            val open = sales.sumOf { num(it.get("pendingAmount")) } + udh.sumOf { num(it.get("amount")) }
+            advAmt = Math.round((amount - open) * 100) / 100.0
+            if (advAmt > 0 && !keepAdvance) throw IllegalStateException("cancel")
+            if (advAmt <= 0) advAmt = 0.0
+            for (sd in sales) {
+                if (rem <= 0) break
+                val d = minOf(num(sd.get("pendingAmount")), rem)
+                salePlan.add(sd to d)
+                billNos.add((sd.get("invoiceNo") as? String)?.ifBlank { null } ?: sd.id)
+                salesMeta.add(mapOf("saleId" to (sd.get("id") ?: sd.id), "amount" to d, "date" to dateIso))
+                rem -= d
+            }
+            if (rem > 0) for (ud in udh) {
+                if (rem <= 0) break
+                val d = minOf(num(ud.get("amount")), rem)
+                udhPlan.add(ud to d)
+                udhMeta.add(mapOf("depId" to (ud.get("id") ?: ud.id), "amount" to d, "date" to dateIso))
+                rem -= d
+            }
+            if (advAmt > 0) advDepId = newId()
+        } else depRefId = newId()
+
+        val refText = (if (billNos.isNotEmpty()) " (Bill #${billNos.joinToString(", ")})" else "") +
+            (if (udhMeta.isNotEmpty()) " (Udhari Diya)" else "") + (if (advDepId.isNotEmpty()) " (Advance ₹${trim(advAmt)})" else "")
+        val finalNote = if (note.isNotBlank()) "$custName - $note$refText" else "$subType from $custName$refText"
+        put(hashMapOf(
+            "date" to dateIso, "type" to "IN", "mode" to mode, "category" to subType, "amount" to amount,
+            "customerId" to custId, "customerName" to custName, "partyName" to custName,
+            "settledSales" to salesMeta, "settledUdhari" to udhMeta, "refId" to depRefId, "advDepId" to advDepId,
+            "note" to finalNote, "isManual" to true,
+        ))
+        val failed = ArrayList<String>()
+        val pay = { d: Double -> mapOf("mode" to mode, "amount" to d, "date" to dateIso, "note" to "Cashbook Udhari Recovery") }
+        for ((sd, d) in salePlan) try {
+            val fresh = sd.reference.get().await()
+            @Suppress("UNCHECKED_CAST") val ps = ((fresh.get("payments") as? List<Any?>) ?: emptyList()) + pay(d)
+            sd.reference.update(mapOf("pendingAmount" to num(fresh.get("pendingAmount")) - d, "paidAmount" to num(fresh.get("paidAmount")) + d, "payments" to ps)).await()
+        } catch (_: Exception) { failed.add("Bill #" + ((sd.get("invoiceNo") as? String) ?: sd.id)) }
+        for ((ud, d) in udhPlan) try {
+            val fresh = ud.reference.get().await()
+            @Suppress("UNCHECKED_CAST") val ps = ((fresh.get("payments") as? List<Any?>) ?: emptyList()) + pay(d)
+            ud.reference.update(mapOf("amount" to Math.round((num(fresh.get("amount")) - d) * 100) / 100.0, "payments" to ps)).await()
+        } catch (_: Exception) { failed.add("Udhari Diya ₹${trim(d)}") }
+        if (advDepId.isNotEmpty()) try {
+            db.collection("deposits").document(advDepId).set(hashMapOf("id" to advDepId, "date" to dateIso, "customerId" to custId, "custName" to custName,
+                "type" to "IN", "amount" to advAmt, "mode" to mode, "note" to "Udhari se zyada jama (advance)")).await()
+        } catch (_: Exception) { failed.add("Advance ₹${trim(advAmt)}") }
+        if (depRefId.isNotEmpty()) try {
+            db.collection("deposits").document(depRefId).set(hashMapOf("id" to depRefId, "date" to dateIso, "customerId" to custId, "custName" to custName,
+                "type" to "IN", "amount" to amount, "mode" to mode, "note" to note.ifBlank { "Customer Deposit" })).await()
+        } catch (_: Exception) { failed.add("Deposit ₹${trim(amount)}") }
+        return failed
+    }
+
+    private fun trim(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
 }

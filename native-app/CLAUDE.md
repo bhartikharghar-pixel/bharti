@@ -26,7 +26,7 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Page | Haal |
 |---|---|
 | Login, Home/Dashboard, Passbook | native |
-| Money IN/OUT | native: Kharcha, Bank me jama/nikala, Others. Customer/Vyapari/Staff/Girvi/Quick sale → website |
+| Money IN/OUT | native: Kharcha, Bank me jama/nikala, Others, **Customer Udhari jama** (purane bill → udhari diya → advance), **Customer Deposit**. Home par Pending Udhari dabao = collect. Vyapari/Staff/Girvi/Quick sale → website |
 | Sales | native: History · Baaki list + bill detail + **Naya Bill** (barcode item, making/GST, payment, stock ghatana, MMYY bill no). Custom item / Old Gold exchange / BC wallet / zyada paisa (advance) / bill edit / print → website |
 | Order | native list + detail. Naya order / status badalna → website |
 | Girvi | native: 4 dabbe, grahak ke hisaab se list, loan detail + byaaj. Jama/band → website |

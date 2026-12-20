@@ -61,13 +61,17 @@ private val DEFAULT_EXP = listOf("Tea & Snacks", "Petrol", "Shop Rent", "Electri
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneySheet(dirIn: Boolean, nav: Nav, onClose: () -> Unit) {
+fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = null, preSaleId: String? = null, preAmt: Double? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
-    val reasons = if (dirIn) listOf("Bank se nikala", "Others") else listOf("Kharcha", "Bank me jama", "Others")
+    val reasons = if (dirIn) listOf("Customer Udhari", "Customer Deposit", "Bank se nikala", "Others") else listOf("Kharcha", "Bank me jama", "Others")
     var reason by remember { mutableStateOf(reasons.first()) }
-    var amt by remember { mutableStateOf("") }
+    var amt by remember { mutableStateOf(preAmt?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
+    val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
+    var cust by remember { mutableStateOf(preCust) }
+    var cq by remember { mutableStateOf("") }
+    var advAsk by remember { mutableStateOf<Pair<Writer.Lock?, Double>?>(null) }
     var cash by remember { mutableStateOf(true) }
     var cat by remember { mutableStateOf(DEFAULT_EXP.first()) }
     var note by remember { mutableStateOf("") }
@@ -86,6 +90,11 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, onClose: () -> Unit) {
         scope.launch {
             try {
                 when (reason) {
+                    "Customer Udhari", "Customer Deposit" -> {
+                        val c = cust!!
+                        val failed = Writer.customerIn(c.str("id"), c.str("name"), a, cash, reason == "Customer Deposit", note.trim(), preSaleId, lock, keepAdvance = true)
+                        if (failed.isNotEmpty()) android.widget.Toast.makeText(ctx, "Cash entry ho gayi, par ${failed.joinToString()} me nahi chadha", android.widget.Toast.LENGTH_LONG).show()
+                    }
                     "Kharcha" -> Writer.simple(false, a, cash, cat, note.trim(), lock)
                     "Bank me jama" -> Writer.contra(true, a, note.trim(), lock)
                     "Bank se nikala" -> Writer.contra(false, a, note.trim(), lock)
@@ -104,14 +113,30 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, onClose: () -> Unit) {
         val a = amt.toDoubleOrNull() ?: 0.0
         if (a <= 0) { err = "Sahi raqam daaliye"; return }
         if (reason == "Others" && note.isBlank()) { err = "Others ke liye Narration likhna zaroori hai"; return }
+        if (reason.startsWith("Customer") && cust == null) { err = "Customer chuniye"; return }
         busy = true
         scope.launch {
             val lock = Writer.checkLock()
+            val adv = if (reason == "Customer Udhari") try { Writer.duePlan(cust!!.str("id"), a).advance } catch (_: Exception) { 0.0 } else 0.0
             busy = false
-            if (lock != null) lockAsk = lock else doSave(null)
+            when {
+                adv > 0 -> advAsk = lock to adv
+                lock != null -> lockAsk = lock
+                else -> doSave(null)
+            }
         }
     }
 
+    advAsk?.let { (l, adv) ->
+        AlertDialog(
+            onDismissRequest = { advAsk = null },
+            confirmButton = { TextButton({ advAsk = null; if (l != null) lockAsk = l else doSave(null) }) { Text("Haan, advance me", color = C.Ink) } },
+            dismissButton = { TextButton({ advAsk = null }) { Text("Nahi", color = C.Red) } },
+            title = { Text("Zyada paisa") },
+            text = { Text("${com.bharti.pro.data.Fmt.rs(adv)} kul baaki se zyada hai. Ise customer ke advance (jama) me rakh doon?") },
+            containerColor = C.Card,
+        )
+    }
     lockAsk?.let { l ->
         AlertDialog(
             onDismissRequest = { lockAsk = null },
@@ -151,7 +176,30 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, onClose: () -> Unit) {
             Label("Kiske liye?")
             Chips(reasons, reason) { reason = it }
 
-            if (reason == "Kharcha" || reason == "Others") {
+            if (reason.startsWith("Customer")) {
+                Spacer(Modifier.height(12.dp))
+                Label("Customer")
+                val c = cust
+                if (c != null) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Field).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.str("name"), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                            Text(c.str("mobile"), color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("Badlo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cust = null })
+                    }
+                } else {
+                    com.bharti.pro.ui.components.SearchBox(cq, { cq = it }, "Naam ya mobile")
+                    val qq = cq.trim().lowercase(); val dg = qq.filter { it.isDigit() }
+                    if (qq.length >= 2) custs.docs.filter { it.str("name").lowercase().contains(qq) || (dg.length >= 3 && it.str("mobile").contains(dg)) }.take(5).forEach { r ->
+                        Row(Modifier.fillMaxWidth().press { cust = r; cq = "" }.padding(vertical = 8.dp)) {
+                            Text(r.str("name"), color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(r.str("mobile"), color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (reason == "Kharcha" || reason == "Others" || reason.startsWith("Customer")) {
                 Spacer(Modifier.height(12.dp))
                 Label("Payment Mode")
                 Chips(listOf("Cash (Galla)", "Bank / UPI"), if (cash) "Cash (Galla)" else "Bank / UPI") { cash = it.startsWith("Cash") }
@@ -186,7 +234,7 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, onClose: () -> Unit) {
                 else Text("Save Entry", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             Text(
-                if (dirIn) "Customer / Quick Sale / Vyapari / Girvi ki jama ke liye: Baaki entry →" else "Vyapari / Staff / Customer / Girvi ke liye: Baaki entry →",
+                if (dirIn) "Quick Sale / Vyapari / Girvi ki jama ke liye: Baaki entry →" else "Vyapari / Staff / Customer / Girvi ke liye: Baaki entry →",
                 color = C.Blue, style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.fillMaxWidth().press { onClose(); nav.web("index.html") }.padding(vertical = 14.dp),
             )

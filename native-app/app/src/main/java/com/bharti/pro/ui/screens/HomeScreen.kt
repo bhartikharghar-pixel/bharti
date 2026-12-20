@@ -89,6 +89,11 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
     var askLogout by remember { mutableStateOf(false) }
     var money by remember { mutableStateOf<Boolean?>(null) }
     money?.let { d -> MoneySheet(d, nav) { money = null } }
+    var collect by remember { mutableStateOf<com.bharti.pro.data.Doc?>(null) }
+    collect?.let { s ->
+        val c = cust.docs.firstOrNull { it.str("id") == s.str("customerId") }
+        MoneySheet(true, nav, preCust = c, preSaleId = s.str("_docId"), preAmt = s.num("pendingAmount")) { collect = null }
+    }
 
     val book = remember(cf.docs) { Calc.cashbook(cf.docs) }
     val rates = remember(ratesRaw) { Calc.rates(ratesRaw) }
@@ -196,7 +201,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
                     else {
                         udhari.take(8).forEachIndexed { i, s ->
                             if (i > 0) Divider()
-                            Row(Modifier.fillMaxWidth().press { nav.go("sale/${s.str("_docId")}") }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().press { if (sm) nav.go("sale/${s.str("_docId")}") else collect = s }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(names[s.str("customerId")]?.ifBlank { null } ?: s.str("customerName").ifBlank { "Walk-in" }, color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${Fmt.dateNoYear(s["date"])} • ${invNo(s)}", color = C.Text3, style = MaterialTheme.typography.bodySmall)
