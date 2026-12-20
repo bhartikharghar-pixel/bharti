@@ -21,6 +21,7 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 - `data/Fmt.kt` — ₹ Indian format, date parse (ISO / YYYY-MM-DD).
 - `data/Ledger.kt` — website ke hisaab hubahu: `StockDay` (stockledger.html slComputeDay), `Rep` (reports.html calc + renderPaisa), `DayCash` (daybook.html cashflow hissa), `QuickCash` (quick.html rokad: pichhle lock ke snapshot se), `Huid` (huid-box.js niyam), `RateCutCalc`.
 - `data/OfficeWriter.kt` — Rate Cut (merchants + purchases + rate_cuts), HUID save, Settings (gold_rates + shop_public/info, billing_defaults, security_pin, salesmen). Non-cashflow day-lock = sirf locked din.
+- `data/QuickDay.kt` — quick.html ka poora din-snapshot hubahu (rokad + adjust entry, uchina, sona Net/Old/Mix, snapMetal/langadi). `MilanWriter.kt` — Cash Milan lock / auto-lock / PIN unlock (settings/cash_milan_history transaction me). Website ke asli quick.html code ko node me nakli DOM ke saath chala kar mila sakte ho.
 - `ui/screens/Forms.kt` — FField, FChips, FButton, DayBar, DateBtn, presets.
 - `ui/theme/Theme.kt` — rang (`C.*`), Poppins font. `ui/components/Components.kt` — Glass card, BrandHeader, TopBar, Seg, SearchBox, Pill...
 - `ui/screens/*` — har page. `Nav.web(page)` = jo page native nahi, wo `web/WebPageActivity` me website se (auto-login, print, BT/A4 printer, camera, voice).
@@ -42,10 +43,10 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Staff (Employees) | native list + is mahine diya/baaki, dabao = salary do. Chhutti / naya staff → website |
 | Kaam & Yaad | native list (Baaki/Ho gaya). Naya / done → website |
 | Dues & Deposit | native: Udhari diya (lena) + Advance (IN−OUT). Poora milan → website |
-| Cashbook | native: saari entry, samay/IN-OUT/Cash-Bank filter. Cash Milan (day lock) → website |
+| Cashbook | native: saari entry, samay/IN-OUT/Cash-Bank filter. Cash Milan → Quick Book |
 | Jangad | native list (Bahar/Band). Naya / wapas → website |
 | Purchase | native list. Nayi purchase → website |
-| Quick Book | native: din ki rokad (pichhle LOCK din ke closing se opening, locked din = snapshot), IN/OUT list, milan baaki wale din, Paisa aaya/gaya. Cash Milan (lock) / Uchina / Quick Sale / sona → website |
+| Quick Book | native: din ki rokad, uchina, sona Net/Old/Mix, IN/OUT list, Paisa aaya/gaya, **Cash Milan** (note gin kar Save & Lock, kam/zyada adjust entry, PIN se Unlock), khulte hi pichhle din **auto-lock** (website jaisa, sirf taaza data par). Uchina dena/wapas / Quick Sale / print → website |
 | Daybook | native: Rojmel (Jama/Nama khaane, opening/closing cash+bank) + Sona / Chaandi stock (inventory match). Metal aamne-samne / print → website |
 | Reports | native: Saar, Mahina, Bikri Register, Paisa Kahan Hai. CA / GST Excel → website |
 | Stock Ledger | native: din-ba-din category opening/aaya/gaya/closing, metal + category filter |

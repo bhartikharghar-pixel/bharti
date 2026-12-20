@@ -43,7 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.Fmt
+import com.bharti.pro.data.MilanWriter
 import com.bharti.pro.data.QuickCash
+import com.bharti.pro.data.QuickDay
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.Empty
@@ -78,10 +80,41 @@ fun QuickScreen(nav: Nav) {
     val q by produceState<QuickCash.Out?>(null, cf.docs, milan, dayS) {
         value = withContext(Dispatchers.Default) { QuickCash.compute(cf.docs, milan, dayS) }
     }
+    // Cash Milan ke liye poora din (uchina + sona) — quick.html ka snapshot hisaab
+    val others = listOf("sales", "purchases", "old_gold", "merchant_payments", "orders", "inventory", "customers")
+        .map { c -> remember(c) { Repo.live(c) }.collectAsStateWithLifecycle().value }
+    val rates by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
+    val gCats by remember { Repo.setting("gold_categories") }.collectAsStateWithLifecycle()
+    val sCats by remember { Repo.setting("silver_categories") }.collectAsStateWithLifecycle()
+    val uchina by remember { Repo.setting("rokad_uchina_list") }.collectAsStateWithLifecycle()
+    val fresh = !cf.loading && !cf.fromCache && others.all { !it.loading && !it.fromCache }
+    val lists = MilanWriter.Lists(cf.docs, others[0].docs, others[1].docs, others[2].docs, others[3].docs, others[4].docs, others[5].docs, others[6].docs)
+    @Suppress("UNCHECKED_CAST")
+    val full by produceState<QuickDay.Out?>(null, lists.cashflow, others.map { it.docs }, milan, rates, gCats, sCats, uchina, dayS) {
+        value = null
+        if (others.any { it.loading }) return@produceState
+        value = withContext(Dispatchers.Default) {
+            QuickDay.compute(QuickDay.Data(lists.cashflow, lists.sales, lists.purchases, lists.oldGold, lists.mPayments, lists.orders, lists.inventory, lists.customers,
+                (milan as? Map<String, Any?>) ?: emptyMap(), uchina, QuickDay.ctx(rates, gCats, sCats)), dayS)
+        }
+    }
+    var milanOpen by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Website jaisa: Quick khulte hi pichhle bina-lock din (farak 0) apne aap lock — sirf taaza data par, ek baar
+    androidx.compose.runtime.LaunchedEffect(fresh) {
+        if (!fresh || AutoLockOnce.done) return@LaunchedEffect
+        AutoLockOnce.done = true
+        try {
+            val done = MilanWriter.autoLock(lists)
+            if (done.isNotEmpty()) android.widget.Toast.makeText(ctx, "🔒 Auto-lock: ${done.joinToString(", ")} apne-aap lock ho gaya.", android.widget.Toast.LENGTH_LONG).show()
+        } catch (e: Exception) { AutoLockOnce.done = false }
+    }
+    val fd = full
+    if (milanOpen && fd != null) MilanSheet(fd, lists, fresh) { milanOpen = false }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Quick Book", "Roz ki rokad aur Cash Milan", onBack = nav::back) { HeaderBtn(label = "Milan / Quick Sale") { nav.web("quick.html") } }
+            TopBar("Quick Book", "Roz ki rokad aur Cash Milan", onBack = nav::back) { HeaderBtn(label = "Uchina / Quick Sale") { nav.web("quick.html") } }
             DayBar(day, { dayS = it.toString() }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
             Spacer(Modifier.height(6.dp))
             if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
@@ -92,17 +125,19 @@ fun QuickScreen(nav: Nav) {
                 if (r.missedDays.isNotEmpty()) item {
                     Banner(Icons.Rounded.Warning, C.Amber,
                         "${r.missedDays.size} din ka Cash Milan baaki: " + r.missedDays.takeLast(4).joinToString(", ") { Fmt.dateNoYear(it) } + if (r.missedDays.size > 4) " …" else "",
-                        "Milan karo →") { nav.web("quick.html") }
+                        "Dekho →") { dayS = r.missedDays.first() }
                 }
                 item {
-                    if (r.locked) Banner(Icons.Rounded.Lock, C.Green, "Ye din LOCK hai (Cash Milan ho gaya). Hisaab ab nahi badlega.", null, null)
+                    if (r.locked) Banner(Icons.Rounded.Lock, C.Green, "Ye din LOCK hai (Cash Milan ho gaya). Hisaab ab nahi badlega.", "Dekho →") { milanOpen = true }
                     else Banner(Icons.Rounded.LockOpen, C.Text2, if (isToday) "Din khula hai. Dukaan band karte waqt Cash Milan karke lock karein." else "Ye din abhi lock nahi hua.",
-                        "Cash Milan →") { nav.web("quick.html") }
+                        "Cash Milan →") { milanOpen = true }
                 }
                 item {
                     Glass(Modifier.fillMaxWidth(), highlight = true) {
                         Text("GALLE ME HONA CHAHIYE", color = C.Text2, style = MaterialTheme.typography.labelSmall)
-                        Text(Fmt.rs(r.closeCash), color = C.Ink, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(Fmt.rs(fd?.closeGalla ?: r.closeCash), color = C.Ink, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        if (fd != null && fd.closeUchinaSum > 0) Text("Uchina (bahar diya) ${Fmt.rs(fd.closeUchinaSum)}: " + fd.closeUchina.joinToString(" | ") { "${it["name"]} ${Fmt.rs(com.bharti.pro.data.anyNum(it["amount"]))}" },
+                            color = C.Amber, style = MaterialTheme.typography.bodySmall)
                         Text("Bank / UPI: ${Fmt.rs(r.closeBank)} • Kul ${Fmt.rs(r.closeCash + r.closeBank)}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
                         r.counted?.let { c ->
                             val diff = c - r.closeCash
@@ -117,6 +152,20 @@ fun QuickScreen(nav: Nav) {
                         Box3(Modifier.weight(1f), "OPENING", r.openCash, r.openBank, C.Text, if (r.prevLock != null) "Lock ${Fmt.dateNoYear(r.prevLock)} se" else null)
                         Box3(Modifier.weight(1f), "AAYA (IN)", r.inCash, r.inBank, C.Green, null)
                         Box3(Modifier.weight(1f), "GAYA (OUT)", r.outCash, r.outBank, C.Red, null)
+                    }
+                }
+                item {
+                    FButton(if (r.locked) "🔒 Cash Milan dekho" else "Cash Milan karo (note gin kar lock)", busy = fd == null) { milanOpen = true }
+                }
+                fd?.let { o ->
+                    item {
+                        Glass(Modifier.fillMaxWidth()) {
+                            Text("SONA (gram) — opening → closing", color = C.Text2, style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.height(4.dp))
+                            Line2("Net (dukaan ka stock)", "${gram3(o.openNet)} → ${gram3(o.closingNet)}", C.GoldDeep)
+                            Line2("Old (purana sona)", "${gram3(o.openOld)} → ${gram3(o.closingOld)}", C.Purple)
+                            Line2("Mix (langadi / fine)", "${gram3(o.openMix)} → ${gram3(o.closingMix)}", C.Text)
+                        }
                     }
                 }
                 if (isToday && !r.locked) item {
@@ -181,3 +230,6 @@ private fun QLine(l: QuickCash.Line) {
         }
     }
 }
+
+/** Ek app-session me auto-lock ek hi baar */
+object AutoLockOnce { var done = false }
