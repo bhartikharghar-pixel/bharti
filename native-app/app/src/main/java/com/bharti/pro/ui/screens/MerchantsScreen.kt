@@ -59,6 +59,7 @@ fun MerchantsScreen(nav: Nav) {
     val ms by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
     var q by rememberSaveable { mutableStateOf("") }
     var f by rememberSaveable { mutableStateOf("Baaki wale") }
+    var newM by remember { mutableStateOf(false) }
     val list = remember(ms.docs, q, f) {
         val t = q.trim().lowercase()
         ms.docs.filter { it["isDeleted"] != true && it.str("status") != "deleted" }.filter { m ->
@@ -73,7 +74,8 @@ fun MerchantsScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Merchant (Vyapari)", "${ms.docs.size} vyapari", onBack = nav::back) { HeaderBtn(label = "+ Naya") { nav.web("merchants.html") } }
+            if (newM) NewMerchantSheet(nav) { newM = false }
+            TopBar("Merchant (Vyapari)", "${ms.docs.size} vyapari", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(label = "+ Naya") { newM = true } }
             Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stat(Modifier.weight(1f), "KUL DENA", Fmt.rs(dena), C.Red)
                 Stat(Modifier.weight(1f), "KUL LENA", Fmt.rs(lena), C.Green)

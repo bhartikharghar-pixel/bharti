@@ -80,6 +80,7 @@ fun NewPurchaseScreen(nav: Nav) {
     val cm = cmV as? Map<String, Any?>
 
     var merch by remember { mutableStateOf<Doc?>(null) }
+    var newM by remember { mutableStateOf(false) }
     var mq by remember { mutableStateOf("") }
     var metal by remember { mutableStateOf("Gold") }
     var type by remember { mutableStateOf("Fixed") }
@@ -189,7 +190,8 @@ fun NewPurchaseScreen(nav: Nav) {
                                 Text(r.str("category").ifBlank { "Both" }, color = C.Text3, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        Text("Naya vyapari → website", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.press { nav.web("merchants.html") }.padding(vertical = 4.dp))
+                        Text("+ Naya vyapari", color = C.Blue, style = MaterialTheme.typography.labelMedium, modifier = Modifier.press { newM = true }.padding(vertical = 4.dp))
+                        if (newM) NewMerchantSheet(nav, { newM = false }) { _, nm -> mq = nm }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
