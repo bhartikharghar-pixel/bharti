@@ -363,7 +363,7 @@ private fun JangadSheet(j: Doc, nav: Nav, onClose: () -> Unit) {
                     }
                 }
             }
-            if (!isL && canEdit) Text("Parchi / WhatsApp → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            if (canEdit) JangadPrintRow(j)
         }
     }
 }

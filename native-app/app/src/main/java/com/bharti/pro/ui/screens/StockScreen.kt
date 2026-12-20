@@ -77,6 +77,8 @@ fun StockScreen(nav: Nav) {
     var q by rememberSaveable { mutableStateOf("") }
     var openCat by remember { mutableStateOf<Calc.CatRow?>(null) }
     var openItem by remember { mutableStateOf<Doc?>(null) }
+    var tagFor by remember { mutableStateOf<List<String>?>(null) }
+    tagFor?.let { TagPrintSheet(it, nav) { tagFor = null } }
     var newItem by remember { mutableStateOf(false) }
     if (newItem) NewStockSheet(nav, inv.docs) { newItem = false }
     var tools by remember { mutableStateOf<Pair<String, String>?>(null) } // StockToolsSheet: tab + barcode
@@ -126,7 +128,7 @@ fun StockScreen(nav: Nav) {
                 val bc = item.str("barcode")
                 if (item.str("status") == "stock" && item.str("category") != "MIX" && !bc.contains("MIX") && !bc.startsWith("LOOSE")) {
                     Spacer(Modifier.size(12.dp))
-                    FButton("Tag print karo") { val id = item.str("id").ifBlank { item.str("_docId") }; openItem = null; nav.web("inventory.html?print=$id") }
+                    FButton("Tag print karo") { val id = item.str("id").ifBlank { item.str("_docId") }; openItem = null; tagFor = listOf(id) }
                 }
             }
         }

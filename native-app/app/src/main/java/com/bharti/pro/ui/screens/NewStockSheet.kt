@@ -77,6 +77,7 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var printIds by remember { mutableStateOf<List<String>?>(null) }
+    var tagIds by remember { mutableStateOf<List<String>?>(null) }
 
     LaunchedEffect(metal) { purity = if (silver) "Silver 92.5%" else "22K"; cat = "" }
     LaunchedEffect(cat) { bulk = cat.isNotEmpty() && StockWriter.isBulk(cat, modes); useFolder = false; sub = ""; newSub = "" }
@@ -93,12 +94,13 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
     val tS = if (multi) ps.sumOf { it.toDoubleOrNull() ?: 0.0 } else stone.toDoubleOrNull() ?: 0.0
     val net = Math.max(0.0, tG - tS)
 
+    tagIds?.let { ids -> TagPrintSheet(ids, nav) { tagIds = null; onClose() } }
     printIds?.let { ids ->
         AlertDialog(onDismissRequest = { printIds = null; onClose() },
-            confirmButton = { TextButton({ printIds = null; onClose(); nav.web("inventory.html?print=" + ids.joinToString(",")) }) { Text("Tag print karo", color = C.Ink) } },
+            confirmButton = { TextButton({ printIds = null; tagIds = ids }) { Text("Tag print karo", color = C.Ink) } },
             dismissButton = { TextButton({ printIds = null; onClose() }) { Text("Baad me", color = C.Text2) } },
             title = { Text("${ids.size} item stock me jud gaye") },
-            text = { Text("Tag abhi print karein? Print usi printer se hoga jisse website se tag chhapte ho.") }, containerColor = C.Card)
+            text = { Text("Tag abhi print karein? TSC printer phone se USB OTG cable par juda ho to seedha chhapega.") }, containerColor = C.Card)
     }
 
     fun save() {
