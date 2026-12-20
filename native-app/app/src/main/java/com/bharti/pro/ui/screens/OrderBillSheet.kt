@@ -55,6 +55,8 @@ import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 
 private fun nstr(v: Double) = OrderWriter.jsNum(v).toString()
+private fun ogFields(g: Map<String, Any?>, rates: Map<String, Any?>) = listOf(g["description"]?.toString() ?: "",
+    nstr(com.bharti.pro.data.jsFixed(OrderWriter.purityFactor(g["purity"]?.toString() ?: "", rates) * 100, 2)), nstr(anyNum(g["netWt"])), nstr(anyNum(g["rate"])), nstr(anyNum(g["exchangePct"])))
 
 /** Tayyar order ka bill (orders.html billingModal + confirmFinalBill) */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,7 +79,8 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
     val items = allItems.filter { it.fromOrder == null || sibOn[it.fromOrder!!.str("_docId")] == true }
     val onSibs = sibs.filter { sibOn[it.str("_docId")] == true }
     val sibAdv = run { val seen = hashSetOf((o["id"] ?: o.str("_docId")).toString()); onSibs.sumOf { x -> if (seen.add((x["id"] ?: x.str("_docId")).toString())) anyNum(x["advancePaid"]) else 0.0 } }
-    val ogs = remember(rates.isEmpty()) { OrderBillWriter.oldGold(o, rates) }
+    val ogs = remember(rates.isEmpty()) { mutableStateListOf<LinkedHashMap<String, Any?>>().also { it.addAll(OrderBillWriter.oldGold(o, rates)) } }
+    val ogEdits = remember(rates.isEmpty()) { mutableStateListOf<List<String>>().also { l -> ogs.forEach { g -> l.add(ogFields(g, rates)) } } }
     var tick by remember { mutableIntStateOf(0) }
     val edits = remember(rates.isEmpty()) { mutableStateListOf<Triple<String, String, String>>().also { l -> allItems.forEach { l.add(Triple(nstr(it.net), nstr(it.rate), nstr(it.mkVal))) } } }
     var mkAdj by remember { mutableStateOf("") }
@@ -109,7 +112,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
         scope.launch {
             try {
                 val cid = o.str("customerId")
-                val r = OrderBillWriter.bill(o, cid, custName, items.toList(), ogs, rates, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0,
+                val r = OrderBillWriter.bill(o, cid, custName, items.toList(), ogs.map { LinkedHashMap(it) }, rates, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0,
                     discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, refundMode, l, onSibs, extras.toList())
                 android.widget.Toast.makeText(ctx, "Order ka bill ban gaya ✓", android.widget.Toast.LENGTH_LONG).show()
                 onClose()
@@ -211,10 +214,32 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                         }.padding(vertical = 6.dp))
                 }
             }
-            if (ogs.isNotEmpty()) Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                CardTitle("Purana maal (order ka)") { Text("−" + Fmt.rs(c.og), color = C.Purple, style = MaterialTheme.typography.titleSmall) }
-                ogs.forEach { g -> Line2("${g["description"]} • ${gram3(anyNum(g["netWt"]))} @ ${g["purity"]}", Fmt.rs(anyNum(g["value"])), C.Purple) }
-                Text("Purana maal badalna ho to website ke Order page se bill banayein.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+            val silverOnly = if (o.list("orderItems").any { com.bharti.pro.data.truthy(it["metal"]) }) com.bharti.pro.data.KarigarWriter.metalOfItems(o.list("orderItems")) == "Silver" else com.bharti.pro.data.KarigarWriter.isSilverOrder(o)
+            if (!(silverOnly && o.list("oldGoldItems").isEmpty())) Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                CardTitle("Purana maal (exchange)") { if (c.og > 0) Text("−" + Fmt.rs(c.og), color = C.Purple, style = MaterialTheme.typography.titleSmall) }
+                if (ogs.isEmpty()) Text("Purana sona nahi juda. Grahak purana sona de raha ho to \"+ Purana sona jodo\" dabao.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                ogs.forEachIndexed { k, g ->
+                    val e = ogEdits[k]
+                    fun upd(fi: Int, field: String, v: String) { ogEdits[k] = e.toMutableList().also { it[fi] = v }; OrderBillWriter.updateOldGold(g, field, v, rates); tick++ }
+                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FField(e[0], { upd(0, "desc", it) }, "Old Gold", Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            Text(Fmt.rs(anyNum(g["value"])), color = C.Purple, style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.size(20.dp).press { ogs.removeAt(k); ogEdits.removeAt(k); tick++ })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.weight(1f)) { FLabel("Purity %"); FField(e[1], { upd(1, "purity", it) }, "91.6", number = true) }
+                            Column(Modifier.weight(1f)) { FLabel("Net (g)"); FField(e[2], { upd(2, "netWt", it) }, "0.000", number = true) }
+                            Column(Modifier.weight(1f)) { FLabel("Pure bhav"); FField(e[3], { upd(3, "rate", it) }, "0", number = true) }
+                            Column(Modifier.weight(0.8f)) { FLabel("Exch %"); FField(e[4], { upd(4, "pct", it) }, "100", number = true) }
+                        }
+                    }
+                }
+                Text("+ Purana sona jodo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+                    val g = OrderBillWriter.newOldGold(rates); ogs.add(g); ogEdits.add(ogFields(g, rates)); tick++
+                }.padding(vertical = 8.dp))
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -276,7 +301,6 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(14.dp))
             FButton("Bill banao", brush = C.greenBrush, textColor = Color.White, busy = busy) { save() }
-            Text("Purana maal badalna → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(18.dp))
         }
     }

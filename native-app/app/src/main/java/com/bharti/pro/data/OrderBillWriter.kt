@@ -102,6 +102,24 @@ object OrderBillWriter {
 
     class Pay(val mode: String, val amount: Double)
 
+    /** addBillingOldGoldItem */
+    fun newOldGold(rates: Map<String, Any?>): LinkedHashMap<String, Any?> = linkedMapOf("description" to "Old Gold", "purity" to "22K",
+        "rate" to jsNum(jsRound(anyNum(rates["rate24k"]) / 10)), "grossWt" to 0L, "stoneWt" to 0L, "netWt" to 0L, "fineWt" to 0L, "exchangePct" to 100L, "value" to 0L)
+    /** updateBillingOldGoldItem: field = desc / purity / netWt / rate / pct */
+    fun updateOldGold(og: LinkedHashMap<String, Any?>, field: String, v: String, rates: Map<String, Any?>) {
+        val n = pfn(v) ?: 0.0
+        when (field) {
+            "desc" -> og["description"] = v
+            "purity" -> og["purity"] = OrderWriter.jsNum(n).toString() + "%"
+            "netWt" -> { og["netWt"] = jsNum(n); og["grossWt"] = jsNum(n + pf(og["stoneWt"])) }
+            "rate" -> og["rate"] = jsNum(n)
+            "pct" -> og["exchangePct"] = jsNum(n)
+        }
+        val fine = pf(og["netWt"]) * OrderWriter.purityFactor(og["purity"]?.toString() ?: "", rates)
+        og["fineWt"] = jsNum(fine)
+        og["value"] = jsNum(jsRound(fine * pf(og["rate"]) * (pf(og["exchangePct"]) / 100)))
+    }
+
     /** extraBillingItems: stock ka taiyaar item bill me (addExtraItemFromSearch) */
     class Extra(val id: Any?, val docId: String, val barcode: Any?, val category: Any?, val weight: Any?, val purity: Any?, val makingCharge: Any?)
     fun extraOf(inv: Doc) = Extra(inv["id"] ?: inv.str("_docId"), inv.str("_docId"), inv["barcode"], inv["category"]?.takeIf { truthy(it) } ?: inv["name"],
