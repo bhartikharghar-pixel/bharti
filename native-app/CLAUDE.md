@@ -26,10 +26,10 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 | Page | Haal |
 |---|---|
 | Login, Home/Dashboard, Passbook | native |
-| Money IN/OUT | native: Kharcha, Bank me jama/nikala, Others, **Customer Udhari jama** (purane bill → udhari diya → advance), **Customer Deposit**. Home par Pending Udhari dabao = collect. Vyapari/Staff/Girvi/Quick sale → website |
+| Money IN/OUT | native: Kharcha, Bank me jama/nikala, Others, **Customer Udhari jama** (purane bill → udhari diya → advance), **Customer Deposit**. **Vyapari se/ko**, **Staff Salary**, **Customer Udhari Diya**. Home par Pending Udhari dabao = collect. Quick sale / naya vyapari / gold wala vyapari hisaab → website |
 | Sales | native: History · Baaki list + bill detail + **Naya Bill** (barcode item, making/GST, payment, stock ghatana, MMYY bill no). Custom item / Old Gold exchange / BC wallet / zyada paisa (advance) / bill edit / print → website |
 | Order | native list + detail. Naya order / status badalna → website |
-| Girvi | native: 4 dabbe, grahak ke hisaab se list, loan detail + byaaj, **Jama / Chhudao** (`data/LoanEngine.kt` = loan-engine.js hubahu). Naya loan / top-up / photo → website |
+| Girvi | native: 4 dabbe, grahak ke hisaab se list, loan detail + byaaj, **Jama / Chhudao / Top-up**, **Naya Girvi** (`data/LoanEngine.kt` = loan-engine.js hubahu). Photo / naya customer → website |
 | Stock | native: tab, category patti, item detail. Tracking/Restore/Remove/Tag print → website |
 | Customers | native list + detail |
 | Baaki sab (Quick, Purchase, Repair, HUID, Atki, Jangad, Old Metal, Stock Ledger, Dues, Merchant, BC, Daybook, Cashbook, Rate Cut, Reports, Staff, Kaam, Settings) | website |

@@ -65,12 +65,16 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
-    val reasons = if (dirIn) listOf("Customer Udhari", "Customer Deposit", "Bank se nikala", "Others") else listOf("Kharcha", "Bank me jama", "Others")
+    val reasons = if (dirIn) listOf("Customer Udhari", "Customer Deposit", "Vyapari se", "Bank se nikala", "Others")
+        else listOf("Kharcha", "Vyapari ko", "Staff Salary", "Customer Udhari Diya", "Bank me jama", "Others")
     var reason by remember { mutableStateOf(reasons.first()) }
     var amt by remember { mutableStateOf(preAmt?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
     val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
+    val merchs by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
+    val emps by remember { Repo.live("employees") }.collectAsStateWithLifecycle()
     var cust by remember { mutableStateOf(preCust) }
     var cq by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(reason) { cust = if (reason.startsWith("Customer")) preCust else null }
     var advAsk by remember { mutableStateOf<Pair<Writer.Lock?, Double>?>(null) }
     var cash by remember { mutableStateOf(true) }
     var cat by remember { mutableStateOf(DEFAULT_EXP.first()) }
@@ -95,6 +99,9 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
                         val failed = Writer.customerIn(c.str("id"), c.str("name"), a, cash, reason == "Customer Deposit", note.trim(), preSaleId, lock, keepAdvance = true)
                         if (failed.isNotEmpty()) android.widget.Toast.makeText(ctx, "Cash entry ho gayi, par ${failed.joinToString()} me nahi chadha", android.widget.Toast.LENGTH_LONG).show()
                     }
+                    "Vyapari se", "Vyapari ko" -> { val c = cust!!; Writer.vyapari(c.str("id"), c.str("name"), reason == "Vyapari se", a, cash, note.trim(), lock) }
+                    "Staff Salary" -> { val c = cust!!; Writer.staff(c.str("id"), c.str("name"), a, cash, note.trim(), lock) }
+                    "Customer Udhari Diya" -> { val c = cust!!; Writer.customerOut(c.str("id"), c.str("name"), a, cash, note.trim(), lock) }
                     "Kharcha" -> Writer.simple(false, a, cash, cat, note.trim(), lock)
                     "Bank me jama" -> Writer.contra(true, a, note.trim(), lock)
                     "Bank se nikala" -> Writer.contra(false, a, note.trim(), lock)
@@ -113,7 +120,7 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
         val a = amt.toDoubleOrNull() ?: 0.0
         if (a <= 0) { err = "Sahi raqam daaliye"; return }
         if (reason == "Others" && note.isBlank()) { err = "Others ke liye Narration likhna zaroori hai"; return }
-        if (reason.startsWith("Customer") && cust == null) { err = "Customer chuniye"; return }
+        if (needsParty(reason) && cust == null) { err = "${partyLabel(reason)} chuniye"; return }
         busy = true
         scope.launch {
             val lock = Writer.checkLock()
@@ -176,9 +183,10 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
             Label("Kiske liye?")
             Chips(reasons, reason) { reason = it }
 
-            if (reason.startsWith("Customer")) {
+            if (needsParty(reason)) {
+                val pool = when { reason.startsWith("Vyapari") -> merchs.docs; reason == "Staff Salary" -> emps.docs.filter { it["active"] != false }; else -> custs.docs }
                 Spacer(Modifier.height(12.dp))
-                Label("Customer")
+                Label(partyLabel(reason))
                 val c = cust
                 if (c != null) {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Field).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +199,7 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
                 } else {
                     com.bharti.pro.ui.components.SearchBox(cq, { cq = it }, "Naam ya mobile")
                     val qq = cq.trim().lowercase(); val dg = qq.filter { it.isDigit() }
-                    if (qq.length >= 2) custs.docs.filter { it.str("name").lowercase().contains(qq) || (dg.length >= 3 && it.str("mobile").contains(dg)) }.take(5).forEach { r ->
+                    if (qq.length >= (if (reason == "Staff Salary") 0 else 2)) pool.filter { it.str("name").lowercase().contains(qq) || (dg.length >= 3 && it.str("mobile").contains(dg)) }.take(5).forEach { r ->
                         Row(Modifier.fillMaxWidth().press { cust = r; cq = "" }.padding(vertical = 8.dp)) {
                             Text(r.str("name"), color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             Text(r.str("mobile"), color = C.Text3, style = MaterialTheme.typography.bodySmall)
@@ -199,7 +207,7 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
                     }
                 }
             }
-            if (reason == "Kharcha" || reason == "Others" || reason.startsWith("Customer")) {
+            if (reason == "Kharcha" || reason == "Others" || needsParty(reason)) {
                 Spacer(Modifier.height(12.dp))
                 Label("Payment Mode")
                 Chips(listOf("Cash (Galla)", "Bank / UPI"), if (cash) "Cash (Galla)" else "Bank / UPI") { cash = it.startsWith("Cash") }
@@ -234,7 +242,7 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
                 else Text("Save Entry", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             Text(
-                if (dirIn) "Quick Sale / Vyapari / Girvi ki jama ke liye: Baaki entry →" else "Vyapari / Staff / Customer / Girvi ke liye: Baaki entry →",
+                if (dirIn) "Quick Sale ke liye: Baaki entry →" else "Gold wala vyapari hisaab / baaki entry →",
                 color = C.Blue, style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.fillMaxWidth().press { onClose(); nav.web("index.html") }.padding(vertical = 14.dp),
             )
@@ -264,3 +272,7 @@ private fun Chips(opts: List<String>, sel: String, scroll: Boolean = false, onSe
         }
     }
 }
+
+
+private fun needsParty(r: String) = r.startsWith("Customer") || r.startsWith("Vyapari") || r == "Staff Salary"
+private fun partyLabel(r: String) = when { r.startsWith("Vyapari") -> "Vyapari"; r == "Staff Salary" -> "Staff"; else -> "Customer" }

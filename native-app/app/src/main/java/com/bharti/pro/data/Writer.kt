@@ -201,4 +201,99 @@ object Writer {
         ref.set(l).await()
         return l["status"] == "closed"
     }
+
+    /** Naya girvi (index.html saveGirviFromQuick 'girvi_new') - loan + cashbook OUT */
+    suspend fun girviNew(
+        custId: String, custName: String, custMobile: String, amount: Double, cash: Boolean,
+        desc: String, weight: Double, purity: String, rate: Double, months: Int, note: String, lock: Lock?,
+    ): Long {
+        val db = Repo.db
+        val loans = db.collection("loans").get().await().documents.mapNotNull { it.data }
+        val nextNo = (loans.maxOfOrNull { anyNum(it["loanNo"]).toLong() } ?: 0L) + 1
+        val startIso = dateFor(lock)
+        val start = Fmt.parse(startIso) ?: LocalDateTime.now()
+        val due = start.toLocalDate().withDayOfMonth(1).plusMonths(months.toLong()).plusDays((start.dayOfMonth - 1).toLong()).atTime(start.toLocalTime())
+        val mStr = start.format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale("en", "IN")))
+        val id = newId()
+        val loan = linkedMapOf<String, Any?>(
+            "loanNo" to nextNo, "customerId" to custId, "custName" to custName, "custMobile" to custMobile,
+            "description" to desc, "weight" to LoanEngine.jn(weight), "purity" to purity, "itemPhoto" to "", "photo" to "",
+            "amount" to LoanEngine.jn(amount), "ratePercent" to LoanEngine.jn(rate), "durationVal" to months.toLong(), "durationUnit" to "Months",
+            "date" to startIso, "dueDate" to LoanEngine.iso(due), "status" to "active",
+            "ledger" to listOf(linkedMapOf("month" to mStr, "openPrincipal" to LoanEngine.jn(amount), "interestCharged" to LoanEngine.jn(Math.round(amount * rate / 100).toDouble()),
+                "paidInterest" to 0L, "paidPrincipal" to 0L, "closingPrincipal" to LoanEngine.jn(amount), "status" to "active")),
+            "topUps" to emptyList<Any>(), "payments" to emptyList<Any>(), "createdFrom" to "quick", "id" to id,
+        )
+        db.collection("loans").document(id).set(loan).await()
+        val m = if (cash) "Cash" else "Bank"
+        put(hashMapOf("date" to startIso, "type" to "OUT", "mode" to m, "category" to "New Gold Loan", "amount" to amount,
+            "note" to "Principal disbursed ($m) for Loan #$nextNo ($custName)" + (if (note.isNotBlank()) " - $note" else ""), "customerId" to custId))
+        return nextNo
+    }
+
+    /** Girvi top-up (index.html 'girvi_topup') - pehle cashbook, phir loan */
+    suspend fun girviTopUp(loanDocId: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+        val ref = Repo.db.collection("loans").document(loanDocId)
+        val l = LoanEngine.copy(ref.get().await().data ?: throw IllegalStateException("Loan nahi mila"))
+        val now = LocalDateTime.now()
+        val mode = if (cash) "Cash" else "Bank Transfer"
+        @Suppress("UNCHECKED_CAST")
+        val tops = ((l["topUps"] as? List<Any?>) ?: emptyList()).toMutableList()
+        tops.add(linkedMapOf("date" to LoanEngine.iso(now), "amount" to LoanEngine.jn(amount), "paidPrincipal" to 0L, "mode" to mode,
+            "ledger" to listOf(linkedMapOf("month" to now.format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale("en", "IN"))),
+                "interestCharged" to LoanEngine.jn(Math.round(amount * anyNum(l["ratePercent"]) / 100).toDouble()), "paidInterest" to 0L))))
+        l["topUps"] = tops
+        val no = l.str("loanNo").ifBlank { loanDocId }
+        put(hashMapOf("date" to dateFor(lock), "type" to "OUT", "mode" to mode, "category" to "Loan Top-Up", "amount" to amount,
+            "note" to "Extra money given for Loan #$no" + (if (note.isNotBlank()) " - $note" else ""), "customerId" to l["customerId"]))
+        ref.set(l).await()
+    }
+
+    /** Vyapari ko diya / se mila (index.html merchant_in / merchant_out) */
+    suspend fun vyapari(mId: String, mName: String, dirIn: Boolean, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+        val db = Repo.db
+        val d = dateFor(lock); val mode = if (cash) "Cash" else "Bank Transfer"; val t = if (dirIn) "IN" else "OUT"
+        val mpId = newId()
+        db.collection("merchant_payments").document(mpId).set(hashMapOf(
+            "id" to mpId, "date" to d, "merchantId" to mId, "merchantName" to mName, "paymentType" to t,
+            "cash" to amount, "amount" to amount, "gold" to 0L, "goldType" to "fixed", "mode" to mode,
+            "note" to note.ifBlank { if (dirIn) "Cash Received" else "Cash Paid" })).await()
+        try {
+            val ref = db.collection("merchants").document(mId)
+            val m = ref.get().await()
+            if (m.exists()) {
+                val bal = anyNum(m.get("balance")).let { if (dirIn) it + amount else it - amount }
+                ref.update(mapOf("balance" to bal, "cashBalance" to bal)).await()
+            }
+        } catch (_: Exception) {}
+        put(hashMapOf("date" to d, "type" to t, "mode" to mode, "category" to "Vyapari Payment", "amount" to amount,
+            "merchantId" to mId, "merchantName" to mName, "partyName" to mName, "refId" to mpId,
+            "note" to if (note.isNotBlank()) "$mName - $note" else "Vyapari ${if (dirIn) "Received from" else "Paid to"} $mName", "isManual" to true))
+    }
+
+    /** Customer ko udhari diya (index.html customer_out) */
+    suspend fun customerOut(cId: String, cName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+        val d = dateFor(lock); val mode = if (cash) "Cash" else "Bank Transfer"
+        val fn = if (note.isNotBlank()) "$cName - $note" else "Udhari Given to $cName"
+        val depId = newId()
+        Repo.db.collection("deposits").document(depId).set(hashMapOf(
+            "id" to depId, "date" to d, "customerId" to cId, "custName" to cName, "type" to "DUE_CORRECTION", "source" to "udhari_given",
+            "amount" to amount, "origAmount" to amount, "mode" to mode, "note" to fn, "payments" to emptyList<Any>())).await()
+        put(hashMapOf("date" to d, "type" to "OUT", "mode" to mode, "category" to "Customer Udhari Given", "amount" to amount,
+            "customerId" to cId, "customerName" to cName, "partyName" to cName, "refId" to depId, "note" to fn, "isManual" to true))
+    }
+
+    /** Staff ko salary / advance (index.html employee_out) */
+    suspend fun staff(empId: String, empName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+        val d = dateFor(lock); val mode = if (cash) "Cash" else "Bank Transfer"
+        var ref = ""
+        try {
+            ref = newId()
+            Repo.db.collection("salary_payments").document(ref).set(hashMapOf("id" to ref, "date" to d, "employeeId" to empId.ifBlank { empName },
+                "employeeName" to empName, "amount" to amount, "mode" to mode, "note" to note.ifBlank { "Salary/Advance" })).await()
+        } catch (_: Exception) { ref = "" }
+        put(hashMapOf("date" to d, "type" to "OUT", "mode" to mode, "category" to "Salary", "amount" to amount, "partyName" to empName,
+            "refId" to ref, "employeeId" to empId, "employeeName" to empName,
+            "note" to if (note.isNotBlank()) "$empName (Staff) - $note" else "Salary / Advance to $empName", "isManual" to true))
+    }
 }
