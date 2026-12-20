@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,11 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,23 +40,28 @@ import com.bharti.pro.data.Repo
 import com.bharti.pro.data.list
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
+import com.bharti.pro.ui.components.BrandHeader
 import com.bharti.pro.ui.components.Divider
 import com.bharti.pro.ui.components.Empty
 import com.bharti.pro.ui.components.FilterChips
 import com.bharti.pro.ui.components.Glass
+import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.KV
 import com.bharti.pro.ui.components.OfflineBanner
 import com.bharti.pro.ui.components.Pill
 import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.SectionTitle
+import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.ShimmerList
 import com.bharti.pro.ui.components.TopBar
+import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import java.time.LocalDate
 
 fun invNo(s: Doc): String = s.str("invoiceNo").ifBlank { "INV-" + s.str("id").takeLast(5) }
 
+/** Sales: website jaisa "Bill | History · Baaki" */
 @Composable
 fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
     val sales by remember { Repo.live("sales") }.collectAsStateWithLifecycle()
@@ -62,7 +69,7 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
     var q by rememberSaveable { mutableStateOf("") }
     var f by rememberSaveable { mutableStateOf("Aaj") }
     val names = remember(cust.docs) { cust.docs.associate { it.str("id") to it.str("name") } }
-    val sorted = remember(sales.docs) { sales.docs.map { it to (Fmt.parse(it["date"])) }.sortedByDescending { it.second?.toString() ?: "" } }
+    val sorted = remember(sales.docs) { sales.docs.map { it to Fmt.parse(it["date"]) }.sortedByDescending { it.second?.toString() ?: "" } }
     val today = LocalDate.now()
     val shown = remember(sorted, q, f, names) {
         val qq = q.trim().lowercase()
@@ -70,9 +77,9 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
             val d = at?.toLocalDate()
             val okF = when (f) {
                 "Aaj" -> d == today
-                "Is hafte" -> d != null && !d.isBefore(today.minusDays(6))
-                "Is mahine" -> d != null && d.year == today.year && d.month == today.month
-                "Udhari" -> s["status"] != "cancelled" && s.num("pendingAmount") > 0.5
+                "Hafta" -> d != null && !d.isBefore(today.minusDays(6))
+                "Mahina" -> d != null && d.year == today.year && d.month == today.month
+                "Baaki" -> s["status"] != "cancelled" && s.num("pendingAmount") > 0.5
                 else -> true
             }
             okF && (qq.isEmpty() || invNo(s).lowercase().contains(qq) || (names[s.str("customerId")] ?: "").lowercase().contains(qq))
@@ -82,21 +89,27 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Bill / Bikri", "${shown.size} bill  •  ${Fmt.rs(live.sumOf { it.num("grandTotal") })}") {
-                RoundBtn(Icons.Rounded.Add) { nav.web("sales.html", "Naya Bill") }
+            BrandHeader { HeaderBtn(Icons.Rounded.Add, "Naya Bill") { nav.web("sales.html") } }
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") nav.web("sales.html") })
+                SearchBox(q, { q = it }, "Bill number ya grahak")
             }
-            SearchBox(q, { q = it }, "Bill number ya grahak", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            FilterChips(listOf("Aaj", "Is hafte", "Is mahine", "Udhari", "Sab"), f, { f = it })
-            Spacer(Modifier.height(6.dp))
-            OfflineBanner(!sales.loading && sales.fromCache, sales.error)
+            Spacer(Modifier.height(8.dp))
+            FilterChips(listOf("Aaj", "Hafta", "Mahina", "Baaki", "Sab"), f, { f = it })
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text("${shown.size} bill", color = C.Text2, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                Text("Kul ${Fmt.rs(live.sumOf { it.num("grandTotal") })}", color = C.Text, style = MaterialTheme.typography.labelLarge)
+                if (live.any { it.num("pendingAmount") > 0.5 }) Text("  •  Baaki ${Fmt.rs(live.sumOf { it.num("pendingAmount") })}", color = C.Red, style = MaterialTheme.typography.labelLarge)
+            }
+            if (!sales.loading && (sales.fromCache || sales.error != null)) OfflineBanner(sales.fromCache, sales.error)
             if (sales.loading) { ShimmerList(); return@Column }
             if (shown.isEmpty()) { Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Koi bill nahi", "Doosra filter chuniye"); return@Column }
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomPad.calculateBottomPadding() + 20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = bottomPad.calculateBottomPadding() + 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(shown, key = { it.str("_docId") }) { s ->
-                    SaleCard(s, names[s.str("customerId")], Modifier.animateItem()) { nav.go("sale/${s.str("_docId")}") }
+                    SaleCard(s, names[s.str("customerId")] ?: "", Modifier.animateItem()) { nav.go("sale/${s.str("_docId")}") }
                 }
             }
         }
@@ -107,19 +120,18 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
 fun SaleCard(s: Doc, custName: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cancelled = s["status"] == "cancelled"
     val due = s.num("pendingAmount")
-    Glass(modifier.fillMaxWidth().padding(horizontal = if (custName == null) 16.dp else 0.dp, vertical = if (custName == null) 4.dp else 0.dp),
-        padding = PaddingValues(14.dp), radius = 18.dp, onClick = onClick) {
+    Glass(modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(custName?.ifBlank { null } ?: invNo(s), color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(if (custName != null) invNo(s) else null, Fmt.date(s["date"]), "${s.list("items").count { it["isOldGold"] != true }} item")
-                    .filterNotNull().joinToString("  •  "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Text(custName?.ifBlank { null } ?: invNo(s), color = if (cancelled) C.Text3 else C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(if (!custName.isNullOrBlank()) invNo(s) else null, Fmt.dateNoYear(s["date"]) + " " + Fmt.time(s["date"]), "${s.list("items").count { it["isOldGold"] != true }} item")
+                    .filterNotNull().joinToString(" • "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(Fmt.rs(s.num("grandTotal")), color = if (cancelled) C.Text3 else C.Gold, style = MaterialTheme.typography.titleMedium)
+                Text(Fmt.rs(s.num("grandTotal")), color = if (cancelled) C.Text3 else C.Text, style = MaterialTheme.typography.titleSmall)
                 when {
                     cancelled -> Pill("Cancel", C.Text3)
-                    due > 0.5 -> Pill("Baaki ${Fmt.short(due)}", C.Red)
+                    due > 0.5 -> Pill("Baaki ${Fmt.rs(due)}", C.Red)
                     else -> Pill("Paid", C.Green)
                 }
             }
@@ -135,55 +147,57 @@ fun SaleDetailScreen(nav: Nav, docId: String) {
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(s?.let { invNo(it) } ?: "Bill", s?.let { Fmt.date(it["date"]) + "  " + Fmt.time(it["date"]) }, onBack = nav::back) {
-                if (s != null) RoundBtn(Icons.Rounded.OpenInNew) { nav.web("sales.html", "Bill (website)") }
+                if (s != null) HeaderBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Print / Jama") { nav.web("sales.html") }
             }
             if (s == null) { if (sales.loading) ShimmerList() else Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Bill nahi mila"); return@Column }
             val c = cust.docs.firstOrNull { it.str("id") == s.str("customerId") }
-            val items = s.list("items")
-            LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.navigationBarsPadding()) {
+            val itemsList = s.list("items")
+            LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
                 item {
-                    Glass(Modifier.padding(16.dp).fillMaxWidth(), highlight = true, onClick = c?.let { { nav.go("customer/${it.str("_docId")}") } }) {
-                        Text("GRAHAK", color = C.Text3, style = MaterialTheme.typography.labelSmall)
-                        Text(c?.str("name") ?: "—", color = C.Text, style = MaterialTheme.typography.titleLarge)
-                        if (c != null && c.str("mobile").isNotBlank()) Text(c.str("mobile"), color = C.Text2, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(Fmt.rs(s.num("grandTotal")), style = MaterialTheme.typography.headlineMedium.copy(brush = C.goldBrush), modifier = Modifier.weight(1f))
-                            when {
-                                s["status"] == "cancelled" -> Pill("CANCEL", C.Text3)
-                                s.num("pendingAmount") > 0.5 -> Pill("BAAKI ${Fmt.rs(s.num("pendingAmount"))}", C.Red)
-                                else -> Pill("PAID", C.Green)
-                            }
+                    Glass(Modifier.fillMaxWidth(), onClick = c?.let { { nav.go("customer/${it.str("_docId")}") } }) {
+                        Text("CUSTOMER", color = C.Text3, style = MaterialTheme.typography.labelSmall)
+                        Text(c?.str("name") ?: "—", color = C.Text, style = MaterialTheme.typography.titleMedium)
+                        if (c != null && c.str("mobile").isNotBlank()) Text(c.str("mobile"), color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                item {
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
+                        Row(Modifier.fillMaxWidth().background(C.Ink2).padding(horizontal = 12.dp, vertical = 9.dp)) {
+                            Text("Cart Items (${itemsList.size})", color = C.Card, style = MaterialTheme.typography.titleSmall)
                         }
+                        itemsList.forEachIndexed { i, d -> if (i > 0) Divider(); ItemLine(d) }
                     }
                 }
-                item { SectionTitle("Saaman") }
                 item {
-                    Glass(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                        items.forEachIndexed { i, it -> if (i > 0) Divider(); ItemRow(it) }
-                    }
-                }
-                item { SectionTitle("Hisaab") }
-                item {
-                    Glass(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                        KV("Saaman ka jod", Fmt.rs(s.num("subTotal")))
+                    Glass(Modifier.fillMaxWidth(), highlight = true) {
+                        KV("Items Value (Inc. Making)", Fmt.rs(s.num("subTotal")))
                         if (s.num("gst") > 0) KV("GST", Fmt.rs(s.num("gst")))
-                        if (s.num("oldGoldDeduction") > 0) KV("Purana sona (ghata)", "−" + Fmt.rs(s.num("oldGoldDeduction")), C.Amber)
-                        if (s.num("discount") > 0) KV("Chhoot", "−" + Fmt.rs(s.num("discount")), C.Amber)
+                        if (s.num("oldGoldDeduction") > 0) KV("Less: Exchanged Metal", "−" + Fmt.rs(s.num("oldGoldDeduction")), C.Purple)
+                        if (s.num("discount") > 0) KV("Bill Discount", "−" + Fmt.rs(s.num("discount")), C.Red)
                         if (s.num("bcWalletDeduction") > 0) KV("BC se", "−" + Fmt.rs(s.num("bcWalletDeduction")), C.Amber)
-                        if (s.num("roundOff") != 0.0) KV("Round off", Fmt.rs(s.num("roundOff"), true))
-                        Divider()
-                        KV("Kul", Fmt.rs(s.num("grandTotal")), C.Gold, bold = true)
-                        KV("Mila", Fmt.rs(s.num("paidAmount")), C.Green)
-                        if (s.num("pendingAmount") > 0.5) KV("Baaki", Fmt.rs(s.num("pendingAmount")), C.Red, bold = true)
+                        if (s.num("roundOff") != 0.0) KV("Round-Off", Fmt.rs(s.num("roundOff"), true))
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.GoldSoft).padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Grand Total", color = C.GoldDeep, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text(Fmt.rs(s.num("grandTotal")), color = C.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        KV("Mila", Fmt.rs(s.num("paidAmount")), C.Green, bold = true)
+                        when {
+                            s["status"] == "cancelled" -> KV("Status", "Cancel", C.Text3, bold = true)
+                            s.num("pendingAmount") > 0.5 -> KV("Baaki", Fmt.rs(s.num("pendingAmount")), C.Red, bold = true)
+                        }
                     }
                 }
                 val pays = s.list("payments")
                 if (pays.isNotEmpty()) {
-                    item { SectionTitle("Payment") }
+                    item { SectionTitle("Received Payment") }
                     item {
-                        Glass(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                            pays.forEach { p -> KV("${p.str("mode").ifBlank { "Cash" }}  •  ${Fmt.date(p["date"])}", Fmt.rs(p.num("amount"))) }
+                        Glass(Modifier.fillMaxWidth()) {
+                            pays.forEach { p -> KV("${p.str("mode").ifBlank { "Cash" }} • ${Fmt.date(p["date"])}", Fmt.rs(p.num("amount"))) }
                         }
                     }
                 }
@@ -193,19 +207,20 @@ fun SaleDetailScreen(nav: Nav, docId: String) {
 }
 
 @Composable
-private fun ItemRow(it: Doc) {
-    val old = it["isOldGold"] == true
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ItemLine(d: Doc) {
+    val old = d["isOldGold"] == true
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(it.str("category").ifBlank { it.str("name") }.ifBlank { "Item" }, color = C.Text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (old) { Spacer(Modifier.width(6.dp)); Pill("PURANA", C.Amber) }
+                Text(d.str("category").ifBlank { d.str("name") }.ifBlank { "Item" }, color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (old) { Spacer(Modifier.width(6.dp)); Pill("OLD", C.Purple) }
             }
-            val wt = it.num("netWt").let { w -> if (w > 0) w else it.num("weight") }
-            Text(listOf(it.str("purity"), if (wt > 0) Fmt.wt(wt) else null, it.str("huid").ifBlank { null }?.let { h -> "HUID $h" }, it.str("barcode").takeIf { b -> b.isNotBlank() && b != "CUSTOM" })
-                .filterNotNull().filter { s -> s.isNotBlank() }.joinToString("  •  "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (it.num("makingAmount") > 0) Text("Making ${Fmt.rs(it.num("makingAmount"))}" + if (it.num("rate") > 0) "  •  Rate ${Fmt.rs(it.num("rate"))}/g" else "", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+            val wt = d.num("netWt").let { w -> if (w > 0) w else d.num("weight") }
+            Text(listOf(d.str("purity"), if (wt > 0) Fmt.wt(wt) else null, d.str("huid").ifBlank { null }?.let { h -> "HUID $h" }, d.str("barcode").takeIf { b -> b.isNotBlank() && b != "CUSTOM" })
+                .filterNotNull().filter { x -> x.isNotBlank() }.joinToString(" • "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text((if (old) "−" else "") + Fmt.rs(it.num("total").let { t -> if (t != 0.0) kotlin.math.abs(t) else it.num("amount") }), color = if (old) C.Amber else C.Text, style = MaterialTheme.typography.titleSmall)
+        val amt = d.num("total").let { t -> if (t != 0.0) kotlin.math.abs(t) else d.num("amount") }
+        Text((if (old) "−" else "") + Fmt.rs(amt), color = if (old) C.Purple else C.Text, style = MaterialTheme.typography.titleSmall)
     }
 }
+

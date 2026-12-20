@@ -206,11 +206,127 @@ object Calc {
         return LoanState(remMain + remTop, Math.round(remInt).toDouble(), max(0.0, net), totalPaid, ledger.size, ledger, closed)
     }
 
-    // ======================= STOCK =======================
-    fun inStock(i: Doc): Boolean = i.str("status").ifEmpty { "stock" } == "stock"
-    fun isSilver(i: Doc): Boolean {
-        val m = i.str("metal").lowercase(); val p = i.str("purity").lowercase()
-        return m.contains("silver") || m.contains("chandi") || p.contains("silver") || p.startsWith("s") && p.length <= 4 && p.any { it.isDigit() }
+    // ======================= MAHINE KA KHARCHA (index.html isExpenseFlow) =======================
+    private val defaultExp = listOf("tea & snacks", "petrol", "shop rent", "electricity bill", "packaging", "puja & temple")
+    private val expNot = listOf("vyapari", "merchant", "contra", "transfer", "loan", "girvi", "deposit", "purchase", "khareed", "refund", "reversal", "cancel", "settlement", "cash milan", "old gold", "bank me", "scheme", "bc ", "udhari", "order", "repair", "others", "other income")
+
+    fun isExpense(c: Doc, myCats: List<String> = emptyList()): Boolean {
+        if (c.str("type").ifEmpty { "OUT" } != "OUT") return false
+        val cat = c.str("category").lowercase()
+        if (cat.contains("ghar")) return false
+        val mine = (myCats.map { it.lowercase() } + defaultExp)
+        if (mine.contains(cat)) return true
+        if (cat.contains("expense") || cat.contains("kharcha") || cat == "salary") return true
+        if (c["isManual"] != true) return false
+        return expNot.none { cat.contains(it) }
     }
+
+    data class MonthExp(val total: Double, val byCat: List<Pair<String, Double>>)
+    fun monthExpense(cashflow: List<Doc>, year: Int, month: Int): MonthExp {
+        val sums = LinkedHashMap<String, Double>()
+        var total = 0.0
+        for (c in cashflow) {
+            val d = Fmt.parse(c["date"]) ?: continue
+            if (d.year != year || d.monthValue != month || !isExpense(c)) continue
+            val a = abs(c.num("amount"))
+            val cat = c.str("category").trim().ifEmpty { "Other" }
+            sums[cat] = (sums[cat] ?: 0.0) + a; total += a
+        }
+        return MonthExp(total, sums.entries.sortedByDescending { it.value }.map { it.key to it.value })
+    }
+
+    // ======================= STOCK (inventory.html jaisa) =======================
+    fun inStock(i: Doc): Boolean = i.str("status").ifEmpty { "stock" }.let { it == "stock" || it == "order_reserved" }
+
+    fun isSilver(i: Doc): Boolean {
+        val m = i.str("metal").uppercase()
+        if (m == "SILVER") return true
+        if (m == "GOLD") return false
+        val p = i.str("purity").uppercase(); val b = i.str("barcode").uppercase()
+        val n = (i.str("name") + " " + i.str("subFolder")).uppercase(); val c = i.str("category").uppercase()
+        if (b.contains("SIL") || b.contains("CHANDI")) return true
+        if (n.contains("SILVER") || n.contains("CHANDI") || n.contains("SIL ") || n.contains("PAYAL") || n.contains("BICHHIYA") || n.contains("BARTAN")) return true
+        if (c.contains("SILVER") || c.contains("CHANDI") || c.contains("PAYAL") || c.startsWith("S BOX") || c.startsWith("SBOX")) return true
+        if (p.contains("SIL") || p.contains("92.5") || p.contains("99.9") || p.contains("CHANDI")) return true
+        return false
+    }
+
+    /** Sab / Tag / Loose / Kul / Fine / Order / Chaandi / Sab Dhatu */
+    fun stockTab(i: Doc, tab: String): Boolean {
+        val sil = isSilver(i)
+        if (tab == "Sab Dhatu") return true
+        if (tab == "Chaandi") return sil
+        if (sil) return false
+        val b = i.str("barcode"); val s = i.str("source"); val c = i.str("category"); val p = i.str("purity")
+        val order = b.startsWith("ORD-") || s.startsWith("order_") || i.str("status") == "order_reserved"
+        val fine = p == "24K" || c.uppercase().contains("MELT") || c.uppercase().contains("FINE") || b.startsWith("BAR") || b.startsWith("LOOSE-FIN") || s.startsWith("melt_")
+        val loose = (c == "MIX" || b.startsWith("LOOSE")) && !fine
+        return when (tab) {
+            "Order" -> order
+            "Loose" -> loose && !order
+            "Kul" -> !order && !fine
+            "Fine" -> fine && !order && !loose
+            "Tag" -> !order && !fine && !loose
+            else -> true // Sab (sona)
+        }
+    }
+
     fun itemWt(i: Doc): Double = i.num("netWt").let { if (it > 0) it else i.num("grossWt") }
+
+    fun purityPct(p: String): Double {
+        val u = p.uppercase()
+        Regex("(\\d+(\\.\\d+)?)").find(u)?.value?.toDoubleOrNull()?.let { v ->
+            if (u.contains("K") && v <= 24) return v / 24 * 100
+            if (v in 1.0..100.0) return v
+        }
+        return if (u.contains("22")) 91.6 else 0.0
+    }
+
+    /** Ek category ki aaj ki patti: shuru + aaya - gaya = abhi */
+    data class CatRow(val cat: String, val open: Int, val add: Int, val out: Int, val close: Int, val gross: Double, val net: Double, val fine: Double, val items: List<Doc>)
+
+    fun catRows(all: List<Doc>, tab: String, today: LocalDate = LocalDate.now()): List<CatRow> {
+        val tabItems = all.filter { stockTab(it, tab) }
+        val groups = LinkedHashMap<String, MutableList<Doc>>()
+        tabItems.forEach { groups.getOrPut(it.str("category").ifBlank { "Other" }) { ArrayList() }.add(it) }
+        return groups.map { (cat, list) ->
+            val live = list.filter { inStock(it) }
+            val add = list.count { Fmt.day(it["addedDate"]) == today }
+            val out = list.count { !inStock(it) && (Fmt.day(it["soldDate"]) == today || Fmt.day(it["removeDate"]) == today) }
+            val net = live.sumOf { itemWt(it) }
+            CatRow(cat, live.size - add + out, add, out, live.size, live.sumOf { it.num("grossWt") }, net,
+                live.sumOf { itemWt(it) * purityPct(it.str("purity")) / 100 }, live)
+        }.filter { it.close > 0 || it.add > 0 || it.out > 0 }.sortedByDescending { it.net }
+    }
+
+    // ======================= GIRVI: grahak ke hisaab se (loans.html jaisa) =======================
+    data class LoanGroup(
+        val customerId: String, val name: String, val mobile: String,
+        val active: List<Doc>, val closed: List<Doc>,
+        val principal: Double, val interest: Double, val closedPrincipal: Double, val risky: Boolean,
+    )
+
+    fun goldValue(weight: Double, purity: String, r22: Double): Double {
+        if (r22 <= 0 || weight <= 0) return 0.0
+        val f = when (purity.trim()) { "18" -> 0.818; "24" -> 1.09; else -> 1.0 }
+        return weight * r22 / 10 * f
+    }
+
+    fun loanGroups(loans: List<Doc>, states: Map<String, LoanState>, r22: Double): List<LoanGroup> {
+        val g = LinkedHashMap<String, MutableList<Doc>>()
+        loans.forEach { g.getOrPut(it.str("customerId").ifBlank { it.str("custName") }) { ArrayList() }.add(it) }
+        return g.map { (id, list) ->
+            val act = list.filter { it.str("status") == "active" && states[it.str("_docId")]?.closed != true }
+            val cls = list - act.toSet()
+            var p = 0.0; var i = 0.0; var risky = false
+            act.forEach { l ->
+                val st = states[l.str("_docId")] ?: return@forEach
+                p += st.principalLeft; i += st.interestDue
+                val mv = goldValue(l.num("weight"), l.str("purity"), r22)
+                if (mv > 0 && st.principalLeft + st.interestDue > mv) risky = true
+            }
+            val f = list.first()
+            LoanGroup(id, f.str("custName").ifBlank { "Grahak" }, f.str("custMobile"), act, cls, p, i, cls.sumOf { it.num("amount") }, risky)
+        }
+    }
 }

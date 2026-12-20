@@ -36,9 +36,11 @@ object Repo {
 
     /** Web app (db.js) wala hi Firebase project, isliye data bilkul wahi. */
     private var ready = false
+    private lateinit var app: Context
     fun init(ctx: Context) {
         if (ready) return
         ready = true
+        app = ctx.applicationContext
         if (FirebaseApp.getApps(ctx).isEmpty()) {
             val opts = FirebaseOptions.Builder()
                 .setApiKey("AIzaSyBh0emDQ7xnRsOceWb6lqxJDAFV_AQ3G-k")
@@ -77,11 +79,13 @@ object Repo {
             } catch (_: Exception) { false }
             if (!ok) { auth.signOut(); throw IllegalStateException("Ye salesman login band hai. Malik se baat karein.") }
         }
+        // Website wale pages bhi bina dobara password ke khulein
+        com.bharti.pro.web.AutoLogin.save(app, email.trim(), password)
     }
 
     fun salesmanEmail(mobile: String): String = mobile.filter { it.isDigit() }.takeLast(10) + SALES_DOMAIN
 
-    fun logout() { stopAll(); auth.signOut() }
+    fun logout() { stopAll(); com.bharti.pro.web.AutoLogin.clear(app); auth.signOut() }
 
     // ---------------- Live khaate ----------------
     private val flows = HashMap<String, MutableStateFlow<Live>>()

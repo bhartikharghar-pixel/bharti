@@ -2,70 +2,91 @@ package com.bharti.pro.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.bharti.pro.R
 
+/** Aapke website wale rang: kaala, sunehra, safed. Bas aur saaf aur mehenga. */
 object C {
-    val Bg = Color(0xFF0E0407)
-    val Bg2 = Color(0xFF1A070D)
-    val Surface = Color(0xFF1C0A10)
-    val Card = Color(0x14FFFFFF)
-    val CardHi = Color(0x1FFFFFFF)
-    val Stroke = Color(0x26E2B961)
-    val StrokeSoft = Color(0x14FFFFFF)
+    val Bg = Color(0xFFF3F4F7)
+    val Card = Color.White
+    val Surface = Color.White
+    val Field = Color(0xFFF6F7F9)
+    val Stroke = Color(0xFFE6E8EE)
+    val StrokeSoft = Color(0xFFEFF0F4)
 
-    val Gold = Color(0xFFE2B961)
-    val GoldLight = Color(0xFFF7E2A8)
-    val GoldDeep = Color(0xFFA4782A)
-    val Maroon = Color(0xFF7A1530)
-    val MaroonDeep = Color(0xFF3B0A17)
+    val Ink = Color(0xFF0B0B0D)       // header / kaala
+    val Ink2 = Color(0xFF1B1C21)
+    val Gold = Color(0xFFC9A24B)
+    val GoldLight = Color(0xFFEBD49A)
+    val GoldDeep = Color(0xFF9C7A2E)
+    val GoldSoft = Color(0xFFFBF4E2)
 
-    val Text = Color(0xFFF8F1E7)
-    val Text2 = Color(0xB3F8F1E7)
-    val Text3 = Color(0x73F8F1E7)
+    val Text = Color(0xFF14151A)
+    val Text2 = Color(0xFF5B6070)
+    val Text3 = Color(0xFF9AA0AE)
 
-    val Green = Color(0xFF5BE49B)
-    val Red = Color(0xFFFF7A85)
-    val Blue = Color(0xFF7CB7FF)
-    val Amber = Color(0xFFFFC15E)
+    val Green = Color(0xFF0F9F55)
+    val GreenSoft = Color(0xFFE8F7EF)
+    val Red = Color(0xFFDC2F36)
+    val RedSoft = Color(0xFFFDECEC)
+    val Blue = Color(0xFF2563EB)
+    val Amber = Color(0xFFD97706)
+    val Orange = Color(0xFFC2410C)
+    val Purple = Color(0xFF7C3AED)
+    val Silver = Color(0xFF64748B)
 
     val goldBrush = Brush.linearGradient(listOf(GoldLight, Gold, GoldDeep))
-    val bgBrush = Brush.verticalGradient(listOf(Color(0xFF2A0812), Bg, Bg))
-    val heroBrush = Brush.linearGradient(listOf(Color(0xFF8E1B3A), Color(0xFF4A0C1C), Color(0xFF22060E)))
+    val inkBrush = Brush.linearGradient(listOf(Color(0xFF1E1F25), Ink))
+    val greenBrush = Brush.linearGradient(listOf(Color(0xFF19B868), Color(0xFF0B8A48)))
+    val redBrush = Brush.linearGradient(listOf(Color(0xFFF0474D), Color(0xFFC4222A)))
 }
 
-private val scheme = darkColorScheme(
-    primary = C.Gold,
-    onPrimary = Color(0xFF2A1A00),
-    secondary = C.Maroon,
+val Poppins = FontFamily(
+    Font(R.font.poppins_regular, FontWeight.Normal),
+    Font(R.font.poppins_medium, FontWeight.Medium),
+    Font(R.font.poppins_semibold, FontWeight.SemiBold),
+    Font(R.font.poppins_bold, FontWeight.Bold),
+)
+
+private val scheme = lightColorScheme(
+    primary = C.Ink,
+    onPrimary = C.Gold,
+    secondary = C.Gold,
     background = C.Bg,
     onBackground = C.Text,
-    surface = C.Surface,
+    surface = C.Card,
     onSurface = C.Text,
-    surfaceVariant = Color(0xFF2A1218),
+    surfaceVariant = C.Field,
     onSurfaceVariant = C.Text2,
     outline = C.Stroke,
     error = C.Red,
 )
 
+private fun t(size: Float, w: FontWeight, ls: Float = 0f) =
+    TextStyle(fontFamily = Poppins, fontSize = size.sp, fontWeight = w, letterSpacing = ls.sp, lineHeight = (size * 1.35f).sp)
+
+// Chhota aur compact: ek screen me zyada jaankari
 private val type = Typography(
-    displaySmall = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 16.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp),
-    bodySmall = TextStyle(fontSize = 12.5.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp),
+    displaySmall = t(24f, FontWeight.Bold, -0.3f),
+    headlineMedium = t(20f, FontWeight.Bold, -0.2f),
+    headlineSmall = t(17f, FontWeight.SemiBold),
+    titleLarge = t(16f, FontWeight.SemiBold),
+    titleMedium = t(14.5f, FontWeight.SemiBold),
+    titleSmall = t(13.5f, FontWeight.SemiBold),
+    bodyLarge = t(14f, FontWeight.Normal),
+    bodyMedium = t(13f, FontWeight.Normal),
+    bodySmall = t(11.5f, FontWeight.Normal),
+    labelLarge = t(12.5f, FontWeight.SemiBold),
+    labelMedium = t(11f, FontWeight.Medium),
+    labelSmall = t(10f, FontWeight.SemiBold, 0.5f),
 )
 
 @Composable

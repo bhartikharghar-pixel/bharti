@@ -1,13 +1,7 @@
 package com.bharti.pro.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +15,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,14 +41,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.Calc
 import com.bharti.pro.data.Fmt
 import com.bharti.pro.data.Repo
+import com.bharti.pro.ui.components.Divider
 import com.bharti.pro.ui.components.Empty
 import com.bharti.pro.ui.components.Glass
-import com.bharti.pro.ui.components.KV
 import com.bharti.pro.ui.components.OfflineBanner
 import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.ShimmerList
@@ -74,81 +69,58 @@ fun PassbookScreen(nav: Nav) {
     var dayStr by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val day = LocalDate.parse(dayStr)
     var pick by remember { mutableStateOf(false) }
-    var forward by remember { mutableStateOf(true) }
 
     if (pick) {
-        val st = rememberDatePickerState(
-            initialSelectedDateMillis = day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
-        )
+        val st = rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
         DatePickerDialog(
             onDismissRequest = { pick = false },
             confirmButton = {
                 TextButton({
                     st.selectedDateMillis?.let { dayStr = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
                     pick = false
-                }) { Text("Theek hai", color = C.Gold) }
+                }) { Text("Theek hai", color = C.Ink) }
             },
             dismissButton = { TextButton({ pick = false }) { Text("Band", color = C.Text2) } },
-            colors = DatePickerDefaults.colors(containerColor = C.Surface),
-        ) { DatePicker(st, colors = DatePickerDefaults.colors(containerColor = C.Surface, selectedDayContainerColor = C.Gold, todayDateBorderColor = C.Gold, selectedDayContentColor = Color(0xFF2A1A00))) }
+            colors = DatePickerDefaults.colors(containerColor = C.Card),
+        ) { DatePicker(st, colors = DatePickerDefaults.colors(containerColor = C.Card, selectedDayContainerColor = C.Ink, selectedDayContentColor = C.Gold, todayDateBorderColor = C.Gold)) }
     }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Passbook", "Rokad aur bank ka roz ka hisaab", onBack = nav::back)
-            OfflineBanner(!cf.loading && cf.fromCache, cf.error)
-
-            // Din badlo
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                RoundBtn(Icons.Rounded.ChevronLeft) { forward = false; dayStr = day.minusDays(1).toString() }
+            TopBar("Passbook", "Galla aur Bank ka roz ka hisaab", onBack = nav::back)
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                RoundBtn(Icons.Rounded.ChevronLeft) { dayStr = day.minusDays(1).toString() }
                 Row(
-                    Modifier.weight(1f).padding(horizontal = 10.dp).height(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0x14FFFFFF)).press { pick = true },
+                    Modifier.weight(1f).padding(horizontal = 8.dp).height(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(C.Card).border(1.dp, C.Stroke, RoundedCornerShape(12.dp)).press { pick = true },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.CalendarMonth, null, tint = C.Gold, modifier = Modifier.size(18.dp))
-                    Text("  " + Fmt.dayTitle(day) + if (day == LocalDate.now()) "  •  " + Fmt.date(day.toString()) else "", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                    Icon(Icons.Rounded.CalendarMonth, null, tint = C.GoldDeep, modifier = Modifier.size(17.dp))
+                    Text("  " + Fmt.dayTitle(day) + if (day == LocalDate.now()) " • " + Fmt.date(day.toString()) else "", color = C.Text, style = MaterialTheme.typography.titleSmall)
                 }
-                RoundBtn(Icons.Rounded.ChevronRight, enabled = day < LocalDate.now()) { forward = true; dayStr = day.plusDays(1).toString() }
+                RoundBtn(Icons.Rounded.ChevronRight, enabled = day < LocalDate.now()) { dayStr = day.plusDays(1).toString() }
             }
-
-            if (cf.loading) { Spacer(Modifier.height(12.dp)); ShimmerList(); return@Column }
-
-            AnimatedContent(
-                day, label = "day",
-                transitionSpec = {
-                    val d = if (forward) 1 else -1
-                    (slideInHorizontally(tween(260)) { it / 5 * d } + fadeIn(tween(260))) togetherWith
-                        (slideOutHorizontally(tween(200)) { -it / 5 * d } + fadeOut(tween(160)))
-                },
-            ) { d ->
-                val db = book.dayOf(d)
-                LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.navigationBarsPadding()) {
-                    item {
-                        Glass(Modifier.padding(16.dp).fillMaxWidth()) {
-                            Row {
-                                Column(Modifier.weight(1f)) {
-                                    Text("GALLA (CASH)", color = C.Text3, style = MaterialTheme.typography.labelSmall)
-                                    KV("Shuru", Fmt.rs(db.openCash)); KV("Band", Fmt.rs(db.closeCash), C.Green, bold = true)
-                                }
-                                Spacer(Modifier.size(18.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("BANK / UPI", color = C.Text3, style = MaterialTheme.typography.labelSmall)
-                                    KV("Shuru", Fmt.rs(db.openBank)); KV("Band", Fmt.rs(db.closeBank), C.Blue, bold = true)
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Total(Modifier.weight(1f), "Aaya", db.totalIn, C.Green)
-                                Total(Modifier.weight(1f), "Gaya", db.totalOut, C.Red)
-                            }
+            if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
+            if (cf.loading) { ShimmerList(); return@Column }
+            val db = book.dayOf(day)
+            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
+                item {
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Bal(Modifier.weight(1f), "GALLA", db.openCash, db.closeCash, C.Green)
+                            Bal(Modifier.weight(1f), "BANK / UPI", db.openBank, db.closeBank, C.Blue)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row {
+                            Text("IN: ${Fmt.rs(db.totalIn)}", color = C.Green, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            Text("OUT: ${Fmt.rs(db.totalOut)}", color = C.Red, style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    if (db.txs.isEmpty()) item { Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Is din koi entry nahi", "Upar se doosra din chuniye") }
-                    else item {
-                        Glass(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
-                            db.txs.reversed().forEach { TxRow(it, showBal = true) }
-                        }
+                }
+                if (db.txs.isEmpty()) item { Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Is din koi entry nahi") }
+                else item {
+                    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                        db.txs.reversed().forEachIndexed { i, t -> if (i > 0) Divider(); TxRow(t, showBal = true) }
                     }
                 }
             }
@@ -157,17 +129,18 @@ fun PassbookScreen(nav: Nav) {
 }
 
 @Composable
-private fun Total(m: Modifier, label: String, v: Double, c: Color) {
-    Column(m.clip(RoundedCornerShape(14.dp)).background(c.copy(alpha = 0.10f)).padding(12.dp)) {
-        Text(label, color = c, style = MaterialTheme.typography.labelMedium)
-        Text(Fmt.rs(v), color = C.Text, style = MaterialTheme.typography.titleMedium)
+private fun Bal(m: Modifier, label: String, open: Double, close: Double, tint: Color) {
+    Column(m.clip(RoundedCornerShape(11.dp)).background(C.Field).padding(10.dp)) {
+        Text(label, color = C.Text2, style = MaterialTheme.typography.labelSmall)
+        Text(Fmt.rs(close), color = tint, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Shuru ${Fmt.rs(open)}", color = C.Text3, style = MaterialTheme.typography.bodySmall)
     }
 }
 
 @Composable
-fun RoundBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+fun RoundBtn(icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(Color(0x14FFFFFF)).press(if (enabled) onClick else null),
+        Modifier.size(40.dp).clip(CircleShape).background(C.Card).border(1.dp, C.Stroke, CircleShape).press(if (enabled) onClick else null),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, tint = if (enabled) C.Text else C.Text3) }
 }

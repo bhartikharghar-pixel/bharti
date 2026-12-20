@@ -1,11 +1,17 @@
 package com.bharti.pro.ui.screens
 
-import android.net.Uri
+import android.content.Context
+import android.content.Intent
 import androidx.navigation.NavHostController
+import com.bharti.pro.web.WebPageActivity
 
-/** Screen badalne ka chhota sa sahayak */
-class Nav(private val c: NavHostController) {
+const val SITE = "https://bhartikharghar-pixel.github.io/bharti/"
+
+/** Screen badalne ka sahayak. web() = aapka website wala page, poori suvidha ke saath. */
+class Nav(private val c: NavHostController, private val ctx: Context) {
     fun go(route: String) = c.navigate(route) { launchSingleTop = true }
-    fun web(page: String, title: String) = go("web/${Uri.encode(page)}/${Uri.encode(title)}")
+    fun web(page: String, @Suppress("UNUSED_PARAMETER") title: String = "") {
+        ctx.startActivity(Intent(ctx, WebPageActivity::class.java).putExtra(WebPageActivity.EXTRA_OPEN_URL, SITE + page))
+    }
     fun back() { c.popBackStack() }
 }

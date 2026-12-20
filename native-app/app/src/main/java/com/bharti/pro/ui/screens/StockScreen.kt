@@ -1,24 +1,25 @@
 package com.bharti.pro.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,65 +45,75 @@ import com.bharti.pro.data.Calc
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Fmt
 import com.bharti.pro.data.Repo
-import com.bharti.pro.data.num
 import com.bharti.pro.data.map
+import com.bharti.pro.data.num
 import com.bharti.pro.data.str
+import com.bharti.pro.ui.components.Divider
 import com.bharti.pro.ui.components.Empty
-import com.bharti.pro.ui.components.FilterChips
 import com.bharti.pro.ui.components.Glass
 import com.bharti.pro.ui.components.KV
 import com.bharti.pro.ui.components.OfflineBanner
 import com.bharti.pro.ui.components.Pill
 import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.SearchBox
+import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.ShimmerList
 import com.bharti.pro.ui.components.TopBar
+import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import java.util.Locale
 
-private val Silver = Color(0xFFD9DEE6)
+private val TABS = listOf("Sab", "Tag", "Loose", "Kul", "Fine", "Order", "Chaandi", "Sab Dhatu")
 
+private fun g3(v: Double) = String.format(Locale.US, "%.3f", v)
+
+/** Stock: aapke inventory page jaisa - upar tab, phir category ki patti (shuru + aaya − gaya = abhi) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StockScreen(nav: Nav) {
     val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
-    var metal by rememberSaveable { mutableStateOf("Sab") }
-    var cat by rememberSaveable { mutableStateOf("Sab saaman") }
-    var open by remember { mutableStateOf<Doc?>(null) }
+    var openCat by remember { mutableStateOf<Calc.CatRow?>(null) }
+    var openItem by remember { mutableStateOf<Doc?>(null) }
 
-    val stock = remember(inv.docs) { inv.docs.filter { Calc.inStock(it) } }
-    val byMetal = remember(stock, metal) {
-        stock.filter { when (metal) { "Sona" -> !Calc.isSilver(it); "Chandi" -> Calc.isSilver(it); else -> true } }
+    val rows = remember(inv.docs, tab) { Calc.catRows(inv.docs, tab) }
+    val search = remember(inv.docs, tab, q) {
+        val t = q.trim().uppercase()
+        if (t.isEmpty()) emptyList() else inv.docs.filter { Calc.inStock(it) && Calc.stockTab(it, tab) }.filter {
+            it.str("barcode").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("name").uppercase().contains(t) ||
+                it.str("huid").uppercase().contains(t) || it.str("reservedCustName").uppercase().contains(t)
+        }.take(200)
     }
-    val cats = remember(byMetal) {
-        listOf("Sab saaman") + byMetal.groupingBy { it.str("category").ifBlank { "Other" } }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-    }
-    val shown = remember(byMetal, q, cat) {
-        val qq = q.trim().lowercase()
-        byMetal.filter {
-            (cat == "Sab saaman" || it.str("category").ifBlank { "Other" } == cat) &&
-                (qq.isEmpty() || it.str("barcode").lowercase().contains(qq) || it.str("category").lowercase().contains(qq) ||
-                    it.str("name").lowercase().contains(qq) || it.str("huid").lowercase().contains(qq))
-        }.sortedByDescending { it.str("addedDate") }
-    }
-    val gold = stock.filter { !Calc.isSilver(it) }; val silver = stock.filter { Calc.isSilver(it) }
+    val silverTab = tab == "Chaandi"
 
-    open?.let { item ->
-        ModalBottomSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Surface) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).navigationBarsPadding()) {
+    openCat?.let { c ->
+        ModalBottomSheet(onDismissRequest = { openCat = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Bg) {
+            Column(Modifier.padding(horizontal = 12.dp).navigationBarsPadding()) {
+                Text(c.cat, color = C.Text, style = MaterialTheme.typography.titleLarge)
+                Text("${c.close} pcs • Net ${g3(c.net)} g • Fine ${g3(c.fine)} g", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.size(8.dp))
+                LazyColumn(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+                    items(c.items.sortedByDescending { it.str("addedDate") }, key = { it.str("_docId") }) { d -> ItemRow(d) { openItem = d } }
+                }
+            }
+        }
+    }
+    openItem?.let { item ->
+        ModalBottomSheet(onDismissRequest = { openItem = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+            Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
                 Text(item.str("name").ifBlank { item.str("category") }, color = C.Text, style = MaterialTheme.typography.titleLarge)
-                Text(item.str("barcode"), color = C.Gold, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(12.dp))
+                Text(item.str("barcode"), color = C.GoldDeep, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.size(8.dp))
                 KV("Category", item.str("category").ifBlank { "—" })
                 KV("Purity", item.str("purity").ifBlank { "—" })
-                if (item.str("metal").isNotBlank()) KV("Dhaatu", item.str("metal"))
                 KV("Gross wazan", Fmt.wt(item.num("grossWt")))
                 if (item.num("stoneWt") > 0) KV("Stone wazan", Fmt.wt(item.num("stoneWt")))
-                KV("Net wazan", Fmt.wt(Calc.itemWt(item)), C.Gold, bold = true)
+                KV("Net wazan", Fmt.wt(Calc.itemWt(item)), C.GoldDeep, bold = true)
                 if (item.num("pieces") > 1) KV("Pieces", item.str("pieces"))
                 if (item.str("huid").isNotBlank()) KV("HUID", item.str("huid"))
                 if (item.num("makingRate") > 0) KV("Making", item.str("makingRate") + " " + item.str("makingType"))
+                if (item.str("status") == "order_reserved") KV("Order", item.str("reservedCustName").ifBlank { "Reserved" }, C.Purple)
                 KV("Stock me aaya", Fmt.date(item["addedDate"]))
                 item.map("onJangad")?.let { j -> KV("Jangad par", j.str("party") + "  (" + j.str("no") + ")", C.Amber) }
             }
@@ -110,41 +122,103 @@ fun StockScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Stock", "${stock.size} item dukaan me", onBack = nav::back)
-            if (!inv.loading) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat(Modifier.weight(1f), "Sona (${gold.size})", String.format(Locale.US, "%.2f g", gold.sumOf { Calc.itemWt(it) }), C.Gold)
-                Stat(Modifier.weight(1f), "Chandi (${silver.size})", String.format(Locale.US, "%.2f kg", silver.sumOf { Calc.itemWt(it) } / 1000), Silver)
-            }
-            SearchBox(q, { q = it }, "Barcode, naam ya HUID", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            FilterChips(listOf("Sab", "Sona", "Chandi"), metal, { metal = it; cat = "Sab saaman" })
-            Spacer(Modifier.height(8.dp))
-            if (cats.size > 2) FilterChips(cats.take(14), cat, { cat = it })
-            Spacer(Modifier.height(6.dp))
-            OfflineBanner(!inv.loading && inv.fromCache, inv.error)
-            if (inv.loading) { ShimmerList(); return@Column }
-            if (shown.isEmpty()) { Empty(Icons.Rounded.Inventory2, "Koi item nahi mila"); return@Column }
+            TopBar("Stock", "${rows.sumOf { it.close }} pcs dukaan me", onBack = nav::back)
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding(),
             ) {
-                items(shown, key = { it.str("_docId") }) { it ->
-                    val sil = Calc.isSilver(it)
-                    Glass(Modifier.fillMaxWidth().animateItem(), padding = PaddingValues(12.dp), radius = 18.dp, onClick = { open = it }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background((if (sil) Silver else C.Gold).copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Diamond, null, tint = if (sil) Silver else C.Gold, modifier = Modifier.size(22.dp))
+                item { Seg(TABS, tab, { tab = it }, scroll = true) }
+                item {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "Tracking" to Color(0xFF0284C7), "Restore" to Color(0xFF10B981), "Remove" to Color(0xFFDC2626),
+                            "History" to Color(0xFF8E24AA), "Tag Print" to Color(0xFF334155), "Excel" to Color(0xFF10B981),
+                        ).forEach { (l, c) ->
+                            Text(l, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c).press { nav.web("inventory.html") }.padding(horizontal = 13.dp, vertical = 7.dp))
+                        }
+                    }
+                }
+                item { SearchBox(q, { q = it }, "Barcode, HUID ya naam...") }
+                if (!inv.loading && (inv.fromCache || inv.error != null)) item { OfflineBanner(inv.fromCache, inv.error) }
+                if (inv.loading) item { ShimmerList() }
+                else if (q.isNotBlank()) {
+                    if (search.isEmpty()) item { Empty(Icons.Rounded.Inventory2, "Koi item nahi mila") }
+                    items(search, key = { it.str("_docId") }) { d -> ItemRow(d, Modifier.animateItem()) { openItem = d } }
+                } else {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Ink).padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Sum("PCS", "${rows.sumOf { it.close }}")
+                            Sum("GROSS", g3(rows.sumOf { it.gross }))
+                            Sum("NET", g3(rows.sumOf { it.net }))
+                            if (!silverTab) Sum("FINE", g3(rows.sumOf { it.fine }))
+                        }
+                    }
+                    if (rows.isEmpty()) item { Empty(Icons.Rounded.Inventory2, "Is tab me stock nahi") }
+                    else item {
+                        Glass(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
+                            Row(Modifier.fillMaxWidth().background(C.Field).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                Text("Category", color = C.Text2, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                Text("Shuru + Aaya − Gaya = Abhi", color = C.Text2, style = MaterialTheme.typography.labelSmall)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(it.str("name").ifBlank { it.str("category") }.ifBlank { "Item" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(it.str("barcode"), it.str("purity")).filter { s -> s.isNotBlank() }.joinToString("  •  "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(Fmt.wt(Calc.itemWt(it)), color = if (sil) Silver else C.Gold, style = MaterialTheme.typography.titleSmall)
-                                if (it.str("huid").isNotBlank()) Pill("HUID", C.Green)
+                            rows.forEachIndexed { i, r ->
+                                if (i > 0) Divider()
+                                CatRowView(r, silverTab) { openCat = r }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Sum(k: String, v: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(k, color = Color(0xFFB7BCC8), style = MaterialTheme.typography.labelSmall)
+        Text(v, style = MaterialTheme.typography.titleSmall.copy(brush = C.goldBrush), fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CatRowView(r: Calc.CatRow, silver: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().press(onClick).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(r.cat, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Gross ${g3(r.gross)}" + if (silver) "" else " • Fine ${g3(r.fine)}", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${r.open}", color = C.Text2, style = MaterialTheme.typography.labelMedium)
+                Text(" +${r.add}", color = C.Green, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(" −${r.out}", color = C.Red, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(" = ${r.close}", color = C.Text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+            Text(g3(r.net) + " g", color = if (silver) C.Silver else C.GoldDeep, style = MaterialTheme.typography.titleSmall)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = C.Text3, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun ItemRow(d: Doc, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val sil = Calc.isSilver(d)
+    Glass(modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(d.str("name").ifBlank { d.str("category") }.ifBlank { "Item" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(d.str("barcode"), d.str("purity"), d.str("category")).filter { s -> s.isNotBlank() }.distinct().joinToString(" • "),
+                    color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(Fmt.wt(Calc.itemWt(d)), color = if (sil) C.Silver else C.GoldDeep, style = MaterialTheme.typography.titleSmall)
+                Row {
+                    if (d.str("status") == "order_reserved") Pill("ORDER", C.Purple)
+                    if (d.str("huid").isNotBlank()) { Spacer(Modifier.width(4.dp)); Pill("HUID", C.Green) }
                 }
             }
         }

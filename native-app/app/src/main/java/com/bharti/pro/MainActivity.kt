@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,9 +32,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.RoomService
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,13 +67,13 @@ import com.bharti.pro.ui.screens.HomeScreen
 import com.bharti.pro.ui.screens.LoanDetailScreen
 import com.bharti.pro.ui.screens.LoansScreen
 import com.bharti.pro.ui.screens.LoginScreen
-import com.bharti.pro.ui.screens.MoreScreen
+import com.bharti.pro.ui.screens.MenuScreen
+import com.bharti.pro.ui.screens.CustomerLoansScreen
 import com.bharti.pro.ui.screens.Nav
 import com.bharti.pro.ui.screens.PassbookScreen
 import com.bharti.pro.ui.screens.SaleDetailScreen
 import com.bharti.pro.ui.screens.SalesScreen
 import com.bharti.pro.ui.screens.StockScreen
-import com.bharti.pro.ui.screens.WebModuleScreen
 import com.bharti.pro.ui.theme.BhartiTheme
 import com.bharti.pro.ui.theme.C
 
@@ -80,8 +82,8 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), // header kaala hai
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         Repo.init(applicationContext)
         maxRefreshRate()
@@ -112,22 +114,31 @@ private fun Root() {
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
+// Aapki website ki neeche wali patti jaisi: Home, Sales, Order, Girvi, Menu
 private val tabs = listOf(
     Tab("home", "Home", Icons.Rounded.Home),
-    Tab("sales", "Bill", Icons.AutoMirrored.Rounded.ReceiptLong),
+    Tab("sales", "Sales", Icons.AutoMirrored.Rounded.ReceiptLong),
+    Tab("order", "Order", Icons.Rounded.RoomService),
     Tab("loans", "Girvi", Icons.Rounded.Savings),
-    Tab("customers", "Grahak", Icons.Rounded.People),
-    Tab("more", "Aur", Icons.Rounded.GridView),
+    Tab("menu", "Menu", Icons.Rounded.Menu),
 )
 
 @Composable
 private fun AppShell() {
     val ctl = rememberNavController()
-    val nav = Nav(ctl)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val nav = androidx.compose.runtime.remember(ctl) { Nav(ctl, ctx) }
     val entry by ctl.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val showBar = tabs.any { it.route == route }
-    val barPad = PaddingValues(bottom = 96.dp)
+    val barPad = PaddingValues(bottom = 84.dp)
+    val goTab: (String) -> Unit = { r ->
+        if (r == "order") nav.web("orders.html")
+        else ctl.navigate(r) {
+            popUpTo(ctl.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true; restoreState = true
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         NavHost(
@@ -137,58 +148,46 @@ private fun AppShell() {
             popEnterTransition = { fadeIn(tween(240)) },
             popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(260)) { it / 8 } },
         ) {
-            composable("home", enterTransition = { fadeIn(tween(220)) }) { HomeScreen(nav, barPad) }
-            composable("sales", enterTransition = { fadeIn(tween(220)) }) { SalesScreen(nav, barPad) }
-            composable("loans", enterTransition = { fadeIn(tween(220)) }) { LoansScreen(nav, barPad) }
-            composable("customers", enterTransition = { fadeIn(tween(220)) }) { CustomersScreen(nav, barPad) }
-            composable("more", enterTransition = { fadeIn(tween(220)) }) { MoreScreen(nav, barPad) }
+            composable("home", enterTransition = { fadeIn(tween(200)) }) { HomeScreen(nav, barPad) }
+            composable("sales", enterTransition = { fadeIn(tween(200)) }) { SalesScreen(nav, barPad) }
+            composable("loans", enterTransition = { fadeIn(tween(200)) }) { LoansScreen(nav, barPad) }
+            composable("menu", enterTransition = { fadeIn(tween(200)) }) { MenuScreen(nav, barPad, goTab) }
+            composable("customers") { CustomersScreen(nav) }
             composable("stock") { StockScreen(nav) }
             composable("passbook") { PassbookScreen(nav) }
             composable("customer/{id}") { CustomerDetailScreen(nav, it.arguments?.getString("id") ?: "") }
             composable("sale/{id}") { SaleDetailScreen(nav, it.arguments?.getString("id") ?: "") }
             composable("loan/{id}") { LoanDetailScreen(nav, it.arguments?.getString("id") ?: "") }
-            composable("web/{page}/{title}") {
-                WebModuleScreen(nav, Uri.decode(it.arguments?.getString("page") ?: "index.html"), Uri.decode(it.arguments?.getString("title") ?: ""))
-            }
+            composable("girvi/{key}") { CustomerLoansScreen(nav, Uri.decode(it.arguments?.getString("key") ?: "")) }
         }
 
-        if (showBar) BottomBar(route, Modifier.align(Alignment.BottomCenter)) { r ->
-            ctl.navigate(r) {
-                popUpTo(ctl.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true; restoreState = true
-            }
-        }
+        if (showBar) BottomBar(route, Modifier.align(Alignment.BottomCenter), goTab)
     }
 }
 
-/** Tairti hui sheeshe jaisi neeche ki patti */
+/** Website jaisi safed tairti patti */
 @Composable
 private fun BottomBar(route: String?, modifier: Modifier, onTab: (String) -> Unit) {
     Box(
         modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg.copy(alpha = 0.92f), C.Bg)))
-            .navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 18.dp),
+            .background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg.copy(alpha = 0.9f), C.Bg)))
+            .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp, top = 14.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(26.dp))
-                .background(Color(0xF0221016))
-                .border(1.dp, Brush.verticalGradient(listOf(C.Stroke, C.StrokeSoft)), RoundedCornerShape(26.dp))
-                .padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().height(60.dp).shadow(10.dp, RoundedCornerShape(30.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                .clip(RoundedCornerShape(30.dp)).background(C.Card)
+                .border(1.dp, C.Stroke, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { t ->
                 val on = route == t.route
                 Column(
-                    Modifier.weight(1f).press { if (!on) onTab(t.route) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
+                        .background(if (on) C.Field else Color.Transparent).press { if (!on) onTab(t.route) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Box(
-                        Modifier.size(width = 54.dp, height = 32.dp).clip(RoundedCornerShape(16.dp))
-                            .background(if (on) C.Gold.copy(alpha = 0.18f) else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(t.icon, t.label, tint = if (on) C.Gold else C.Text3, modifier = Modifier.size(23.dp)) }
-                    Spacer(Modifier.height(3.dp))
-                    Text(t.label, color = if (on) C.Gold else C.Text3, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                    Icon(t.icon, t.label, tint = if (on) C.Ink else C.Text3, modifier = Modifier.size(20.dp))
+                    Text(t.label, color = if (on) C.Ink else C.Text2, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
                 }
             }
         }
