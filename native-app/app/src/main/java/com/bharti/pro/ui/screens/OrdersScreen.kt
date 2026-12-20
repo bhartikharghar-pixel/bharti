@@ -66,15 +66,15 @@ private fun stLabel(o: Doc): Pair<String, androidx.compose.ui.graphics.Color> = 
 /** Order: website jaisa - tab (Sab, Pending, Karigar, Ready, Billed, Cancel) aur list */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrdersScreen(nav: Nav, bottomPad: PaddingValues) {
+fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false) {
     val orders by remember { Repo.live("orders") }.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
     val today = LocalDate.now()
-    val shown = remember(orders.docs, tab, q) {
+    val shown = remember(orders.docs, tab, q, repairOnly) {
         val t = q.trim().lowercase()
-        orders.docs.filter { o ->
+        orders.docs.filter { o -> !repairOnly || o.str("jobType") == "Repair" }.filter { o ->
             val st = o.str("status"); val del = o["isDeleted"] == true
             val okTab = when (tab) {
                 "Pending" -> st == "pending" && !del
@@ -116,7 +116,8 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            BrandHeader { HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.web("orders.html") } }
+            if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { HeaderBtn(Icons.Rounded.Add, "Naya Repair") { nav.web("repairs.html") } }
+            else BrandHeader { HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.web("orders.html") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Seg(listOf("Sab", "Pending", "Karigar", "Ready", "Billed", "Cancel"), tab, { tab = it }, scroll = true)
                 SearchBox(q, { q = it }, "Naam, mobile, OD no ya kaam...")

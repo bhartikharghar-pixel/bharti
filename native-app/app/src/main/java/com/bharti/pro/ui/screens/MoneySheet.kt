@@ -61,20 +61,20 @@ private val DEFAULT_EXP = listOf("Tea & Snacks", "Petrol", "Shop Rent", "Electri
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = null, preSaleId: String? = null, preAmt: Double? = null, onClose: () -> Unit) {
+fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = null, preSaleId: String? = null, preAmt: Double? = null, forVyapari: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
     val reasons = if (dirIn) listOf("Customer Udhari", "Customer Deposit", "Vyapari se", "Bank se nikala", "Others")
         else listOf("Kharcha", "Vyapari ko", "Staff Salary", "Customer Udhari Diya", "Bank me jama", "Others")
-    var reason by remember { mutableStateOf(reasons.first()) }
+    var reason by remember { mutableStateOf(if (forVyapari) (if (dirIn) "Vyapari se" else "Vyapari ko") else reasons.first()) }
     var amt by remember { mutableStateOf(preAmt?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
     val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
     val merchs by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
     val emps by remember { Repo.live("employees") }.collectAsStateWithLifecycle()
     var cust by remember { mutableStateOf(preCust) }
     var cq by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(reason) { cust = if (reason.startsWith("Customer")) preCust else null }
+    androidx.compose.runtime.LaunchedEffect(reason) { cust = if ((!forVyapari && reason.startsWith("Customer")) || (forVyapari && reason.startsWith("Vyapari"))) preCust else null }
     var advAsk by remember { mutableStateOf<Pair<Writer.Lock?, Double>?>(null) }
     var cash by remember { mutableStateOf(true) }
     var cat by remember { mutableStateOf(DEFAULT_EXP.first()) }
