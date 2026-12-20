@@ -97,7 +97,7 @@ object OrderBillWriter {
              pays: List<Pay>, finalAmt: Double?, roundOffTyped: Double): Calc {
         val main = items.sumOf { it.rowTotal }
         val pure = Math.max(0.0, main + mkAdj + other - discount)
-        val gst = if (gstOn) jsRound(pure * 0.03) else 0.0
+        val gst = if (gstOn) jsRound(pure * OrderWriter.orderGstFrac(o, true) * 0.03) else 0.0
         val raw = pure + gst
         val ogV = og.sumOf { pf(it["value"]) }
         val adv = pf(o["advancePaid"])
@@ -167,7 +167,8 @@ object OrderBillWriter {
         upd["finalGross"] = jsNum(tG); upd["finalNet"] = jsNum(tN); upd["finalFineWt"] = jsNum(tF); upd["makingCharge"] = jsNum(tMk)
         val pure = Math.max(0.0, mainBase + other - discount)
         val baseAmount = mainBase + other
-        val gst = if (gstOn) jsRound(pure * 0.03) else 0.0
+        // website confirmFinalBill: o.orderItems = naye item, phir unka GST hissa (purane order me order ka GST)
+        val gst = if (gstOn) jsRound(pure * OrderWriter.orderGstFrac(linkedMapOf<String, Any?>("orderItems" to updated, "gstAmount" to o["gstAmount"]), true) * 0.03) else 0.0
         val grand = pure + gst + roundOff
         upd["baseAmount"] = jsNum(baseAmount); upd["gstAmount"] = jsNum(gst); upd["grandTotal"] = jsNum(grand)
         val newly = billing.sumOf { anyNum(it["amount"]) }

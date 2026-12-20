@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,7 +87,6 @@ fun NewOrderScreen(nav: Nav) {
     val items = remember { mutableStateListOf<LinkedHashMap<String, Any?>>() }
     val ogs = remember { mutableStateListOf<LinkedHashMap<String, Any?>>() }
     val pays = remember { mutableStateListOf<Pair<Double, String>>() }
-    var gstOn by remember { mutableStateOf(false) }
     var mkAdj by remember { mutableStateOf("") }; var roundOff by remember { mutableStateOf("") }
     var rateLock by remember { mutableStateOf("locked") }
     var advAmt by remember { mutableStateOf("") }; var advMode by remember { mutableStateOf("Cash") }
@@ -96,14 +96,14 @@ fun NewOrderScreen(nav: Nav) {
 
     val typedAdv = Math.round(advAmt.toDoubleOrNull() ?: 0.0).toDouble()
     val allPays = pays.toList() + if (typedAdv > 0) listOf(typedAdv to advMode) else emptyList()
-    val tot = OrderWriter.totals(items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0, gstOn, allPays.sumOf { it.first })
+    val tot = OrderWriter.totals(items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0, allPays.sumOf { it.first })
 
     fun doSave(l: OrderWriter.Locks) {
         busy = true; err = null
         scope.launch {
             try {
                 val cid = cust?.str("id") ?: OrderWriter.newCustomer(ncName, ncMob)
-                val inv = OrderWriter.saveOrder(cid, items.toList(), ogs.toList(), rates, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0, gstOn,
+                val inv = OrderWriter.saveOrder(cid, items.toList(), ogs.toList(), rates, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0,
                     allPays, oDay, dueDay, rateLock, l)
                 android.widget.Toast.makeText(ctx, "Order save ho gaya: $inv", android.widget.Toast.LENGTH_LONG).show()
                 nav.back()
@@ -191,6 +191,12 @@ fun NewOrderScreen(nav: Nav) {
                                     (if (i["metal"] == "Silver") " • Chandi" else ""), color = C.Text3, style = MaterialTheme.typography.bodySmall)
                             }
                             Text(Fmt.rs(anyNum(i["baseTotal"]) + anyNum(i["stoneAmt"])), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                            // GST dabao = is item ka GST chalu / band (orders.html toggleItemGst)
+                            val gOn = OrderWriter.itemGstOn(i, false)
+                            Text("GST", color = if (gOn) C.GoldDeep else C.Text3, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                                textDecoration = if (gOn) null else TextDecoration.LineThrough,
+                                modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(if (gOn) C.GoldSoft else C.Field)
+                                    .press { items[idx] = LinkedHashMap(i).also { m -> m["gstOn"] = !gOn } }.padding(horizontal = 9.dp, vertical = 3.dp))
                             Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.padding(start = 8.dp).size(20.dp).press { items.removeAt(idx) })
                         }
                     }
@@ -207,10 +213,8 @@ fun NewOrderScreen(nav: Nav) {
                         rateLock = if (it.startsWith("Delivery")) "delivery" else "locked"
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("GST 3% lagao", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Switch(gstOn, { gstOn = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Ink, checkedThumbColor = C.Gold))
-                    }
+                    Text("GST har item par alag chuna jata hai (item jodte waqt, ya list me GST dabakar)", color = C.GoldDeep, style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) { FLabel("Making kam/zyada (₹)"); FField(mkAdj, { v -> mkAdj = v.filter { it.isDigit() || it == '.' || it == '-' } }, "-500 / 200") }
                         Column(Modifier.weight(1f)) { FLabel("Round off (₹)"); FField(roundOff, { v -> roundOff = v.filter { it.isDigit() || it == '.' || it == '-' } }, "0") }
@@ -265,6 +269,7 @@ private fun ItemForm(rates: Map<String, Any?>, onAdd: (LinkedHashMap<String, Any
     var gross by remember { mutableStateOf("") }; var stone by remember { mutableStateOf("") }
     var mkType by remember { mutableStateOf("pct") }; var mkVal by remember { mutableStateOf("12") }
     var owner by remember { mutableStateOf("customer") }
+    var gstOn by remember { mutableStateOf(true) }
     var sPcs by remember { mutableStateOf("") }; var sDesc by remember { mutableStateOf("") }; var sAmt by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     val purities = if (silver) OrderWriter.silverList(rates).map { it.first } else OrderWriter.goldPurities(rates)
@@ -315,14 +320,21 @@ private fun ItemForm(rates: Map<String, Any?>, onAdd: (LinkedHashMap<String, Any
             Text("Sona (iska bill): ${gram3(net)} | Stone: ${gram3(s)} | Kul: ${gram3(g)}", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text("Item andaaz: ${Fmt.rs((goldVal + mk + stAmt))}", color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("GST 3% lagao", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(gstOn, { gstOn = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Ink, checkedThumbColor = C.Gold))
+        }
+        val itB = goldVal + mk + stAmt
+        val itG = if (gstOn) Math.round(itB * 0.03).toDouble() else 0.0
+        Text("Item andaaz: ${Fmt.rs(Math.round(itB + itG).toDouble())}" + if (itG > 0) " (GST ${Fmt.rs(itG)} ke saath)" else " (bina GST)",
+            color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
         err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(8.dp))
         FButton("+ Item jodo", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) {
             err = null
             if (desc.isBlank() || g <= 0) { err = "Design aur Gross wazan bharein"; return@FButton }
             onAdd(OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
-                owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0)))
+                owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0, gstOn)))
             desc = ""; size = ""; gross = ""; stone = ""; sPcs = ""; sDesc = ""; sAmt = ""; owner = "customer"; mkVal = if (silver) "25" else "12"
         }
     }

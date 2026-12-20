@@ -377,7 +377,7 @@ fun ReceiveSheet(o: Doc, onClose: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { FLabel("Doosra kharcha (₹)"); FField(other, { other = it }, "0", number = true) }
-                Column(Modifier.weight(1f)) { SwitchRow("GST 3%", gstOn) { gstOn = it } }
+                Column(Modifier.weight(1f)) { SwitchRow("GST 3% (GST wale item par)", gstOn) { gstOn = it } }
             }
             Spacer(Modifier.height(10.dp))
             Glass(Modifier.fillMaxWidth()) {

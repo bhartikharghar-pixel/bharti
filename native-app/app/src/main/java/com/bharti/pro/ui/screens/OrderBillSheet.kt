@@ -170,7 +170,7 @@ fun OrderBillSheet(o: Doc, custName: String, nav: Nav, onClose: () -> Unit) {
                 Column(Modifier.weight(1f)) { FLabel("Discount"); FField(discount, { discount = it }, "0", number = true) }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("GST 3%", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("GST 3% (GST wale item par)", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Switch(gstOn, { gstOn = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Ink, checkedThumbColor = C.Gold))
             }
             Glass(Modifier.fillMaxWidth()) {

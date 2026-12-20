@@ -210,7 +210,7 @@ object KarigarWriter {
         fine += ghat
         val issued = if (truthy(o["issuedPurityPending"])) pf(o["issuedGrossWt"]) * pendPurity / 100 else anyNum(o["issuedFineWt"])
         base += other
-        val gst = if (gstOn) Math.round(base * 0.03).toDouble() else 0.0
+        val gst = if (gstOn) Math.round(base * OrderWriter.orderGstFrac(o, true) * 0.03).toDouble() else 0.0
         return Calc(base, gst, base + gst, cNet, fine, ghat, issued, used)
     }
 
@@ -282,7 +282,7 @@ object KarigarWriter {
         val wastage = items.sumOf { if (isCustom(it)) pf(it["ghatWt"]) else 0.0 }
         val metalDiff = (kFine + wastage) - issuedFine
         base += other
-        val gst = if (gstOn) Math.round(base * 0.03).toDouble() else 0.0
+        val gst = if (gstOn) Math.round(base * OrderWriter.orderGstFrac(o, true) * 0.03).toDouble() else 0.0
         val grand = base + gst
         val upd = linkedMapOf<String, Any?>(
             "status" to "completed", "readyDate" to now, "barcode" to allBc.distinct().joinToString(", "),

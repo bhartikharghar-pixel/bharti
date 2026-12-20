@@ -85,6 +85,7 @@ object OrderWriter {
         val category: String, val description: String, val purity: String, val metal: String, val size: String,
         val gross: Double, val stone: Double, val rate: Double, val makingType: String, val makingVal: Double,
         val stoneOwner: String, val custStonePcs: Int, val custStoneDesc: String, val stoneAmt: Double,
+        val gstOn: Boolean = true,
     )
 
     fun makeItem(i: ItemIn): LinkedHashMap<String, Any?> {
@@ -98,6 +99,7 @@ object OrderWriter {
             "rate" to jsNum(i.rate), "makingType" to i.makingType, "makingVal" to jsNum(i.makingVal),
             "makingTotal" to jsNum(mk), "baseTotal" to jsNum(goldVal + mk),
             "stockId" to null, "barcode" to null, "fromStock" to false,
+            "gstOn" to i.gstOn,
         )
         if (i.stone > 0) {
             o["stoneOwner"] = i.stoneOwner
@@ -140,12 +142,36 @@ object OrderWriter {
         )
     }
 
+    // ---------------- GST har item par (orders.html itemGstOn / gstFracOf / orderGstFrac) ----------------
+    /** Item ka GST: naye item par gstOn; purane order me nahi ho to fb (order ka GST tha ya nahi) */
+    fun itemGstOn(i: Map<String, Any?>?, fb: Boolean): Boolean {
+        if (i == null || !i.containsKey("gstOn") || i["gstOn"] == null) return fb
+        return truthy(i["gstOn"])
+    }
+
+    /** Kul rakam me GST wale item ka hissa (0..1) */
+    fun gstFrac(items: List<Map<String, Any?>>?, fb: Boolean): Double {
+        var t = 0.0; var g = 0.0
+        (items ?: emptyList()).forEach { i -> val b = QuickDay.pf(i["baseTotal"]) + QuickDay.pf(i["stoneAmt"]); t += b; if (itemGstOn(i, fb)) g += b }
+        return if (t > 0) g / t else if (fb) 1.0 else 0.0
+    }
+
+    /** Maal lete / bill banate waqt: tick on ho to item wala hissa; kisi item par GST na ho aur tick lagaya to poore par */
+    @Suppress("UNCHECKED_CAST")
+    fun orderGstFrac(o: Map<String, Any?>?, ticked: Boolean): Double {
+        if (!ticked) return 0.0
+        val items = (o?.get("orderItems") as? List<*>)?.mapNotNull { it as? Map<String, Any?> }
+        val f = gstFrac(items, QuickDay.pf(o?.get("gstAmount")) > 0)
+        return if (f > 0) f else 1.0
+    }
+
     class Totals(val base: Double, val gst: Double, val grand: Double, val og: Double, val adv: Double) { val pending get() = grand - og - adv }
 
-    /** calcOrderGrandTotal */
-    fun totals(items: List<Map<String, Any?>>, og: List<Map<String, Any?>>, mkAdj: Double, roundOff: Double, gstOn: Boolean, adv: Double): Totals {
+    /** calcOrderGrandTotal: GST har item ka apna (item.gstOn); making badla to usi hisse me */
+    fun totals(items: List<Map<String, Any?>>, og: List<Map<String, Any?>>, mkAdj: Double, roundOff: Double, adv: Double): Totals {
         val base = items.sumOf { n(it["baseTotal"]) + n(it["stoneAmt"]) } + mkAdj
-        val gst = if (gstOn) Math.round(base * 0.03).toDouble() else 0.0
+        val f = gstFrac(items, false)
+        val gst = if (f > 0) Math.round(base * f * 0.03).toDouble() else 0.0
         return Totals(base, gst, base + gst + roundOff, og.sumOf { n(it["value"]) }, adv)
     }
 
@@ -184,11 +210,13 @@ object OrderWriter {
     @Suppress("UNCHECKED_CAST")
     suspend fun saveOrder(
         custId: String, itemsIn: List<LinkedHashMap<String, Any?>>, og: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
-        mkAdj: Double, roundOff: Double, gstOn: Boolean, pays: List<Pair<Double, String>>,
+        mkAdj: Double, roundOff: Double, pays: List<Pair<Double, String>>,
         orderDay: LocalDate, dueDay: LocalDate, rateLock: String, locks: Locks,
     ): String {
         val items = itemsIn.map { LinkedHashMap(it) }
         if (items.isEmpty()) throw IllegalStateException("Kam se kam ek item jodiye")
+        // website: GST ka hissa making badalne se pehle ke item se (calcOrderGrandTotal)
+        val gFrac = gstFrac(items, false)
         if (mkAdj != 0.0) {
             items[0]["makingTotal"] = jsNum(n(items[0]["makingTotal"]) + mkAdj)
             items[0]["baseTotal"] = jsNum(n(items[0]["baseTotal"]) + mkAdj)
@@ -198,7 +226,7 @@ object OrderWriter {
         val ogVal = og.sumOf { n(it["value"]) }
         val stoneSum = items.sumOf { QuickDay.pf(it["stoneAmt"]) }
         tB += stoneSum
-        val gst = if (gstOn) Math.round(tB * 0.03).toDouble() else 0.0
+        val gst = if (gFrac > 0) Math.round(tB * gFrac * 0.03).toDouble() else 0.0
         val grand = tB + gst + roundOff
         val adv = pays.sumOf { it.first }
         var orderDate = orderDay.toString() + "T00:00:00.000Z"
