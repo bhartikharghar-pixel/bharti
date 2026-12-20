@@ -224,11 +224,22 @@ fun SettingsScreen(nav: Nav) {
                         }
                     }
                 }
+                if (!Repo.isSalesman) item {
+                    Glass(Modifier.fillMaxWidth(), onClick = { nav.go("billformat") }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("🧾 Bill Print Format", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text("Bill ka naam, column, purity, making, dukaan ka pata, T&C", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("›", color = C.Text2, style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                }
                 if (!Repo.isSalesman) item { DriveCard() }
                 item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.web("settings.html") }) {
                         Text("Baaki settings (website)", color = C.Text, style = MaterialTheme.typography.titleSmall)
-                        Text("Bill print format, Thermal / A4 printer, WhatsApp, Mic, Bhasha, Grahak shopping page, Restore, Dukaan camera.",
+                        Text("Thermal / A4 printer, WhatsApp, Mic, Bhasha, Grahak shopping page, Restore, Dukaan camera.",
                             color = C.Text3, style = MaterialTheme.typography.bodySmall)
                     }
                 }
