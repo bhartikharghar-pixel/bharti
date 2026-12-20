@@ -1,0 +1,228 @@
+package com.bharti.pro.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bharti.pro.data.Doc
+import com.bharti.pro.data.Fmt
+import com.bharti.pro.data.OrderBillWriter
+import com.bharti.pro.data.OrderWriter
+import com.bharti.pro.data.Repo
+import com.bharti.pro.data.anyNum
+import com.bharti.pro.data.str
+import com.bharti.pro.ui.components.CardTitle
+import com.bharti.pro.ui.components.Glass
+import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.theme.C
+import kotlinx.coroutines.launch
+
+private fun nstr(v: Double) = OrderWriter.jsNum(v).toString()
+
+/** Tayyar order ka bill (orders.html billingModal + confirmFinalBill) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrderBillSheet(o: Doc, custName: String, nav: Nav, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
+    @Suppress("UNCHECKED_CAST")
+    val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
+    val items = remember(rates.isEmpty()) { mutableStateListOf<OrderBillWriter.Item>().also { l -> o.list("orderItems").forEach { l.add(OrderBillWriter.editItem(it, o, rates)) } } }
+    val ogs = remember(rates.isEmpty()) { OrderBillWriter.oldGold(o, rates) }
+    var tick by remember { mutableIntStateOf(0) }
+    val edits = remember(rates.isEmpty()) { mutableStateListOf<Triple<String, String, String>>().also { l -> items.forEach { l.add(Triple(nstr(it.net), nstr(it.rate), nstr(it.mkVal))) } } }
+    var mkAdj by remember { mutableStateOf("") }
+    var other by remember { mutableStateOf(nstr(anyNum(o["otherCharge"]))) }
+    var discount by remember { mutableStateOf(nstr(anyNum(o["discount"]))) }
+    var roundOff by remember { mutableStateOf(nstr(anyNum(o["roundOff"]))) }
+    var gstOn by remember { mutableStateOf(anyNum(o["gstAmount"]) > 0) }
+    val pays = remember { mutableStateListOf<OrderBillWriter.Pay>() }
+    var payAmt by remember { mutableStateOf("") }; var payMode by remember { mutableStateOf("Cash") }
+    var finalAmt by remember { mutableStateOf("") }; var finalMode by remember { mutableStateOf("Cash") }
+    var refundMode by remember { mutableStateOf("Cash") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<Pair<String, OrderBillWriter.Locks>?>(null) }
+
+    val tickRead = tick // item badalne par dobara hisaab
+    val fin = finalAmt.trim().toDoubleOrNull()
+    val c = if (tickRead < 0) error("") else OrderBillWriter.calc(o, items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, discount.toDoubleOrNull() ?: 0.0, gstOn, pays, fin, roundOff.toDoubleOrNull() ?: 0.0)
+    val finLiya = if (fin != null && Math.abs(fin) > 0 && c.side == "liya") Math.round(Math.abs(fin) * 100) / 100.0 else null
+    val excess = OrderBillWriter.excessOf(o, c, finLiya)
+    val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + o.str("id").padStart(3, '0') }
+
+    fun doSave(l: OrderBillWriter.Locks) {
+        busy = true; err = null
+        scope.launch {
+            try {
+                val cid = o.str("customerId")
+                val r = OrderBillWriter.bill(o, cid, custName, items.toList(), ogs, rates, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0,
+                    discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, refundMode, l)
+                android.widget.Toast.makeText(ctx, "Order ka bill ban gaya ✓", android.widget.Toast.LENGTH_LONG).show()
+                onClose()
+                nav.go("sale/${r.saleDocId}")
+            } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Bill nahi bana: " + Repo.friendly(e) } finally { busy = false }
+        }
+    }
+    fun save() {
+        err = null
+        if (o.str("customerId").isEmpty()) { err = "Order me grahak nahi hai — website se bill banayein"; return }
+        if (items.any { it.net <= 0 }) { err = "Har item ka wazan bharein"; return }
+        busy = true
+        scope.launch {
+            val l = try { OrderBillWriter.locks() } catch (_: Exception) { OrderBillWriter.Locks(null, null) }
+            busy = false
+            val t = buildString {
+                append("Bill: ${Fmt.rs(c.grand)}")
+                if (c.og > 0) append("\nPurana sona: −${Fmt.rs(c.og)}")
+                if (c.adv > 0) append("\nAdvance: −${Fmt.rs(c.adv)}")
+                val paidNow = c.paid + (finLiya ?: 0.0)
+                if (paidNow > 0) append("\nAbhi liya: ${Fmt.rs(paidNow)}")
+                if (excess > 0) append("\n\nRefund Payable ${Fmt.rs(excess)}: " + when (refundMode) { "ADV" -> "customer ke khaate me jama (advance) rahega"; "UPI" -> "UPI / GPay se wapas diya (cashbook OUT)"; else -> "Cash (Galla) se wapas diya (cashbook OUT)" })
+                else { val rem = Math.max(0.0, c.grand - c.og - c.adv - paidNow); if (rem > 0) append("\nUdhaar baaki: ${Fmt.rs(rem)}") }
+                l.rec?.let { append("\n\n${it.why}\nBill agle khule din ki date par darj hoga.") }
+                l.cash?.let { append("\n${it.why}\nCashbook entry agle khule din par.") }
+            }
+            ask = t to l
+        }
+    }
+
+    ask?.let { (t, l) ->
+        AlertDialog(onDismissRequest = { ask = null },
+            confirmButton = { TextButton({ ask = null; doSave(l) }) { Text("Haan, bill banao", color = C.Ink) } },
+            dismissButton = { TextButton({ ask = null }) { Text("Nahi", color = C.Red) } },
+            title = { Text("$inv ka bill") }, text = { Text(t) }, containerColor = C.Card)
+    }
+
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
+            Text("Order ka bill • $inv", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(custName.ifBlank { "Grahak" } + if (o["rateLock"] == "delivery") " • Bhav: aaj ka (delivery)" else " • Bhav: order ke din ka", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            items.forEachIndexed { idx, it ->
+                val e = edits[idx]
+                Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${it.src.str("category")} – ${it.src.str("description")} (${it.src.str("purity")})", color = C.Blue, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text(Fmt.rs(it.rowTotal), color = C.Text, style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) { FLabel("Net (g)"); FField(e.first, { v -> edits[idx] = Triple(v, e.second, e.third); it.net = v.toDoubleOrNull() ?: 0.0; it.recalc(); tick++ }, "0.000", number = true) }
+                        Column(Modifier.weight(1f)) { FLabel("Bhav ₹/g"); FField(e.second, { v -> edits[idx] = Triple(e.first, v, e.third); it.rate = v.toDoubleOrNull() ?: 0.0; it.recalc(); tick++ }, "0", number = true) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.width(110.dp)) { FLabel("Making"); FChips(listOf("%", "₹/g"), if (it.mkType == "pct") "%" else "₹/g") { s -> it.mkType = if (s == "%") "pct" else "per_gram"; it.recalc(); tick++ } }
+                        Column(Modifier.weight(1f)) { FField(e.third, { v -> edits[idx] = Triple(e.first, e.second, v); it.mkVal = v.toDoubleOrNull() ?: 0.0; it.recalc(); tick++ }, "0", number = true) }
+                    }
+                    Text("${if (OrderWriter.isSilverPurity(it.src.str("purity")) || it.src["metal"] == "Silver") "Chandi" else "Sona"}: ${Fmt.rs(it.net * it.rate)} • Making: ${Fmt.rs(it.mkAmt)}",
+                        color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            if (ogs.isNotEmpty()) Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                CardTitle("Purana maal (order ka)") { Text("−" + Fmt.rs(c.og), color = C.Purple, style = MaterialTheme.typography.titleSmall) }
+                ogs.forEach { g -> Line2("${g["description"]} • ${gram3(anyNum(g["netWt"]))} @ ${g["purity"]}", Fmt.rs(anyNum(g["value"])), C.Purple) }
+                Text("Purana maal badalna ho to website ke Order page se bill banayein.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) { FLabel("Making kam/zyada"); FField(mkAdj, { v -> mkAdj = v.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "0") }
+                Column(Modifier.weight(1f)) { FLabel("Doosra kharcha"); FField(other, { other = it }, "0", number = true) }
+                Column(Modifier.weight(1f)) { FLabel("Discount"); FField(discount, { discount = it }, "0", number = true) }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("GST 3%", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(gstOn, { gstOn = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Ink, checkedThumbColor = C.Gold))
+            }
+            Glass(Modifier.fillMaxWidth()) {
+                Line2("Items", Fmt.rs(c.mainBase))
+                Line2("Taxable", Fmt.rs(c.pure))
+                if (c.gst > 0) Line2("+ GST", Fmt.rs(c.gst))
+                if (c.roundOff != 0.0) Line2("Round off", (if (c.roundOff > 0) "+" else "") + Fmt.rs(c.roundOff, decimals = true))
+                Line2("Bill (kul)", Fmt.rs(c.grand), bold = true)
+                if (c.og > 0) Line2("− Purana maal", Fmt.rs(c.og), C.Purple)
+                if (c.adv > 0) Line2("− Advance mila", Fmt.rs(c.adv), C.Green)
+                Line2(if (c.netDue < 0) "Refund dena" else "Abhi lena", Fmt.rs(Math.abs(c.netDue)), if (c.netDue < 0) C.Purple else C.Red, bold = true)
+            }
+            Spacer(Modifier.height(10.dp))
+            FLabel(if (c.side == "diya") "Final diya ₹ (customer ko)" else "Final liya ₹ (customer se)")
+            FField(finalAmt, { finalAmt = it }, "Hisaab se ${Fmt.rs(c.need)}", number = true, prefix = "₹")
+            Text(if (c.side == "diya") "Hisaab se customer ko ${Fmt.rs(c.need)} dena banta hai. Asal me jitna diya, wahi likho — farak round off ban jayega."
+                else "Hisaab se ${Fmt.rs(c.need)} lena banta hai. Asal me jitna liya, wahi likho — farak round off ban jayega. Khaali chhodo to baaki udhaar rahega.",
+                color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            if (c.side == "liya" && fin != null) { Spacer(Modifier.height(6.dp)); FChips(listOf("Cash", "UPI"), finalMode) { finalMode = it } }
+            if (fin == null) { Spacer(Modifier.height(6.dp)); FLabel("Round off (₹)"); FField(roundOff, { v -> roundOff = v.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "0") }
+            if (c.side == "liya") {
+                Spacer(Modifier.height(10.dp))
+                FLabel("Aur payment (alag mode)")
+                pays.forEachIndexed { k, p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${Fmt.rs(p.amount)}  ${p.mode}", color = C.Green, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.size(20.dp).press { pays.removeAt(k) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FField(payAmt, { payAmt = it }, "Raqam", Modifier.weight(1f), number = true, prefix = "₹")
+                    Column(Modifier.width(120.dp)) { FChips(listOf("Cash", "UPI"), payMode) { payMode = it } }
+                    Text("+ Jodo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+                        val a = payAmt.toDoubleOrNull() ?: 0.0
+                        if (a <= 0) err = "Sahi raqam likhein"
+                        else if (c.grand - c.og - c.adv - c.paid < 0) err = "Is bill me customer ko paisa DENA hai. Jo diya wo upar 'Final diya' me likho."
+                        else { pays.add(OrderBillWriter.Pay(payMode, a)); payAmt = "" }
+                    })
+                }
+                Text("Baaki udhaar: ${Fmt.rs(Math.max(0.0, c.netDue - c.paid - (finLiya ?: 0.0)))}", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (excess > 0) {
+                Spacer(Modifier.height(10.dp))
+                FLabel("Zyada advance ${Fmt.rs(excess)} — kaise?")
+                FChips(listOf("Cash wapas", "UPI wapas", "Khaate me jama"), when (refundMode) { "UPI" -> "UPI wapas"; "ADV" -> "Khaate me jama"; else -> "Cash wapas" }) {
+                    refundMode = when (it) { "UPI wapas" -> "UPI"; "Khaate me jama" -> "ADV"; else -> "Cash" }
+                }
+            }
+            err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(14.dp))
+            FButton("Bill banao", brush = C.greenBrush, textColor = Color.White, busy = busy) { save() }
+            Text("Order ke hisse ek saath / stock se extra item → website", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(18.dp))
+        }
+    }
+}

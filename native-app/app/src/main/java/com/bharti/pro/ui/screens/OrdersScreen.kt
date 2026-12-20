@@ -78,6 +78,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var payFor by remember { mutableStateOf<Doc?>(null) }
     var assignFor by remember { mutableStateOf<Doc?>(null) }
     var recvFor by remember { mutableStateOf<Doc?>(null) }
+    var billFor by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
@@ -138,6 +139,12 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                         if (o.str("merchantId").isNotEmpty()) KV("Karigar ko diya", "${Fmt.date(o["assignedDate"])} • ${Fmt.wt(o.num("issuedGrossWt"))} (${o.str("issuedPurity")})")
                         FButton("Maal aaya (Ready)") { recvFor = o; open = null }
                     }
+                    if (st == "completed" || st == "ready") {
+                        val why = com.bharti.pro.data.OrderBillWriter.canBillHere(o, orders.docs)
+                        Spacer(Modifier.height(8.dp))
+                        if (why == null) FButton("Bill banao", brush = C.greenBrush, textColor = androidx.compose.ui.graphics.Color.White) { billFor = o; open = null }
+                        else Text(why, color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Karigar / Ready / Bill karne ke liye order page kholein →", color = C.Blue, style = MaterialTheme.typography.labelLarge,
@@ -149,6 +156,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
     recvFor?.let { o -> ReceiveSheet(o) { recvFor = null } }
+    billFor?.let { o -> OrderBillSheet(o, cname(o), nav) { billFor = null } }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
