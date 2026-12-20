@@ -313,6 +313,10 @@
         .nj-wt input, .nj-og input { text-align: center; padding: 9px 4px !important; }
         .nj-mk { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; align-items: end; }
         .nj-add { display: flex; flex-direction: column; justify-content: flex-end; }
+        .oi-gst-sw { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 10px; border: 1px solid #ddd; border-radius: 8px; background: #fff; font-weight: 700; font-size: .85rem; color: #333; cursor: pointer; margin: 0 !important; }
+        .oi-gst-sw input { width: 20px; height: 20px; margin: 0; accent-color: #b48a3c; }
+        .oi-gst-tag { border: 1px solid #e3d6b5; background: #f6efe1; color: #8c6d23; border-radius: 999px; padding: 2px 9px; font-size: .7rem; font-weight: 700; cursor: pointer; font-family: inherit; margin-left: 4px; }
+        .oi-gst-tag.off { background: #f2f2f0; border-color: #ddd; color: #888; text-decoration: line-through; }
         .nj-add #oiItemEstDisplay { font-size: .75rem; text-align: right; margin-bottom: 4px; font-weight: 700; color: var(--active-red); }
         .nj-add .btn-primary { margin: 0 !important; background: #1e293b !important; padding: 10px !important; border-radius: 10px !important; }
         .nj-ph-wrap { position: relative; padding-bottom: 8px; }
@@ -607,6 +611,10 @@
                                 </select>
                             </div>
                         </div>
+                        <div class="form-group oi-gst-grp">
+                            <label>GST</label>
+                            <label class="oi-gst-sw" for="oiGst"><input type="checkbox" id="oiGst" checked onchange="calcOIItem()"> 3% lagao</label>
+                        </div>
                         <div class="form-group nj-add">
                             <div id="oiItemEstDisplay">Item Est: ₹0</div>
                             <button type="button" class="btn-primary" onclick="addOrderItem()"><i class="fas fa-plus"></i> Add Item</button>
@@ -684,10 +692,7 @@
             <div class="form-section" style="border-left: 4px solid #fbc02d; background: #fffde7;">
                 <div class="form-section-title" style="color: #f57f17; border-color: #ffe0b2;">Total Costing & Advance</div>
 
-                <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#e3f2fd; padding:10px; border-radius:6px; border:1px solid #90caf9;">
-                    <input type="checkbox" id="oApplyGST" style="width:20px; height:20px; accent-color:#1976d2;" onchange="calcOrderGrandTotal()">
-                    <label for="oApplyGST" style="margin:0; font-weight:bold; color:#1565c0; cursor:pointer;">Apply 3% GST on Pure Order Total</label>
-                </div>
+                <div style="font-size:.78rem; color:#8c6d23; font-weight:600; margin:0 0 8px;"><i class="fas fa-info-circle"></i> GST har item par alag chuna jata hai (item jodte waqt, ya list me GST dabakar)</div>
                 <input type="hidden" id="oGstAmountVal" value="0">
 
                 <div class="summary-highlight">
@@ -2030,7 +2035,7 @@
             renderOrderItems();
             renderOldGoldItems();
 
-            document.getElementById('oApplyGST').checked = false;
+            document.getElementById('oiGst').checked = true;
             document.getElementById('oAdv').value = '';
             njPayLines = []; njRenderPayLines(); njSetEditMode(false);
             document.getElementById('oMakingAdj').value = '';
@@ -2103,7 +2108,8 @@
             document.getElementById('oiStoneBreak').innerText = stone > 0
                 ? `Sona (iska bill): ${net.toFixed(3)} g  |  Stone: ${stone.toFixed(3)} g ${owner === 'customer' ? '(customer ka, paisa nahi)' : '(dukan ka, ₹' + stoneAmt + ')'}  |  Kul wazan: ${gross.toFixed(3)} g`
                 : '';
-            document.getElementById('oiItemEstDisplay').innerText = `Item Est: ₹${Math.round(goldVal + mkTot + stoneAmt).toLocaleString()}`;
+            { const b = goldVal + mkTot + stoneAmt, g = document.getElementById('oiGst').checked ? Math.round(b * 0.03) : 0;
+              document.getElementById('oiItemEstDisplay').innerText = `Item Est: ₹${Math.round(b + g).toLocaleString()}` + (g ? ` (GST ₹${g.toLocaleString()} ke saath)` : ' (bina GST)'); }
         }
 
         function addOrderItem() {
@@ -2138,7 +2144,8 @@
                 makingTotal: mkTot, baseTotal: goldVal + mkTot,
                 stockId: stockId,
                 barcode: stockBarcode,
-                fromStock: Boolean(stockId)
+                fromStock: Boolean(stockId),
+                gstOn: document.getElementById('oiGst').checked
             };
             if (stone > 0 && !stockId) {
                 const owner = document.getElementById('oiStoneOwner').value;
@@ -2198,7 +2205,7 @@
                 const mTag = itemIsSilver(i) ? '<span class="silver-tag">⚪ Chandi</span>' : '<span class="silver-tag" style="background:#fff8e1; border-color:#f9a825; color:#6d4c00;">🟡 Sona</span>';
                 __bh2 += `
                     <tr>
-                        <td><b>${i.category}</b> ${mTag}<br><small>${i.description}</small>${stockBadge}</td>
+                        <td><b>${i.category}</b> ${mTag}<button type="button" class="oi-gst-tag${itemGstOn(i, false) ? '' : ' off'}" title="GST badlo" onclick="toggleItemGst('${i.id}')">GST</button><br><small>${i.description}</small>${stockBadge}</td>
                         <td>${i.netWt}g <br><small>(${i.purity})</small></td>
                         <td>₹${i.rate}/g</td>
                         <td>₹${Math.round(i.baseTotal + (i.stoneAmt || 0)).toLocaleString()}<br><small>(+₹${Math.round(i.makingTotal)} Mk${i.stoneAmt ? ', +₹' + i.stoneAmt + ' Stone' : ''})</small></td>
@@ -2368,8 +2375,9 @@
             document.getElementById('oBaseTotalDisplay').innerText = `₹${Math.round(adjustedBase).toLocaleString()}`;
 
             // GST calculated on Pure Order Total BEFORE Old Gold deduction
-            const applyGST = document.getElementById('oApplyGST').checked;
-            let gst = applyGST ? Math.round(adjustedBase * 0.03) : 0;
+            // GST har item ka apna (item.gstOn); making badla to usi hisse me
+            const gFrac = gstFracOf(newOrderItems, false);
+            let gst = gFrac > 0 ? Math.round(adjustedBase * gFrac * 0.03) : 0;
             document.getElementById('oGstAmountVal').value = gst;
 
             if(gst > 0) {
@@ -2414,7 +2422,7 @@
             let totalBase = 0; newOrderItems.forEach(i => totalBase += i.baseTotal + (i.stoneAmt || 0));
             let totalOG = 0; newOldGoldItems.forEach(i => totalOG += i.value);
             const roundOff = parseFloat(document.getElementById('oRoundOff').value) || 0;
-            const g = document.getElementById('oApplyGST').checked ? 0.03 : 0;
+            const g = gstFracOf(newOrderItems, false) * 0.03;
             let adjBase = (target + totalOG - roundOff) / (1 + g);
             let mkAdj = Math.round(adjBase - totalBase);
             // GST rounding ke chalte 1-2 ₹ ka farak theek karo
@@ -3135,7 +3143,7 @@
 
             newOrderItems = JSON.parse(JSON.stringify(o.orderItems || []));
             newOldGoldItems = JSON.parse(JSON.stringify(o.oldGoldItems || []));
-            document.getElementById('oApplyGST').checked = (parseFloat(o.gstAmount) || 0) > 0;
+            { const oldOn = (parseFloat(o.gstAmount) || 0) > 0; newOrderItems.forEach(i => { if (i.gstOn === undefined) i.gstOn = oldOn; }); }
             document.getElementById('oRoundOff').value = parseFloat(o.roundOff) ? o.roundOff : '';
             document.getElementById('oMakingAdj').value = '';
             document.getElementById('oRateLock').value = o.rateLock === 'delivery' ? 'delivery' : 'locked';
@@ -3192,6 +3200,7 @@
             document.getElementById('oiStonePcs').value = i.custStonePcs || '';
             document.getElementById('oiStoneDesc').value = i.custStoneDesc || '';
             document.getElementById('oiStoneAmt').value = i.stoneAmt || 0;
+            document.getElementById('oiGst').checked = itemGstOn(i, true);
             calcOIItem();
             newOrderItems = newOrderItems.filter(x => x.id !== id);
             renderOrderItems();
@@ -3265,7 +3274,7 @@
                     if (items[0].fromStock) items[0].finalMaking = items[0].makingTotal;
                 }
                 const roundOff = parseFloat(document.getElementById('oRoundOff').value) || 0;
-                const totals = orderTotalsFromItems(items, document.getElementById('oApplyGST').checked, roundOff);
+                const totals = orderTotalsFromItems(items, false, roundOff);
 
                 const withK = ['in_progress', 'with_karigar'].includes(o.status) || (parseFloat(o.issuedGrossWt) || 0) > 0;
                 if (withK && njMetalChanged(o.orderItems, items) && !confirm('⚠️ Ye order karigar ke paas hai aur item ka purity / wazan badal raha hai.\n\nKarigar ko bhi batana hoga (karigar khate me jo sona diya wo nahi badlega).\n\nSave karein?')) return;
@@ -3314,6 +3323,24 @@
 
         // ==================== KARIGAR / ASSIGN ====================
         // Items se order ke kul wazan / rakam
+        // Item ka GST: naye item par gstOn; purane order me nahi ho to order ka GST (fb) maano
+        function itemGstOn(i, fb) { return i && i.gstOn !== undefined ? !!i.gstOn : !!fb; }
+        function gstFracOf(items, fb) {
+            let t = 0, g = 0;
+            (items || []).forEach(i => { const b = (parseFloat(i.baseTotal) || 0) + (parseFloat(i.stoneAmt) || 0); t += b; if (itemGstOn(i, fb)) g += b; });
+            return t > 0 ? g / t : (fb ? 1 : 0);
+        }
+        // Maal lete / bill banate waqt: tick on ho to item wala hissa; kisi item par GST na ho aur tick lagaya to poore par
+        function orderGstFrac(o, ticked) {
+            if (!ticked) return 0;
+            const f = gstFracOf(o && o.orderItems, (parseFloat(o && o.gstAmount) || 0) > 0);
+            return f > 0 ? f : 1;
+        }
+        function toggleItemGst(id) {
+            const i = newOrderItems.find(x => x.id === id); if (!i) return;
+            i.gstOn = !itemGstOn(i, false);
+            renderOrderItems(); calcOrderGrandTotal();
+        }
         function orderTotalsFromItems(items, gstOn, roundOff) {
             let tGross = 0, tStone = 0, tNet = 0, tFine = 0, tMk = 0, tBase = 0;
             items.forEach(i => {
@@ -3322,7 +3349,8 @@
             });
             const stoneSum = items.reduce((a, i) => a + (parseFloat(i.stoneAmt) || 0), 0);
             tBase += stoneSum;
-            const gst = gstOn ? Math.round(tBase * 0.03) : 0;
+            const gstBase = items.reduce((a, i) => a + (itemGstOn(i, gstOn) ? (parseFloat(i.baseTotal) || 0) + (parseFloat(i.stoneAmt) || 0) : 0), 0);
+            const gst = Math.round(gstBase * 0.03);
             const grand = tBase + gst + (roundOff || 0);
             return {
                 category: items.map(i => i.category).join(', '), description: items.map(i => i.description).join(' | '),
@@ -3979,7 +4007,7 @@
             totalBase += other;
 
             const applyGST = document.getElementById('rApplyGST').checked;
-            let gstAmount = applyGST ? Math.round(totalBase * 0.03) : 0;
+            let gstAmount = applyGST ? Math.round(totalBase * orderGstFrac(o, true) * 0.03) : 0;
             document.getElementById('rGstAmountVal').value = gstAmount;
 
             const newGrand = totalBase + gstAmount; 
@@ -4550,7 +4578,7 @@
                 if (isGSTManuallyEdited) {
                     newGSTAmount = parseFloat(document.getElementById('billManualGST').value) || 0;
                 } else {
-                    newGSTAmount = Math.round(pureTaxableAmount * 0.03);
+                    newGSTAmount = Math.round(pureTaxableAmount * orderGstFrac(o, true) * 0.03);
                     document.getElementById('billManualGST').value = newGSTAmount;
                 }
             } else {
@@ -4761,7 +4789,7 @@
 
             const applyGST = document.getElementById('billApplyGST').checked;
             const manualGSTVal = parseFloat(document.getElementById('billManualGST').value) || 0;
-            o.gstAmount = applyGST ? (isGSTManuallyEdited ? manualGSTVal : Math.round(pureTaxableAmount * 0.03)) : 0;
+            o.gstAmount = applyGST ? (isGSTManuallyEdited ? manualGSTVal : Math.round(pureTaxableAmount * orderGstFrac(o, true) * 0.03)) : 0;
 
             // Gross Total = Pure Taxable Amount + GST + RoundOff (Old Gold deducted after)
             o.grandTotal = pureTaxableAmount + o.gstAmount + o.roundOff;
