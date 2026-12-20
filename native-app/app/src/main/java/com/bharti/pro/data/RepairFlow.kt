@@ -53,7 +53,7 @@ object RepairFlow {
     }
 
     /** addRepKhataRow */
-    private suspend fun khataRow(o: Doc, merchantId: Any?, side: String, label: String, row: Map<String, Any?>, lock: OfficeWriter.DayLock?) {
+    suspend fun khataRow(o: Doc, merchantId: Any?, side: String, label: String, row: Map<String, Any?>, lock: OfficeWriter.DayLock?) {
         val id = newId()
         val rec = linkedMapOf<String, Any?>("merchantId" to merchantId, "date" to Instant.now().toString(), "type" to "Unfixed",
             "category" to "Jobwork Liability (Repair ${ref(o)}) - $label", "metal" to if (isSilver(o)) "Silver" else "Gold",
@@ -117,7 +117,7 @@ object RepairFlow {
         return Audit(iw, ret, actual, allowed, excess, excess * (workBase(o) / fineBase(o)))
     }
 
-    private suspend fun nextBarcode(prefix: String): String {
+    suspend fun nextBarcode(prefix: String): String {
         var mx = 0
         db.collection("inventory").get().await().documents.forEach { d ->
             val bc = d.get("barcode") as? String ?: return@forEach

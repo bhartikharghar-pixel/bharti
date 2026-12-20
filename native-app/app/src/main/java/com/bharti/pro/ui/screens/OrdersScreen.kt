@@ -31,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +84,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var repAssign by remember { mutableStateOf<Doc?>(null) }
     var repRecv by remember { mutableStateOf<Doc?>(null) }
     var repBill by remember { mutableStateOf<Doc?>(null) }
+    var cancelFor by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
@@ -159,6 +162,12 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                         else -> {}
                     }
                 }
+                if (!Repo.isSalesman && (if (o.str("jobType") == "Repair") com.bharti.pro.data.CancelWriter.canCancelRepair(o) && o["isDeleted"] != true else com.bharti.pro.data.CancelWriter.canCancelOrder(o))) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(if (o.str("jobType") == "Repair") "Repair cancel karo, paise wapas" else "Order cancel karo, paise wapas", color = C.Red, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(C.RedSoft).press { cancelFor = o; open = null }.padding(12.dp))
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Karigar / Ready / Bill karne ke liye order page kholein →", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().press { open = null; nav.web("orders.html") }.padding(vertical = 8.dp))
@@ -170,6 +179,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     repAssign?.let { o -> RepAssignSheet(o) { repAssign = null } }
     repRecv?.let { o -> RepReceiveSheet(o) { repRecv = null } }
     repBill?.let { o -> RepBillSheet(o, cname(o)) { repBill = null } }
+    cancelFor?.let { o -> CancelSheet(o, orders.docs) { cancelFor = null } }
     if (newRep) NewRepairSheet { newRep = false }
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
