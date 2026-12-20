@@ -161,9 +161,12 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
         }
     }
     if (m != null) money?.let { d -> MoneySheet(d, nav, preCust = m, forVyapari = true) { money = null } }
+    var khPrint by remember { mutableStateOf(false) }
+    if (m != null && khPrint) MerchantKhataPrintSheet(m.str("id"), m.str("name")) { khPrint = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(m?.str("name") ?: "Vyapari", m?.str("mobile")?.ifBlank { null }, onBack = nav::back) {
+                if (m != null && !Repo.isSalesman) HeaderBtn(label = "🖨") { khPrint = true }
                 HeaderBtn(label = "Poora khaata") { nav.web("merchants.html") }
             }
             if (m == null) { if (ms.loading) ShimmerList() else Empty(Icons.Rounded.LocalShipping, "Vyapari nahi mila"); return@Column }

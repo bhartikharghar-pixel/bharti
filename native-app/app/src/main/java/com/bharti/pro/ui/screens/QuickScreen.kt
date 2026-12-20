@@ -115,10 +115,12 @@ fun QuickScreen(nav: Nav) {
     if (uchOpen) UchinaSheet(dayS, q?.locked == true) { uchOpen = false }
     var qsOpen by remember { mutableStateOf(false) }
     if (qsOpen) QuickSaleSheet(dayS, nav) { qsOpen = false }
+    var printOpen by remember { mutableStateOf(false) }
+    if (printOpen) QuickBookPrintSheet(dayS) { printOpen = false }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Quick Book", "Roz ki rokad aur Cash Milan", onBack = nav::back) { HeaderBtn(label = "+ Quick Sale") { if (q?.locked == true) android.widget.Toast.makeText(ctx, "Ye din lock hai. Pehle Unlock karein.", android.widget.Toast.LENGTH_LONG).show() else qsOpen = true } }
+            TopBar("Quick Book", "Roz ki rokad aur Cash Milan", onBack = nav::back) { HeaderBtn(label = "🖨") { if (q?.locked == true) printOpen = true else android.widget.Toast.makeText(ctx, "Print sirf lock hue din ka hota hai. Pehle Cash Milan karke din lock karo.", android.widget.Toast.LENGTH_LONG).show() }; HeaderBtn(label = "+ Quick Sale") { if (q?.locked == true) android.widget.Toast.makeText(ctx, "Ye din lock hai. Pehle Unlock karein.", android.widget.Toast.LENGTH_LONG).show() else qsOpen = true } }
             DayBar(day, { dayS = it.toString() }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
             Spacer(Modifier.height(6.dp))
             if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
@@ -185,7 +187,7 @@ fun QuickScreen(nav: Nav) {
                 if (lines.isEmpty()) item { Empty(Icons.Rounded.Bolt, "Is din koi entry nahi") }
                 items(lines, key = { it.doc.str("_docId") }) { l -> QLine(l) }
                 item {
-                    Text("Print website ke Quick Book me hai. Metal / system wali entry yahan nahi gini jaati.",
+                    Text("Print (🖨) lock hue din ka website jaisa Hindi rojmel chhapta hai. Metal / system wali entry yahan nahi gini jaati.",
                         color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp))
                 }
             }

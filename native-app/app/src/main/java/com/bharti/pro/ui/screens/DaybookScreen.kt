@@ -76,6 +76,8 @@ fun DaybookScreen(nav: Nav) {
     var dayS by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableStateOf("Rojmel") }
     val day = LocalDate.parse(dayS)
+    var printOpen by remember { mutableStateOf(false) }
+    if (printOpen) DaybookPrintSheet(dayS) { printOpen = false }
     val loading = cf.loading || sales.loading || pur.loading || og.loading || loans.loading
 
     val cash by produceState<DayCash.Out?>(null, cf.docs, sales.docs, pur.docs, og.docs, loans.docs, dayS) {
@@ -92,7 +94,8 @@ fun DaybookScreen(nav: Nav) {
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar("Daybook (Rojmel)", day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy", java.util.Locale.ENGLISH)), onBack = nav::back) {
-                HeaderBtn(label = "Poora / Print") { nav.web("daybook.html") }
+                HeaderBtn(label = "🖨 Print") { printOpen = true }
+                HeaderBtn(label = "Poora") { nav.web("daybook.html") }
             }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayBar(day, { dayS = it.toString() })
@@ -133,7 +136,7 @@ private fun Rojmel(c: DayCash.Out) {
         if (c.nama.isNotEmpty()) item { SideTitle("NAMA — Javak (Money OUT)", C.Red, c.nama.sumOf { it.total }) }
         items(c.nama, key = { "out-" + it.title }) { b -> BucketCard(b) }
         item {
-            Text("Bill, girvi aur kharidi ka sona-chaandi wala aamne-samne hisaab, purana sona aur print ke liye upar 'Poora / Print' dabaiye.",
+            Text("Bill, girvi aur kharidi ka sona-chaandi wala aamne-samne hisaab, purana sona ke liye upar 'Poora' dabaiye. Print ke liye '🖨 Print'.",
                 color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp))
         }
     }
