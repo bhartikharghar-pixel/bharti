@@ -215,10 +215,11 @@ fun SettingsScreen(nav: Nav) {
                         }
                     }
                 }
+                if (!Repo.isSalesman) item { DriveCard() }
                 item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.web("settings.html") }) {
                         Text("Baaki settings (website)", color = C.Text, style = MaterialTheme.typography.titleSmall)
-                        Text("Bill print format, Thermal / A4 printer, WhatsApp, Mic, Bhasha, Grahak shopping page, Backup & Restore, Google Drive, Dukaan camera, naya salesman.",
+                        Text("Bill print format, Thermal / A4 printer, WhatsApp, Mic, Bhasha, Grahak shopping page, Backup & Restore, Dukaan camera, naya salesman.",
                             color = C.Text3, style = MaterialTheme.typography.bodySmall)
                     }
                 }

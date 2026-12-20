@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         Repo.init(applicationContext)
+        // Google Drive backup: roz raat 2 baje ka alarm lagao; chhoot gaya ho (phone band tha) to ab kar lo
+        try { com.bharti.pro.web.DriveBackup.schedule(this); if (com.bharti.pro.web.DriveBackup.isOverdue(this)) com.bharti.pro.web.DriveBackup.start(this, false) } catch (_: Exception) {}
         maxRefreshRate()
         setContent { BhartiTheme { Root() } }
     }
