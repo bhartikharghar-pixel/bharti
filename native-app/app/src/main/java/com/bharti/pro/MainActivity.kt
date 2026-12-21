@@ -181,6 +181,8 @@ private fun AppShell() {
             composable("loans", enterTransition = { fadeIn(tween(200)) }) { LoansScreen(nav, barPad) }
             composable("customers") { com.bharti.pro.ui.screens.BarPad("customers") { CustomersScreen(nav) } }
             composable("stock") { com.bharti.pro.ui.screens.BarPad("stock") { StockScreen(nav) } }
+            composable("silverbox") { com.bharti.pro.ui.screens.SilverBoxScreen(nav) } // v102
+            composable("silverlink") { com.bharti.pro.ui.screens.SilverLinkScreen(nav) }
             composable("newbill") { NewBillScreen(nav) }
             composable("neworder") { com.bharti.pro.ui.screens.NewOrderScreen(nav) }
             composable("editorder/{id}") { com.bharti.pro.ui.screens.NewOrderScreen(nav, Uri.decode(it.arguments?.getString("id") ?: "")) }

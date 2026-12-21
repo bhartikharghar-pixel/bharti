@@ -170,9 +170,9 @@ fun StockScreen(nav: Nav) {
                         listOf(
                             "Tracking" to Color(0xFF0284C7), "Restore" to Color(0xFF10B981), "Remove" to Color(0xFFDC2626),
                             "History" to Color(0xFF8E24AA), "Tag Print" to Color(0xFF334155), "Excel" to Color(0xFF10B981), "Category" to Color(0xFF6C1122),
-                        ).forEach { (l, c) ->
+                        ).let { if (tab == "Chaandi") listOf("📦 Product / Box" to Color(0xFF475569)) + it else it }.forEach { (l, c) -> // v102
                             Text(l, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c).press { when { l == "History" -> histOpen = true; l == "Excel" -> exportStockCsv(stockCtx, inv.docs); l == "Tag Print" -> tagPick = true; !Repo.isSalesman && l == "Category" -> catOpen = true; !Repo.isSalesman && l == "Tracking" -> tools = "Track" to ""; !Repo.isSalesman && l == "Restore" -> tools = "Wapas" to ""; !Repo.isSalesman && l == "Remove" -> tools = "Nikalo" to ""; else -> nav.web("inventory.html") } }.padding(horizontal = 13.dp, vertical = 7.dp))
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c).press { when { l == "📦 Product / Box" -> nav.go("silverbox"); l == "History" -> histOpen = true; l == "Excel" -> exportStockCsv(stockCtx, inv.docs); l == "Tag Print" -> tagPick = true; !Repo.isSalesman && l == "Category" -> catOpen = true; !Repo.isSalesman && l == "Tracking" -> tools = "Track" to ""; !Repo.isSalesman && l == "Restore" -> tools = "Wapas" to ""; !Repo.isSalesman && l == "Remove" -> tools = "Nikalo" to ""; else -> nav.web("inventory.html") } }.padding(horizontal = 13.dp, vertical = 7.dp))
                         }
                     }
                 }

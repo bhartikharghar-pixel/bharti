@@ -1,0 +1,176 @@
+package com.bharti.pro.data
+
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.tasks.await
+import java.time.LocalDateTime
+
+/**
+ * v102: Chaandi ka maal product ke hisaab se. Box = category (jagah), product = loose item par "product".
+ * Mix box = ek hi category me har product ka alag loose item.
+ * Settings: silver_products (product ki list), box_tare (box ka plastic wazan, category -> g).
+ */
+object SilverBox {
+    private val db get() = Repo.db
+    private fun t3(v: Double) = jsFixed(v, 3)
+    private fun j(v: Double): Any = OrderWriter.jsNum(v)
+
+    /** Box me pada chaandi ka loose maal */
+    fun isBoxItem(i: Doc): Boolean = i.str("status") == "stock" && Calc.isSilver(i) && i.str("barcode").uppercase().startsWith("LOOSE")
+
+    fun barcode(cat: String, product: String, purity: String) =
+        "LOOSE-" + LooseKey.clean(cat) + "-" + LooseKey.clean(product) + "-" + LooseKey.clean(purity)
+
+    /** Item ke naam se product ka andaza ("Gents chain" -> "Chain") */
+    fun guess(i: Doc, products: List<String>): String? {
+        i.str("product").takeIf { it.isNotBlank() }?.let { return it }
+        val n = (i.str("name") + " " + i.str("subFolder")).lowercase()
+        return products.sortedByDescending { it.length }.firstOrNull { p -> p.isNotBlank() && n.contains(p.lowercase()) }
+    }
+
+    /** Purane item ke naam se product ke sujhav (list khaali ho to) */
+    fun suggestNames(items: List<Doc>): List<String> {
+        val skip = setOf("loose", "bulk", "silver", "92.5%", "(silver", "92.5%)", "mix", "/")
+        return items.map { i ->
+            i.str("name").split(" ").filter { w -> w.isNotBlank() && w.lowercase() !in skip && !w.contains("(") && !w.contains(")") && !w.contains("%") }
+                .joinToString(" ").trim()
+        }.filter { it.length >= 3 }.map { it.replaceFirstChar { c -> c.uppercase() } }.distinct().sorted()
+    }
+
+    fun tare(tares: Map<*, *>?, cat: String): Double = anyNum(tares?.get(cat))
+
+    // ---------- dekhna ----------
+    data class ProdRow(val product: String, val net: Double, val withBox: Double, val boxes: List<Pair<String, Double>>, val mixBoxes: Int)
+    data class BoxRow(val cat: String, val net: Double, val tare: Double, val items: List<Doc>)
+
+    fun boxes(inv: List<Doc>, tares: Map<*, *>?): List<BoxRow> =
+        inv.filter { isBoxItem(it) }.groupBy { it.str("category").ifBlank { "Other" } }
+            .map { (c, l) -> BoxRow(c, l.sumOf { Calc.itemWt(it) }, tare(tares, c), l) }
+            .sortedWith(compareBy({ boxNo(it.cat) }, { it.cat }))
+
+    fun products(inv: List<Doc>, tares: Map<*, *>?): List<ProdRow> {
+        val bx = boxes(inv, tares)
+        val single = bx.filter { b -> b.items.map { it.str("product") }.distinct().size == 1 }.map { it.cat }.toSet()
+        return inv.filter { isBoxItem(it) }.groupBy { it.str("product").ifBlank { "" } }.map { (p, l) ->
+            val byBox = l.groupBy { it.str("category") }.map { (c, xs) -> c to xs.sumOf { Calc.itemWt(it) } }.sortedBy { boxNo(it.first) }
+            val net = l.sumOf { Calc.itemWt(it) }
+            val withBox = net + byBox.filter { it.first in single }.sumOf { tare(tares, it.first) }
+            ProdRow(p, net, withBox, byBox, byBox.count { it.first !in single })
+        }.sortedWith(compareBy({ it.product.isEmpty() }, { -it.net }))
+    }
+
+    private fun boxNo(c: String) = Regex("(\\d+)\\s*$").find(c)?.groupValues?.get(1)?.toIntOrNull() ?: 99999
+
+    /** Is item me doosre box ki purchase ka maal (Gents chain wali galti) */
+    data class Wrong(val purchase: Doc, val detail: Doc, val item: Doc) {
+        val toCat get() = purchase.str("category")
+        val net get() = detail.num("netWt")
+    }
+
+    fun wrong(inv: List<Doc>, purchases: List<Doc>): List<Wrong> {
+        val items = inv.filter { isBoxItem(it) }.associateBy { it.str("id") }
+        val out = mutableListOf<Wrong>()
+        purchases.forEach { p ->
+            val pc = p.str("category")
+            p.list("itemDetails").forEach { d ->
+                val it0 = items[d.str("id")] ?: return@forEach
+                if (pc.isNotBlank() && pc != it0.str("category") && d.str("barcode").uppercase().startsWith("LOOSE")) out += Wrong(p, d, it0)
+            }
+        }
+        return out.sortedBy { Fmt.parse(it.purchase["date"])?.toString() ?: it.purchase.str("date") }
+    }
+
+    // ---------- save ----------
+    data class Split(val product: String, val net: Double, val pcs: Int)
+    data class Move(val w: Wrong, val product: String)
+
+    /**
+     * Sab ek saath (WriteBatch): product list, plastic wazan, har item ka product,
+     * mix box ke hisse (naya item usi box me), aur galat box ka maal apne box me.
+     */
+    suspend fun save(products: List<String>, tares: Map<String, Double>, itemProduct: Map<String, String>,
+                     splits: Map<String, List<Split>>, moves: List<Move>, inv: List<Doc>) {
+        val b = db.batch()
+        val now = LocalDateTime.now().toString()
+        b.set(db.collection("settings").document("silver_products"), mapOf("value" to products))
+        if (tares.isNotEmpty()) b.set(db.collection("settings").document("box_tare"), mapOf("value" to tares.mapValues { j(t3(it.value)) }), SetOptions.merge())
+
+        // haath me badalta hua stock (docId -> fields)
+        val st = LinkedHashMap<String, MutableMap<String, Any?>>()
+        inv.filter { isBoxItem(it) }.forEach { st[it.str("_docId")] = HashMap(it) }
+        val created = mutableSetOf<String>()
+        var seq = System.currentTimeMillis()
+        fun newId(): String { seq += 1; return seq.toString() }
+        fun sub(m: MutableMap<String, Any?>, g: Double, s: Double, n: Double, f: Double, pcs: Long) {
+            m["grossWt"] = t3(Math.max(0.0, anyNum(m["grossWt"]) - g)); m["stoneWt"] = t3(Math.max(0.0, anyNum(m["stoneWt"]) - s))
+            m["netWt"] = t3(Math.max(0.0, anyNum(m["netWt"]) - n)); m["fineWt"] = t3(Math.max(0.0, anyNum(m["fineWt"]) - f))
+            m["pieces"] = Math.max(1L, anyNum(m["pieces"]).toLong() - pcs)
+        }
+        fun add(m: MutableMap<String, Any?>, g: Double, s: Double, n: Double, f: Double, pcs: Long) {
+            m["grossWt"] = t3(anyNum(m["grossWt"]) + g); m["stoneWt"] = t3(anyNum(m["stoneWt"]) + s)
+            m["netWt"] = t3(anyNum(m["netWt"]) + n); m["fineWt"] = t3(anyNum(m["fineWt"]) + f)
+            m["pieces"] = anyNum(m["pieces"]).toLong() + pcs
+        }
+        fun newItem(from: Map<String, Any?>, cat: String, product: String, added: String, src: String): MutableMap<String, Any?> {
+            val id = newId()
+            val m = linkedMapOf<String, Any?>("barcode" to barcode(cat, product, from.str("purity")), "category" to cat, "product" to product,
+                "name" to "Loose $product (${from.str("purity")})", "purity" to from["purity"], "touchPct" to from["touchPct"], "mark" to (from["mark"] ?: ""),
+                "merchantId" to from["merchantId"], "purchaseDate" to from["purchaseDate"], "pieces" to 0L,
+                "grossWt" to 0.0, "stoneWt" to 0.0, "netWt" to 0.0, "fineWt" to 0.0, "rate" to (from["rate"] ?: 0), "making" to 0, "other" to 0,
+                "status" to "stock", "source" to src, "image" to "", "addedDate" to added, "id" to id, "_docId" to id)
+            st[id] = m; created += id; return m
+        }
+
+        // 1) har item ka product
+        itemProduct.forEach { (docId, p) -> st[docId]?.let { it["product"] = p } }
+
+        // 2) mix box ke hisse
+        splits.forEach { (docId, list) ->
+            val src = st[docId] ?: return@forEach
+            list.filter { it.net > 0 && it.product.isNotBlank() }.forEach { sp ->
+                val net0 = Calc.itemWt(src).takeIf { it > 0 } ?: return@forEach
+                val r = Math.min(1.0, sp.net / net0)
+                val g = anyNum(src["grossWt"]) * r; val s = anyNum(src["stoneWt"]) * r; val f = anyNum(src["fineWt"]) * r
+                sub(src, g, s, sp.net, f, sp.pcs.toLong())
+                val cat = src.str("category")
+                val tgt = st.values.firstOrNull { it.str("category") == cat && it.str("product") == sp.product && it["purity"] == src["purity"] && it.str("status") == "stock" && it !== src }
+                    ?: newItem(src, cat, sp.product, now, "box_split")
+                add(tgt, g, s, sp.net, f, sp.pcs.toLong())
+            }
+        }
+
+        // 3) galat box ka maal apne box me
+        val purUpd = LinkedHashMap<String, MutableList<Map<String, Any?>>>() // purchase docId -> naya itemDetails
+        moves.forEach { mv ->
+            val d = mv.w.detail; val src = st[mv.w.item.str("_docId")] ?: return@forEach
+            val g = d.num("grossWt"); val s = d.num("stoneWt"); val n = d.num("netWt"); val f = d.num("fineWt")
+            val pcs = anyNum(d["pieces"]).toLong().let { if (it == 0L) 1L else it }
+            sub(src, g, s, n, f, pcs)
+            src["addLog"] = LooseKey.dropLog(src, d)
+            val cat = mv.w.toCat
+            val tgt = st.values.firstOrNull { it.str("category") == cat && it.str("product") == mv.product && it["purity"] == d["purity"] && it.str("status") == "stock" }
+                ?: newItem(src + mapOf("purity" to d["purity"], "touchPct" to d["touchPct"], "merchantId" to mv.w.purchase["merchantId"],
+                    "purchaseDate" to mv.w.purchase.str("date").take(10), "rate" to d["rate"]), cat, mv.product,
+                    mv.w.purchase.str("date").ifBlank { now }, "purchase")
+            add(tgt, g, s, n, f, pcs)
+            val pd = mv.w.purchase.str("_docId")
+            val cur = purUpd.getOrPut(pd) { mv.w.purchase.list("itemDetails").map { HashMap(it) }.toMutableList() }
+            val ix = cur.indexOfFirst { it.str("id") == d.str("id") && anyNum(it["netWt"]) == n }
+            if (ix >= 0) cur[ix] = HashMap(cur[ix]).apply { this["id"] = tgt["id"]; this["barcode"] = tgt["barcode"]; this["category"] = cat; remove("logKey") }
+        }
+
+        // likho
+        val orig = inv.associateBy { it.str("_docId") }
+        st.forEach { (docId, m) ->
+            val out = HashMap(m); out.remove("_docId")
+            listOf("grossWt", "stoneWt", "netWt", "fineWt").forEach { k -> out[k] = j(anyNum(out[k])) }
+            if (docId in created) b.set(db.collection("inventory").document(docId), out)
+            else {
+                val o = orig[docId] ?: return@forEach
+                val ch = out.filter { (k, v) -> o[k] != v && k != "id" }
+                if (ch.isNotEmpty()) b.set(db.collection("inventory").document(docId), ch, SetOptions.merge())
+            }
+        }
+        purUpd.forEach { (pd, list) -> b.set(db.collection("purchases").document(pd), mapOf("itemDetails" to list), SetOptions.merge()) }
+        b.commit().await()
+    }
+}
