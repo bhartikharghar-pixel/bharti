@@ -144,13 +144,15 @@ fun SaleDetailScreen(nav: Nav, docId: String) {
     val sales by remember { Repo.live("sales") }.collectAsStateWithLifecycle()
     val cust by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
     val s = sales.docs.firstOrNull { it.str("_docId") == docId }
+    var dueOpen by remember { mutableStateOf(false) }
+    if (dueOpen && s != null) SaleDueSheet(s, cust.docs.firstOrNull { it.str("id") == s.str("customerId") }?.str("name") ?: s.str("customerName")) { dueOpen = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(s?.let { invNo(it) } ?: "Bill", s?.let { Fmt.date(it["date"]) + "  " + Fmt.time(it["date"]) }, onBack = nav::back) {
                 if (s != null) {
                     HeaderBtn(label = "Print") { nav.go("billprint/$docId") }
                     androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                    HeaderBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Jama") { nav.web("sales.html") }
+                    if (!Repo.isSalesman && com.bharti.pro.data.anyNum(s["pendingAmount"]) > 0.5 && s.str("status") != "cancelled") HeaderBtn(label = "Jama") { dueOpen = true }
                     if (!Repo.isSalesman) {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
