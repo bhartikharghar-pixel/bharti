@@ -119,6 +119,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v110 (Claude B): Purane box jodo me "🧹 Bina product theek karo" (ek product wale box ke bina product item ko wahi product, 0 g item band = status removed); maal 0 karne par item apne aap band; product/box list me 0 g item nahi. File BoxFixDialog.kt, SilverBox.kt (BoxFix).
 - v111 (Claude B): Chaandi product ki line par aaj ka Shuru + Aaya − Bika = Abhi (gram, SilverHisaab se); box ka button hata, line dabane par box. Sirf dikhana.
 - v112 (Claude B): "Nayi Parchi" kai line (KaiLineScreen, route kailine; Nayi Purchase me 📋 Kai line, 📷 photo parchi bhi yahin). Har line alag purchase, ek parchiId (ParchiTag); GST aur paisa diya poori parchi par baant kar (KaiLine.plan); Sirf parchi = stock nahi (sirfParchi). PurchaseWriter me 3 chhote hook.
+- v113 (Claude B): Ek parchi ek line (ParchiGroup: parchiId, ya purani ek vyapari + ek minute): Purchase list (ParchiRow, poori parchi hatao), Quick Book (QuickKhaane), Day Book (DayBahi), vyapari khaata (MerchantStatement). Sirf dikhana; hook MiscScreens 1 line.
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

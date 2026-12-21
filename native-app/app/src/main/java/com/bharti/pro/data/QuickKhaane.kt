@@ -323,7 +323,7 @@ object QuickKhaane {
         }
 
         // ---------- purchases ----------
-        for (p in D.purchases.filter { same(it["date"], today) }) {
+        for (p in ParchiGroup.merge(D.purchases.filter { same(it["date"], today) })) { // v113: ek parchi ek line
             logTimeRec = p
             val mName = merchName(p["merchantId"])
             if (js(p["category"] ?: "").contains("Jobwork")) continue
@@ -349,8 +349,8 @@ object QuickKhaane {
                 if (!truthy(c["alreadyHandled"]) && same(c["date"], today)) {
                     val cat = lower(c["category"]); val note = lower(c["note"])
                     val pRef = "pur-" + S(p["purchaseNo"]?.takeIf { truthy(it) } ?: p["id"]).lowercase()
-                    val isThis = S(c["purchaseId"] ?: "") == S(p["id"]) || Regex("\\b" + Regex.escape(pRef) + "\\b").containsMatchIn(note)
-                    val other = (truthy(c["purchaseId"]) && S(c["purchaseId"]) != S(p["id"])) || truthy(c["orderId"]) || truthy(c["saleId"])
+                    val isThis = ParchiGroup.owns(p, c) || S(c["purchaseId"] ?: "") == S(p["id"]) || Regex("\\b" + Regex.escape(pRef) + "\\b").containsMatchIn(note) // v113
+                    val other = (truthy(c["purchaseId"]) && S(c["purchaseId"]) !in ParchiGroup.ids(p)) || truthy(c["orderId"]) || truthy(c["saleId"])
                     if (isThis || (!other && Math.abs(pn(c["amount"])) == paid && (cat.contains("purchase") || note.contains("pur-") || cat.contains("khareedi") || cat.contains("vyapari")))) c["alreadyHandled"] = true
                 }
             }

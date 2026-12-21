@@ -57,7 +57,7 @@ object MerchantStatement {
         val tx = ArrayList<Tx>()
         fun payAmt(p: Map<String, Any?>) = if (p.containsKey("amount") && p["amount"] != null) pf(p["amount"]) else (if (truthy(p["cash"])) pf(p["cash"]) else 0.0)
 
-        for (p in myP) {
+        for (p in ParchiGroup.merge(myP)) { // v113: ek parchi ek line
             val catTxt = S(p["category"]?.takeIf { truthy(it) } ?: "Purchase").replace(Regex("\\(Ord #(\\d+)\\)")) { mm -> val oo = orders.firstOrNull { S(it["id"]) == mm.groupValues[1] }; if (oo != null && truthy(oo["invoiceNo"])) "(${oo["invoiceNo"]})" else mm.value }
             var desc = "$catTxt - Ref #" + (if (truthy(p["purchaseNo"])) "PUR-" + S(p["purchaseNo"]) else S(p["id"]))
             var g = 0.0; var s = 0.0; var c = 0.0
@@ -70,7 +70,7 @@ object MerchantStatement {
                 desc += " (Total Bill: ₹${S(p["totalAmount"])})"
                 val paid = pf(p["paidAmount"])
                 var later = 0.0
-                myPay.filter { S(it["purchaseId"]) == S(p["id"]) }.forEach { pm ->
+                myPay.filter { S(it["purchaseId"]) in ParchiGroup.ids(p) }.forEach { pm ->
                     val mult = if (pm["paymentType"] == "IN") -1 else 1
                     var a = payAmt(pm)
                     if (pm["goldType"] == "fixed" && pf(pm["gold"]) > 0) a += pf(pm["gold"]) * pf(pm["rate"])

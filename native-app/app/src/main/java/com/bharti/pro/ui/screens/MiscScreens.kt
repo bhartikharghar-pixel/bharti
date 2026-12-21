@@ -398,7 +398,9 @@ fun PurchasesScreen(nav: Nav) {
             if (pu.loading) { ShimmerList(); return@Column }
             if (list.isEmpty()) { Empty(Icons.Rounded.CurrencyRupee, "Koi purchase nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
-                items(list, key = { it.str("_docId") }) { p ->
+                items(com.bharti.pro.data.ParchiGroup.groups(list), key = { it.first().str("_docId") }) { grp -> // v113: ek parchi ek line
+                    if (grp.size > 1) { ParchiRow(grp, names) { openP = it }; return@items }
+                    val p = grp.first()
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { openP = p.str("_docId") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {

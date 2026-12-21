@@ -215,7 +215,7 @@ object DayBahi {
         }
 
         // ---------- purchases ----------
-        for (p in purchases) {
+        for (p in ParchiGroup.mergeWhere(purchases) { sd(it["date"]) == day }) { // v113: aaj ki parchi ek line
             if (p.str("category").contains("Jobwork Liability")) continue
             val created = sd(p["date"]) == day
             val ref = "PUR-" + (p["purchaseNo"]?.takeIf { truthy(it) }?.let { jsStr(it) } ?: idOf(p))
