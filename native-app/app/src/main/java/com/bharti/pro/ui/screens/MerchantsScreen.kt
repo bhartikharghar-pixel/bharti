@@ -167,7 +167,7 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
         Column(Modifier.fillMaxSize()) {
             TopBar(m?.str("name") ?: "Vyapari", m?.str("mobile")?.ifBlank { null }, onBack = nav::back) {
                 if (m != null && !Repo.isSalesman) HeaderBtn(label = "🖨") { khPrint = true }
-                HeaderBtn(label = "Poora khaata") { nav.web("merchants.html") }
+                if (m != null) HeaderBtn(label = "Poora khaata") { nav.go("merchantkhata/" + m.str("id").ifEmpty { m.str("_docId") }) }
             }
             if (m == null) { if (ms.loading) ShimmerList() else Empty(Icons.Rounded.LocalShipping, "Vyapari nahi mila"); return@Column }
             val id = m.str("id")
