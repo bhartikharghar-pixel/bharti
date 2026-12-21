@@ -96,6 +96,8 @@ fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
     var all by rememberSaveable { mutableStateOf(false) }
     var newLoan by remember { mutableStateOf(false) }
     if (newLoan) NewGirviSheet(nav) { newLoan = false }
+    var oldLoans by remember { mutableStateOf(false) }
+    if (oldLoans) OldLoansSheet { oldLoans = false }
     val r22 = Calc.rates(ratesRaw).r22
     val now = remember { LocalDateTime.now() }
     val states = remember(loans.docs) { loans.docs.associate { it.str("_docId") to Calc.loan(it, now) } }
@@ -111,7 +113,7 @@ fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            BrandHeader { if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Girvi") { newLoan = true } }
+            BrandHeader { if (!Repo.isSalesman) { HeaderBtn(label = "📒 Purani") { oldLoans = true }; Spacer(Modifier.width(6.dp)); HeaderBtn(Icons.Rounded.Add, "Naya Girvi") { newLoan = true } } }
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = bottomPad.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -138,6 +140,7 @@ fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
                         Text("${tabGroups.size} customer", color = C.Text3, style = MaterialTheme.typography.labelMedium)
                     }
                 }
+                item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { ClearAuditLink(loans.docs) } }
                 if (!loans.loading && (loans.fromCache || loans.error != null)) item { OfflineBanner(loans.fromCache, loans.error) }
                 if (loans.loading) item { ShimmerList(5) }
                 else {
@@ -204,6 +207,7 @@ private fun GroupRow(g: Calc.LoanGroup, closedTab: Boolean, modifier: Modifier, 
                     Text("+ ${Fmt.rs(g.interest)} byaaj", color = C.Amber, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            CustAuditTick(g.active, g.closed, closedTab)
             Icon(Icons.Rounded.ChevronRight, null, tint = C.Text3, modifier = Modifier.size(18.dp))
         }
     }
@@ -306,6 +310,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
                         if (closed && l["closeDate"] != null) KV("Band hua", Fmt.date(l["closeDate"]))
                     }
                 }
+                item { LoanToolsCard(l, loanName(l, cmap)) { nav.back() } }
                 item { Glass(Modifier.fillMaxWidth()) { GirviPhotoCard(l, loanCust(l, cmap)) } }
                 val tops = l.list("topUps")
                 if (tops.isNotEmpty()) {
