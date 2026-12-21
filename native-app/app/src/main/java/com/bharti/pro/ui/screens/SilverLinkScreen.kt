@@ -180,7 +180,7 @@ fun SilverLinkScreen(nav: Nav) {
                 // ---- har box ----
                 Text("Har box ke andar ka maal", color = C.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
                 if (products.isEmpty()) Text("Pehle upar product jodo, phir har item ke saamne product chuno.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
-                Text("${boxes.count { done(it) }} me se ${boxes.size} box ho gaye. Jis box ko theek kar lo, uspar \"Ye box pakka\" tick karo: Save par sirf wahi save honge.",
+                Text("${boxes.size} me se ${boxes.count { done(it) }} box ho gaye. Jis box ko theek kar lo, uspar \"Ye box pakka\" tick karo: Save par sirf wahi save honge.",
                     color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp))
                 boxes.forEach { b ->
                     Glass(Modifier.fillMaxWidth().padding(vertical = 5.dp), highlight = isPakka(b.cat)) {
