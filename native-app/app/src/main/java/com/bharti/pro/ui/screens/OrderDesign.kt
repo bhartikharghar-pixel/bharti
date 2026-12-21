@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Repo
+import com.bharti.pro.data.bDelete
+import com.bharti.pro.data.bSet
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
@@ -89,18 +91,20 @@ object OrderDesignStore {
     }
 
     /** setOrderDesign + updateItem */
-    suspend fun set(o: Doc, dataUrl: String) {
+    suspend fun set(o: Doc, dataUrl: String) = com.bharti.pro.data.pakka { set0(o, dataUrl) } // v116
+    private suspend fun set0(o: Doc, dataUrl: String) {
         val ref = db.collection("orders").document(o.str("_docId").ifEmpty { o.str("id") })
         val pid = "order_design_${o.str("id")}"
         val u = linkedMapOf<String, Any?>("designFromOrderId" to FieldValue.delete())
         if (dataUrl.isEmpty()) {
-            if (o["designPhotoRef"] == true) try { db.collection("photos").document(pid).delete().await() } catch (_: Exception) {}
+            if (o["designPhotoRef"] == true) db.collection("photos").document(pid).bDelete()
             u["designPhoto"] = ""; u["designPhotoRef"] = false; u["designThumb"] = ""
         } else {
-            val ok = try { db.collection("photos").document(pid).set(linkedMapOf("id" to pid, "kind" to "order_design", "refId" to o.str("id"), "data" to dataUrl, "savedAt" to Instant.now().toString())).await(); true } catch (_: Exception) { false }
-            if (ok) { u["designPhoto"] = ""; u["designPhotoRef"] = true; u["designThumb"] = thumb(dataUrl) } else { u["designPhoto"] = dataUrl; u["designPhotoRef"] = false; u["designThumb"] = "" }
+            if (dataUrl.length > 950_000) throw IllegalStateException("Photo bahut badi hai") // Firestore ki 1 MB hadd
+            db.collection("photos").document(pid).bSet(linkedMapOf("id" to pid, "kind" to "order_design", "refId" to o.str("id"), "data" to dataUrl, "savedAt" to Instant.now().toString()))
+            u["designPhoto"] = ""; u["designPhotoRef"] = true; u["designThumb"] = thumb(dataUrl)
         }
-        ref.set(u, SetOptions.merge()).await()
+        ref.bSet(u, SetOptions.merge())
     }
 }
 

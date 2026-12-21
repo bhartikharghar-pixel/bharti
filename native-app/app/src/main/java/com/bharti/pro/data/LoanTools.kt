@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
@@ -39,16 +38,18 @@ object LoanTools {
     }
     private suspend fun setAudit(l: Map<String, Any?>, ts: Long?) {
         val ref = db.collection("loans").document(lid(l))
-        if (ref.get().await().exists()) ref.set(mapOf("auditCheckedAt" to ts), SetOptions.merge()).await()
+        if (ref.bGet().exists()) ref.bSet(mapOf("auditCheckedAt" to ts), SetOptions.merge())
     }
     suspend fun toggleAudit(l: Map<String, Any?>) = setAudit(l, if (audited(l)) null else System.currentTimeMillis())
     /** toggleCustomerAuditCheck: sab ✓ ho to sab hatao, warna sab par ✓ */
-    suspend fun toggleAuditAll(ls: List<Map<String, Any?>>) {
+    suspend fun toggleAuditAll(ls: List<Map<String, Any?>>) = pakka { toggleAuditAll0(ls) } // v116
+    private suspend fun toggleAuditAll0(ls: List<Map<String, Any?>>) {
         if (ls.isEmpty()) return
         val ts = if (ls.all { audited(it) }) null else System.currentTimeMillis()
         ls.forEach { setAudit(it, ts) }
     }
-    suspend fun clearAudit(all: List<Map<String, Any?>>): Int {
+    suspend fun clearAudit(all: List<Map<String, Any?>>): Int = pakka { clearAudit0(all) } // v116
+    private suspend fun clearAudit0(all: List<Map<String, Any?>>): Int {
         val c = all.filter { truthy(it["auditCheckedAt"]) }
         c.forEach { setAudit(it, null) }
         return c.size
@@ -56,13 +57,14 @@ object LoanTools {
 
     // ---------------- delete ----------------
     class DelOut(val removed: Int, val stoppedAtLocked: Boolean)
-    suspend fun delete(l: Map<String, Any?>): DelOut {
-        db.collection("loans").document(lid(l)).delete().await()
+    suspend fun delete(l: Map<String, Any?>): DelOut = pakka { delete0(l) } // v116
+    private suspend fun delete0(l: Map<String, Any?>): DelOut {
+        db.collection("loans").document(lid(l)).bDelete()
         var n = 0; var stopped = false
         try {
             val rxNo = if (truthy(l["loanNo"])) Regex("Loan #" + Regex.escape(QuickDay.js(l["loanNo"])) + "\\b") else null
             val rxId = Regex("Loan #" + Regex.escape(l["id"]?.toString() ?: lid(l)) + "\\b")
-            val flows = db.collection("cashflow").get().await().documents.sortedBy { it.id }
+            val flows = db.collection("cashflow").bGet().documents.sortedBy { it.id }
             for (f in flows) {
                 val note = f.getString("note") ?: continue
                 if (note.isEmpty()) continue
@@ -71,20 +73,21 @@ object LoanTools {
                 val isAdj = f.get("isCashMilanAdj") == true
                 val day = Fmt.parse(f.get("date"))?.toLocalDate()
                 if (!isAdj && day != null && Writer.checkLock(day) != null) { stopped = true; break }
-                f.reference.delete().await(); n++
+                f.reference.bDelete(); n++
             }
         } catch (_: Exception) { stopped = true }
         return DelOut(n, stopped)
     }
 
     // ---------------- byaaj dar ----------------
-    suspend fun setRate(l: Map<String, Any?>, rate: Double) {
+    suspend fun setRate(l: Map<String, Any?>, rate: Double) = pakka { setRate0(l, rate) } // v116
+    private suspend fun setRate0(l: Map<String, Any?>, rate: Double) {
         val ref = db.collection("loans").document(lid(l))
-        val d = LoanEngine.copy(ref.get().await().data ?: throw IllegalStateException("Error: Loan database mein nahi mila."))
+        val d = LoanEngine.copy(ref.bGet().data ?: throw IllegalStateException("Error: Loan database mein nahi mila."))
         d["ratePercent"] = j(rate)
         LoanEngine.recalc(d)
         d.remove("_docId")
-        ref.set(d, SetOptions.merge()).await()
+        ref.bSet(d, SetOptions.merge())
     }
 
     // ---------------- wapas wajan ----------------
@@ -93,12 +96,13 @@ object LoanTools {
     fun diffStr(d: Double) = (if (d > 0) "+" else if (d < 0) "−" else "") + BigDecimal(Math.abs(d)).setScale(3, RoundingMode.HALF_UP).toPlainString() + "g"
     fun canLateRelWt(l: Map<String, Any?>) = !Repo.isSalesman && l["status"] == "closed" && !truthy(l["releaseWt"]) && truthy(l["weight"])
 
-    suspend fun saveRelWt(l: Map<String, Any?>, w: Double): Double {
+    suspend fun saveRelWt(l: Map<String, Any?>, w: Double): Double = pakka { saveRelWt0(l, w) } // v116
+    private suspend fun saveRelWt0(l: Map<String, Any?>, w: Double): Double {
         if (w <= 0) throw IllegalStateException("Wajan daalo.")
         val ref = db.collection("loans").document(lid(l))
-        if (!ref.get().await().exists()) throw IllegalStateException("Loan nahi mila")
+        if (!ref.bGet().exists()) throw IllegalStateException("Loan nahi mila")
         val rw = Math.floor(w * 1000 + 0.5) / 1000
-        ref.set(mapOf("releaseWt" to j(rw), "releaseWtAt" to Instant.now().toString(), "releaseWtKanta" to false), SetOptions.merge()).await()
+        ref.bSet(mapOf("releaseWt" to j(rw), "releaseWtAt" to Instant.now().toString(), "releaseWtKanta" to false), SetOptions.merge())
         return Math.floor((rw - pf(l["weight"])) * 1000 + 0.5) / 1000
     }
 
@@ -116,11 +120,12 @@ object LoanTools {
     }
 
     /** Lautata hai banaye gaye loan no. (cashbook me koi entry nahi) */
-    suspend fun saveOld(custId: String, rows: List<OldRow>): List<Long> {
+    suspend fun saveOld(custId: String, rows: List<OldRow>): List<Long> = pakka { saveOld0(custId, rows) } // v116
+    private suspend fun saveOld0(custId: String, rows: List<OldRow>): List<Long> {
         if (custId.isEmpty()) throw IllegalStateException("Pehle ek Customer select karein!")
         if (rows.isEmpty()) throw IllegalStateException("Kam se kam ek loan detail daalein!")
         if (rows.any { it.amt <= 0 }) throw IllegalStateException("Sabhi loans mein valid Amount daalna zaroori hai!")
-        var maxNo = db.collection("loans").get().await().documents.maxOfOrNull { anyNum(it.get("loanNo")).toLong() } ?: 0L
+        var maxNo = db.collection("loans").bGet().documents.maxOfOrNull { anyNum(it.get("loanNo")).toLong() } ?: 0L
         val now = LocalDateTime.now()
         val out = ArrayList<Long>()
         for (r in rows) {
@@ -145,11 +150,11 @@ object LoanTools {
             }
             maxNo++
             val id = newId()
-            db.collection("loans").document(id).set(linkedMapOf<String, Any?>(
+            db.collection("loans").document(id).bSet(linkedMapOf<String, Any?>(
                 "customerId" to custId, "description" to r.desc.ifBlank { "Purana Gold Loan" }, "weight" to j(r.wt), "purity" to "22",
                 "itemPhoto" to "", "photo" to "", "amount" to j(r.amt), "ratePercent" to j(rate), "durationVal" to 6L, "durationUnit" to "Months",
                 "date" to startIso, "dueDate" to LoanEngine.iso(due), "status" to "active", "ledger" to ledger, "topUps" to emptyList<Any>(), "payments" to emptyList<Any>(),
-                "loanNo" to maxNo, "id" to id)).await()
+                "loanNo" to maxNo, "id" to id))
             out.add(maxNo)
         }
         return out
@@ -159,7 +164,8 @@ object LoanTools {
     fun dueBills(custId: String, sales: List<Doc>) = sales.filter { it.str("customerId") == custId && custId.isNotEmpty() && it.str("status") != "cancelled" && pf(it["pendingAmount"]) > 0 }
         .sortedBy { (Fmt.parse(it["date"] ?: it["createdAt"]) ?: LocalDateTime.MIN) }
 
-    suspend fun payDue(custId: String, name: String, bills: List<Doc>, cash: Double, upi: Double, lock: Writer.Lock?) {
+    suspend fun payDue(custId: String, name: String, bills: List<Doc>, cash: Double, upi: Double, lock: Writer.Lock?) = pakka { payDue0(custId, name, bills, cash, upi, lock) } // v116
+    private suspend fun payDue0(custId: String, name: String, bills: List<Doc>, cash: Double, upi: Double, lock: Writer.Lock?) {
         val total = cash + upi
         val due = bills.sumOf { pf(it["pendingAmount"]) }
         if (total <= 0) throw IllegalStateException("Cash ya UPI rakam likho")
@@ -167,9 +173,10 @@ object LoanTools {
         val nowIso = Instant.now().toString()
         var left = total
         val parts = mutableListOf("Cash" to cash, "UPI" to upi).filter { it.second > 0 }.map { arrayOf<Any>(it.first, it.second) }
-        for (b in bills) {
+        for (b0 in bills) {
             if (left <= 0) break
-            val ref = db.collection("sales").document(b.str("_docId").ifEmpty { b.str("id") })
+            val ref = db.collection("sales").document(b0.str("_docId").ifEmpty { b0.str("id") })
+            val b = ref.bGet().data ?: throw IllegalStateException("Bill nahi mila") // v116: taaza baaki
             val bDue = pf(b["pendingAmount"])
             val take = Math.min(bDue, left)
             @Suppress("UNCHECKED_CAST")
@@ -180,14 +187,15 @@ object LoanTools {
                 val u = Math.min(pt[1] as Double, need)
                 if (u > 0) { ps.add(linkedMapOf("mode" to pt[0], "amount" to j(u), "date" to nowIso, "note" to "Girvi page se due jama")); pt[1] = (pt[1] as Double) - u; need -= u }
             }
-            ref.set(mapOf("pendingAmount" to j(jsFixed(bDue - take, 2)), "paidAmount" to j(pf(b["paidAmount"]) + take), "payments" to ps), SetOptions.merge()).await()
+            ref.bSet(mapOf("pendingAmount" to j(jsFixed(bDue - take, 2)), "paidAmount" to j(pf(b["paidAmount"]) + take), "payments" to ps), SetOptions.merge())
             left -= take
         }
+        if (left > 0.5) throw IllegalStateException("Bill ka baaki abhi badal gaya (${Fmt.rs(left)} zyada hai). Dobara khol kar dekhein.")
         val d = lock?.let { LoanEngine.iso(it.target.atTime(0, 5)) } ?: nowIso
         for ((m, a) in listOf("Cash" to cash, "UPI" to upi)) if (a > 0) {
             val id = newId()
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to d, "type" to "IN", "mode" to m, "category" to "Customer Due Recovery", "amount" to j(a),
-                "customerId" to custId, "note" to "Udhari jama (Girvi page) - $name", "id" to id)).await()
+            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to d, "type" to "IN", "mode" to m, "category" to "Customer Due Recovery", "amount" to j(a),
+                "customerId" to custId, "note" to "Udhari jama (Girvi page) - $name", "id" to id))
         }
     }
 }

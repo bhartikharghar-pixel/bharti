@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
@@ -107,10 +106,12 @@ object OrderEdit {
 
     /** saveOrderEdit. Lautata hai badlav ki list (khaali = kuch nahi badla, kuch save nahi hua) */
     suspend fun save(docId: String, custId: String, dueDay: LocalDate, itemsIn: List<Map<String, Any?>>, ogsIn: List<Map<String, Any?>>,
+                     mkAdj: Double, roundOff: Double, ogEditable: Boolean, rates: Map<String, Any?>, custs: List<Doc>): List<String> = pakka { save0(docId, custId, dueDay, itemsIn, ogsIn, mkAdj, roundOff, ogEditable, rates, custs) } // v116
+    private suspend fun save0(docId: String, custId: String, dueDay: LocalDate, itemsIn: List<Map<String, Any?>>, ogsIn: List<Map<String, Any?>>,
                      mkAdj: Double, roundOff: Double, ogEditable: Boolean, rates: Map<String, Any?>, custs: List<Doc>): List<String> {
         if (itemsIn.isEmpty()) throw IllegalStateException("Kam se kam ek item rakhein")
         val ref = db.collection("orders").document(docId)
-        val o = LinkedHashMap(ref.get().await().data ?: throw IllegalStateException("Order nahi mila"))
+        val o = LinkedHashMap(ref.bGet().data ?: throw IllegalStateException("Order nahi mila"))
         if (!truthy(o["id"])) o["id"] = docId
         blockReason(o)?.let { throw IllegalStateException("🔒 $it") }
         val items = itemsIn.map { LinkedHashMap(it) }
@@ -154,26 +155,28 @@ object OrderEdit {
         o["editHistory"] = o.list("editHistory") + listOf(linkedMapOf("date" to now, "by" to "Owner", "changes" to changes))
         o["lastEditedAt"] = now
         o.remove("_docId")
-        ref.set(o, SetOptions.merge()).await()
+        ref.bSet(o, SetOptions.merge())
         return changes
     }
 
     // ---------------- Notes ----------------
     fun notesOf(o: Map<String, Any?>) = o.list("shopNotes")
 
-    suspend fun addNote(o: Map<String, Any?>, text: String) {
+    suspend fun addNote(o: Map<String, Any?>, text: String) = pakka { addNote0(o, text) } // v116
+    private suspend fun addNote0(o: Map<String, Any?>, text: String) {
         val t = text.trim()
         if (t.isEmpty()) throw IllegalStateException("Pehle note likho")
         val ref = db.collection("orders").document(oid(o))
-        val fresh = ref.get().await().data ?: o
+        val fresh = ref.bGet().data ?: o
         val notes = notesOf(fresh) + listOf(linkedMapOf<String, Any?>("id" to "n" + System.currentTimeMillis(), "at" to Instant.now().toString(), "text" to t.take(500)))
-        ref.set(mapOf("id" to (o["id"] ?: oid(o)), "shopNotes" to notes), SetOptions.merge()).await()
+        ref.bSet(mapOf("id" to (o["id"] ?: oid(o)), "shopNotes" to notes), SetOptions.merge())
     }
 
-    suspend fun delNote(o: Map<String, Any?>, id: String) {
+    suspend fun delNote(o: Map<String, Any?>, id: String) = pakka { delNote0(o, id) } // v116
+    private suspend fun delNote0(o: Map<String, Any?>, id: String) {
         val ref = db.collection("orders").document(oid(o))
-        val fresh = ref.get().await().data ?: o
-        ref.set(mapOf("id" to (o["id"] ?: oid(o)), "shopNotes" to notesOf(fresh).filter { it["id"]?.toString() != id }), SetOptions.merge()).await()
+        val fresh = ref.bGet().data ?: o
+        ref.bSet(mapOf("id" to (o["id"] ?: oid(o)), "shopNotes" to notesOf(fresh).filter { it["id"]?.toString() != id }), SetOptions.merge())
     }
 
     // ---------------- Delete (deleteOrderDirectly) ----------------
@@ -186,7 +189,7 @@ object OrderEdit {
         val withK = o["status"] in setOf("in_progress", "with_karigar") && truthy(o["merchantId"]) && pf(o["issuedGrossWt"]) > 0 && !truthy(o["karigarCancelSettle"])
         var kName = "Karigar"; var kMsg = ""
         if (withK) {
-            kName = try { db.collection("merchants").document(o["merchantId"].toString()).get().await().getString("name") ?: "Karigar" } catch (_: Exception) { "Karigar" }
+            kName = try { db.collection("merchants").document(o["merchantId"].toString()).bGet().getString("name") ?: "Karigar" } catch (_: Exception) { "Karigar" }
             kMsg = "\n\n⚠️ CHETAWANI: Is order me $kName (karigar) ko ${f3(o["issuedGrossWt"])} g sona diya hua hai.\n- Ye sona stock / Old Gold Box me WAPAS NAHI aayega.\n- Karigar ke khaate me NAAM (karigar se lena) likha rahega.\n- Sona wapas lena ho to Delete ki jagah \"Cancel\" use karo."
         }
         val ogG = pf(o["oldGoldNet"]); val ogS = pf(o["oldSilverNet"])
@@ -196,13 +199,13 @@ object OrderEdit {
             var sentOn = ""
             try {
                 if (truthy(o["issuedFromOldGold"])) {
-                    val recs = db.collection("old_gold").get().await().documents.mapNotNull { it.data }
+                    val recs = db.collection("old_gold").bGet().documents.mapNotNull { it.data }
                     if (recs.any { it["type"] == "KARIGAR_ISSUE" && it["orderId"]?.toString() == o["id"]?.toString() && pf(it["sentWt"]) > 0.0005 }) sentOn = "is order ke liye Box ka sona karigar ko ja chuka hai"
                 }
                 if (sentOn.isEmpty() && ogG > 0.0005 && !KarigarWriter.ogIsSilver(o["oldGoldPurity"], rates)) {
-                    val sales = db.collection("sales").get().await().documents.mapNotNull { it.data }
-                    val ords = db.collection("orders").get().await().documents.mapNotNull { it.data }
-                    val og = db.collection("old_gold").get().await().documents.mapNotNull { it.data }
+                    val sales = db.collection("sales").bGet().documents.mapNotNull { it.data }
+                    val ords = db.collection("orders").bGet().documents.mapNotNull { it.data }
+                    val og = db.collection("old_gold").bGet().documents.mapNotNull { it.data }
                     val avail = KarigarWriter.oldGoldBox(sales, ords, og, rates)
                     if (ogG > avail + 0.0005) sentOn = "Box me abhi sirf ${f3(avail)} g bacha hai (pighal gaya / aage ja chuka)"
                 }
@@ -211,7 +214,7 @@ object OrderEdit {
             else { ogRemove = true; ogMsg = "\n- Purana maal ($ogTxt) Old Gold Box se hat jayega (customer ko wapas)." }
         }
         val recv = try {
-            val inv = db.collection("inventory").whereEqualTo("source", "order_${o["id"]}").get().await().documents.map { d -> HashMap<String, Any?>(d.data ?: emptyMap()).also { it["_docId"] = d.id } }
+            val inv = db.collection("inventory").whereEqualTo("source", "order_${o["id"]}").bGet().documents.map { d -> HashMap<String, Any?>(d.data ?: emptyMap()).also { it["_docId"] = d.id } }
             inv.filter { it["status"] == "stock" }
         } catch (_: Exception) { emptyList() }
         val msg = "Ye order DELETE karna hai?\n\n- Judi stock item Main Stock me wapas jayegi.\n- Order 'Deleted' tab me chala jayega." + ogMsg + kMsg
@@ -219,7 +222,8 @@ object OrderEdit {
     }
 
     /** Lautata hai chetawani (jaise purity na likhne par khaate me entry nahi gayi), ya null */
-    suspend fun delete(o0: Map<String, Any?>, p: DelPlan, kPct: Double): String? {
+    suspend fun delete(o0: Map<String, Any?>, p: DelPlan, kPct: Double): String? = pakka { delete0(o0, p, kPct) } // v116
+    private suspend fun delete0(o0: Map<String, Any?>, p: DelPlan, kPct: Double): String? {
         val o = LinkedHashMap(o0)
         val id = oid(o)
         var warn: String? = null
@@ -235,14 +239,14 @@ object OrderEdit {
                 val rec = try { OfficeWriter.recordLock(LocalDate.now()) } catch (_: Exception) { null }
                 val pid = newId()
                 var pno = 0L
-                db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
-                db.collection("purchases").document(pid).set(linkedMapOf("merchantId" to o["merchantId"],
+                db.collection("purchases").bGet().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
+                db.collection("purchases").document(pid).bSet(linkedMapOf("merchantId" to o["merchantId"],
                     "date" to (rec?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now), "type" to "Unfixed",
                     "category" to "Jobwork Liability (Ord #${S(o["id"])}) - Order Delete, ${if (silver) "chandi" else "sona"} karigar ke paas", "metal" to if (silver) "Silver" else "Gold",
                     "totalFineWeight" to j(-fine), "totalNetWeight" to j(pf(o["issuedGrossWt"])), "purity" to (o["issuedPurity"] ?: ""), "paidAmount" to 0L, "dueAmount" to 0L,
-                    "totalAmount" to 0L, "orderId" to o["id"], "jobworkSide" to "delete", "purchaseNo" to pno + 1, "id" to pid)).await()
+                    "totalAmount" to 0L, "orderId" to o["id"], "jobworkSide" to "delete", "purchaseNo" to pno + 1, "id" to pid))
                 val mr = db.collection("merchants").document(o["merchantId"].toString())
-                mr.get().await().data?.let { m -> val fk = if (silver) "silverBalance" else "goldBalance"; mr.set(mapOf(fk to j(jsFixed(pf(m[fk]) - fine, 3))), SetOptions.merge()).await() }
+                mr.bGet().data?.let { m -> val fk = if (silver) "silverBalance" else "goldBalance"; mr.bSet(mapOf(fk to j(jsFixed(pf(m[fk]) - fine, 3))), SetOptions.merge()) }
                 o["karigarCancelSettle"] = linkedMapOf("mode" to "delete-keep", "returnedWt" to 0L, "keptWt" to j(pf(o["issuedGrossWt"])), "keptFine" to j(fine), "date" to now)
             } else warn = "Purity nahi likhi, isliye ${p.kName} ke khaate me is sone ki entry NAHI gayi. Khaate me haath se entry kar dena."
         }
@@ -256,7 +260,7 @@ object OrderEdit {
             o["oldGoldItems"] = emptyList<Any>(); o["oldGoldAtOrder"] = null
         }
         o.remove("_docId")
-        db.collection("orders").document(id).set(o, SetOptions.merge()).await()
+        db.collection("orders").document(id).bSet(o, SetOptions.merge())
         CancelWriter.releaseReserved(o0 as Doc)
         return warn
     }

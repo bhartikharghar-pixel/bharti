@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.ZoneId
 
@@ -81,7 +80,8 @@ object OldMetalWriter {
         return jsFixed(r, 2)
     }
 
-    suspend fun buy(metal: String, custId: Any, custName: String, desc: String, purity: String, touch: Double, gross: Double, stone: Double, rate: Double, amount: Double, mode: String, cash: Writer.Lock?, rec: OfficeWriter.DayLock?): String {
+    suspend fun buy(metal: String, custId: Any, custName: String, desc: String, purity: String, touch: Double, gross: Double, stone: Double, rate: Double, amount: Double, mode: String, cash: Writer.Lock?, rec: OfficeWriter.DayLock?): String = pakka { buy0(metal, custId, custName, desc, purity, touch, gross, stone, rate, amount, mode, cash, rec) } // v116
+    private suspend fun buy0(metal: String, custId: Any, custName: String, desc: String, purity: String, touch: Double, gross: Double, stone: Double, rate: Double, amount: Double, mode: String, cash: Writer.Lock?, rec: OfficeWriter.DayLock?): String {
         val net = Math.max(0.0, gross - stone)
         val netStored = jsFixed(net, 3)   // bNetWt input = toFixed(3)
         if (desc.isBlank() || netStored <= 0 || amount <= 0) throw IllegalStateException("Saaman ka naam, wazan aur rakam bhariye")
@@ -92,11 +92,11 @@ object OldMetalWriter {
             "description" to desc, "purity" to purity)
         if (touch > 0) rec0["purityPct"] = j(touch)
         rec0.putAll(linkedMapOf("grossWt" to j(gross), "stoneWt" to j(stone), "netWt" to j(netStored), "rate" to j(rate), "amount" to j(amount), "mode" to mode, "id" to id))
-        db.collection("old_gold").document(id).set(rec0).await()
+        db.collection("old_gold").document(id).bSet(rec0)
         val cid = newId()
-        db.collection("cashflow").document(cid).set(linkedMapOf("date" to (cash?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now),
+        db.collection("cashflow").document(cid).bSet(linkedMapOf("date" to (cash?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now),
             "type" to "OUT", "mode" to mode, "category" to "Old $metal Direct Purchase", "amount" to j(amount),
-            "note" to "Bought ${RepairFlow.js(netStored)}g from $custName (Ref #$id)", "oldGoldId" to id, "id" to cid)).await()
+            "note" to "Bought ${RepairFlow.js(netStored)}g from $custName (Ref #$id)", "oldGoldId" to id, "id" to cid))
         return id
     }
 
@@ -105,13 +105,14 @@ object OldMetalWriter {
         if (wt <= 0) throw IllegalStateException("Sahi wazan bhariye")
         if (wt > avail) throw IllegalStateException("Box me itna maal nahi hai")
         val id = newId()
-        db.collection("old_gold").document(id).set(linkedMapOf("type" to "MELT", "status" to "SENT", "metal" to metal,
+        db.collection("old_gold").document(id).bSet(linkedMapOf("type" to "MELT", "status" to "SENT", "metal" to metal,
             "date" to (rec?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: Instant.now().toString()),
-            "sentWt" to j(wt), "returnWt" to 0L, "cutWt" to 0L, "lossWt" to 0L, "purity" to "", "charges" to 0L, "id" to id)).await()
+            "sentWt" to j(wt), "returnWt" to 0L, "cutWt" to 0L, "lossWt" to 0L, "purity" to "", "charges" to 0L, "id" to id))
     }
 
     /** Lautata hai bar ka barcode */
-    suspend fun meltReceive(job: Doc, gross: Double, cut: Double, charges: Double, purity: Double?, cash: Writer.Lock?): String {
+    suspend fun meltReceive(job: Doc, gross: Double, cut: Double, charges: Double, purity: Double?, cash: Writer.Lock?): String = pakka { meltReceive0(job, gross, cut, charges, purity, cash) } // v116
+    private suspend fun meltReceive0(job: Doc, gross: Double, cut: Double, charges: Double, purity: Double?, cash: Writer.Lock?): String {
         val sent = pf(job["sentWt"])
         if (gross <= 0) throw IllegalStateException("Kul aaya wazan bhariye")
         if (cut >= gross) throw IllegalStateException("Kata tukda aaye wazan ke barabar ya zyada nahi ho sakta")
@@ -125,47 +126,49 @@ object OldMetalWriter {
         val fine = if (purity != null) inv * (purity / 100) else 0.0
         val prefix = if (metal == "Silver") "BARSLV" else "BARGLD"
         var mx = 0
-        db.collection("inventory").get().await().documents.forEach { d ->
+        db.collection("inventory").bGet().documents.forEach { d ->
             val b = d.getString("barcode") ?: return@forEach
             if (b.startsWith(prefix)) Regex("^\\s*([+-]?\\d+)").find(b.replace(prefix, ""))?.groupValues?.get(1)?.toIntOrNull()?.let { if (it > mx) mx = it }
         }
         val bc = prefix + (mx + 1).toString().padStart(3, '0')
         val jid = job.str("id")
         val batch = job.str("batchNo").ifEmpty { jid }
-        db.collection("old_gold").document(job.str("_docId").ifEmpty { jid }).set(mapOf("status" to status, "returnWt" to j(gross), "cutWt" to j(cut),
-            "lossWt" to j(loss), "purity" to pStr, "charges" to j(charges), "barcode" to bc), SetOptions.merge()).await()
+        db.collection("old_gold").document(job.str("_docId").ifEmpty { jid }).bSet(mapOf("status" to status, "returnWt" to j(gross), "cutWt" to j(cut),
+            "lossWt" to j(loss), "purity" to pStr, "charges" to j(charges), "barcode" to bc), SetOptions.merge())
         val iid = newId()
-        db.collection("inventory").document(iid).set(linkedMapOf("barcode" to bc, "category" to "Mixed $metal", "name" to "Refined Bar Batch #$batch ($pStr)",
+        db.collection("inventory").document(iid).bSet(linkedMapOf("barcode" to bc, "category" to "Mixed $metal", "name" to "Refined Bar Batch #$batch ($pStr)",
             "purity" to pStr, "grossWt" to j(inv), "netWt" to j(inv), "weight" to j(inv), "fineWt" to j(fine), "pieces" to 1L, "status" to "stock",
-            "source" to "melt_${metal.lowercase()}_$jid", "date" to now, "addedDate" to now, "metal" to metal, "id" to iid)).await()
+            "source" to "melt_${metal.lowercase()}_$jid", "date" to now, "addedDate" to now, "metal" to metal, "id" to iid))
         if (charges > 0) {
             val cid = newId()
-            db.collection("cashflow").document(cid).set(linkedMapOf("date" to (cash?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now),
-                "type" to "OUT", "mode" to "Cash", "category" to "Refinery Charges (Tighal)", "amount" to j(charges), "note" to "Melting cost for batch #$batch", "id" to cid)).await()
+            db.collection("cashflow").document(cid).bSet(linkedMapOf("date" to (cash?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now),
+                "type" to "OUT", "mode" to "Cash", "category" to "Refinery Charges (Tighal)", "amount" to j(charges), "note" to "Melting cost for batch #$batch", "id" to cid))
         }
         return bc
     }
 
-    suspend fun tounch(job: Doc, purity: Double, inv: List<Doc>) {
+    suspend fun tounch(job: Doc, purity: Double, inv: List<Doc>) = pakka { tounch0(job, purity, inv) } // v116
+    private suspend fun tounch0(job: Doc, purity: Double, inv: List<Doc>) {
         if (purity <= 0 || purity > 100) throw IllegalStateException("Sahi purity % bhariye")
         val bar = pf(job["returnWt"]) - pf(job["cutWt"])
         val fine = bar * (purity / 100)
         val pStr = "${RepairFlow.js(purity)}%"
         val jid = job.str("id")
-        db.collection("old_gold").document(job.str("_docId").ifEmpty { jid }).set(mapOf("status" to "COMPLETED", "purity" to pStr), SetOptions.merge()).await()
+        db.collection("old_gold").document(job.str("_docId").ifEmpty { jid }).bSet(mapOf("status" to "COMPLETED", "purity" to pStr), SetOptions.merge())
         val metal = job.str("metal").ifEmpty { "Gold" }
         val t = inv.firstOrNull { it.str("barcode") == job.str("barcode") || it.str("source") == "melt_${metal.lowercase()}_$jid" }
-        if (t != null) db.collection("inventory").document(t.str("_docId").ifEmpty { t.str("id") }).set(mapOf("purity" to pStr,
-            "name" to "Refined Bar Batch #${job.str("batchNo").ifEmpty { jid }} ($pStr)", "fineWt" to j(fine)), SetOptions.merge()).await()
+        if (t != null) db.collection("inventory").document(t.str("_docId").ifEmpty { t.str("id") }).bSet(mapOf("purity" to pStr,
+            "name" to "Refined Bar Batch #${job.str("batchNo").ifEmpty { jid }} ($pStr)", "fineWt" to j(fine)), SetOptions.merge())
     }
 
     /** deleteRecord: kharid + uski cashbook entry */
-    suspend fun deleteBuy(rec: Doc) {
+    suspend fun deleteBuy(rec: Doc) = pakka { deleteBuy0(rec) } // v116
+    private suspend fun deleteBuy0(rec: Doc) {
         val id = rec.str("id")
-        db.collection("cashflow").get().await().documents.forEach { d ->
+        db.collection("cashflow").bGet().documents.forEach { d ->
             val f = d.data ?: return@forEach
-            if (f.str("oldGoldId") == id || (f.str("category").contains("Direct Purchase") && f.str("note").contains("(Ref #$id)"))) d.reference.delete().await()
+            if (f.str("oldGoldId") == id || (f.str("category").contains("Direct Purchase") && f.str("note").contains("(Ref #$id)"))) d.reference.bDelete()
         }
-        db.collection("old_gold").document(rec.str("_docId").ifEmpty { id }).delete().await()
+        db.collection("old_gold").document(rec.str("_docId").ifEmpty { id }).bDelete()
     }
 }

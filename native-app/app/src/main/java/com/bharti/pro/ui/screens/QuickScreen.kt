@@ -47,6 +47,14 @@ fun QuickScreen(nav: Nav) {
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
     val milan by remember { Repo.setting("cash_milan_history") }.collectAsStateWithLifecycle()
     var dayS by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    // v116: raat 12 ke baad (app khula ho ya peeche se wapas aaye) apne aap aaj ki tareekh. Pehle kal par atka rehta tha.
+    var lastToday by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    val roll = {
+        val t = LocalDate.now().toString()
+        if (t != lastToday) { if (dayS == lastToday) dayS = t; lastToday = t }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { roll() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); roll() } }
     val day = LocalDate.parse(dayS)
     val isToday = day == LocalDate.now()
     val q by produceState<QuickCash.Out?>(null, cf.docs, milan, dayS) {
@@ -108,12 +116,14 @@ fun QuickScreen(nav: Nav) {
             "Repair In", "Repair Out" -> nav.go("repairs")
             "BC In", "BC Out" -> nav.go("schemes")
             "Purchase" -> nav.go("purchases")
-            "SaleDueRecv" -> reason = true to "Customer Udhari"
-            "SaleDueGiven" -> reason = false to "Customer Udhari Diya"
-            "Vyapari Aaya" -> reason = true to "Vyapari se"
-            "Vyapari Diya" -> reason = false to "Vyapari ko"
-            "Other In" -> reason = true to "Others"
-            "Other Out" -> reason = false to "Kharcha"
+            in setOf("SaleDueRecv", "SaleDueGiven", "Vyapari Aaya", "Vyapari Diya", "Other In", "Other Out") -> if (!Repo.isSalesman) reason = when (k) { // v116: salesman paisa entry nahi
+                "SaleDueRecv" -> true to "Customer Udhari"
+                "SaleDueGiven" -> false to "Customer Udhari Diya"
+                "Vyapari Aaya" -> true to "Vyapari se"
+                "Vyapari Diya" -> false to "Vyapari ko"
+                "Other In" -> true to "Others"
+                else -> false to "Kharcha"
+            }
         }
     }
     val onLine: (String) -> Unit = { s ->

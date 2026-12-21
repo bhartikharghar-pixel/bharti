@@ -37,6 +37,13 @@ object Repo {
     /** Web app (db.js) wala hi Firebase project, isliye data bilkul wahi. */
     private var ready = false
     private lateinit var app: Context
+
+    /** v116: phone par net hai ya nahi (Pakka.kt: net na ho to seedha phone me save, intezaar nahi) */
+    fun online(): Boolean = try {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (_: Exception) { true }
+    fun toast(msg: String) { android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() } }
     fun init(ctx: Context) {
         if (ready) return
         ready = true

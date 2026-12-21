@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -92,16 +91,17 @@ object LoanPay {
         val email = Repo.user.value ?: return null
         val name = try {
             @Suppress("UNCHECKED_CAST")
-            val list = (db.collection("settings").document("salesmen").get().await().get("value") as? List<Map<String, Any?>>) ?: emptyList()
+            val list = (db.collection("settings").document("salesmen").bGet().get("value") as? List<Map<String, Any?>>) ?: emptyList()
             list.firstOrNull { (it["email"] as? String)?.lowercase() == email.lowercase() }?.get("name")?.toString()
         } catch (_: Exception) { null }
         return (name ?: "") to email
     }
 
     /** Lautata hai true = loan poora band. cash/bank yahan tak zyada-wala kaat kar aaye hon. */
-    suspend fun pay(docId: String, day: LocalDate, cash: Double, bank: Double, disc: Int, relWt: Double, willClose: Boolean, lock: Writer.Lock?): Boolean {
+    suspend fun pay(docId: String, day: LocalDate, cash: Double, bank: Double, disc: Int, relWt: Double, willClose: Boolean, lock: Writer.Lock?): Boolean = pakka { pay0(docId, day, cash, bank, disc, relWt, willClose, lock) } // v116
+    private suspend fun pay0(docId: String, day: LocalDate, cash: Double, bank: Double, disc: Int, relWt: Double, willClose: Boolean, lock: Writer.Lock?): Boolean {
         val ref = db.collection("loans").document(docId)
-        val l = LoanEngine.copy(ref.get().await().data ?: throw IllegalStateException("Error: Loan record not found."))
+        val l = LoanEngine.copy(ref.bGet().data ?: throw IllegalStateException("Error: Loan record not found."))
         val start = Fmt.parse(l["date"])?.toLocalDate()
         if (start != null && day.isBefore(start)) throw IllegalStateException("Jama Date loan shuru hone ki date (${start.dayOfMonth}/${start.monthValue}/${start.year}) se pehle ki nahi ho sakti!")
         val iso = dayIso(day)
@@ -113,7 +113,7 @@ object LoanPay {
             l["releaseWt"] = LoanEngine.jn(Math.floor(relWt * 1000 + 0.5) / 1000); l["releaseWtAt"] = java.time.Instant.now().toString(); l["releaseWtKanta"] = false
         }
         l.remove("_docId")
-        ref.set(l, SetOptions.merge()).await()
+        ref.bSet(l, SetOptions.merge())
 
         val no = if (truthy(l["loanNo"])) QuickDay.js(l["loanNo"]) else docId
         val show = day.atStartOfDay(ZoneId.of("UTC")).withZoneSameInstant(zone).toLocalDate().format(showFmt)
@@ -123,16 +123,17 @@ object LoanPay {
             val cf = linkedMapOf<String, Any?>("date" to cfDate, "type" to "IN", "mode" to mode, "category" to "Loan Payment", "amount" to LoanEngine.jn(amt),
                 "note" to "$mode Jama ($show) for Loan #$no", "customerId" to l["customerId"], "id" to id)
             smWho()?.let { (nm, em) -> cf["salesmanName"] = nm; cf["salesmanEmail"] = em }
-            db.collection("cashflow").document(id).set(cf).await()
+            db.collection("cashflow").document(id).bSet(cf)
         }
         return l["status"] == "closed"
     }
 
     /** saveTopUp (loans.html): tareekh + mode */
-    suspend fun topUp(docId: String, day: LocalDate, amt: Double, mode: String, lock: Writer.Lock?) {
+    suspend fun topUp(docId: String, day: LocalDate, amt: Double, mode: String, lock: Writer.Lock?) = pakka { topUp0(docId, day, amt, mode, lock) } // v116
+    private suspend fun topUp0(docId: String, day: LocalDate, amt: Double, mode: String, lock: Writer.Lock?) {
         if (amt <= 0) throw IllegalStateException("Enter Valid Top-Up Amount")
         val ref = db.collection("loans").document(docId)
-        val l = LoanEngine.copy(ref.get().await().data ?: throw IllegalStateException("Loan not found in Database"))
+        val l = LoanEngine.copy(ref.bGet().data ?: throw IllegalStateException("Loan not found in Database"))
         val iso = dayIso(day)
         val month = day.atStartOfDay(ZoneId.of("UTC")).withZoneSameInstant(zone).toLocalDate().format(showFmt)
         @Suppress("UNCHECKED_CAST")
@@ -141,11 +142,11 @@ object LoanPay {
             "ledger" to mutableListOf(linkedMapOf("month" to month, "interestCharged" to LoanEngine.jn(r(amt * n(l["ratePercent"]) / 100)), "paidInterest" to 0L))))
         LoanEngine.recalc(l)
         l.remove("_docId")
-        ref.set(l, SetOptions.merge()).await()
+        ref.bSet(l, SetOptions.merge())
         val no = if (truthy(l["loanNo"])) QuickDay.js(l["loanNo"]) else docId
         val id = newId()
-        db.collection("cashflow").document(id).set(linkedMapOf("date" to (lock?.let { it.target.atTime(0, 5).atZone(zone).toInstant().toString() } ?: iso),
+        db.collection("cashflow").document(id).bSet(linkedMapOf("date" to (lock?.let { it.target.atTime(0, 5).atZone(zone).toInstant().toString() } ?: iso),
             "type" to "OUT", "mode" to mode, "category" to "Loan Top-Up", "amount" to LoanEngine.jn(amt), "note" to "Extra money given for Loan #$no",
-            "customerId" to l["customerId"], "id" to id)).await()
+            "customerId" to l["customerId"], "id" to id))
     }
 }

@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 
 /** orders.html: Naye Order me stock ka bana item (selectStockItemForOrder / saveJob ka stock hissa / reserveStockForOrder) */
 object OrderStock {
@@ -42,18 +41,19 @@ object OrderStock {
 
     /** saveJob ke baad: har stock item reserveStockForOrder, phir order me naye stockId (loose ka hissa) */
     @Suppress("UNCHECKED_CAST")
-    suspend fun afterSave(orderDocId: String, job: Map<String, Any?>, hasPhoto: Boolean) {
+    suspend fun afterSave(orderDocId: String, job: Map<String, Any?>, hasPhoto: Boolean) = pakka { afterSave0(orderDocId, job, hasPhoto) } // v116
+    private suspend fun afterSave0(orderDocId: String, job: Map<String, Any?>, hasPhoto: Boolean) {
         val items = (job["orderItems"] as? List<*>)?.map { LinkedHashMap(it as Map<String, Any?>) } ?: return
         if (items.none { it["fromStock"] == true }) return
         val custName = try {
             val c = job["customerId"]
-            db.collection("customers").document(c.toString()).get().await().data?.str("name")
-                ?: db.collection("customers").whereEqualTo("id", c).get().await().documents.firstOrNull()?.data?.str("name") ?: ""
+            db.collection("customers").document(c.toString()).bGet().data?.str("name")
+                ?: db.collection("customers").whereEqualTo("id", c).bGet().documents.firstOrNull()?.data?.str("name") ?: ""
         } catch (_: Exception) { "" }
         // selectStockItemForOrder: order me photo na ho to stock item ki photo design ban jaati hai
         if (!hasPhoto) try {
             val first = items.first { it["fromStock"] == true }
-            val inv = db.collection("inventory").document(first["stockId"].toString()).get().await().data
+            val inv = db.collection("inventory").document(first["stockId"].toString()).bGet().data
             val ph = if (inv != null) PhotoStore.invFull(inv) else ""
             if (ph.startsWith("data:image")) com.bharti.pro.ui.screens.OrderDesignStore.set(mapOf("_docId" to orderDocId, "id" to (job["id"] ?: orderDocId)), ph)
         } catch (_: Exception) {}
@@ -63,14 +63,14 @@ object OrderStock {
             val newId = reserve(it, job["id"], job.str("invoiceNo"), custName, job["orderDate"])
             if (newId != null) { it["stockId"] = newId; changed = true }
         }
-        if (changed) db.collection("orders").document(orderDocId).set(mapOf("orderItems" to items), SetOptions.merge()).await()
+        if (changed) db.collection("orders").document(orderDocId).bSet(mapOf("orderItems" to items), SetOptions.merge())
     }
 
     /** reserveStockForOrder hubahu. Loose maal se hissa liya to naye hisse ki id lautata hai */
     private suspend fun reserve(item: Map<String, Any?>, orderId: Any?, inv: String, cust: String, date: Any?): String? {
         val sid = item["stockId"].toString()
         val ref = db.collection("inventory").document(sid)
-        val inv0 = ref.get().await().data ?: db.collection("inventory").whereEqualTo("id", item["stockId"]).get().await().documents.firstOrNull()?.data ?: return null
+        val inv0 = ref.bGet().data ?: db.collection("inventory").whereEqualTo("id", item["stockId"]).bGet().documents.firstOrNull()?.data ?: return null
         val invGross = n3(inv0["grossWt"]).takeIf { it != 0.0 } ?: n3(inv0["weight"])
         val invNet = n3(inv0["netWt"]).takeIf { it != 0.0 } ?: invGross
         val takeGross = n3(item["finalGross"] ?: item["grossWt"]); val takeStone = n3(item["finalStone"] ?: item["stoneWt"])
@@ -87,17 +87,17 @@ object OrderStock {
             part["pieces"] = takePcs.toLong(); part["grossWt"] = OrderWriter.jsNum(r3(takeGross)); part["weight"] = OrderWriter.jsNum(r3(takeGross))
             part["stoneWt"] = OrderWriter.jsNum(r3(takeStone)); part["netWt"] = OrderWriter.jsNum(r3(takeNet)); part["fineWt"] = OrderWriter.jsNum(takeFine)
             listOf("image", "imageUrl", "imageLink").forEach { k -> if (part[k]?.toString()?.startsWith("data:") == true) part.remove(k) }
-            db.collection("inventory").document(pid).set(part).await()
+            db.collection("inventory").document(pid).bSet(part)
             val g = r3(invGross - takeGross)
-            ref.set(mapOf("pieces" to Math.max(1, pcs - takePcs).toLong(), "grossWt" to OrderWriter.jsNum(g), "weight" to OrderWriter.jsNum(g),
+            ref.bSet(mapOf("pieces" to Math.max(1, pcs - takePcs).toLong(), "grossWt" to OrderWriter.jsNum(g), "weight" to OrderWriter.jsNum(g),
                 "stoneWt" to OrderWriter.jsNum(r3(Math.max(0.0, n3(inv0["stoneWt"]) - takeStone))), "netWt" to OrderWriter.jsNum(r3(Math.max(0.0, invNet - takeNet))),
-                "fineWt" to OrderWriter.jsNum(r3(Math.max(0.0, invFine - takeFine)))), SetOptions.merge()).await()
+                "fineWt" to OrderWriter.jsNum(r3(Math.max(0.0, invFine - takeFine)))), SetOptions.merge())
             return pid
         }
-        ref.set(res, SetOptions.merge()).await()
+        ref.bSet(res, SetOptions.merge())
         // db.js _bjCatAfterWrite: order ke liye rakha maal dukaan ke online catalog se hatao
         val cid = inv0["id"]?.toString() ?: sid
-        try { db.collection("catalog").document(cid).delete().await(); db.collection("catalog_photos").document(cid).delete().await() } catch (_: Exception) {}
+        try { db.collection("catalog").document(cid).bDelete(); db.collection("catalog_photos").document(cid).bDelete() } catch (_: Exception) {}
         return null
     }
 }

@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -57,21 +56,22 @@ object StaffKhata {
     }
 
     /** saveTransaction */
-    suspend fun save(emp: Doc, dir: String, cat: Cat, amount: Double, date: LocalDate, note: String, mode: String) {
+    suspend fun save(emp: Doc, dir: String, cat: Cat, amount: Double, date: LocalDate, note: String, mode: String) = pakka { save0(emp, dir, cat, amount, date, note, mode) } // v116
+    private suspend fun save0(emp: Doc, dir: String, cat: Cat, amount: Double, date: LocalDate, note: String, mode: String) {
         if (amount <= 0) throw IllegalStateException("Sahi rakam likho")
         val iso = date.toString() + "T00:00:00.000Z"   // JS new Date("YYYY-MM-DD").toISOString()
         if (cat.isCash) {
             val lk = Writer.checkLock(java.time.Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalDate())
             val id = System.currentTimeMillis().toString()
-            db.collection("cashflow").document(id).set(linkedMapOf("type" to (if (dir == "JAMA") "IN" else "OUT"), "amount" to j(amount), "mode" to mode,
+            db.collection("cashflow").document(id).bSet(linkedMapOf("type" to (if (dir == "JAMA") "IN" else "OUT"), "amount" to j(amount), "mode" to mode,
                 "date" to (lk?.let { it.target.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString() } ?: iso),
-                "category" to cat.id, "remark" to note.ifEmpty { "${cat.id} - ${S(emp["name"])}" }, "employeeId" to emp["id"], "employeeName" to emp["name"], "id" to id)).await()
+                "category" to cat.id, "remark" to note.ifEmpty { "${cat.id} - ${S(emp["name"])}" }, "employeeId" to emp["id"], "employeeName" to emp["name"], "id" to id))
         } else {
             val ref = db.collection("employees").document(emp.str("_docId").ifEmpty { S(emp["id"]) })
-            val cur = ref.get().await().data ?: throw IllegalStateException("Staff nahi mila")
+            val cur = ref.bGet().data ?: throw IllegalStateException("Staff nahi mila")
             val list = ((cur["ledgerEntries"] as? List<*>) ?: emptyList<Any>()).toMutableList<Any?>()
             list.add(linkedMapOf("id" to "ledg_" + System.currentTimeMillis(), "date" to iso, "type" to dir, "category" to cat.id, "amount" to j(amount), "note" to note.ifEmpty { cat.id }))
-            ref.set(mapOf("ledgerEntries" to list), SetOptions.merge()).await()
+            ref.bSet(mapOf("ledgerEntries" to list), SetOptions.merge())
         }
     }
 }

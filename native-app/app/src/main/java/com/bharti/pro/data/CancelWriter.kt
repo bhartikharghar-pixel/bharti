@@ -2,7 +2,6 @@ package com.bharti.pro.data
 
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.ZoneId
 
@@ -47,14 +46,15 @@ object CancelWriter {
         return inv.filter { it.str("id") in ids && it.str("status") == "order_reserved" }
     }
 
-    suspend fun releaseReserved(o: Doc) {
+    suspend fun releaseReserved(o: Doc) = pakka { releaseReserved0(o) } // v116
+    private suspend fun releaseReserved0(o: Doc) {
         for (item in o.list("orderItems")) {
             if (item["fromStock"] != true || !truthy(item["stockId"])) continue
             val ref = db.collection("inventory").document(item.str("stockId"))
-            val r = ref.get().await().data ?: continue
+            val r = ref.bGet().data ?: continue
             if (r["status"] == "order_reserved" && truthy(r["splitFromId"])) {
                 val pr = db.collection("inventory").document(r.str("splitFromId"))
-                val p = pr.get().await().data
+                val p = pr.bGet().data
                 if (p != null) {
                     val upd = linkedMapOf<String, Any?>(
                         "pieces" to (anyNum(p["pieces"]).toLong() + (anyNum(r["pieces"]).toLong().let { if (it == 0L) 1L else it })),
@@ -62,20 +62,21 @@ object CancelWriter {
                         "netWt" to j(t3(pf(p["netWt"]) + pf(r["netWt"]))), "fineWt" to j(t3(pf(p["fineWt"]) + pf(r["fineWt"]))))
                     upd["weight"] = upd["grossWt"]
                     if (p["status"] == "sold") { upd["status"] = "stock"; upd["soldDate"] = null }
-                    pr.set(upd, SetOptions.merge()).await()
-                    ref.delete().await()
+                    pr.bSet(upd, SetOptions.merge())
+                    ref.bDelete()
                     continue
                 }
             }
             if (r["status"] == "order_reserved") {
-                ref.update(mapOf("status" to "stock", "reservedOrderId" to FieldValue.delete(), "reservedInvoiceNo" to FieldValue.delete(),
-                    "reservedCustName" to FieldValue.delete(), "reservedDate" to FieldValue.delete())).await()
+                ref.bUpdate(mapOf("status" to "stock", "reservedOrderId" to FieldValue.delete(), "reservedInvoiceNo" to FieldValue.delete(),
+                    "reservedCustName" to FieldValue.delete(), "reservedDate" to FieldValue.delete()))
             }
         }
     }
 
     /** moveRecvToShopStock: karigar ka maal naye tag ke saath Tagged stock me. Lautata hai naye barcode */
-    suspend fun moveRecv(items: List<Doc>, o: Doc): List<String> {
+    suspend fun moveRecv(items: List<Doc>, o: Doc): List<String> = pakka { moveRecv0(items, o) } // v116
+    private suspend fun moveRecv0(items: List<Doc>, o: Doc): List<String> {
         val moved = mutableListOf<String>()
         for (inv in items) {
             val cat = inv.str("category").ifEmpty { "Other" }
@@ -83,9 +84,9 @@ object CancelWriter {
             val silv = inv.str("barcode").uppercase().startsWith("SIL") || inv.str("metal").lowercase() == "silver" || OrderWriter.isSilverPurity(inv.str("purity"))
             val bc = if (silv) "SIL-$prefix-${System.currentTimeMillis().toString().takeLast(4)}${moved.size}" else RepairFlow.nextBarcode(prefix)
             val name = inv.str("name").replace(Regex("^Custom:\\s*"), "").ifEmpty { cat }
-            db.collection("inventory").document(inv.str("_docId").ifEmpty { inv.str("id") }).set(linkedMapOf(
+            db.collection("inventory").document(inv.str("_docId").ifEmpty { inv.str("id") }).bSet(linkedMapOf(
                 "barcode" to bc, "oldBarcode" to inv.str("barcode"), "source" to "cancel_order", "cancelledOrderId" to o.str("id"),
-                "cancelledOrderNo" to o.str("invoiceNo"), "status" to "stock", "name" to name), SetOptions.merge()).await()
+                "cancelledOrderNo" to o.str("invoiceNo"), "status" to "stock", "name" to name), SetOptions.merge())
             moved += bc
         }
         return moved
@@ -94,7 +95,9 @@ object CancelWriter {
     class OrderIn(val refund: Double, val mode: String, val returnOld: Boolean, val kReturn: Boolean, val kRetWt: Double, val kPurity: Double, val recvPick: List<Doc>)
 
     /** Lautata hai naye tag (barcode) jo stock me aaye */
-    suspend fun cancelOrder(o0: Doc, x: OrderIn, rates: Map<String, Any?>, rec: OfficeWriter.DayLock?, cash: Writer.Lock?): List<String> {
+    suspend fun cancelOrder(o0: Doc, x: OrderIn, rates: Map<String, Any?>, rec: OfficeWriter.DayLock?, cash: Writer.Lock?): List<String> = pakka { cancelOrder0(o0, x, rates, rec, cash) } // v116
+    private suspend fun cancelOrder0(o0: Doc, x: OrderIn, rates: Map<String, Any?>, rec: OfficeWriter.DayLock?, cash: Writer.Lock?): List<String> {
+        orderStillIn(o0, o0.str("status"))
         val o = LinkedHashMap(o0)
         val maxRef = refundMax(o)
         if (x.refund < 0) throw IllegalStateException("Refund minus me nahi ho sakta")
@@ -107,14 +110,14 @@ object CancelWriter {
             val silver = KarigarWriter.isSilverOrder(o)
             if (c.ret > 0) {
                 if (truthy(o["issuedFromOldGold"])) {
-                    val recs = db.collection("old_gold").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
+                    val recs = db.collection("old_gold").bGet().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
                     val r = recs.firstOrNull { it["type"] == "KARIGAR_ISSUE" && it.str("orderId") == o.str("id") && it.str("merchantId") == o.str("merchantId") }
                         ?: recs.firstOrNull { it["type"] == "KARIGAR_ISSUE" && it.str("orderId") == o.str("id") }
-                    if (r != null) db.collection("old_gold").document(r.str("_docId")).set(mapOf("sentWt" to j(t3(pf(r["sentWt"]) - c.ret)),
-                        "returnedWt" to j(pf(r["returnedWt"]) + c.ret), "returnNote" to "Order cancel, karigar ne wapas kiya"), SetOptions.merge()).await()
+                    if (r != null) db.collection("old_gold").document(r.str("_docId")).bSet(mapOf("sentWt" to j(t3(pf(r["sentWt"]) - c.ret)),
+                        "returnedWt" to j(pf(r["returnedWt"]) + c.ret), "returnNote" to "Order cancel, karigar ne wapas kiya"), SetOptions.merge())
                 } else if (truthy(o["sourceStockId"])) {
                     val ir = db.collection("inventory").document(o.str("sourceStockId"))
-                    ir.get().await().data?.let { it ->
+                    ir.bGet().data?.let { it ->
                         val pfac = if (pf(it["fineWt"]) > 0 && pf(it["netWt"]) > 0) pf(it["fineWt"]) / pf(it["netWt"]) else null
                         val net = t3(pf(it["netWt"]) + c.ret)
                         val u = linkedMapOf<String, Any?>("netWt" to j(net), "grossWt" to j(t3(pf(it["grossWt"]) + c.ret)), "weight" to j(net))
@@ -122,20 +125,20 @@ object CancelWriter {
                         else if (it["fineWt"] != null && c.pct > 0) u["fineWt"] = j(t3(pf(it["fineWt"]) + c.ret * c.pct / 100))
                         u["status"] = "stock"
                         u["issueLog"] = ((it["issueLog"] as? List<*>) ?: emptyList<Any>()) + listOf(linkedMapOf("date" to now, "wt" to j(-c.ret), "orderId" to o["id"], "note" to "Order cancel, karigar ne wapas kiya"))
-                        ir.set(u, SetOptions.merge()).await()
+                        ir.bSet(u, SetOptions.merge())
                     }
                 }
             }
             if (c.naamFine > 0.0005) {
                 val id = newId()
                 var pno = 0L
-                db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
-                db.collection("purchases").document(id).set(linkedMapOf("merchantId" to o["merchantId"], "date" to (recIso(rec) ?: now), "type" to "Unfixed",
+                db.collection("purchases").bGet().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
+                db.collection("purchases").document(id).bSet(linkedMapOf("merchantId" to o["merchantId"], "date" to (recIso(rec) ?: now), "type" to "Unfixed",
                     "category" to "Jobwork Liability (Ord #${o.str("id")}) - Order Cancel, ${if (silver) "chandi" else "sona"} karigar ke paas", "metal" to if (silver) "Silver" else "Gold",
                     "totalFineWeight" to j(-c.naamFine), "totalNetWeight" to j(c.short), "purity" to "${RepairFlow.js(jsFixed(c.pct, 2))}%", "paidAmount" to 0L, "dueAmount" to 0L,
-                    "totalAmount" to 0L, "orderId" to o["id"], "jobworkSide" to "cancel", "purchaseNo" to pno + 1, "id" to id)).await()
+                    "totalAmount" to 0L, "orderId" to o["id"], "jobworkSide" to "cancel", "purchaseNo" to pno + 1, "id" to id))
                 val mr = db.collection("merchants").document(o.str("merchantId"))
-                mr.get().await().data?.let { m -> val fk = if (silver) "silverBalance" else "goldBalance"; mr.set(mapOf(fk to j(t3(pf(m[fk]) - c.naamFine))), SetOptions.merge()).await() }
+                mr.bGet().data?.let { m -> val fk = if (silver) "silverBalance" else "goldBalance"; mr.bSet(mapOf(fk to j(t3(pf(m[fk]) - c.naamFine))), SetOptions.merge()) }
             }
             if (truthy(o["issuedPurityPending"]) && c.pct > 0) { upd["issuedPurity"] = "${RepairFlow.js(jsFixed(c.pct, 2))}%"; upd["issuedPurityPending"] = false }
             upd["karigarCancelSettle"] = linkedMapOf("mode" to if (x.kReturn) "return" else "keep", "returnedWt" to j(c.ret), "keptWt" to j(c.short), "keptFine" to j(c.naamFine), "date" to now)
@@ -143,16 +146,16 @@ object CancelWriter {
         upd["status"] = "cancelled"; upd["isDeleted"] = false; upd["refundedAmount"] = j(x.refund); upd["refundMode"] = x.mode
         upd["cancelledAt"] = o["cancelledAt"]?.takeIf { truthy(it) } ?: now
         upd["oldGoldReturned"] = x.returnOld
-        db.collection("orders").document(oid(o)).set(upd, SetOptions.merge()).await()
+        db.collection("orders").document(oid(o)).bSet(upd, SetOptions.merge())
         releaseReserved(o)
         val moved = if (x.recvPick.isNotEmpty()) moveRecv(x.recvPick, o) else emptyList()
         if (x.refund > 0) {
             val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + o.str("id").padStart(3, '0') }
-            val already = try { db.collection("cashflow").whereEqualTo("orderId", o["id"]).get().await().documents.any { it.getString("category") == "Job Cancel Refund" } } catch (_: Exception) { false }
+            val already = try { db.collection("cashflow").whereEqualTo("orderId", o["id"]).bGet().documents.any { it.getString("category") == "Job Cancel Refund" } } catch (_: Exception) { false }
             if (!already) {
                 val id = newId()
-                db.collection("cashflow").document(id).set(linkedMapOf("date" to (lockIso(cash) ?: now), "type" to "OUT", "mode" to x.mode, "category" to "Job Cancel Refund",
-                    "amount" to j(x.refund), "note" to "${if (x.mode == "Cash") "Cash" else "UPI/GPay"} Refund for $inv", "orderId" to o["id"], "id" to id)).await()
+                db.collection("cashflow").document(id).bSet(linkedMapOf("date" to (lockIso(cash) ?: now), "type" to "OUT", "mode" to x.mode, "category" to "Job Cancel Refund",
+                    "amount" to j(x.refund), "note" to "${if (x.mode == "Cash") "Cash" else "UPI/GPay"} Refund for $inv", "orderId" to o["id"], "id" to id))
             }
         }
         return moved
@@ -161,18 +164,20 @@ object CancelWriter {
     // ================= REPAIR =================
     fun canCancelRepair(o: Doc) = o.str("status") !in setOf("completed", "cancelled", "billed", "ready", "delivered")
 
-    suspend fun cancelRepair(o: Doc, refund: Double, mode: String, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) {
+    suspend fun cancelRepair(o: Doc, refund: Double, mode: String, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) = pakka { cancelRepair0(o, refund, mode, rec, cash) } // v116
+    private suspend fun cancelRepair0(o: Doc, refund: Double, mode: String, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) {
+        orderStillIn(o, o.str("status"))
         val maxRef = Math.max(0.0, pf(o["advancePaid"]))
         if (refund < 0) throw IllegalStateException("Refund minus me nahi ho sakta")
         if (refund > maxRef) throw IllegalStateException("Refund ${Fmt.rs(refund)} hai, par is job pe advance sirf ${Fmt.rs(maxRef)} mila hai. Advance se zyada wapas nahi kar sakte.")
         val inv = o.str("invoiceNo").ifEmpty { "ORD-INVR" + o.str("id").padStart(3, '0') }
         val oldStatus = o.str("status")
-        db.collection("orders").document(oid(o)).set(mapOf("status" to "cancelled", "refundedAmount" to j(refund)), SetOptions.merge()).await()
+        db.collection("orders").document(oid(o)).bSet(mapOf("status" to "cancelled", "refundedAmount" to j(refund)), SetOptions.merge())
         val now = Instant.now().toString()
         if (refund > 0) {
             val id = newId()
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to (lockIso(cash) ?: now), "type" to "OUT", "mode" to mode, "category" to "Job Cancel Refund",
-                "amount" to j(refund), "note" to "Refund for $inv", "id" to id)).await()
+            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to (lockIso(cash) ?: now), "type" to "OUT", "mode" to mode, "category" to "Job Cancel Refund",
+                "amount" to j(refund), "note" to "Refund for $inv", "id" to id))
         }
         val meta = RepairFlow.meta(o)
         if (oldStatus == "with_karigar" && truthy(meta["merchantId"])) {
@@ -181,20 +186,20 @@ object CancelWriter {
             val ck = pf(meta["custOldPurity"]).takeIf { it != 0.0 } ?: if (silver) 92.5 else 22.0
             val totalIssued = pf(meta["custOldWt"]) * (ck / fb) + pf(meta["shopGoldIssued"])
             val mr = db.collection("merchants").document(meta["merchantId"].toString())
-            val m = mr.get().await().data
+            val m = mr.bGet().data
             val kIssue = pf(meta["khataIssueFine"])
             if (!meta.containsKey("khataIssueFine")) {
-                if (m != null) mr.set(mapOf("goldBalance" to j(pf(m["goldBalance"]) - totalIssued)), SetOptions.merge()).await()
+                if (m != null) mr.bSet(mapOf("goldBalance" to j(pf(m["goldBalance"]) - totalIssued)), SetOptions.merge())
             } else if (kIssue > 0) {
                 RepairFlow.khataRow(o, meta["merchantId"], "repair_cancel", "Repair Cancel, ${if (silver) "chandi" else "sona"} wapas aaya",
                     linkedMapOf("date" to now, "totalFineWeight" to j(kIssue), "totalNetWeight" to j(t3(pf(meta["custOldWt"]) + pf(meta["shopGoldIssued"])))), rec)
-                if (m != null) { val fk = if (silver) "silverBalance" else "goldBalance"; mr.set(mapOf(fk to j(t3(pf(m[fk]) + kIssue))), SetOptions.merge()).await() }
+                if (m != null) { val fk = if (silver) "silverBalance" else "goldBalance"; mr.bSet(mapOf(fk to j(t3(pf(m[fk]) + kIssue))), SetOptions.merge()) }
             }
             if (pf(meta["shopGoldIssued"]) > 0 && truthy(meta["sourceStockId"])) {
                 val ir = db.collection("inventory").document(meta["sourceStockId"].toString())
-                ir.get().await().data?.let { it ->
+                ir.bGet().data?.let { it ->
                     val net = pf(it["netWt"]) + pf(meta["shopGoldIssued"])
-                    ir.set(mapOf("netWt" to j(net), "grossWt" to j(pf(it["grossWt"]) + pf(meta["shopGoldIssued"])), "weight" to j(net), "status" to "stock"), SetOptions.merge()).await()
+                    ir.bSet(mapOf("netWt" to j(net), "grossWt" to j(pf(it["grossWt"]) + pf(meta["shopGoldIssued"])), "weight" to j(net), "status" to "stock"), SetOptions.merge())
                 }
             }
         }

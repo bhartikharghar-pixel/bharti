@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.ZoneId
 
@@ -59,7 +58,8 @@ object SettleWriter {
     class In(val dir: String, val amt: Double, val mode: String, val metal: String, val wt: Double, val purityPct: Double,
              val fixed: Boolean, val rate: Double, val inv: Doc?, val purchaseId: String)
 
-    suspend fun save(m: Doc, x: In, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) {
+    suspend fun save(m: Doc, x: In, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) = pakka { save0(m, x, rec, cash) } // v116
+    private suspend fun save0(m: Doc, x: In, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) {
         val id = m.str("id")
         val pct = x.purityPct.let { if (it.isNaN() || it < 0) 100.0 else if (it > 100) 100.0 else it }
         val gold = jsFixed(x.wt * (pct / 100), 3)
@@ -77,46 +77,46 @@ object SettleWriter {
         val now = Instant.now().toString()
         val recDate = rec?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now
         val pid = newId()
-        db.collection("merchant_payments").document(pid).set(linkedMapOf(
+        db.collection("merchant_payments").document(pid).bSet(linkedMapOf(
             "merchantId" to id, "merchantName" to name, "purchaseId" to x.purchaseId, "amount" to j(x.amt), "cash" to j(x.amt), "gold" to j(gold), "metal" to x.metal,
             "goldType" to goldType, "rate" to j(x.rate), "paymentType" to x.dir, "inventoryId" to invId, "inventoryBarcode" to invBc,
-            "purity" to transferPurity, "purityPercent" to j(pct), "wasPending" to pend, "originalGrossWt" to j(x.wt), "date" to recDate, "mode" to x.mode, "id" to pid)).await()
+            "purity" to transferPurity, "purityPercent" to j(pct), "wasPending" to pend, "originalGrossWt" to j(x.wt), "date" to recDate, "mode" to x.mode, "id" to pid))
         val mult = if (x.dir == "OUT") -1 else 1
         var cashImp = x.amt; var goldImp = gold
         if (goldType == "fixed" && gold > 0) { cashImp += fixedVal; goldImp = 0.0 }
         if (x.amt > 0) {
             val cid = newId()
-            db.collection("cashflow").document(cid).set(linkedMapOf("date" to (cash?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now),
+            db.collection("cashflow").document(cid).bSet(linkedMapOf("date" to (cash?.target?.atTime(0, 5)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: now),
                 "type" to x.dir, "mode" to x.mode, "merchantId" to id, "merchantName" to name, "partyName" to name, "category" to "Merchant Settlement",
-                "amount" to j(x.amt), "refId" to pid, "note" to "Ledger Settlement - $name (ID #${if (truthy(m["merchantNo"])) "V-" + m.str("merchantNo") else id})", "id" to cid)).await()
+                "amount" to j(x.amt), "refId" to pid, "note" to "Ledger Settlement - $name (ID #${if (truthy(m["merchantNo"])) "V-" + m.str("merchantNo") else id})", "id" to cid))
         }
         if (invId != null && x.dir == "OUT") {
             val ir = db.collection("inventory").document(invId.toString())
-            ir.get().await().data?.let { it ->
+            ir.bGet().data?.let { it ->
                 val g = invGross(it)
                 val tag = "ID #${if (truthy(m["merchantNo"])) "V-" + m.str("merchantNo") else id}"
-                if (x.wt >= g - 0.005) ir.set(mapOf("status" to "sold", "soldDate" to now, "note" to "Transferred to Merchant ($tag)"), SetOptions.merge()).await()
+                if (x.wt >= g - 0.005) ir.bSet(mapOf("status" to "sold", "soldDate" to now, "note" to "Transferred to Merchant ($tag)"), SetOptions.merge())
                 else {
                     val ratio = (g - x.wt) / g
-                    ir.set(mapOf("fineWt" to j(jsFixed(pf(it["fineWt"]) * ratio, 3)), "netWt" to j(jsFixed(pf(it["netWt"]) * ratio, 3)),
-                        "grossWt" to j(jsFixed(pf(it["grossWt"]) * ratio, 3)), "note" to (if (truthy(it["note"])) it.str("note") + " | Partial Transfer" else "Partial Transfer")), SetOptions.merge()).await()
+                    ir.bSet(mapOf("fineWt" to j(jsFixed(pf(it["fineWt"]) * ratio, 3)), "netWt" to j(jsFixed(pf(it["netWt"]) * ratio, 3)),
+                        "grossWt" to j(jsFixed(pf(it["grossWt"]) * ratio, 3)), "note" to (if (truthy(it["note"])) it.str("note") + " | Partial Transfer" else "Partial Transfer")), SetOptions.merge())
                 }
             }
         }
         if (x.purchaseId.isNotEmpty() && cashImp > 0) {
             val pr = db.collection("purchases").document(x.purchaseId)
-            pr.get().await().data?.let { p ->
+            pr.bGet().data?.let { p ->
                 if (p["type"] == "Fixed") {
                     val paid = if (x.dir == "OUT") pf(p["paidAmount"]) + cashImp else Math.max(0.0, pf(p["paidAmount"]) - cashImp)
                     val due = if (x.dir == "OUT") Math.max(0.0, pf(p["totalAmount"]) - paid) else pf(p["totalAmount"]) - paid
-                    pr.set(mapOf("paidAmount" to j(paid), "dueAmount" to j(due)), SetOptions.merge()).await()
+                    pr.bSet(mapOf("paidAmount" to j(paid), "dueAmount" to j(due)), SetOptions.merge())
                 }
             }
         }
         val mr = db.collection("merchants").document(m.str("_docId").ifEmpty { id })
-        mr.get().await().data?.let { md ->
+        mr.bGet().data?.let { md ->
             val fk = if (x.metal == "Silver") "silverBalance" else "goldBalance"
-            mr.set(mapOf("balance" to j(pf(md["balance"]) + cashImp * mult), fk to j(pf(md[fk]) + goldImp * mult)), SetOptions.merge()).await()
+            mr.bSet(mapOf("balance" to j(pf(md["balance"]) + cashImp * mult), fk to j(pf(md[fk]) + goldImp * mult)), SetOptions.merge())
         }
     }
 }

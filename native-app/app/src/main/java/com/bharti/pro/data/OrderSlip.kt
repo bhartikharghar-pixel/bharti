@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.time.Instant
@@ -122,12 +121,10 @@ object OrderSlip {
         val db = FirebaseFirestore.getInstance()
         val url = "data:image/jpeg;base64,$b64"
         val ref = db.collection("orders").document(orderId)
-        try {
-            val pid = "order_design_$orderId"
-            db.collection("photos").document(pid).set(linkedMapOf("id" to pid, "kind" to "order_design", "refId" to orderId, "data" to url, "savedAt" to Instant.now().toString())).await()
-            ref.set(mapOf("designPhoto" to "", "designPhotoRef" to true, "designThumb" to thumb(b64)), SetOptions.merge()).await()
-        } catch (_: Exception) {
-            try { ref.set(mapOf("designPhoto" to url, "designPhotoRef" to false, "designThumb" to ""), SetOptions.merge()).await() } catch (_: Exception) {}
-        }
+        // v116: order ke saath hi (Pakka). Firestore ki 1 MB hadd se badi photo chhodo, order na ruke
+        if (url.length > 950_000) { ref.bSet(mapOf("designThumb" to thumb(b64)), SetOptions.merge()); return }
+        val pid = "order_design_$orderId"
+        db.collection("photos").document(pid).bSet(linkedMapOf("id" to pid, "kind" to "order_design", "refId" to orderId, "data" to url, "savedAt" to Instant.now().toString()))
+        ref.bSet(mapOf("designPhoto" to "", "designPhotoRef" to true, "designThumb" to thumb(b64)), SetOptions.merge())
     }
 }

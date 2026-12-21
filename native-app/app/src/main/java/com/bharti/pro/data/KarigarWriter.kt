@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -124,7 +123,8 @@ object KarigarWriter {
     }
 
     /** splitOffOrderPart hubahu: chune item ka naya hissa (ORD-INV012-2); advance / purana sona main order pe hi */
-    suspend fun splitOff(parent: Doc, idxList: List<Int>, orders: List<Doc>, rates: Map<String, Any?>): Doc {
+    suspend fun splitOff(parent: Doc, idxList: List<Int>, orders: List<Doc>, rates: Map<String, Any?>): Doc = pakka { splitOff0(parent, idxList, orders, rates) } // v116
+    private suspend fun splitOff0(parent: Doc, idxList: List<Int>, orders: List<Doc>, rates: Map<String, Any?>): Doc {
         val pick = idxList.toSet()
         val all = parent.list("orderItems")
         val moved = all.filterIndexed { k, _ -> k in pick }
@@ -149,12 +149,12 @@ object KarigarWriter {
         )
         child.putAll(totalsFromItems(moved, gstOn, 0.0, rates))
         child["id"] = childId
-        db.collection("orders").document(childId).set(child).await()
+        db.collection("orders").document(childId).bSet(child)
         val pu = linkedMapOf<String, Any?>("orderItems" to kept)
         pu.putAll(totalsFromItems(kept, gstOn, pf(parent["roundOff"]), rates))
         pu["metal"] = metalOfItems(kept)
         if (!truthy(parent["parentOrderId"])) pu["partNo"] = 1L
-        db.collection("orders").document(pDocId).set(pu, SetOptions.merge()).await()
+        db.collection("orders").document(pDocId).bSet(pu, SetOptions.merge())
         return LinkedHashMap<String, Any?>(child).also { it["_docId"] = childId }
     }
 
@@ -172,7 +172,13 @@ object KarigarWriter {
         o: Doc, rates: Map<String, Any?>, mId: Any, stones: Stones, note: String,
         give: Boolean, gross: Double, purity: String, src: String, est: Double?, locks: Locks,
         picked: List<Int>? = null, orders: List<Doc> = emptyList(),
+    ): Doc? = pakka { assign0(o, rates, mId, stones, note, give, gross, purity, src, est, locks, picked, orders) } // v116
+    private suspend fun assign0(
+        o: Doc, rates: Map<String, Any?>, mId: Any, stones: Stones, note: String,
+        give: Boolean, gross: Double, purity: String, src: String, est: Double?, locks: Locks,
+        picked: List<Int>?, orders: List<Doc>,
     ): Doc? {
+        orderStillIn(o, "pending")
         val o0 = o
         canAssignHere(o0)?.let { throw IllegalStateException(it) }
         val cIdx = customIdx(o0)
@@ -188,7 +194,7 @@ object KarigarWriter {
         var srcItem: Doc? = null; var srcRef: com.google.firebase.firestore.DocumentReference? = null
         if (give && src.isNotEmpty() && !fromOld) {
             srcRef = db.collection("inventory").document(src)
-            srcItem = srcRef.get().await().data
+            srcItem = srcRef.bGet().data
             if (srcItem == null || srcItem.str("status") != "stock") throw IllegalStateException("Ye stock item ab available nahi hai")
             if (gross > pf(srcItem["netWt"]) + 0.0005) throw IllegalStateException("Stock me sirf ${gram(pf(srcItem["netWt"]))} hai")
         }
@@ -230,16 +236,16 @@ object KarigarWriter {
                 iu["issueLog"] = log
                 if (net <= 0.005) { iu["status"] = "issued_to_karigar"; net = 0.0 }
                 iu["netWt"] = jsNum(net); iu["weight"] = jsNum(Math.max(0.0, left))
-                srcRef.set(iu, SetOptions.merge()).await()
+                srcRef.bSet(iu, SetOptions.merge())
             }
             if (fromOld) {
                 val id = newId()
-                db.collection("old_gold").document(id).set(hashMapOf("id" to id, "type" to "KARIGAR_ISSUE", "metal" to "Gold", "status" to if (pending) "PENDING" else "DONE",
+                db.collection("old_gold").document(id).bSet(hashMapOf("id" to id, "type" to "KARIGAR_ISSUE", "metal" to "Gold", "status" to if (pending) "PENDING" else "DONE",
                     "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "sentWt" to jsNum(gross), "purity" to if (pending) "" else purity, "estPurity" to est?.let { jsNum(it) },
-                    "orderId" to oid, "merchantId" to mId, "charges" to 0L)).await()
+                    "orderId" to oid, "merchantId" to mId, "charges" to 0L))
             }
         }
-        db.collection("orders").document(docId).set(upd, SetOptions.merge()).await()
+        db.collection("orders").document(docId).bSet(upd, SetOptions.merge())
         return if (split) o else null
     }
 
@@ -254,7 +260,12 @@ object KarigarWriter {
     suspend fun change(
         o: Doc, rates: Map<String, Any?>, mId: Any, stones: Stones, note: String,
         give: Boolean, gross: Double, purity: String, src: String, est: Double?, locks: Locks,
+    ) = pakka { change0(o, rates, mId, stones, note, give, gross, purity, src, est, locks) } // v116
+    private suspend fun change0(
+        o: Doc, rates: Map<String, Any?>, mId: Any, stones: Stones, note: String,
+        give: Boolean, gross: Double, purity: String, src: String, est: Double?, locks: Locks,
     ) {
+        orderStillIn(o, "in_progress", "with_karigar")
         canChangeHere(o)?.let { throw IllegalStateException(it) }
         val docId = o.str("_docId"); val oid = o["id"] ?: docId
         val kChange = truthy(o["merchantId"]) && mId.toString() != o.str("merchantId")
@@ -270,7 +281,7 @@ object KarigarWriter {
         var srcItem: Doc? = null; var srcRef: com.google.firebase.firestore.DocumentReference? = null
         if (give && src.isNotEmpty() && !fromOld) {
             srcRef = db.collection("inventory").document(src)
-            srcItem = srcRef.get().await().data
+            srcItem = srcRef.bGet().data
             if (srcItem == null || srcItem.str("status") != "stock") throw IllegalStateException("Ye stock item ab available nahi hai")
             if (gross > pf(srcItem["netWt"]) + 0.0005) throw IllegalStateException("Stock me sirf ${gram(pf(srcItem["netWt"]))} hai")
         }
@@ -283,13 +294,13 @@ object KarigarWriter {
             if (outGross > 0 && oldFine > 0.0005) {
                 val id = newId()
                 var pno = 0L
-                db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
-                db.collection("purchases").document(id).set(linkedMapOf("merchantId" to oldMid, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
+                db.collection("purchases").bGet().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
+                db.collection("purchases").document(id).bSet(linkedMapOf("merchantId" to oldMid, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
                     "category" to "Jobwork Liability (Ord #${o.str("id")}) - Karigar badla, ${if (silvK) "chandi" else "sona"} karigar ke paas", "metal" to if (silvK) "Silver" else "Gold",
                     "totalFineWeight" to jsNum(-oldFine), "totalNetWeight" to jsNum(outGross), "purity" to o.str("issuedPurity"), "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L,
-                    "orderId" to oid, "jobworkSide" to "karigar_change", "purchaseNo" to pno + 1, "id" to id)).await()
+                    "orderId" to oid, "jobworkSide" to "karigar_change", "purchaseNo" to pno + 1, "id" to id))
                 val mr = db.collection("merchants").document(o.str("merchantId"))
-                mr.get().await().data?.let { m -> val fk = if (silvK) "silverBalance" else "goldBalance"; mr.set(mapOf(fk to jsNum(r3(pf(m[fk]) - oldFine))), SetOptions.merge()).await() }
+                mr.bGet().data?.let { m -> val fk = if (silvK) "silverBalance" else "goldBalance"; mr.bSet(mapOf(fk to jsNum(r3(pf(m[fk]) - oldFine))), SetOptions.merge()) }
             }
             upd["karigarHistory"] = ((o["karigarHistory"] as? List<*>) ?: emptyList<Any>()) + listOf(linkedMapOf("merchantId" to oldMid, "assignedDate" to o["assignedDate"], "changedDate" to now,
                 "newMerchantId" to mId, "issuedGrossWt" to jsNum(outGross), "issuedFineWt" to jsNum(oldFine), "issuedPurity" to o.str("issuedPurity"),
@@ -333,17 +344,17 @@ object KarigarWriter {
                 iu["issueLog"] = ((srcItem["issueLog"] as? List<*>) ?: emptyList<Any>()) + listOf(linkedMapOf("date" to now, "wt" to jsNum(gross), "orderId" to oid, "merchantId" to mId, "note" to "Karigar ko order ke liye diya"))
                 if (net <= 0.005) { iu["status"] = "issued_to_karigar"; net = 0.0 }
                 iu["netWt"] = jsNum(net); iu["weight"] = jsNum(net)
-                srcRef.set(iu, SetOptions.merge()).await()
+                srcRef.bSet(iu, SetOptions.merge())
             }
             if (fromOld) {
                 val id = newId()
-                db.collection("old_gold").document(id).set(hashMapOf("id" to id, "type" to "KARIGAR_ISSUE", "metal" to "Gold", "status" to if (pending) "PENDING" else "DONE",
+                db.collection("old_gold").document(id).bSet(hashMapOf("id" to id, "type" to "KARIGAR_ISSUE", "metal" to "Gold", "status" to if (pending) "PENDING" else "DONE",
                     "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "sentWt" to jsNum(gross), "purity" to if (pending) "" else purity, "estPurity" to est?.let { jsNum(it) },
-                    "orderId" to oid, "merchantId" to mId, "charges" to 0L)).await()
+                    "orderId" to oid, "merchantId" to mId, "charges" to 0L))
             }
         }
         if (kChange || give) upd["metalIssues"] = metalIssues
-        db.collection("orders").document(docId).set(upd, SetOptions.merge()).await()
+        db.collection("orders").document(docId).bSet(upd, SetOptions.merge())
     }
 
     private fun gram(v: Double) = String.format(java.util.Locale.US, "%.3f g", v)
@@ -395,7 +406,7 @@ object KarigarWriter {
 
     private suspend fun nextBarcode(prefix: String): String {
         var mx = 0
-        db.collection("inventory").get().await().documents.forEach { d ->
+        db.collection("inventory").bGet().documents.forEach { d ->
             val bc = d.getString("barcode") ?: (d.get("barcode")?.toString() ?: return@forEach)
             if (!bc.startsWith(prefix)) return@forEach
             Regex("^\\d+").find(bc.substring(prefix.length))?.let { m -> val n = m.value.toIntOrNull() ?: 0; if (n > mx) mx = n }
@@ -407,7 +418,12 @@ object KarigarWriter {
     suspend fun receive(
         o: Doc, lines: List<Line>, lessStone: Boolean, pcsUsed: Int?, other: Double, gstOn: Boolean,
         pendPurity: Double, settle: Settle, rates: Map<String, Any?>, locks: Locks,
+    ) = pakka { receive0(o, lines, lessStone, pcsUsed, other, gstOn, pendPurity, settle, rates, locks) } // v116
+    private suspend fun receive0(
+        o: Doc, lines: List<Line>, lessStone: Boolean, pcsUsed: Int?, other: Double, gstOn: Boolean,
+        pendPurity: Double, settle: Settle, rates: Map<String, Any?>, locks: Locks,
     ) {
+        orderStillIn(o, o.str("status")); if (o.str("status") in setOf("completed", "ready", "billed", "delivered", "cancelled")) throw IllegalStateException("Is order ka maal pehle hi aa chuka hai")
         val docId = o.str("_docId"); val oid = o["id"] ?: docId
         val ordRef = db.collection("orders").document(docId)
         val items0 = o.list("orderItems")
@@ -419,10 +435,10 @@ object KarigarWriter {
         if (truthy(o["issuedPurityPending"])) {
             if (!(pendPurity > 0 && pendPurity <= 100)) throw IllegalStateException("Purity % sahi bharein (jaise 75)")
             issuedFine = r3(pf(o["issuedGrossWt"]) * pendPurity / 100)
-            ordRef.set(mapOf("issuedPurity" to jsStr(pendPurity) + "%", "issuedFineWt" to jsNum(issuedFine), "issuedPurityPending" to false), SetOptions.merge()).await()
+            ordRef.bSet(mapOf("issuedPurity" to jsStr(pendPurity) + "%", "issuedFineWt" to jsNum(issuedFine), "issuedPurityPending" to false), SetOptions.merge())
             try {
-                db.collection("old_gold").get().await().documents.firstOrNull { d -> d.getString("type") == "KARIGAR_ISSUE" && d.get("orderId")?.toString() == oid.toString() }
-                    ?.reference?.set(mapOf("purity" to jsStr(pendPurity) + "%", "status" to "DONE"), SetOptions.merge())?.await()
+                db.collection("old_gold").bGet().documents.firstOrNull { d -> d.getString("type") == "KARIGAR_ISSUE" && d.get("orderId")?.toString() == oid.toString() }
+                    ?.reference?.bSet(mapOf("purity" to jsStr(pendPurity) + "%", "status" to "DONE"), SetOptions.merge())
             } catch (_: Exception) {}
         }
         val items = items0.map { LinkedHashMap(it) }
@@ -453,9 +469,9 @@ object KarigarWriter {
                 kNet += fNet; kFine += fNet * touch / 100
                 item["barcode"] = bc; allBc.add(bc)
                 val iid = newId()
-                db.collection("inventory").document(iid).set(hashMapOf("id" to iid, "barcode" to bc, "category" to item["category"], "name" to "Custom: ${item.str("description")}",
+                db.collection("inventory").document(iid).bSet(hashMapOf("id" to iid, "barcode" to bc, "category" to item["category"], "name" to "Custom: ${item.str("description")}",
                     "purity" to item["purity"], "metal" to if (silv) "Silver" else "Gold", "grossWt" to jsNum(l.gross), "stoneWt" to jsNum(fStone), "netWt" to jsNum(fNet),
-                    "weight" to jsNum(l.gross), "pieces" to 1L, "status" to "stock", "source" to "order_$oid", "addedDate" to Instant.now().toString())).await()
+                    "weight" to jsNum(l.gross), "pieces" to 1L, "status" to "stock", "source" to "order_$oid", "addedDate" to Instant.now().toString()))
             } else if (truthy(item["barcode"])) allBc.add(item.str("barcode"))
         }
         val wastage = items.sumOf { if (isCustom(it)) pf(it["ghatWt"]) else 0.0 }
@@ -470,14 +486,14 @@ object KarigarWriter {
             "orderItems" to items, "stoneLess" to lessStone,
         )
         if (o.map("issuedStones")?.get("given") == true) upd["stonePcsUsed"] = pcsUsed?.toLong()
-        ordRef.set(upd, SetOptions.merge()).await()
+        ordRef.bSet(upd, SetOptions.merge())
 
         val mId = o["merchantId"]
         if (mId != null && truthy(mId) && hasNew) {
             val mRef = db.collection("merchants").document(mId.toString())
             val recvFine = r3(kFine + wastage)
             val issueFine = issuedFine
-            val ms = mRef.get().await()
+            val ms = mRef.bGet()
             if (ms.exists()) {
                 val m = HashMap<String, Any?>(ms.data ?: emptyMap())
                 val fk = if (silv) "silverBalance" else "goldBalance"
@@ -492,9 +508,9 @@ object KarigarWriter {
                 if (settle.fix && settle.bhav > 0 && Math.abs(metalDiff) > 0.0005) {
                     val amt = Math.round(metalDiff * settle.bhav).toDouble()
                     val pid = newId()
-                    db.collection("purchases").document(pid).set(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to recDate, "type" to "Rate Cut (Settlement)",
+                    db.collection("purchases").document(pid).bSet(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to recDate, "type" to "Rate Cut (Settlement)",
                         "category" to "Jobwork Fix ($ref) @₹${jsStr(settle.bhav)}", "metal" to metal, "totalFineWeight" to jsNum(-r3(metalDiff)), "totalNetWeight" to 0L, "purity" to "",
-                        "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to jsNum(amt), "rate" to jsNum(settle.bhav), "orderId" to oid, "jobworkSide" to "fix")).await()
+                        "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to jsNum(amt), "rate" to jsNum(settle.bhav), "orderId" to oid, "jobworkSide" to "fix"))
                     m[fk] = jsNum(pf(m[fk]) - metalDiff)
                     m["balance"] = jsNum(pf(m["balance"]) + amt)
                     fixInfo = mapOf("bhav" to jsNum(settle.bhav), "fine" to jsNum(r3(metalDiff)), "amount" to jsNum(amt))
@@ -502,14 +518,14 @@ object KarigarWriter {
                 for ((amt, mode) in listOf(settle.cash to "Cash", settle.upi to "UPI")) {
                     if (amt <= 0) continue
                     val mp = newId()
-                    db.collection("merchant_payments").document(mp).set(hashMapOf("id" to mp, "merchantId" to mId, "merchantName" to mName, "purchaseId" to "", "amount" to jsNum(amt), "cash" to jsNum(amt),
-                        "gold" to 0L, "metal" to metal, "goldType" to "unfixed", "rate" to 0L, "paymentType" to "OUT", "date" to recDate, "mode" to mode, "orderId" to oid, "note" to "Karigar payment ($ref)")).await()
+                    db.collection("merchant_payments").document(mp).bSet(hashMapOf("id" to mp, "merchantId" to mId, "merchantName" to mName, "purchaseId" to "", "amount" to jsNum(amt), "cash" to jsNum(amt),
+                        "gold" to 0L, "metal" to metal, "goldType" to "unfixed", "rate" to 0L, "paymentType" to "OUT", "date" to recDate, "mode" to mode, "orderId" to oid, "note" to "Karigar payment ($ref)"))
                     val cf = newId()
-                    db.collection("cashflow").document(cf).set(hashMapOf("id" to cf, "date" to cfDate, "type" to "OUT", "mode" to mode, "merchantId" to mId, "merchantName" to mName, "partyName" to mName,
-                        "category" to "Merchant Settlement", "amount" to jsNum(amt), "note" to "Karigar payment - $mName ($ref)")).await()
+                    db.collection("cashflow").document(cf).bSet(hashMapOf("id" to cf, "date" to cfDate, "type" to "OUT", "mode" to mode, "merchantId" to mId, "merchantName" to mName, "partyName" to mName,
+                        "category" to "Merchant Settlement", "amount" to jsNum(amt), "note" to "Karigar payment - $mName ($ref)"))
                     m["balance"] = jsNum(pf(m["balance"]) - amt)
                 }
-                mRef.set(m, SetOptions.merge()).await()
+                mRef.bSet(m, SetOptions.merge())
                 val d = r3(metalDiff)
                 val fixAmt = if (settle.fix) Math.round(d * settle.bhav).toDouble() else 0.0
                 val goldAfter = r3(if (!settle.fix) d else 0.0)
@@ -517,22 +533,22 @@ object KarigarWriter {
                 val oUpd = linkedMapOf<String, Any?>("karigarSettle" to linkedMapOf("mode" to if (settle.fix) "fix" else "unfix", "cash" to jsNum(settle.cash), "upi" to jsNum(settle.upi),
                     "goldFine" to 0L, "goldType" to "unfixed", "goldRate" to 0L, "goldAfter" to jsNum(goldAfter), "rsAfter" to jsNum(rsAfter), "date" to now))
                 if (fixInfo != null) oUpd["karigarFix"] = fixInfo
-                try { ordRef.set(oUpd, SetOptions.merge()).await() } catch (_: Exception) {}
+                try { ordRef.bSet(oUpd, SetOptions.merge()) } catch (_: Exception) {}
             }
             val ad = o["assignedDate"]?.let { Fmt.parse(it) }?.toLocalDate()?.let { " ${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: ""
             if (issueFine > 0) {
                 val pid = newId()
-                db.collection("purchases").document(pid).set(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
+                db.collection("purchases").document(pid).bSet(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
                     "category" to "Jobwork Liability (Ord #$oid) - ${if (silv) "Chandi" else "Sona"} Diya$ad", "metal" to if (silv) "Silver" else "Gold",
                     "totalFineWeight" to jsNum(-issueFine), "totalNetWeight" to jsNum(pf(o["issuedGrossWt"])), "purity" to (if (truthy(o["issuedPurityPending"])) jsStr(pendPurity) + "%" else o.str("issuedPurity")),
-                    "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L, "orderId" to oid, "jobworkSide" to "issue")).await()
+                    "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L, "orderId" to oid, "jobworkSide" to "issue"))
             }
             if (recvFine > 0) {
                 val pid = newId()
-                db.collection("purchases").document(pid).set(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
+                db.collection("purchases").document(pid).bSet(hashMapOf("id" to pid, "purchaseNo" to nextPurchaseNo(), "merchantId" to mId, "date" to (locks.rec?.let { lockIso(it.target) } ?: now), "type" to "Unfixed",
                     "category" to "Jobwork Liability (Ord #$oid) - Maal Aaya", "metal" to if (silv) "Silver" else "Gold",
                     "totalFineWeight" to jsNum(recvFine), "totalNetWeight" to jsNum(r3(kNet)), "purity" to ledgerPurity(items, wastage, rates),
-                    "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L, "orderId" to oid, "jobworkSide" to "receive")).await()
+                    "paidAmount" to 0L, "dueAmount" to 0L, "totalAmount" to 0L, "orderId" to oid, "jobworkSide" to "receive"))
             }
         }
     }
@@ -549,7 +565,7 @@ object KarigarWriter {
 
     private suspend fun nextPurchaseNo(): Long {
         var mx = 0L
-        db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > mx) mx = n }
+        db.collection("purchases").bGet().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > mx) mx = n }
         return mx + 1
     }
 }

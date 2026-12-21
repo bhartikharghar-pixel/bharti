@@ -1,6 +1,5 @@
 package com.bharti.pro.data
 
-import kotlinx.coroutines.tasks.await
 
 /** quick.html Uchina (galle se kisi ko udhaar diya paisa): settings/rokad_uchina_list. addUchinaEntry / applyUchinaReturn hubahu */
 object UchinaWriter {
@@ -10,16 +9,16 @@ object UchinaWriter {
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun load(): MutableList<LinkedHashMap<String, Any?>> =
-        ((db.collection("settings").document("rokad_uchina_list").get().await().get("value") as? List<*>) ?: emptyList<Any>())
+        ((db.collection("settings").document("rokad_uchina_list").bGet().get("value") as? List<*>) ?: emptyList<Any>())
             .mapNotNull { (it as? Map<String, Any?>)?.let { m -> LinkedHashMap(m) } }.toMutableList()
 
     private suspend fun save(list: List<Map<String, Any?>>) {
-        db.collection("settings").document("rokad_uchina_list").set(linkedMapOf("id" to "rokad_uchina_list", "key" to "rokad_uchina_list", "value" to list)).await()
+        db.collection("settings").document("rokad_uchina_list").bSet(linkedMapOf("id" to "rokad_uchina_list", "key" to "rokad_uchina_list", "value" to list))
     }
 
     private suspend fun lockedDay(day: String): Boolean {
         @Suppress("UNCHECKED_CAST")
-        val h = (db.collection("settings").document("cash_milan_history").get().await().get("value") as? Map<String, Any?>) ?: emptyMap()
+        val h = (db.collection("settings").document("cash_milan_history").bGet().get("value") as? Map<String, Any?>) ?: emptyMap()
         return QuickDay.isLocked(h, day)
     }
 
@@ -40,7 +39,8 @@ object UchinaWriter {
         return m.values.toList()
     }
 
-    suspend fun add(day: String, name: String, amount: Double) {
+    suspend fun add(day: String, name: String, amount: Double) = pakka { add0(day, name, amount) } // v116
+    private suspend fun add0(day: String, name: String, amount: Double) {
         if (lockedDay(day)) throw IllegalStateException("Ye din lock hai! Uchina jodne ke liye pehle Unlock karein.")
         val n = name.trim(); val a = Math.abs(amount)
         if (n.isEmpty() || a <= 0) throw IllegalStateException("Naam aur rakam dono bharein")
@@ -54,14 +54,15 @@ object UchinaWriter {
 
     @Suppress("UNCHECKED_CAST")
     suspend fun checkPin(pin: String) {
-        val cur = db.collection("settings").document("security_pin").get().await().get("value") as? Map<String, Any?>
+        val cur = db.collection("settings").document("security_pin").bGet().get("value") as? Map<String, Any?>
         val hash = cur?.get("hash")?.toString()
         val ok = if (!hash.isNullOrEmpty()) OfficeWriter.pinHash(pin) == hash else pin == "1234"
         if (!ok) throw IllegalStateException("❌ Galat Code! Sahi Security PIN dalein.")
     }
 
     /** Lautata hai bacha hua (0 = khatam) */
-    suspend fun giveBack(day: String, id: String, returnAmt: Double, total: Double): Double {
+    suspend fun giveBack(day: String, id: String, returnAmt: Double, total: Double): Double = pakka { giveBack0(day, id, returnAmt, total) } // v116
+    private suspend fun giveBack0(day: String, id: String, returnAmt: Double, total: Double): Double {
         if (lockedDay(day)) throw IllegalStateException("Ye din lock hai! Pehle Unlock karein.")
         if (returnAmt <= 0 || returnAmt > total) throw IllegalStateException("Sahi rakam daalo (₹${RepairFlow.js(total)} tak)")
         val list = load()

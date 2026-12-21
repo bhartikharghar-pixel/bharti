@@ -1,6 +1,5 @@
 package com.bharti.pro.data
 
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -25,7 +24,7 @@ object RepairWriter {
     private suspend fun nextNo(): String {
         val rx = Regex("^ORD-INVR(\\d{1,6})$")
         var mx = 0
-        db.collection("orders").get().await().documents.forEach { d ->
+        db.collection("orders").bGet().documents.forEach { d ->
             val r = d.data ?: return@forEach
             val inv = r.str("invoiceNo").ifEmpty { (if (r["jobType"] == "Repair") "ORD-INVR" else "ORD-INV") + r.str("id").padStart(3, '0') }
             rx.find(inv)?.let { m -> val v = m.groupValues[1].toInt(); if (v > mx) mx = v }
@@ -36,11 +35,11 @@ object RepairWriter {
     private suspend fun newCustomer(name: String, mobile: String): String {
         val mob = mobile.filter { it.isDigit() }.takeLast(10)
         if (mob.isNotEmpty() && !Regex("^0+$").matches(mob)) {
-            val same = db.collection("customers").get().await().documents.mapNotNull { it.data }.filter { it.str("mobile").filter { c -> c.isDigit() }.takeLast(10) == mob }
+            val same = db.collection("customers").bGet().documents.mapNotNull { it.data }.filter { it.str("mobile").filter { c -> c.isDigit() }.takeLast(10) == mob }
             if (same.isNotEmpty()) throw IllegalStateException("Mobile $mobile pehle se in customer ka hai: " + same.take(5).joinToString { it.str("name").ifBlank { "Customer" } } + ". Search karke purana customer chuniye.")
         }
         val id = newId()
-        db.collection("customers").document(id).set(linkedMapOf("name" to name, "mobile" to mobile, "city" to "", "bcBalance" to 0L, "createdAt" to Instant.now().toString(), "id" to id)).await()
+        db.collection("customers").document(id).bSet(linkedMapOf("name" to name, "mobile" to mobile, "city" to "", "bcBalance" to 0L, "createdAt" to Instant.now().toString(), "id" to id))
         return id
     }
 
@@ -50,7 +49,8 @@ object RepairWriter {
     private fun j(v: Double): Any = OrderWriter.jsNum(v)
 
     /** Lautata hai invoiceNo */
-    suspend fun save(x: In, existingName: String?, orderLock: OfficeWriter.DayLock?, cashLock: Writer.Lock?): String {
+    suspend fun save(x: In, existingName: String?, orderLock: OfficeWriter.DayLock?, cashLock: Writer.Lock?): String = pakka { save0(x, existingName, orderLock, cashLock) } // v116
+    private suspend fun save0(x: In, existingName: String?, orderLock: OfficeWriter.DayLock?, cashLock: Writer.Lock?): String {
         if (x.custId == null && x.custName.isBlank()) throw IllegalStateException("Grahak ka naam likhiye")
         if (x.desc.isBlank()) throw IllegalStateException("Repair me kya karna hai, likhiye")
         val mobile = if (x.custMobile == "1234") "" else x.custMobile
@@ -76,12 +76,12 @@ object RepairWriter {
                 "finishedWt" to 0L, "rawReturned" to 0L, "karigarLabour" to 0L, "karigarPaid" to 0L, "allowedLoss" to 0L, "actualLoss" to 0L, "excessLoss" to 0L,
                 "finalRate" to 0L, "finalCustLabour" to 0L, "finalBill" to 0L, "issuedDate" to null, "auditDate" to null),
             "invoiceNo" to inv, "id" to id)
-        db.collection("orders").document(id).set(job).await()
+        db.collection("orders").document(id).bSet(job)
         if (x.adv > 0) {
             val fid = newId()
             val d = cashLock?.let { it.target.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString() } ?: now
-            db.collection("cashflow").document(fid).set(linkedMapOf("date" to d, "type" to "IN", "mode" to x.mode, "category" to "Repair Advance",
-                "amount" to j(x.adv), "note" to "Adv for $inv", "orderId" to id, "id" to fid)).await()
+            db.collection("cashflow").document(fid).bSet(linkedMapOf("date" to d, "type" to "IN", "mode" to x.mode, "category" to "Repair Advance",
+                "amount" to j(x.adv), "note" to "Adv for $inv", "orderId" to id, "id" to fid))
         }
         return inv
     }

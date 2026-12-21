@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -48,12 +47,13 @@ object RepairFlow {
 
     private suspend fun nextPurchaseNo(): Long {
         var mx = 0L
-        db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > mx) mx = n }
+        db.collection("purchases").bGet().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > mx) mx = n }
         return mx + 1
     }
 
     /** addRepKhataRow */
-    suspend fun khataRow(o: Doc, merchantId: Any?, side: String, label: String, row: Map<String, Any?>, lock: OfficeWriter.DayLock?) {
+    suspend fun khataRow(o: Doc, merchantId: Any?, side: String, label: String, row: Map<String, Any?>, lock: OfficeWriter.DayLock?) = pakka { khataRow0(o, merchantId, side, label, row, lock) } // v116
+    private suspend fun khataRow0(o: Doc, merchantId: Any?, side: String, label: String, row: Map<String, Any?>, lock: OfficeWriter.DayLock?) {
         val id = newId()
         val rec = linkedMapOf<String, Any?>("merchantId" to merchantId, "date" to Instant.now().toString(), "type" to "Unfixed",
             "category" to "Jobwork Liability (Repair ${ref(o)}) - $label", "metal" to if (isSilver(o)) "Silver" else "Gold",
@@ -62,13 +62,15 @@ object RepairFlow {
         rec.putAll(row)
         if (lock != null) rec["date"] = lockIso(lock.target)
         rec["purchaseNo"] = nextPurchaseNo(); rec["id"] = id
-        db.collection("purchases").document(id).set(rec).await()
+        db.collection("purchases").document(id).bSet(rec)
     }
 
     private fun oid(o: Doc) = o.str("_docId").ifEmpty { o.str("id") }
 
     // ---------------- KARIGAR KO DO ----------------
-    suspend fun assign(o: Doc, mId: String, shopGold: Double, stockId: String, locks: Locks) {
+    suspend fun assign(o: Doc, mId: String, shopGold: Double, stockId: String, locks: Locks) = pakka { assign0(o, mId, shopGold, stockId, locks) } // v116
+    private suspend fun assign0(o: Doc, mId: String, shopGold: Double, stockId: String, locks: Locks) {
+        orderStillIn(o, o.str("status"))
         if (mId.isEmpty()) throw IllegalStateException("Karigar chuniye")
         if (shopGold > 0 && stockId.isEmpty()) throw IllegalStateException("Fine sona/chaandi kis stock se ghatana hai, chuniye")
         val parsedM: Any = mId.toLongOrNull() ?: mId
@@ -81,27 +83,27 @@ object RepairFlow {
         val added = custFine + shopGold
         if (shopGold > 0) {
             val ir = db.collection("inventory").document(stockId)
-            val it = ir.get().await().data
+            val it = ir.bGet().data
             if (it != null) {
                 var net = pf(it["netWt"]) - shopGold
                 val upd = linkedMapOf<String, Any?>("grossWt" to j(pf(it["grossWt"]) - shopGold))
                 if (net <= 0.05) { upd["status"] = "sold"; net = 0.0 }
                 upd["netWt"] = j(net); upd["weight"] = j(net)
-                ir.set(upd, SetOptions.merge()).await()
+                ir.bSet(upd, SetOptions.merge())
             }
         }
         val issueFine = t3(added)
         m0["khataIssueFine"] = j(if (issueFine > 0) issueFine else 0.0)
-        db.collection("orders").document(oid(o)).set(mapOf("status" to "with_karigar", "repairMeta" to m0), SetOptions.merge()).await()
+        db.collection("orders").document(oid(o)).bSet(mapOf("status" to "with_karigar", "repairMeta" to m0), SetOptions.merge())
         if (issueFine > 0) {
             val s = sym(o)
             khataRow(o, parsedM, "repair_issue", "${if (silver) "Chandi" else "Sona"} Diya", linkedMapOf(
                 "totalFineWeight" to j(-issueFine), "totalNetWeight" to j(t3(pf(m0["custOldWt"]) + shopGold)),
                 "purity" to "Cust ${js(custKarat)}$s${if (shopGold > 0) " + Shop fine ${js(shopGold)}g" else ""}"), locks.rec)
             val mr = db.collection("merchants").document(mId)
-            mr.get().await().data?.let { m ->
+            mr.bGet().data?.let { m ->
                 val fk = if (silver) "silverBalance" else "goldBalance"
-                mr.set(mapOf(fk to j(t3(pf(m[fk]) - issueFine))), SetOptions.merge()).await()
+                mr.bSet(mapOf(fk to j(t3(pf(m[fk]) - issueFine))), SetOptions.merge())
             }
         }
     }
@@ -119,7 +121,7 @@ object RepairFlow {
 
     suspend fun nextBarcode(prefix: String): String {
         var mx = 0
-        db.collection("inventory").get().await().documents.forEach { d ->
+        db.collection("inventory").bGet().documents.forEach { d ->
             val bc = d.get("barcode") as? String ?: return@forEach
             if (!bc.startsWith(prefix)) return@forEach
             Regex("^\\d+").find(bc.substring(prefix.length))?.let { mm -> val n = mm.value.toIntOrNull() ?: 0; if (n > mx) mx = n }
@@ -127,7 +129,9 @@ object RepairFlow {
         return prefix + (mx + 1).toString().padStart(3, '0')
     }
 
-    suspend fun receive(o: Doc, finW: Double, retW: Double, lab: Double, paidNow: Double, mode: String, lossVal: Double, pct: Boolean, locks: Locks) {
+    suspend fun receive(o: Doc, finW: Double, retW: Double, lab: Double, paidNow: Double, mode: String, lossVal: Double, pct: Boolean, locks: Locks) = pakka { receive0(o, finW, retW, lab, paidNow, mode, lossVal, pct, locks) } // v116
+    private suspend fun receive0(o: Doc, finW: Double, retW: Double, lab: Double, paidNow: Double, mode: String, lossVal: Double, pct: Boolean, locks: Locks) {
+        orderStillIn(o, o.str("status"))
         if (finW <= 0) throw IllegalStateException("Bana hua wazan bhariye")
         val silver = isSilver(o); val fb = fineBase(o); val wb = workBase(o); val s = sym(o)
         val a = audit(o, finW, retW, lossVal, pct)
@@ -136,7 +140,7 @@ object RepairFlow {
         m0["finishedWt"] = j(finW); m0["rawReturned"] = j(retW); m0["karigarLabour"] = j(lab); m0["karigarPaid"] = j(paidNow)
         m0["allowedLoss"] = j(a.allowed); m0["actualLoss"] = j(a.actual); m0["excessLoss"] = j(a.excess); m0["auditDate"] = nowIso
         val ord = db.collection("orders").document(oid(o))
-        ord.set(mapOf("status" to "ready", "repairMeta" to m0), SetOptions.merge()).await()
+        ord.bSet(mapOf("status" to "ready", "repairMeta" to m0), SetOptions.merge())
 
         val allowedFine = a.allowed * (wb / fb)
         val pendingLab = lab - paidNow
@@ -152,7 +156,7 @@ object RepairFlow {
                     "totalNetWeight" to j(t3(pf(m0["custOldWt"]) + pf(m0["shopGoldIssued"]))), "purity" to "Cust ${js(ck)}$s"), locks.rec)
             }
             m0["khataIssueFine"] = j(lateIssue)
-            ord.set(mapOf("repairMeta" to m0), SetOptions.merge()).await()
+            ord.bSet(mapOf("repairMeta" to m0), SetOptions.merge())
         }
         if (recvFine > 0) khataRow(o, mId, "repair_receive", "Maal Aaya", linkedMapOf("date" to nowIso, "totalFineWeight" to j(recvFine), "totalNetWeight" to j(t3(finW + retW)),
             "purity" to "${js(wb)}$s${if (allowedFine > 0) " + Ghaat ${js(t3(allowedFine))}g" else ""}"), locks.rec)
@@ -161,26 +165,26 @@ object RepairFlow {
         var mName = ""
         if (mId != null) {
             val mr = db.collection("merchants").document(mId.toString())
-            mr.get().await().data?.let { m ->
+            mr.bGet().data?.let { m ->
                 mName = m.str("name")
                 val fk = if (silver) "silverBalance" else "goldBalance"
-                mr.set(mapOf(fk to j(t3(pf(m[fk]) + recvFine - lateIssue)), "balance" to j(pf(m["balance"]) + pendingLab)), SetOptions.merge()).await()
+                mr.bSet(mapOf(fk to j(t3(pf(m[fk]) + recvFine - lateIssue)), "balance" to j(pf(m["balance"]) + pendingLab)), SetOptions.merge())
             }
         }
         if (retW > 0) {
             val bc = nextBarcode("RAW-RET"); val iid = newId()
-            db.collection("inventory").document(iid).set(linkedMapOf("barcode" to bc, "category" to "Raw Metal Returned", "name" to "From Repair ${o.str("invoiceNo").ifEmpty { "#" + o.str("id") }}",
+            db.collection("inventory").document(iid).bSet(linkedMapOf("barcode" to bc, "category" to "Raw Metal Returned", "name" to "From Repair ${o.str("invoiceNo").ifEmpty { "#" + o.str("id") }}",
                 "purity" to "${js(wb)}$s", "grossWt" to j(retW), "stoneWt" to 0L, "netWt" to j(retW), "weight" to j(retW), "pieces" to 1L, "status" to "stock",
-                "source" to "order_${o.str("id")}", "addedDate" to Instant.now().toString(), "id" to iid)).await()
+                "source" to "order_${o.str("id")}", "addedDate" to Instant.now().toString(), "id" to iid))
         }
         if (paidNow > 0) {
             val cf = newId()
-            db.collection("cashflow").document(cf).set(linkedMapOf("date" to (locks.cash?.let { lockIso(it.target) } ?: nowIso), "type" to "OUT", "mode" to mode,
-                "category" to "Karigar Repair Payment", "amount" to j(paidNow), "note" to "Paid to Karigar for ${ref(o)}", "id" to cf)).await()
+            db.collection("cashflow").document(cf).bSet(linkedMapOf("date" to (locks.cash?.let { lockIso(it.target) } ?: nowIso), "type" to "OUT", "mode" to mode,
+                "category" to "Karigar Repair Payment", "amount" to j(paidNow), "note" to "Paid to Karigar for ${ref(o)}", "id" to cf))
             val mp = newId()
-            db.collection("merchant_payments").document(mp).set(linkedMapOf("merchantId" to mId, "merchantName" to mName, "purchaseId" to "", "amount" to j(paidNow), "cash" to j(paidNow),
+            db.collection("merchant_payments").document(mp).bSet(linkedMapOf("merchantId" to mId, "merchantName" to mName, "purchaseId" to "", "amount" to j(paidNow), "cash" to j(paidNow),
                 "gold" to 0L, "goldType" to "fixed", "metal" to "Cash", "rate" to 0L, "paymentType" to "OUT", "date" to (locks.rec?.let { lockIso(it.target) } ?: nowIso), "mode" to mode,
-                "orderId" to o["id"], "note" to "Cash/UPI Paid for ${ref(o)}", "id" to mp)).await()
+                "orderId" to o["id"], "note" to "Cash/UPI Paid for ${ref(o)}", "id" to mp))
         }
     }
 
@@ -188,7 +192,9 @@ object RepairFlow {
     fun shopUsed(o: Doc) = Math.max(0.0, pf(meta(o)["finishedWt"]) - pf(meta(o)["custOldWt"]))
     fun billTotal(o: Doc, rate: Double, lab: Double) = Math.round(shopUsed(o) * rate + lab).toDouble()
 
-    suspend fun bill(o: Doc, rate: Double, lab: Double, pays: List<Pair<String, Double>>, refundMode: String, outWt: Double, locks: Locks) {
+    suspend fun bill(o: Doc, rate: Double, lab: Double, pays: List<Pair<String, Double>>, refundMode: String, outWt: Double, locks: Locks) = pakka { bill0(o, rate, lab, pays, refundMode, outWt, locks) } // v116
+    private suspend fun bill0(o: Doc, rate: Double, lab: Double, pays: List<Pair<String, Double>>, refundMode: String, outWt: Double, locks: Locks) {
+        orderStillIn(o, o.str("status"))
         val inv = o.str("invoiceNo").ifEmpty { "ORD-INVR" + o.str("id").padStart(3, '0') }
         val newly = pays.sumOf { it.second }
         val used = shopUsed(o)
@@ -207,22 +213,22 @@ object RepairFlow {
         pays.forEach { (md, a) -> payments.add(linkedMapOf("mode" to md, "amount" to j(a))) }
         val upd = linkedMapOf<String, Any?>("invoiceNo" to inv, "status" to "delivered", "repairMeta" to m0, "grandTotal" to j(fb), "customerId" to cid, "payments" to payments)
         if (refund > 0) upd["refundedAmount"] = j(pf(o["refundedAmount"]) + refund)
-        db.collection("orders").document(oid(o)).set(upd, SetOptions.merge()).await()
+        db.collection("orders").document(oid(o)).bSet(upd, SetOptions.merge())
 
         val sid = newId()
-        db.collection("sales").document(sid).set(linkedMapOf("date" to (locks.rec?.let { lockIso(it.target) } ?: now), "customerId" to cid, "jobType" to "Repair",
+        db.collection("sales").document(sid).bSet(linkedMapOf("date" to (locks.rec?.let { lockIso(it.target) } ?: now), "customerId" to cid, "jobType" to "Repair",
             "invoiceNo" to inv, "orderId" to o["id"],
             "items" to listOf(linkedMapOf("id" to "rep_" + o.str("id"), "category" to "Repair Service", "purity" to "-", "weight" to j(used), "rate" to j(rate), "makingAmount" to j(lab), "total" to j(fb))),
             "subTotal" to j(fb), "discount" to 0L, "gst" to 0L, "oldGoldDeduction" to 0L, "grandTotal" to j(fb),
-            "paidAmount" to j(fb), "pendingAmount" to j(Math.max(0.0, fb - totalRecv)), "status" to "completed", "id" to sid)).await()
+            "paidAmount" to j(fb), "pendingAmount" to j(Math.max(0.0, fb - totalRecv)), "status" to "completed", "id" to sid))
         val cfd = locks.cash?.let { lockIso(it.target) } ?: now
         for ((md, a) in pays) {
             val id = newId()
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to cfd, "type" to "IN", "mode" to md, "category" to "Repair Final Payment", "amount" to j(a), "note" to "Final pay for $inv", "id" to id)).await()
+            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to cfd, "type" to "IN", "mode" to md, "category" to "Repair Final Payment", "amount" to j(a), "note" to "Final pay for $inv", "id" to id))
         }
         if (refund > 0) {
             val id = newId()
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to cfd, "type" to "OUT", "mode" to refundMode, "category" to "Repair Excess Refund", "amount" to j(refund), "note" to "Refunded excess advance for $inv", "id" to id)).await()
+            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to cfd, "type" to "OUT", "mode" to refundMode, "category" to "Repair Excess Refund", "amount" to j(refund), "note" to "Refunded excess advance for $inv", "id" to id))
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -185,7 +184,7 @@ object OrderWriter {
     private suspend fun nextInvoice(): String {
         val rx = Regex("^ORD-INV(\\d{1,6})$")
         var mx = 0
-        db.collection("orders").get().await().documents.forEach { d ->
+        db.collection("orders").bGet().documents.forEach { d ->
             val r = d.data ?: return@forEach
             if (r["jobType"] == "Repair") return@forEach
             val inv = r.str("invoiceNo").ifEmpty { "ORD-INV" + r.str("id").padStart(3, '0') }
@@ -198,11 +197,11 @@ object OrderWriter {
     suspend fun newCustomer(name: String, mobile: String): String {
         val mob = mobile.filter { it.isDigit() }.takeLast(10)
         if (mob.isNotEmpty() && !Regex("^0+$").matches(mob)) {
-            val same = db.collection("customers").get().await().documents.mapNotNull { it.data }.filter { it.str("mobile").filter { c -> c.isDigit() }.takeLast(10) == mob }
+            val same = db.collection("customers").bGet().documents.mapNotNull { it.data }.filter { it.str("mobile").filter { c -> c.isDigit() }.takeLast(10) == mob }
             if (same.isNotEmpty()) throw IllegalStateException("Mobile $mobile pehle se in customer ka hai: " + same.take(5).joinToString { it.str("name").ifBlank { "Customer" } } + ". Search karke purana customer chuniye.")
         }
         val id = newId()
-        db.collection("customers").document(id).set(hashMapOf("id" to id, "name" to name.trim(), "mobile" to mobile.trim(), "address" to "", "dateAdded" to Instant.now().toString())).await()
+        db.collection("customers").document(id).bSet(hashMapOf("id" to id, "name" to name.trim(), "mobile" to mobile.trim(), "address" to "", "dateAdded" to Instant.now().toString()))
         return id
     }
 
@@ -213,6 +212,12 @@ object OrderWriter {
         mkAdj: Double, roundOff: Double, pays: List<Pair<Double, String>>,
         orderDay: LocalDate, dueDay: LocalDate, rateLock: String, locks: Locks,
         extra: Map<String, Any?> = emptyMap(), photo: String = "",
+    ): String = pakka { saveOrder0(custId, itemsIn, og, rates, mkAdj, roundOff, pays, orderDay, dueDay, rateLock, locks, extra, photo) } // v116
+    private suspend fun saveOrder0(
+        custId: String, itemsIn: List<LinkedHashMap<String, Any?>>, og: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
+        mkAdj: Double, roundOff: Double, pays: List<Pair<Double, String>>,
+        orderDay: LocalDate, dueDay: LocalDate, rateLock: String, locks: Locks,
+        extra: Map<String, Any?>, photo: String,
     ): String {
         val items = itemsIn.map { LinkedHashMap(it) }
         if (items.isEmpty()) throw IllegalStateException("Kam se kam ek item jodiye")
@@ -263,24 +268,25 @@ object OrderWriter {
         job["invoiceNo"] = inv; job["id"] = id
         job.putAll(extra) // photo se bana order: kitaab ka OD No (njExtraOrderFields)
         OrderStock.prepare(job, items)
-        db.collection("orders").document(id).set(job).await()
+        db.collection("orders").document(id).bSet(job)
         OrderSlip.savePhoto(id, photo)
         OrderStock.afterSave(id, job, photo.isNotEmpty())
 
         val cfDate = locks.cash?.let { lockIso(it.target) } ?: payIso
         for ((a, m) in pays) {
             val cid = newId()
-            db.collection("cashflow").document(cid).set(hashMapOf("id" to cid, "date" to cfDate, "type" to "IN", "mode" to m, "category" to "Order Advance",
-                "amount" to jsNum(a), "note" to "Adv for $inv", "orderId" to id)).await()
+            db.collection("cashflow").document(cid).bSet(hashMapOf("id" to cid, "date" to cfDate, "type" to "IN", "mode" to m, "category" to "Order Advance",
+                "amount" to jsNum(a), "note" to "Adv for $inv", "orderId" to id))
         }
         return inv
     }
 
     /** addAdvance: pehle cashbook, phir order me payment */
     @Suppress("UNCHECKED_CAST")
-    suspend fun addPayment(orderDocId: String, amtIn: Double, mode: String, cashLock: Writer.Lock?) {
+    suspend fun addPayment(orderDocId: String, amtIn: Double, mode: String, cashLock: Writer.Lock?) = pakka { addPayment0(orderDocId, amtIn, mode, cashLock) } // v116
+    private suspend fun addPayment0(orderDocId: String, amtIn: Double, mode: String, cashLock: Writer.Lock?) {
         val ref = db.collection("orders").document(orderDocId)
-        val o = ref.get().await().data ?: throw IllegalStateException("Order nahi mila")
+        val o = ref.bGet().data ?: throw IllegalStateException("Order nahi mila")
         if (o["jobType"] == "Repair") { addRepairPayment(ref, o, amtIn, mode, cashLock); return }
         val amt = amtIn.roundToLong().toDouble()
         if (amt <= 0) throw IllegalStateException("Sahi rakam likhein")
@@ -289,11 +295,11 @@ object OrderWriter {
         val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + oid.padStart(3, '0') }
         val now = Instant.now().toString()
         val cid = newId()
-        db.collection("cashflow").document(cid).set(hashMapOf("id" to cid, "date" to (cashLock?.let { lockIso(it.target) } ?: now), "type" to "IN", "mode" to mode,
-            "category" to "Order Payment", "amount" to jsNum(amt), "note" to "Payment for $inv", "orderId" to oid)).await()
+        db.collection("cashflow").document(cid).bSet(hashMapOf("id" to cid, "date" to (cashLock?.let { lockIso(it.target) } ?: now), "type" to "IN", "mode" to mode,
+            "category" to "Order Payment", "amount" to jsNum(amt), "note" to "Payment for $inv", "orderId" to oid))
         val pays = ((o["payments"] as? List<*>) ?: emptyList<Any>()).toMutableList<Any?>()
         pays.add(hashMapOf("date" to now, "amount" to jsNum(amt), "mode" to mode))
-        ref.set(mapOf("advancePaid" to jsNum(n(o["advancePaid"]) + amt), "payments" to pays), SetOptions.merge()).await()
+        ref.bSet(mapOf("advancePaid" to jsNum(n(o["advancePaid"]) + amt), "payments" to pays), SetOptions.merge())
     }
 
     /** repairs.html addAdvance hubahu: category "Repair Payment", rakam jaisi likhi */
@@ -304,9 +310,9 @@ object OrderWriter {
         val now = Instant.now().toString()
         val pays = ((o["payments"] as? List<*>) ?: emptyList<Any>()).toMutableList<Any?>()
         pays.add(linkedMapOf("date" to now, "amount" to jsNum(amt), "mode" to mode))
-        ref.set(mapOf("advancePaid" to jsNum(n(o["advancePaid"]) + amt), "payments" to pays), SetOptions.merge()).await()
+        ref.bSet(mapOf("advancePaid" to jsNum(n(o["advancePaid"]) + amt), "payments" to pays), SetOptions.merge())
         val cid = newId()
-        db.collection("cashflow").document(cid).set(linkedMapOf("date" to (cashLock?.let { lockIso(it.target) } ?: now), "type" to "IN", "mode" to mode,
-            "category" to "Repair Payment", "amount" to jsNum(amt), "note" to "Payment for $inv", "id" to cid)).await()
+        db.collection("cashflow").document(cid).bSet(linkedMapOf("date" to (cashLock?.let { lockIso(it.target) } ?: now), "type" to "IN", "mode" to mode,
+            "category" to "Repair Payment", "amount" to jsNum(amt), "note" to "Payment for $inv", "id" to cid))
     }
 }

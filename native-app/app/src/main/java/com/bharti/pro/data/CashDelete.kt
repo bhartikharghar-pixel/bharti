@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 
 /**
@@ -22,13 +21,13 @@ object CashDelete {
     private fun sameId(a: Any?, b: Any?) = a != null && a != "" && a.toString() == b?.toString()
     private suspend fun get(col: String, id: Any?): MutableMap<String, Any?>? {
         if (id == null || id.toString().isEmpty()) return null
-        val d = db.collection(col).document(id.toString()).get().await()
+        val d = db.collection(col).document(id.toString()).bGet()
         return d.data?.let { HashMap<String, Any?>(it).also { m -> m["_docId"] = d.id } }
     }
-    private suspend fun del(col: String, id: String) = db.collection(col).document(id).delete().await()
+    private suspend fun del(col: String, id: String) = db.collection(col).document(id).bDelete()
     private suspend fun put(col: String, m: Map<String, Any?>) {
         val x = HashMap(m); val id = did(x); x.remove("_docId")
-        db.collection(col).document(id).set(x, SetOptions.merge()).await()
+        db.collection(col).document(id).bSet(x, SetOptions.merge())
     }
     @Suppress("UNCHECKED_CAST")
     private fun lst(v: Any?): MutableList<MutableMap<String, Any?>> = ((v as? List<*>) ?: emptyList<Any>()).mapNotNull { (it as? Map<String, Any?>)?.let { m -> HashMap(m) as MutableMap<String, Any?> } }.toMutableList()
@@ -41,8 +40,9 @@ object CashDelete {
     }
 
     // ---------------- undoUdhariAdjusts ----------------
-    suspend fun undoUdhariAdjusts(fromDepId: Any?, toUdhariId: Any?): Int {
-        val all = try { db.collection("deposits").get().await().documents.map { d -> HashMap<String, Any?>(d.data ?: emptyMap()).also { it["_docId"] = d.id } } } catch (_: Exception) { emptyList() }
+    suspend fun undoUdhariAdjusts(fromDepId: Any?, toUdhariId: Any?): Int = pakka { undoUdhariAdjusts0(fromDepId, toUdhariId) } // v116
+    private suspend fun undoUdhariAdjusts0(fromDepId: Any?, toUdhariId: Any?): Int {
+        val all = try { db.collection("deposits").bGet().documents.map { d -> HashMap<String, Any?>(d.data ?: emptyMap()).also { it["_docId"] = d.id } } } catch (_: Exception) { emptyList() }
         val outs = all.filter { o -> o["type"] == "OUT" && o["source"] == "udhari_adjust" && (
             (fromDepId != null && o["adjFromDepId"]?.toString() == fromDepId.toString()) ||
             (toUdhariId != null && lst(o["adjTo"]).any { t -> t["depId"]?.toString() == toUdhariId.toString() })) }
@@ -105,7 +105,7 @@ object CashDelete {
         if (cat == "Contra (Transfer)") {
             handled = true
             val ref = contraRef(tx)
-            val legs = if (ref.isEmpty()) emptyList() else db.collection("cashflow").get().await().documents.map { d -> HashMap<String, Any?>(d.data ?: emptyMap()).also { it["_docId"] = d.id } }
+            val legs = if (ref.isEmpty()) emptyList() else db.collection("cashflow").bGet().documents.map { d -> HashMap<String, Any?>(d.data ?: emptyMap()).also { it["_docId"] = d.id } }
                 .filter { c -> !sameId(c["id"], tx["id"]) && c["category"] == "Contra (Transfer)" && contraRef(c) == ref && c["date"] == tx["date"] && num(c["amount"]) == amt && c["type"] != tx["type"] }
             if (legs.size == 1) { p.contraLeg = legs[0]; jude.add("Contra dusra hissa") } else haath.add("- Contra ka dusra hissa (Cash/Bank) nahi mila, use alag se hatayein.")
         }
@@ -176,7 +176,8 @@ object CashDelete {
     }
 
     /** Pehle judi cheezein, aakhir me ye entry */
-    suspend fun cashbookRun(p: Plan) {
+    suspend fun cashbookRun(p: Plan) = pakka { cashbookRun0(p) } // v116
+    private suspend fun cashbookRun0(p: Plan) {
         val tx = p.tx; val amt = num(tx["amount"])
         for ((s, a, pi) in p.salesFix) {
             val ps = lst(s["payments"]); if (pi in ps.indices) ps.removeAt(pi)
@@ -187,7 +188,7 @@ object CashDelete {
             try {
                 get("merchants", mp["merchantId"])?.let { m ->
                     val b = num(m["balance"]) + (if (tx["type"] == "OUT") amt else -amt)
-                    db.collection("merchants").document(did(m)).set(mapOf("balance" to j(b), "cashBalance" to j(b)), SetOptions.merge()).await()
+                    db.collection("merchants").document(did(m)).bSet(mapOf("balance" to j(b), "cashBalance" to j(b)), SetOptions.merge())
                 }
             } catch (_: Exception) {}
         }
@@ -222,7 +223,8 @@ object CashDelete {
         return out
     }
 
-    suspend fun deleteDuplicate(t: Map<String, Any?>) {
+    suspend fun deleteDuplicate(t: Map<String, Any?>) = pakka { deleteDuplicate0(t) } // v116
+    private suspend fun deleteDuplicate0(t: Map<String, Any?>) {
         lockOf(t)?.let { throw IllegalStateException("${it.why}\n\nIs din ki entry delete nahi ho sakti.") }
         del("cashflow", did(t))
     }
@@ -234,7 +236,8 @@ object CashDelete {
     }
 
     /** deletePassbookEntry. Lautata hai chhota sandesh. */
-    suspend fun passbookDelete(t: Map<String, Any?>, all: List<Map<String, Any?>>, rates: Map<String, Any?>): String {
+    suspend fun passbookDelete(t: Map<String, Any?>, all: List<Map<String, Any?>>, rates: Map<String, Any?>): String = pakka { passbookDelete0(t, all, rates) } // v116
+    private suspend fun passbookDelete0(t: Map<String, Any?>, all: List<Map<String, Any?>>, rates: Map<String, Any?>): String {
         lockOf(t)?.let { throw IllegalStateException("${it.why}\n\nIs din ki entry delete nahi ho sakti.\nZaroori ho to pehle Quick page par PIN se us din ka Unlock karein.") }
         val cat = t["category"]?.toString() ?: ""
         val contra = if (truthy(t["contraRef"])) t["contraRef"].toString() else Regex("\\[Ref:\\s*(CONTRA-[A-Z]?\\d+(?:-\\d+)?)\\]").find(t["note"]?.toString() ?: "")?.groupValues?.get(1) ?: ""
@@ -247,7 +250,7 @@ object CashDelete {
             if (truthy(t["merchantId"])) try {
                 get("merchants", t["merchantId"])?.let { m ->
                     val a = num(t["amount"]); val b = if (t["type"] == "OUT") num(m["balance"]) + a else num(m["balance"]) - a
-                    db.collection("merchants").document(did(m)).set(mapOf("balance" to j(b), "cashBalance" to j(b)), SetOptions.merge()).await()
+                    db.collection("merchants").document(did(m)).bSet(mapOf("balance" to j(b), "cashBalance" to j(b)), SetOptions.merge())
                 }
             } catch (_: Exception) {}
         }
@@ -302,9 +305,9 @@ object CashDelete {
                         upd["pieces"] = num(st["pieces"]).toLong() + (num(it["sellQty"]).toLong().takeIf { q -> q != 0L } ?: 1L)
                     } else if (num(st["pieces"]).toInt() < 1) upd["pieces"] = 1L
                     upd["status"] = "stock"; upd["soldDate"] = null
-                    db.collection("inventory").document(did(st)).set(upd, SetOptions.merge()).await()
+                    db.collection("inventory").document(did(st)).bSet(upd, SetOptions.merge())
                 }
-                try { db.collection("old_gold").get().await().documents.filter { it.get("saleId")?.toString() == t["refId"].toString() }.forEach { it.reference.delete().await() } } catch (_: Exception) {}
+                try { db.collection("old_gold").bGet().documents.filter { it.get("saleId")?.toString() == t["refId"].toString() }.forEach { it.reference.bDelete() } } catch (_: Exception) {}
                 all.filter { x -> x["refId"]?.toString() == t["refId"].toString() && x["isManual"] != true }.forEach { del("cashflow", did(it)) }
                 del("sales", t["refId"].toString())
                 return "Quick Sale aur juda hisaab ulta ho gaya"
@@ -315,7 +318,8 @@ object CashDelete {
     }
 
     // ---------------- Contra ----------------
-    suspend fun contra(deposit: Boolean, amt: Double, note: String, lock: Writer.Lock?) {
+    suspend fun contra(deposit: Boolean, amt: Double, note: String, lock: Writer.Lock?) = pakka { contra0(deposit, amt, note, lock) } // v116
+    private suspend fun contra0(deposit: Boolean, amt: Double, note: String, lock: Writer.Lock?) {
         if (amt <= 0) throw IllegalStateException("Sahi rakam daalo")
         val iso = lock?.let { it.target.atTime(0, 5).atZone(java.time.ZoneId.systemDefault()).toInstant().toString() } ?: Instant.now().toString()
         val ref = "CONTRA-T" + System.currentTimeMillis() + "-" + (Math.random() * 1000).toInt().toString().padStart(3, '0')
@@ -324,8 +328,8 @@ object CashDelete {
         val legs = if (deposit) listOf("OUT" to "Cash", "IN" to "Bank Transfer") else listOf("OUT" to "Bank Transfer", "IN" to "Cash")
         for ((type, mode) in legs) {
             val id = newId()
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to iso, "type" to type, "mode" to mode, "category" to "Contra (Transfer)", "amount" to j(amt),
-                "note" to fin, "contraRef" to ref, "isManual" to true, "id" to id)).await()
+            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to iso, "type" to type, "mode" to mode, "category" to "Contra (Transfer)", "amount" to j(amt),
+                "note" to fin, "contraRef" to ref, "isManual" to true, "id" to id))
         }
     }
 }

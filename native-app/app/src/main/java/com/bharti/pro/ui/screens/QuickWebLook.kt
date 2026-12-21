@@ -68,7 +68,7 @@ private val Slate = Color(0xFF475569)
 /** Website ka rem → sp (1rem = 16px) */
 @Composable
 private fun T(s: String, size: Float, color: Color = Color(0xFF222222), w: FontWeight = FontWeight.SemiBold, m: Modifier = Modifier, max: Int = Int.MAX_VALUE, align: TextAlign? = null) =
-    Text(s, modifier = m, color = color, fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = w, fontFamily = Poppins, maxLines = max, overflow = TextOverflow.Ellipsis, textAlign = align)
+    Text(com.bharti.pro.data.tr(s), modifier = m, color = color, fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = w, fontFamily = Poppins, maxLines = max, overflow = TextOverflow.Ellipsis, textAlign = align)
 
 private fun n(v: Double) = QuickDay.fmtNum(v)
 private fun g(v: Double) = String.format(java.util.Locale.US, "%.3fg", v)
@@ -90,6 +90,14 @@ private val SEC = mapOf(
     "JangadIn" to Sec("Jangad", Color(0xFF1565C0), Color(0xFFE3F2FD)), "JangadOut" to Sec("Jangad", Color(0xFF6A1B9A), Color(0xFFF3E5F5)),
     "MeltIn" to Sec("Refinery", Color(0xFF0277BD), Color(0xFFE1F5FE)), "MeltOut" to Sec("Refinery", OutC, Color(0xFFFFEBEE)),
 )
+private val EN = mapOf("SaleDueRecv" to "Dues received", "SaleDueGiven" to "Customer dues", "Girvi Chhudaya" to "Gold loan", "Girvi Diya" to "Loan given", "Vyapari Aaya" to "Merchant", "Vyapari Diya" to "Merchant",
+    "PurchaseDue" to "Merchant credit", "Other Out" to "Expense", "KarigarIn" to "Karigar goods", "KarigarOut" to "Karigar gold")
+/** v116: khaane ka naam Settings ki bhasha me */
+private fun secName(k: String, d: String): String = when (com.bharti.pro.data.Lang.code) {
+    "hi" -> (QuickKhaane.JAMA + QuickKhaane.NAMA).firstOrNull { it.first == k }?.second?.substringBefore(" (") ?: d
+    "en" -> EN[k] ?: d
+    else -> d
+}
 private val JAMA = listOf("Sale", "Girvi Chhudaya", "Order In", "SaleDueRecv", "Repair In", "BC In", "Vyapari Aaya", "Other In", "PurchaseDue", "MeltIn", "KarigarIn", "JangadIn")
 private val NAMA = listOf("Purchase", "SaleDueGiven", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "OldGold", "KarigarOut", "JangadOut", "MeltOut")
 
@@ -192,7 +200,7 @@ private fun Sections(o: QuickKhaane.Out?, keys: List<String>, isIn: Boolean, onH
     filled.forEach { k ->
         val s = SEC.getValue(k); val lines = o.logs.getValue(k); val tot = o.totals[k] ?: 0.0
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(s.bg).press { onHead(k) }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(s.name, 12.5f, s.col, W, Modifier.weight(1f), max = 1)
+            T(secName(k, s.name), 12.5f, s.col, W, Modifier.weight(1f), max = 1)
             T(if (tot > 0) "₹" + n(tot) else "${lines.size}", 11f, s.col.copy(alpha = 0.75f), W, Modifier.padding(start = 4.dp), max = 1)
         }
         Column(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 6.dp)) {

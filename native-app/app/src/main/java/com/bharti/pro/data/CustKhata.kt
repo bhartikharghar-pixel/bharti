@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -95,19 +94,20 @@ object CustKhata {
     private suspend fun cashflow(date: String, type: String, mode: String, cat: String, amount: Double, note: String) {
         val lk = Writer.checkLock(localDayOf(date))
         val id = newId()
-        db.collection("cashflow").document(id).set(linkedMapOf("date" to (lk?.let { lockIso(it.target) } ?: date), "type" to type, "mode" to mode, "category" to cat,
-            "amount" to j(amount), "note" to note, "id" to id)).await()
+        db.collection("cashflow").document(id).bSet(linkedMapOf("date" to (lk?.let { lockIso(it.target) } ?: date), "type" to type, "mode" to mode, "category" to cat,
+            "amount" to j(amount), "note" to note, "id" to id))
     }
     private suspend fun deposit(m: LinkedHashMap<String, Any?>) {
         val d = m["date"]?.toString()
         if (d != null) OfficeWriter.recordLock(localDayOf(d))?.let { m["date"] = lockIso(it.target) }
         val id = newId(); m["id"] = id
-        db.collection("deposits").document(id).set(m).await()
+        db.collection("deposits").document(id).bSet(m)
     }
     private fun numId(id: String): Any = id.toLongOrNull() ?: id   // JS parseInt(custId)
 
     /** applyCorrectionsToBills: Correction se jama ho aur bill baaki hon to bill me adjust (purana pehle). Kuch badla to true */
-    suspend fun applyCorrections(sales: List<Doc>, deposits: List<Doc>): Boolean {
+    suspend fun applyCorrections(sales: List<Doc>, deposits: List<Doc>): Boolean = pakka { applyCorrections0(sales, deposits) } // v116
+    private suspend fun applyCorrections0(sales: List<Doc>, deposits: List<Doc>): Boolean {
         var changed = false
         val byCust = deposits.filter { it.str("type") == "ADV_CORRECTION" && corrLeft(it) > 0.5 }.groupBy { it.str("customerId") }
         for ((cid, list) in byCust) {
@@ -126,30 +126,31 @@ object CustKhata {
                     val pays = ArrayList<Any?>((bill["payments"] as? List<*>) ?: emptyList<Any>())
                     pays.add(linkedMapOf("mode" to "Correction", "amount" to j(use), "date" to corr["date"], "note" to "Correction se adjust (cashbook me nahi)", "correctionId" to corr["id"]))
                     bill["payments"] = pays
-                    db.collection("sales").document(bill.str("_docId")).set(mapOf("pendingAmount" to bill["pendingAmount"], "paidAmount" to bill["paidAmount"], "payments" to pays), SetOptions.merge()).await()
+                    db.collection("sales").document(bill.str("_docId")).bSet(mapOf("pendingAmount" to bill["pendingAmount"], "paidAmount" to bill["paidAmount"], "payments" to pays), SetOptions.merge())
                     corr["appliedToBills"] = j(r2(pf(corr["appliedToBills"]) + use))
                     left -= use; changed = true
                 }
-                if (changed) db.collection("deposits").document(corr.str("_docId")).set(mapOf("appliedToBills" to (corr["appliedToBills"] ?: 0L)), SetOptions.merge()).await()
+                if (changed) db.collection("deposits").document(corr.str("_docId")).bSet(mapOf("appliedToBills" to (corr["appliedToBills"] ?: 0L)), SetOptions.merge())
             }
         }
         return changed
     }
 
     /** processPayment: purane bill pehle, bacha to advance; cashbook me ek entry */
-    suspend fun payment(k: K, amount: Double, mode: String, day: LocalDate) {
+    suspend fun payment(k: K, amount: Double, mode: String, day: LocalDate) = pakka { payment0(k, amount, mode, day) } // v116
+    private suspend fun payment0(k: K, amount: Double, mode: String, day: LocalDate) {
         if (amount <= 0) throw IllegalStateException("Sahi raqam likhein")
         val date = dayIso(day)
         var left = amount
         for (b in k.bills) {
             if (left <= 0) break
             val ref = db.collection("sales").document(b.str("_docId"))
-            val cur = ref.get().await().data ?: continue
+            val cur = ref.bGet().data ?: continue
             val due = pf(cur["pendingAmount"])
             val take = Math.min(due, left)
             val pays = ArrayList<Any?>((cur["payments"] as? List<*>) ?: emptyList<Any>())
             pays.add(linkedMapOf("mode" to mode, "amount" to j(take), "date" to date, "note" to "Khata Auto-Settlement"))
-            ref.set(mapOf("pendingAmount" to j(due - take), "paidAmount" to j(pf(cur["paidAmount"]) + take), "payments" to pays), SetOptions.merge()).await()
+            ref.bSet(mapOf("pendingAmount" to j(due - take), "paidAmount" to j(pf(cur["paidAmount"]) + take), "payments" to pays), SetOptions.merge())
             left -= take
         }
         if (left > 0) deposit(linkedMapOf("customerId" to k.c["id"], "date" to date, "type" to "IN", "amount" to j(left), "mode" to mode, "note" to "Advance deposit via Khata page"))
@@ -157,7 +158,8 @@ object CustKhata {
     }
 
     /** executeTransaction OUT: advance wapas */
-    suspend fun refund(k: K, amount: Double, mode: String) {
+    suspend fun refund(k: K, amount: Double, mode: String) = pakka { refund0(k, amount, mode) } // v116
+    private suspend fun refund0(k: K, amount: Double, mode: String) {
         if (amount <= 0) throw IllegalStateException("Sahi raqam likhein")
         if (amount > k.net) throw IllegalStateException("Advance se zyada wapas nahi kar sakte (${Fmt.rs(k.net)})")
         val now = Instant.now().toString()
@@ -166,7 +168,8 @@ object CustKhata {
     }
 
     /** saveIndependentAdvance: type IN = jama, OUT = wapas */
-    suspend fun advance(c: Doc, k: K?, type: String, amount: Double, mode: String, note: String) {
+    suspend fun advance(c: Doc, k: K?, type: String, amount: Double, mode: String, note: String) = pakka { advance0(c, k, type, amount, mode, note) } // v116
+    private suspend fun advance0(c: Doc, k: K?, type: String, amount: Double, mode: String, note: String) {
         if (amount <= 0) throw IllegalStateException("Sahi raqam likhein")
         if (type == "OUT") { val cur = if (k != null && k.net > 0) k.net else 0.0; if (amount > cur) throw IllegalStateException("${Fmt.rs(amount)} wapas nahi kar sakte. Is grahak ka sirf ${Fmt.rs(cur)} advance hai.") }
         val now = Instant.now().toString()
@@ -177,7 +180,8 @@ object CustKhata {
     }
 
     /** saveBulkOldBalance: DUE = purana baaki (bill), ADV = purana jama */
-    suspend fun oldBalance(c: Doc, type: String, amount: Double, day: LocalDate, note: String) {
+    suspend fun oldBalance(c: Doc, type: String, amount: Double, day: LocalDate, note: String) = pakka { oldBalance0(c, type, amount, day, note) } // v116
+    private suspend fun oldBalance0(c: Doc, type: String, amount: Double, day: LocalDate, note: String) {
         if (amount <= 0) throw IllegalStateException("Sahi raqam likhein")
         val date = dayIso(day)
         if (type == "DUE") {
@@ -186,12 +190,13 @@ object CustKhata {
                 "status" to "completed", "grandTotal" to j(amount), "pendingAmount" to j(amount), "paidAmount" to 0L, "items" to emptyList<Any>(), "isOldKhataEntry" to true, "note" to note)
             OfficeWriter.recordLock(localDayOf(date))?.let { m["date"] = lockIso(it.target) }
             m["id"] = id
-            db.collection("sales").document(id).set(m).await()
+            db.collection("sales").document(id).bSet(m)
         } else deposit(linkedMapOf("customerId" to numId(c.str("id")), "date" to date, "type" to "IN", "amount" to j(amount), "mode" to "Old Balance (Manual)", "note" to note, "isOldKhataEntry" to true))
     }
 
     /** saveCorrection: DUE = lena badhao, ADV = dena badhao (cashbook me kuch nahi) */
-    suspend fun correction(c: Doc, type: String, amount: Double, note: String) {
+    suspend fun correction(c: Doc, type: String, amount: Double, note: String) = pakka { correction0(c, type, amount, note) } // v116
+    private suspend fun correction0(c: Doc, type: String, amount: Double, note: String) {
         if (amount <= 0) throw IllegalStateException("Sahi raqam likhein")
         deposit(linkedMapOf("customerId" to numId(c.str("id")), "date" to Instant.now().toString(), "type" to if (type == "DUE") "DUE_CORRECTION" else "ADV_CORRECTION",
             "amount" to j(amount), "note" to note.ifEmpty { "Silent Ledger Correction" }))

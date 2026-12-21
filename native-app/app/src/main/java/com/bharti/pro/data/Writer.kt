@@ -1,6 +1,5 @@
 package com.bharti.pro.data
 
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -16,11 +15,13 @@ object Writer {
     data class Lock(val why: String, val target: LocalDate)
 
     private suspend fun lockedDays(): List<String> = try {
-        val d = Repo.db.collection("settings").document("cash_milan_history").get().await()
+        val d = Repo.db.collection("settings").document("cash_milan_history").bGet()
         @Suppress("UNCHECKED_CAST")
         val h = (d.get("value") as? Map<String, Any?>) ?: emptyMap()
         h.filter { (_, v) -> (v as? Map<*, *>)?.get("isLocked") == true }.keys.sorted()
-    } catch (_: Exception) { emptyList() }
+    } catch (_: Exception) { // v116: net atke to phone me pehle se aayi lock list, khaali maan kar locked din me entry nahi
+        ((Repo.setting("cash_milan_history").value as? Map<*, *>) ?: emptyMap<Any, Any>()).filter { (_, v) -> (v as? Map<*, *>)?.get("isLocked") == true }.keys.map { it.toString() }.sorted()
+    }
 
     /** Aaj ki entry kisi locked din me padti hai? */
     suspend fun checkLock(day: LocalDate = LocalDate.now()): Lock? {
@@ -53,11 +54,12 @@ object Writer {
     private suspend fun put(data: MutableMap<String, Any?>) {
         val id = newId()
         data["id"] = id
-        Repo.db.collection("cashflow").document(id).set(data).await()
+        Repo.db.collection("cashflow").document(id).bSet(data)
     }
 
     /** Kharcha / Others / Customer-free seedhi entry */
-    suspend fun simple(dirIn: Boolean, amount: Double, cash: Boolean, category: String, note: String, lock: Lock?) {
+    suspend fun simple(dirIn: Boolean, amount: Double, cash: Boolean, category: String, note: String, lock: Lock?) = pakka { simple0(dirIn, amount, cash, category, note, lock) } // v116
+    private suspend fun simple0(dirIn: Boolean, amount: Double, cash: Boolean, category: String, note: String, lock: Lock?) {
         put(hashMapOf(
             "date" to dateFor(lock), "type" to if (dirIn) "IN" else "OUT",
             "mode" to if (cash) "Cash" else "Bank Transfer", "category" to category,
@@ -66,7 +68,8 @@ object Writer {
     }
 
     /** Galla -> Bank (deposit) ya Bank -> Galla (withdraw): do entry, ek hi Ref */
-    suspend fun contra(deposit: Boolean, amount: Double, note: String, lock: Lock?) {
+    suspend fun contra(deposit: Boolean, amount: Double, note: String, lock: Lock?) = pakka { contra0(deposit, amount, note, lock) } // v116
+    private suspend fun contra0(deposit: Boolean, amount: Double, note: String, lock: Lock?) {
         val ref = "CONTRA-T" + System.currentTimeMillis() + "-" + (100..999).random()
         val base = note.ifBlank { if (deposit) "Cash Deposit to Bank" else "Cash Withdrawal from Bank" }
         val n = "$base [Ref: $ref]"
@@ -86,9 +89,9 @@ object Writer {
     /** Kul baaki (bill + "udhari diya") - zyada paisa ho to advance poochhne ke liye */
     suspend fun duePlan(custId: String, amount: Double): DuePlan {
         val db = Repo.db
-        val sales = db.collection("sales").get().await().documents.mapNotNull { it.data }.filter { it.str("customerId") == custId }
+        val sales = db.collection("sales").bGet().documents.mapNotNull { it.data }.filter { it.str("customerId") == custId }
             .filter { num(it["pendingAmount"]) > 0 && it["status"] != "cancelled" }
-        val udh = db.collection("deposits").get().await().documents.mapNotNull { it.data }.filter { it.str("customerId") == custId }
+        val udh = db.collection("deposits").bGet().documents.mapNotNull { it.data }.filter { it.str("customerId") == custId }
             .filter { it["type"] == "DUE_CORRECTION" && it["source"] == "udhari_given" && num(it["amount"]) > 0 }
         val open = sales.sumOf { num(it["pendingAmount"]) } + udh.sumOf { num(it["amount"]) }
         val adv = Math.round((amount - open) * 100) / 100.0
@@ -102,22 +105,26 @@ object Writer {
     suspend fun customerIn(
         custId: String, custName: String, amount: Double, cash: Boolean, deposit: Boolean,
         note: String, specificSaleId: String?, lock: Lock?, keepAdvance: Boolean,
+    ): List<String> = pakka { customerIn0(custId, custName, amount, cash, deposit, note, specificSaleId, lock, keepAdvance) } // v116
+    private suspend fun customerIn0(
+        custId: String, custName: String, amount: Double, cash: Boolean, deposit: Boolean,
+        note: String, specificSaleId: String?, lock: Lock?, keepAdvance: Boolean,
     ): List<String> {
         val db = Repo.db
         val mode = if (cash) "Cash" else "Bank Transfer"
         val dateIso = dateFor(lock)
         val subType = if (deposit) "Customer Deposit" else "Purani Udhari Jama"
-        val salePlan = ArrayList<Pair<com.google.firebase.firestore.DocumentSnapshot, Double>>()
-        val udhPlan = ArrayList<Pair<com.google.firebase.firestore.DocumentSnapshot, Double>>()
+        val salePlan = ArrayList<Pair<BDoc, Double>>()
+        val udhPlan = ArrayList<Pair<BDoc, Double>>()
         val billNos = ArrayList<String>()
         val salesMeta = ArrayList<Map<String, Any?>>(); val udhMeta = ArrayList<Map<String, Any?>>()
         var advAmt = 0.0; var advDepId = ""; var depRefId = ""
         if (!deposit) {
             var rem = amount
-            val sales = db.collection("sales").get().await().documents.filter { (it.data ?: emptyMap()).str("customerId") == custId }
+            val sales = db.collection("sales").bGet().documents.filter { (it.data ?: emptyMap()).str("customerId") == custId }
                 .filter { num(it.get("pendingAmount")) > 0 && it.get("status") != "cancelled" }
-                .sortedWith(compareBy<com.google.firebase.firestore.DocumentSnapshot>({ if (specificSaleId != null && it.id == specificSaleId) 0 else 1 }, { Fmt.parse(it.get("date"))?.k() ?: 0L }))
-            val udh = db.collection("deposits").get().await().documents.filter { (it.data ?: emptyMap()).str("customerId") == custId }
+                .sortedWith(compareBy<BDoc>({ if (specificSaleId != null && it.id == specificSaleId) 0 else 1 }, { Fmt.parse(it.get("date"))?.k() ?: 0L }))
+            val udh = db.collection("deposits").bGet().documents.filter { (it.data ?: emptyMap()).str("customerId") == custId }
                 .filter { it.get("type") == "DUE_CORRECTION" && it.get("source") == "udhari_given" && num(it.get("amount")) > 0 }
                 .sortedBy { Fmt.parse(it.get("date"))?.k() ?: 0L }
             val open = sales.sumOf { num(it.get("pendingAmount")) } + udh.sumOf { num(it.get("amount")) }
@@ -154,22 +161,22 @@ object Writer {
         val failed = ArrayList<String>()
         val pay = { d: Double -> mapOf("mode" to mode, "amount" to d, "date" to dateIso, "note" to "Cashbook Udhari Recovery") }
         for ((sd, d) in salePlan) try {
-            val fresh = sd.reference.get().await()
+            val fresh = sd.reference.bGet()
             @Suppress("UNCHECKED_CAST") val ps = ((fresh.get("payments") as? List<Any?>) ?: emptyList()) + pay(d)
-            sd.reference.update(mapOf("pendingAmount" to num(fresh.get("pendingAmount")) - d, "paidAmount" to num(fresh.get("paidAmount")) + d, "payments" to ps)).await()
+            sd.reference.bUpdate(mapOf("pendingAmount" to num(fresh.get("pendingAmount")) - d, "paidAmount" to num(fresh.get("paidAmount")) + d, "payments" to ps))
         } catch (_: Exception) { failed.add("Bill #" + ((sd.get("invoiceNo") as? String) ?: sd.id)) }
         for ((ud, d) in udhPlan) try {
-            val fresh = ud.reference.get().await()
+            val fresh = ud.reference.bGet()
             @Suppress("UNCHECKED_CAST") val ps = ((fresh.get("payments") as? List<Any?>) ?: emptyList()) + pay(d)
-            ud.reference.update(mapOf("amount" to Math.round((num(fresh.get("amount")) - d) * 100) / 100.0, "payments" to ps)).await()
+            ud.reference.bUpdate(mapOf("amount" to Math.round((num(fresh.get("amount")) - d) * 100) / 100.0, "payments" to ps))
         } catch (_: Exception) { failed.add("Udhari Diya ₹${trim(d)}") }
         if (advDepId.isNotEmpty()) try {
-            db.collection("deposits").document(advDepId).set(hashMapOf("id" to advDepId, "date" to dateIso, "customerId" to custId, "custName" to custName,
-                "type" to "IN", "amount" to advAmt, "mode" to mode, "note" to "Udhari se zyada jama (advance)")).await()
+            db.collection("deposits").document(advDepId).bSet(hashMapOf("id" to advDepId, "date" to dateIso, "customerId" to custId, "custName" to custName,
+                "type" to "IN", "amount" to advAmt, "mode" to mode, "note" to "Udhari se zyada jama (advance)"))
         } catch (_: Exception) { failed.add("Advance ₹${trim(advAmt)}") }
         if (depRefId.isNotEmpty()) try {
-            db.collection("deposits").document(depRefId).set(hashMapOf("id" to depRefId, "date" to dateIso, "customerId" to custId, "custName" to custName,
-                "type" to "IN", "amount" to amount, "mode" to mode, "note" to note.ifBlank { "Customer Deposit" })).await()
+            db.collection("deposits").document(depRefId).bSet(hashMapOf("id" to depRefId, "date" to dateIso, "customerId" to custId, "custName" to custName,
+                "type" to "IN", "amount" to amount, "mode" to mode, "note" to note.ifBlank { "Customer Deposit" }))
         } catch (_: Exception) { failed.add("Deposit ₹${trim(amount)}") }
         return failed
     }
@@ -180,9 +187,10 @@ object Writer {
      * Girvi jama / chhudana (index.html saveGirviJama): payment jodo, loan-engine se dobara hisaab,
      * pehle cashbook (din-lock wahin), phir loan. Returns true = loan band ho gaya.
      */
-    suspend fun girviJama(loanDocId: String, amount: Double, cash: Boolean, lock: Lock?): Boolean {
+    suspend fun girviJama(loanDocId: String, amount: Double, cash: Boolean, lock: Lock?): Boolean = pakka { girviJama0(loanDocId, amount, cash, lock) } // v116
+    private suspend fun girviJama0(loanDocId: String, amount: Double, cash: Boolean, lock: Lock?): Boolean {
         val ref = Repo.db.collection("loans").document(loanDocId)
-        val snap = ref.get().await()
+        val snap = ref.bGet()
         val l = LoanEngine.copy(snap.data ?: throw IllegalStateException("Loan nahi mila"))
         val nowIso = LoanEngine.isoNow()
         @Suppress("UNCHECKED_CAST")
@@ -198,7 +206,7 @@ object Writer {
             "amount" to amount, "note" to "${if (cash) "Cash" else "Bank"} Jama ($fDate) for Loan #$no", "customerId" to l["customerId"],
         ))
         l.remove("_docId")
-        ref.set(l).await()
+        ref.bSet(l)
         return l["status"] == "closed"
     }
 
@@ -206,9 +214,13 @@ object Writer {
     suspend fun girviNew(
         custId: String, custName: String, custMobile: String, amount: Double, cash: Boolean,
         desc: String, weight: Double, purity: String, rate: Double, months: Int, note: String, lock: Lock?,
+    ): Long = pakka { girviNew0(custId, custName, custMobile, amount, cash, desc, weight, purity, rate, months, note, lock) } // v116
+    private suspend fun girviNew0(
+        custId: String, custName: String, custMobile: String, amount: Double, cash: Boolean,
+        desc: String, weight: Double, purity: String, rate: Double, months: Int, note: String, lock: Lock?,
     ): Long {
         val db = Repo.db
-        val loans = db.collection("loans").get().await().documents.mapNotNull { it.data }
+        val loans = db.collection("loans").bGet().documents.mapNotNull { it.data }
         val nextNo = (loans.maxOfOrNull { anyNum(it["loanNo"]).toLong() } ?: 0L) + 1
         val startIso = dateFor(lock)
         val start = Fmt.parse(startIso) ?: LocalDateTime.now()
@@ -224,7 +236,7 @@ object Writer {
                 "paidInterest" to 0L, "paidPrincipal" to 0L, "closingPrincipal" to LoanEngine.jn(amount), "status" to "active")),
             "topUps" to emptyList<Any>(), "payments" to emptyList<Any>(), "createdFrom" to "quick", "id" to id,
         )
-        db.collection("loans").document(id).set(loan).await()
+        db.collection("loans").document(id).bSet(loan)
         val m = if (cash) "Cash" else "Bank"
         put(hashMapOf("date" to startIso, "type" to "OUT", "mode" to m, "category" to "New Gold Loan", "amount" to amount,
             "note" to "Principal disbursed ($m) for Loan #$nextNo ($custName)" + (if (note.isNotBlank()) " - $note" else ""), "customerId" to custId))
@@ -232,9 +244,10 @@ object Writer {
     }
 
     /** Girvi top-up (index.html 'girvi_topup') - pehle cashbook, phir loan */
-    suspend fun girviTopUp(loanDocId: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+    suspend fun girviTopUp(loanDocId: String, amount: Double, cash: Boolean, note: String, lock: Lock?) = pakka { girviTopUp0(loanDocId, amount, cash, note, lock) } // v116
+    private suspend fun girviTopUp0(loanDocId: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
         val ref = Repo.db.collection("loans").document(loanDocId)
-        val l = LoanEngine.copy(ref.get().await().data ?: throw IllegalStateException("Loan nahi mila"))
+        val l = LoanEngine.copy(ref.bGet().data ?: throw IllegalStateException("Loan nahi mila"))
         val now = LocalDateTime.now()
         val mode = if (cash) "Cash" else "Bank Transfer"
         @Suppress("UNCHECKED_CAST")
@@ -246,51 +259,51 @@ object Writer {
         val no = l.str("loanNo").ifBlank { loanDocId }
         put(hashMapOf("date" to dateFor(lock), "type" to "OUT", "mode" to mode, "category" to "Loan Top-Up", "amount" to amount,
             "note" to "Extra money given for Loan #$no" + (if (note.isNotBlank()) " - $note" else ""), "customerId" to l["customerId"]))
-        ref.set(l).await()
+        ref.bSet(l)
     }
 
     /** Vyapari ko diya / se mila (index.html merchant_in / merchant_out) */
-    suspend fun vyapari(mId: String, mName: String, dirIn: Boolean, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+    suspend fun vyapari(mId: String, mName: String, dirIn: Boolean, amount: Double, cash: Boolean, note: String, lock: Lock?) = pakka { vyapari0(mId, mName, dirIn, amount, cash, note, lock) } // v116
+    private suspend fun vyapari0(mId: String, mName: String, dirIn: Boolean, amount: Double, cash: Boolean, note: String, lock: Lock?) {
         val db = Repo.db
         val d = dateFor(lock); val mode = if (cash) "Cash" else "Bank Transfer"; val t = if (dirIn) "IN" else "OUT"
         val mpId = newId()
-        db.collection("merchant_payments").document(mpId).set(hashMapOf(
+        db.collection("merchant_payments").document(mpId).bSet(hashMapOf(
             "id" to mpId, "date" to d, "merchantId" to mId, "merchantName" to mName, "paymentType" to t,
             "cash" to amount, "amount" to amount, "gold" to 0L, "goldType" to "fixed", "mode" to mode,
-            "note" to note.ifBlank { if (dirIn) "Cash Received" else "Cash Paid" })).await()
-        try {
-            val ref = db.collection("merchants").document(mId)
-            val m = ref.get().await()
-            if (m.exists()) {
-                val bal = anyNum(m.get("balance")).let { if (dirIn) it + amount else it - amount }
-                ref.update(mapOf("balance" to bal, "cashBalance" to bal)).await()
-            }
-        } catch (_: Exception) {}
+            "note" to note.ifBlank { if (dirIn) "Cash Received" else "Cash Paid" }))
+        // v116: balance na badle to poori entry hi save na ho (pehle chupchaap chhoot jaata tha)
+        val m = db.collection("merchants").document(mId).bGet().takeIf { it.exists() } ?: db.collection("merchants").whereEqualTo("id", mId).bGet().documents.firstOrNull()?.reference?.bGet()
+            ?: throw IllegalStateException("$mName ka khaata nahi mila, entry save nahi hui")
+        val bal = anyNum(m.get("balance")).let { if (dirIn) it + amount else it - amount }
+        m.reference.bUpdate(mapOf("balance" to bal, "cashBalance" to bal))
         put(hashMapOf("date" to d, "type" to t, "mode" to mode, "category" to "Vyapari Payment", "amount" to amount,
             "merchantId" to mId, "merchantName" to mName, "partyName" to mName, "refId" to mpId,
             "note" to if (note.isNotBlank()) "$mName - $note" else "Vyapari ${if (dirIn) "Received from" else "Paid to"} $mName", "isManual" to true))
     }
 
     /** Customer ko udhari diya (index.html customer_out) */
-    suspend fun customerOut(cId: String, cName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+    suspend fun customerOut(cId: String, cName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) = pakka { customerOut0(cId, cName, amount, cash, note, lock) } // v116
+    private suspend fun customerOut0(cId: String, cName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
         val d = dateFor(lock); val mode = if (cash) "Cash" else "Bank Transfer"
         val fn = if (note.isNotBlank()) "$cName - $note" else "Udhari Given to $cName"
         val depId = newId()
-        Repo.db.collection("deposits").document(depId).set(hashMapOf(
+        Repo.db.collection("deposits").document(depId).bSet(hashMapOf(
             "id" to depId, "date" to d, "customerId" to cId, "custName" to cName, "type" to "DUE_CORRECTION", "source" to "udhari_given",
-            "amount" to amount, "origAmount" to amount, "mode" to mode, "note" to fn, "payments" to emptyList<Any>())).await()
+            "amount" to amount, "origAmount" to amount, "mode" to mode, "note" to fn, "payments" to emptyList<Any>()))
         put(hashMapOf("date" to d, "type" to "OUT", "mode" to mode, "category" to "Customer Udhari Given", "amount" to amount,
             "customerId" to cId, "customerName" to cName, "partyName" to cName, "refId" to depId, "note" to fn, "isManual" to true))
     }
 
     /** Staff ko salary / advance (index.html employee_out) */
-    suspend fun staff(empId: String, empName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+    suspend fun staff(empId: String, empName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) = pakka { staff0(empId, empName, amount, cash, note, lock) } // v116
+    private suspend fun staff0(empId: String, empName: String, amount: Double, cash: Boolean, note: String, lock: Lock?) {
         val d = dateFor(lock); val mode = if (cash) "Cash" else "Bank Transfer"
         var ref = ""
         try {
             ref = newId()
-            Repo.db.collection("salary_payments").document(ref).set(hashMapOf("id" to ref, "date" to d, "employeeId" to empId.ifBlank { empName },
-                "employeeName" to empName, "amount" to amount, "mode" to mode, "note" to note.ifBlank { "Salary/Advance" })).await()
+            Repo.db.collection("salary_payments").document(ref).bSet(hashMapOf("id" to ref, "date" to d, "employeeId" to empId.ifBlank { empName },
+                "employeeName" to empName, "amount" to amount, "mode" to mode, "note" to note.ifBlank { "Salary/Advance" }))
         } catch (_: Exception) { ref = "" }
         put(hashMapOf("date" to d, "type" to "OUT", "mode" to mode, "category" to "Salary", "amount" to amount, "partyName" to empName,
             "refId" to ref, "employeeId" to empId, "employeeName" to empName,

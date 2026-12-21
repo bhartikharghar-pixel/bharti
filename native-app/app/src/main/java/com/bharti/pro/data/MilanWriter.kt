@@ -58,7 +58,7 @@ object MilanWriter {
 
     /** History me ek din likho: transaction me, taaki beech me kisi aur ne lock kiya ho to pata chale */
     @Suppress("UNCHECKED_CAST")
-    private suspend fun putDay(day: String, expectPrev: String?, entry: Map<String, Any?>) {
+    private suspend fun putDay(day: String, expectPrev: String?, entry: Map<String, Any?>, extra: (com.google.firebase.firestore.Transaction) -> Unit = {}) {
         db.runTransaction { tr ->
             val snap = tr.get(histRef)
             val cur = HashMap((snap.get("value") as? Map<String, Any?>) ?: emptyMap())
@@ -66,6 +66,7 @@ object MilanWriter {
             if (prevLock(cur, day) != expectPrev) throw IllegalStateException("Beech me kisi aur ne lock badla. Screen taaza karke dobara karein.")
             cur[day] = entry
             tr.set(histRef, hashMapOf("id" to "cash_milan_history", "key" to "cash_milan_history", "value" to cur))
+            extra(tr) // v116: kam / zyada ki entry aur lock ek saath
             null
         }.await()
     }
@@ -115,20 +116,21 @@ object MilanWriter {
         val actual = cnt.total
         val diff = actual - o.expectedGalla
         val iso = entryIso(day)
-        val adj = o.adjEntry
-        if (diff == 0.0) {
-            if (adj != null) db.collection("cashflow").document(adj.str("_docId").ifEmpty { adj.str("id") }).delete().await()
-        } else {
-            val a = Math.abs(diff)
-            val fields = hashMapOf<String, Any?>(
-                "date" to iso, "type" to if (diff < 0) "OUT" else "IN", "mode" to "Cash",
-                "category" to if (diff < 0) CAT_SHORT else CAT_EXCESS, "amount" to jsNum(a),
-                "note" to if (diff < 0) noteShort(a) else noteExcess(a), "isManual" to true, "isCashMilanAdj" to true,
-            )
-            if (adj != null) db.collection("cashflow").document(adj.str("_docId").ifEmpty { adj.str("id") }).set(fields, SetOptions.merge()).await()
-            else { val id = newId(); fields["id"] = id; db.collection("cashflow").document(id).set(fields).await() }
-        }
-        putDay(day, o.prevLock, lockEntry(o, cnt, iso))
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { putDay(day, o.prevLock, lockEntry(o, cnt, iso)) { tr ->
+            val adj = o.adjEntry
+            if (diff == 0.0) {
+                if (adj != null) tr.delete(db.collection("cashflow").document(adj.str("_docId").ifEmpty { adj.str("id") }))
+            } else {
+                val a = Math.abs(diff)
+                val fields = hashMapOf<String, Any?>(
+                    "date" to iso, "type" to if (diff < 0) "OUT" else "IN", "mode" to "Cash",
+                    "category" to if (diff < 0) CAT_SHORT else CAT_EXCESS, "amount" to jsNum(a),
+                    "note" to if (diff < 0) noteShort(a) else noteExcess(a), "isManual" to true, "isCashMilanAdj" to true,
+                )
+                if (adj != null) tr.set(db.collection("cashflow").document(adj.str("_docId").ifEmpty { adj.str("id") }), fields, SetOptions.merge())
+                else { val id = newId(); fields["id"] = id; tr.set(db.collection("cashflow").document(id), fields) }
+            }
+        } }
         return diff
     }
 

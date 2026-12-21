@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 
 /** orders.html "Stock se badlo" (saveSwap hubahu): banwane wale item ki jagah ready stock ka item (barcode) ya custom item (loose maal se / bahar ka) */
@@ -64,7 +63,7 @@ object SwapWriter {
     /** reserveStockForOrder: lautata hai nayi stockId (loose se hissa alag) */
     private suspend fun reserve(stockId: String, take: W, r: Map<String, Any?>): String {
         val ref = db.collection("inventory").document(stockId)
-        val inv = ref.get().await().data ?: return stockId
+        val inv = ref.bGet().data ?: return stockId
         val invGross = pf(inv["grossWt"].takeIf { truthy(it) } ?: inv["weight"]); val invNet = pf(inv["netWt"]).takeIf { it != 0.0 } ?: invGross
         val takeNet = if (take.n != 0.0) take.n else Math.max(0.0, take.g - take.st)
         if (isLoose(inv) && take.g > 0 && take.g < invGross - 0.005) {
@@ -78,21 +77,23 @@ object SwapWriter {
             part["pieces"] = takePcs.toLong(); part["grossWt"] = j(r3(take.g)); part["weight"] = j(r3(take.g)); part["stoneWt"] = j(r3(take.st)); part["netWt"] = j(r3(takeNet)); part["fineWt"] = j(takeFine)
             listOf("image", "imageUrl", "imageLink").forEach { k -> if (part[k]?.toString()?.startsWith("data:") == true) part.remove(k) }
             part.remove("_docId")
-            db.collection("inventory").document(pid).set(part, SetOptions.merge()).await()
-            ref.set(mapOf("pieces" to Math.max(1, pcs - takePcs).toLong(), "grossWt" to j(r3(invGross - take.g)), "weight" to j(r3(invGross - take.g)),
-                "stoneWt" to j(r3(Math.max(0.0, pf(inv["stoneWt"]) - take.st))), "netWt" to j(r3(Math.max(0.0, invNet - takeNet))), "fineWt" to j(r3(Math.max(0.0, invFine - takeFine)))), SetOptions.merge()).await()
+            db.collection("inventory").document(pid).bSet(part, SetOptions.merge())
+            ref.bSet(mapOf("pieces" to Math.max(1, pcs - takePcs).toLong(), "grossWt" to j(r3(invGross - take.g)), "weight" to j(r3(invGross - take.g)),
+                "stoneWt" to j(r3(Math.max(0.0, pf(inv["stoneWt"]) - take.st))), "netWt" to j(r3(Math.max(0.0, invNet - takeNet))), "fineWt" to j(r3(Math.max(0.0, invFine - takeFine)))), SetOptions.merge())
             return pid
         }
-        ref.set(r, SetOptions.merge()).await()
+        ref.bSet(r, SetOptions.merge())
         return stockId
     }
 
     /** Lautata hai: (naya order status, karigar ka aaya maal jin naye tag se stock gaya) */
-    private suspend fun freshOf(id: String): MutableMap<String, Any?>? = db.collection("inventory").document(id).get().await().data?.let { LinkedHashMap<String, Any?>(it) }?.also { it["_docId"] = id }
+    private suspend fun freshOf(id: String): MutableMap<String, Any?>? = db.collection("inventory").document(id).bGet().data?.let { LinkedHashMap<String, Any?>(it) }?.also { it["_docId"] = id }
     private fun f3(v: Double) = String.format(java.util.Locale.US, "%.3f", v)
 
     /** Custom item: lotId = loose maal ki doc id, ya null = bahar ka (computer me nahi chadha) */
-    suspend fun swapCustom(o: Doc, oldIdx: Int, name: String, c: Calc, lotId: String?, custName: String, rates: Map<String, Any?>): List<String> {
+    suspend fun swapCustom(o: Doc, oldIdx: Int, name: String, c: Calc, lotId: String?, custName: String, rates: Map<String, Any?>): List<String> = pakka { swapCustom0(o, oldIdx, name, c, lotId, custName, rates) } // v116
+    private suspend fun swapCustom0(o: Doc, oldIdx: Int, name: String, c: Calc, lotId: String?, custName: String, rates: Map<String, Any?>): List<String> {
+        orderStillIn(o, o.str("status"))
         val cuName = name.trim()
         if (cuName.isEmpty()) throw IllegalStateException("Item ka naam likho")
         var fresh: MutableMap<String, Any?>? = null
@@ -117,7 +118,9 @@ object SwapWriter {
         return finish(o, oldIdx, c, ni, now, lbl, "$cuName custom", if (fresh != null) takeFrom(fresh, w) else null, custName, rates)
     }
 
-    suspend fun swap(o: Doc, oldIdx: Int, picked: Doc, custName: String, rates: Map<String, Any?>): List<String> {
+    suspend fun swap(o: Doc, oldIdx: Int, picked: Doc, custName: String, rates: Map<String, Any?>): List<String> = pakka { swap0(o, oldIdx, picked, custName, rates) } // v116
+    private suspend fun swap0(o: Doc, oldIdx: Int, picked: Doc, custName: String, rates: Map<String, Any?>): List<String> {
+        orderStillIn(o, o.str("status"))
         val items0 = o.list("orderItems")
         val old = items0.getOrNull(oldIdx) ?: throw IllegalStateException("Item nahi mila")
         val fresh = freshOf(picked.str("_docId").ifEmpty { picked.str("id") })
@@ -145,7 +148,7 @@ object SwapWriter {
         ni["swappedAt"] = now
         var moved = emptyList<String>()
         if (old.str("barcode").isNotEmpty()) {
-            val inv = db.collection("inventory").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
+            val inv = db.collection("inventory").bGet().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
             val recv = CancelWriter.recvItems(o, inv).filter { it.str("barcode") == old.str("barcode") }
             val one = recv.firstOrNull { Math.abs(pf(it["netWt"]) - pf(old["finalNet"])) < 0.002 } ?: recv.singleOrNull()
             if (one != null) moved = CancelWriter.moveRecv(listOf(one), o)
@@ -180,7 +183,7 @@ object SwapWriter {
             val d = java.time.LocalDate.now().let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" }
             upd["karigarNote"] = ((if (o.str("karigarNote").isNotEmpty()) o.str("karigarNote") + " | " else "") + "$d: ${old.str("category")} ab stock ($noteSrc) se diya, karigar ko ye banana nahi hai").take(500)
         }
-        db.collection("orders").document(o.str("_docId").ifEmpty { o.str("id") }).set(upd, SetOptions.merge()).await()
+        db.collection("orders").document(o.str("_docId").ifEmpty { o.str("id") }).bSet(upd, SetOptions.merge())
         return moved
     }
 }

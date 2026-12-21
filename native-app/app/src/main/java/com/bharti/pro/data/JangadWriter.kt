@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 
 /** jangad.html closeItem hubahu: ek item wapas / rakh liya, sab band to jangad band, inventory ka onJangad saaf */
 object JangadWriter {
@@ -24,9 +23,10 @@ object JangadWriter {
 
     /** how = "returned" | "kept"; d = YYYY-MM-DD */
     @Suppress("UNCHECKED_CAST")
-    suspend fun closeItem(docId: String, k: Int, how: String, d: String) {
+    suspend fun closeItem(docId: String, k: Int, how: String, d: String) = pakka { closeItem0(docId, k, how, d) } // v116
+    private suspend fun closeItem0(docId: String, k: Int, how: String, d: String) {
         val ref = db.collection("jangads").document(docId)
-        val j = ref.get().await().data ?: throw IllegalStateException("Jangad nahi mila")
+        val j = ref.bGet().data ?: throw IllegalStateException("Jangad nahi mila")
         if (d < j.str("date")) throw IllegalStateException("Jangad ki tareekh se pehle ki tareekh nahi ho sakti")
         val items = ((j["items"] as? List<*>) ?: emptyList<Any>()).map { (it as? Map<String, Any?>)?.let { m -> LinkedHashMap(m) } ?: LinkedHashMap() }
         val it = items.getOrNull(k) ?: throw IllegalStateException("Item nahi mila")
@@ -34,14 +34,14 @@ object JangadWriter {
         it["status"] = how; it["closedDate"] = d
         val upd = linkedMapOf<String, Any?>("items" to items)
         if (items.all { x -> x["status"] != "out" }) { upd["status"] = "closed"; upd["closedDate"] = d }
-        ref.set(upd, SetOptions.merge()).await()
+        ref.bSet(upd, SetOptions.merge())
         val isL = j["dir"] == "liya"
         val inv = it["invId"]
         if (!isL && inv != null && inv.toString().isNotEmpty()) {
             val ir = db.collection("inventory").document(inv.toString())
-            val snap = ir.get().await()
+            val snap = ir.bGet()
             val on = snap.data?.get("onJangad")
-            if (snap.exists() && on != null && on != false && on != "" && on != 0L) ir.set(mapOf("onJangad" to null), SetOptions.merge()).await()
+            if (snap.exists() && on != null && on != false && on != "" && on != 0L) ir.bSet(mapOf("onJangad" to null), SetOptions.merge())
         }
     }
 
@@ -59,7 +59,8 @@ object JangadWriter {
         linkedMapOf("name" to name, "wt" to OrderWriter.jsNum(wt), "pcs" to pcs.toLong(), "purity" to purity, "metal" to metal)
 
     /** saveNew hubahu. Lautata hai jangad no. */
-    suspend fun saveNew(dir: String, party: String, mobile: String, date: String, note: String, rows: List<LinkedHashMap<String, Any?>>, allJ: List<Doc>, merchants: List<Doc>, lock: OfficeWriter.DayLock?): String {
+    suspend fun saveNew(dir: String, party: String, mobile: String, date: String, note: String, rows: List<LinkedHashMap<String, Any?>>, allJ: List<Doc>, merchants: List<Doc>, lock: OfficeWriter.DayLock?): String = pakka { saveNew0(dir, party, mobile, date, note, rows, allJ, merchants, lock) } // v116
+    private suspend fun saveNew0(dir: String, party: String, mobile: String, date: String, note: String, rows: List<LinkedHashMap<String, Any?>>, allJ: List<Doc>, merchants: List<Doc>, lock: OfficeWriter.DayLock?): String {
         if (party.isBlank()) throw IllegalStateException("Party ka naam bharein")
         if (rows.isEmpty()) throw IllegalStateException("Kam se kam ek maal jodein")
         val prefix = if (dir == "liya") "JNL-" else "JNG-"
@@ -71,11 +72,11 @@ object JangadWriter {
             "mobile" to (mobile.trim().ifEmpty { m?.str("mobile") ?: "" }), "date" to (lock?.target?.toString() ?: date), "note" to note.trim(),
             "status" to "open", "createdAt" to java.time.Instant.now().toString(),
             "items" to rows.map { r -> LinkedHashMap(r).also { it["status"] = "out"; it["closedDate"] = null } }, "id" to id)
-        db.collection("jangads").document(id).set(rec).await()
+        db.collection("jangads").document(id).bSet(rec)
         if (dir == "diya") for (r in rows) {
             val inv = r["invId"]?.toString() ?: continue
             val ir = db.collection("inventory").document(inv)
-            if (ir.get().await().exists()) ir.set(mapOf("onJangad" to linkedMapOf("id" to id, "no" to no, "party" to party.trim(), "date" to date)), SetOptions.merge()).await()
+            if (ir.bGet().exists()) ir.bSet(mapOf("onJangad" to linkedMapOf("id" to id, "no" to no, "party" to party.trim(), "date" to date)), SetOptions.merge())
         }
         return no
     }
@@ -92,7 +93,9 @@ object JangadWriter {
     class Sell(val merchant: Doc, val day: String, val touch: Double, val bhav: Boolean, val rate: Double, val amount: Double, val cash: Double, val upi: Double)
 
     @Suppress("UNCHECKED_CAST")
-    suspend fun sell(j: Doc, k: Int, x: Sell, rec: OfficeWriter.DayLock?, cashL: Writer.Lock?) {
+    suspend fun sell(j: Doc, k: Int, x: Sell, rec: OfficeWriter.DayLock?, cashL: Writer.Lock?) = pakka { sell0(j, k, x, rec, cashL) } // v116
+    private suspend fun sell0(j: Doc, k: Int, x: Sell, rec: OfficeWriter.DayLock?, cashL: Writer.Lock?) {
+        if (db.collection("jangads").document(j.str("_docId").ifEmpty { j.str("id") }).bGet().data?.list("items")?.getOrNull(k)?.str("status") != "out") throw IllegalStateException("Ye item pehle hi band ho chuka hai")
         val it0 = j.list("items").getOrNull(k) ?: throw IllegalStateException("Item nahi mila")
         if (it0.str("status") != "out") throw IllegalStateException("Ye item pehle hi band ho chuka hai")
         val silver = isSilv(it0)
@@ -113,27 +116,27 @@ object JangadWriter {
         val jNote = "Jangad ${j.str("no")}: ${it0.str("name")}${if (it0.str("barcode").isNotEmpty()) " " + it0.str("barcode") else ""}"
         val refs = linkedMapOf<String, Any?>()
         val mr = db.collection("merchants").document(m0.str("_docId").ifEmpty { m0.str("id") })
-        val m = mr.get().await().data ?: m0
+        val m = mr.bGet().data ?: m0
         var bal = QuickDay.pf(m["balance"]); var gBal = QuickDay.pf(m["goldBalance"]); var sBal = QuickDay.pf(m["silverBalance"])
         val outId = newId()
-        db.collection("merchant_payments").document(outId).set(linkedMapOf("merchantId" to m0["id"], "merchantName" to m0.str("name"), "purchaseId" to "", "amount" to 0L, "cash" to 0L,
+        db.collection("merchant_payments").document(outId).bSet(linkedMapOf("merchantId" to m0["id"], "merchantName" to m0.str("name"), "purchaseId" to "", "amount" to 0L, "cash" to 0L,
             "gold" to OrderWriter.jsNum(fine), "metal" to metal, "goldType" to "unfixed", "rate" to 0L, "paymentType" to "OUT", "inventoryId" to it0["invId"], "inventoryBarcode" to it0["barcode"]?.takeIf { truthy(it) },
             "purity" to "${RepairFlow.js(x.touch)}%", "purityPercent" to OrderWriter.jsNum(x.touch), "wasPending" to false, "originalGrossWt" to OrderWriter.jsNum(wt),
-            "date" to (lk ?: base.toString()), "mode" to "Jangad", "note" to jNote, "jangadId" to j["id"], "jangadNo" to j["no"], "id" to outId)).await()
+            "date" to (lk ?: base.toString()), "mode" to "Jangad", "note" to jNote, "jangadId" to j["id"], "jangadNo" to j["no"], "id" to outId))
         refs["out"] = outId
         if (silver) sBal -= fine else gBal -= fine
         if (x.bhav) {
             var pno = 0L
-            db.collection("purchases").get().await().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
+            db.collection("purchases").bGet().documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > pno) pno = n }
             val pid = newId()
-            db.collection("purchases").document(pid).set(linkedMapOf("merchantId" to m0["id"], "date" to (lk ?: later(1)), "type" to "Rate Cut (Settlement)", "metal" to metal,
+            db.collection("purchases").document(pid).bSet(linkedMapOf("merchantId" to m0["id"], "date" to (lk ?: later(1)), "type" to "Rate Cut (Settlement)", "metal" to metal,
                 "category" to "Rate Cut (${if (silver) "Silver 999" else "24K"}) · $jNote", "totalFineWeight" to OrderWriter.jsNum(fine), "dueAmount" to OrderWriter.jsNum(-amount),
-                "paidAmount" to 0L, "totalAmount" to OrderWriter.jsNum(-amount), "itemDetails" to emptyList<Any>(), "jangadId" to j["id"], "purchaseNo" to pno + 1, "id" to pid)).await()
+                "paidAmount" to 0L, "totalAmount" to OrderWriter.jsNum(-amount), "itemDetails" to emptyList<Any>(), "jangadId" to j["id"], "purchaseNo" to pno + 1, "id" to pid))
             refs["rcPurchase"] = pid
             val rid = newId()
-            db.collection("rate_cuts").document(rid).set(linkedMapOf("merchantId" to m0["id"], "weight" to OrderWriter.jsNum(-fine), "purity" to if (silver) "Silver 999" else "24K",
+            db.collection("rate_cuts").document(rid).bSet(linkedMapOf("merchantId" to m0["id"], "weight" to OrderWriter.jsNum(-fine), "purity" to if (silver) "Silver 999" else "24K",
                 "rate" to OrderWriter.jsNum(if (fine > 0) jsFixed(amount / fine, 2) else x.rate), "enteredRate" to OrderWriter.jsNum(x.rate), "rateBasis" to "pure",
-                "amount" to OrderWriter.jsNum(-amount), "date" to (lk ?: later(1)), "status" to "active", "note" to jNote, "jangadId" to j["id"], "id" to rid)).await()
+                "amount" to OrderWriter.jsNum(-amount), "date" to (lk ?: later(1)), "status" to "active", "note" to jNote, "jangadId" to j["id"], "id" to rid))
             refs["rc"] = rid
             if (silver) sBal += fine else gBal += fine
             bal -= amount
@@ -149,25 +152,25 @@ object JangadWriter {
                 "wasPending" to false, "originalGrossWt" to 0L, "date" to (lk ?: later(2)), "mode" to pm, "note" to jNote, "jangadId" to j["id"])
             if (splitId != null) mp["splitId"] = splitId
             mp["id"] = pid
-            db.collection("merchant_payments").document(pid).set(mp).await()
+            db.collection("merchant_payments").document(pid).bSet(mp)
             val cid = newId()
             val cf = linkedMapOf<String, Any?>("date" to (cfLk ?: later(2)), "type" to "IN", "mode" to pm, "merchantId" to m0["id"], "merchantName" to m0.str("name"), "partyName" to m0.str("name"),
                 "category" to "Merchant Settlement", "amount" to OrderWriter.jsNum(a), "refId" to pid, "note" to "Ledger Settlement - ${m0.str("name")} ($mTag) · $jNote")
             if (splitId != null) cf["splitId"] = splitId
             cf["id"] = cid
-            db.collection("cashflow").document(cid).set(cf).await()
+            db.collection("cashflow").document(cid).bSet(cf)
             inn += linkedMapOf("mp" to pid, "cf" to cid)
             bal += a
         }
         refs["inn"] = inn
-        mr.set(mapOf("balance" to OrderWriter.jsNum(if (Math.abs(bal) < 0.5) 0.0 else bal), "goldBalance" to OrderWriter.jsNum(if (Math.abs(gBal) < 0.0005) 0.0 else jsFixed(gBal, 3)),
-            "silverBalance" to OrderWriter.jsNum(if (Math.abs(sBal) < 0.0005) 0.0 else jsFixed(sBal, 3))), SetOptions.merge()).await()
+        mr.bSet(mapOf("balance" to OrderWriter.jsNum(if (Math.abs(bal) < 0.5) 0.0 else bal), "goldBalance" to OrderWriter.jsNum(if (Math.abs(gBal) < 0.0005) 0.0 else jsFixed(gBal, 3)),
+            "silverBalance" to OrderWriter.jsNum(if (Math.abs(sBal) < 0.0005) 0.0 else jsFixed(sBal, 3))), SetOptions.merge())
         if (truthy(it0["invId"])) {
             val ir = db.collection("inventory").document(it0.str("invId"))
-            ir.get().await().data?.let { inv ->
+            ir.bGet().data?.let { inv ->
                 val u = linkedMapOf<String, Any?>("onJangad" to null)
                 if (inv["status"] == "stock") { u["status"] = "sold"; u["soldDate"] = base.toString(); u["note"] = "Transferred to Merchant ($mTag) · Jangad ${j.str("no")}" }
-                ir.set(u, SetOptions.merge()).await()
+                ir.bSet(u, SetOptions.merge())
             }
         }
         val items = j.list("items").map { LinkedHashMap(it) }
@@ -177,6 +180,6 @@ object JangadWriter {
         items[k]["status"] = "kept"; items[k]["closedDate"] = x.day; items[k]["sale"] = sale
         val upd = linkedMapOf<String, Any?>("items" to items)
         if (items.all { it["status"] != "out" }) { upd["status"] = "closed"; upd["closedDate"] = x.day }
-        db.collection("jangads").document(j.str("_docId").ifEmpty { j.str("id") }).set(upd, SetOptions.merge()).await()
+        db.collection("jangads").document(j.str("_docId").ifEmpty { j.str("id") }).bSet(upd, SetOptions.merge())
     }
 }

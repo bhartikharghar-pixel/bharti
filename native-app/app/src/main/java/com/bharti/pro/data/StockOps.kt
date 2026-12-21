@@ -1,6 +1,5 @@
 package com.bharti.pro.data
 
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 
 /**
@@ -18,7 +17,8 @@ object StockOps {
     fun cleanBarcode(raw: String) = raw.trim().replace(Regex("-REM-[A-Za-z0-9]+$", RegexOption.IGNORE_CASE), "").replace(Regex("-EXT-[A-Za-z0-9]+$", RegexOption.IGNORE_CASE), "")
 
     /** quickRemoveLooseItem */
-    suspend fun removeLoose(item: Doc, removeWt: Double, removePcs: Int, rates: Map<*, *>?) {
+    suspend fun removeLoose(item: Doc, removeWt: Double, removePcs: Int, rates: Map<*, *>?) = pakka { removeLoose0(item, removeWt, removePcs, rates) } // v116
+    private suspend fun removeLoose0(item: Doc, removeWt: Double, removePcs: Int, rates: Map<*, *>?) {
         if (removeWt <= 0 && removePcs <= 0) throw IllegalStateException("Pehle wajan ya pieces likho")
         val docId = item.str("_docId").ifEmpty { item.str("id") }
         val curWt = item.num("grossWt").takeIf { it != 0.0 } ?: item.num("weight")
@@ -34,11 +34,11 @@ object StockOps {
             part["barcode"] = item.str("barcode") + "-REM-" + now.toString().takeLast(4)
             part["grossWt"] = j(removeWt); part["netWt"] = j(removeWt); part["fineWt"] = removeWt * pf; part["pieces"] = removePcs.toLong()
             part["status"] = "removed"; part["removeDocNo"] = doc; part["removeDate"] = date; part["source"] = "partial_remove"; part["id"] = nid
-            db.collection("inventory").document(nid).set(part).await()
+            db.collection("inventory").document(nid).bSet(part)
             val net = Math.max(0.0, jsFixed((item.num("netWt").takeIf { item["netWt"] != null } ?: curWt) - removeWt, 3))
-            ref.update(mapOf("grossWt" to j(jsFixed(curWt - removeWt, 3)), "netWt" to j(net), "fineWt" to j(jsFixed(net * pf, 3)), "pieces" to Math.max(0, curPcs - removePcs).toLong())).await()
+            ref.bUpdate(mapOf("grossWt" to j(jsFixed(curWt - removeWt, 3)), "netWt" to j(net), "fineWt" to j(jsFixed(net * pf, 3)), "pieces" to Math.max(0, curPcs - removePcs).toLong()))
         } else {
-            ref.update(mapOf("status" to "removed", "removeDocNo" to doc, "removeDate" to date)).await()
+            ref.bUpdate(mapOf("status" to "removed", "removeDocNo" to doc, "removeDate" to date))
         }
     }
 
@@ -46,14 +46,14 @@ object StockOps {
     suspend fun removeTagged(items: List<Doc>) {
         if (items.isEmpty()) throw IllegalStateException("Koi item nahi chuna")
         val doc = "REM-" + newId(); val date = Instant.now().toString()
-        for (i in items) db.collection("inventory").document(i.str("_docId").ifEmpty { i.str("id") }).update(mapOf("status" to "removed", "removeDocNo" to doc, "removeDate" to date)).await()
+        for (i in items) db.collection("inventory").document(i.str("_docId").ifEmpty { i.str("id") }).bUpdate(mapOf("status" to "removed", "removeDocNo" to doc, "removeDate" to date))
     }
 
     /** confirmBatchRestore / restoreItem */
     suspend fun restore(items: List<Doc>) {
         if (items.isEmpty()) throw IllegalStateException("Kam se kam ek item chuno")
         for (i in items) db.collection("inventory").document(i.str("_docId").ifEmpty { i.str("id") })
-            .update(mapOf("status" to "stock", "removeCancelled" to true, "removeDate" to "", "removeDocNo" to "")).await()
+            .bUpdate(mapOf("status" to "stock", "removeCancelled" to true, "removeDate" to "", "removeDocNo" to ""))
     }
 
     class Step(val title: String, val lines: List<String>, val out: Boolean)

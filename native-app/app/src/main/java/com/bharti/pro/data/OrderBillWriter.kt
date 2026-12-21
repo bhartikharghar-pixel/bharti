@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -186,7 +185,13 @@ object OrderBillWriter {
         o: Doc, custId: String, custName: String, items: List<Item>, ogIn: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, other: Double, discount: Double, gstOn: Boolean, pays: List<Pay>, finalAmt: Double?, finalMode: String,
         roundOffTyped: Double, refundMode: String, locks: Locks, sibs: List<Doc> = emptyList(), extras: List<Extra> = emptyList(),
+    ): Result = pakka { bill0(o, custId, custName, items, ogIn, rates, mkAdj, other, discount, gstOn, pays, finalAmt, finalMode, roundOffTyped, refundMode, locks, sibs, extras) } // v116
+    private suspend fun bill0(
+        o: Doc, custId: String, custName: String, items: List<Item>, ogIn: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
+        mkAdj: Double, other: Double, discount: Double, gstOn: Boolean, pays: List<Pay>, finalAmt: Double?, finalMode: String,
+        roundOffTyped: Double, refundMode: String, locks: Locks, sibs: List<Doc>, extras: List<Extra>,
     ): Result {
+        orderStillIn(o, "completed", "ready"); sibs.forEach { orderStillIn(it, "completed", "ready") }
         val docId = o.str("_docId"); val oid = o["id"] ?: docId
         val ordRef = db.collection("orders").document(docId)
         // billTotalAdv: har saath jode hisse ka apna advance (ek hi baar)
@@ -252,7 +257,7 @@ object OrderBillWriter {
             val sid = i["stockId"]
             if (truthy(sid)) {
                 val r = db.collection("inventory").document(sid.toString())
-                if (r.get().await().exists()) r.set(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge()).await()
+                if (r.bGet().exists()) r.bSet(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge())
             }
         }
         for (ext in extras) {
@@ -261,7 +266,8 @@ object OrderBillWriter {
                 "weight" to ext.weight, "netWt" to ext.weight, "rate" to jsNum(rate), "makingAmount" to (ext.makingCharge?.takeIf { truthy(it) } ?: 0L),
                 "total" to jsNum(extraTotal(ext, rates))))
             val r = db.collection("inventory").document(ext.docId)
-            if (r.get().await().exists()) r.set(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge()).await()
+            r.bGet().data?.let { if (it.str("status") != "stock") throw IllegalStateException("${it.str("barcode")} ab stock me nahi hai (bik gaya / kisi order me hai). Bill se hata kar dobara karein.") }
+            if (r.bGet().exists()) r.bSet(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge())
         }
         val exchWt = ogIn.sumOf { pf(it["netWt"]) }
         val payList = ArrayList<Any?>((o["payments"] as? List<*>) ?: emptyList<Any>())
@@ -272,33 +278,33 @@ object OrderBillWriter {
         val billPaid = if (excess > 0) totalCash - excess else totalCash
         val recDate = locks.rec?.let { lockIso(it.target) } ?: Instant.now().toString()
         val saleId = newId()
-        db.collection("sales").document(saleId).set(linkedMapOf(
+        db.collection("sales").document(saleId).bSet(linkedMapOf(
             "date" to recDate, "customerId" to custId, "jobType" to "Order", "invoiceNo" to inv, "orderId" to oid,
             "items" to saleItems, "subTotal" to jsNum(baseAmount), "discount" to jsNum(discount), "gst" to jsNum(gst), "oldGoldDeduction" to jsNum(ogValue),
             "roundOff" to jsNum(roundOff), "grandTotal" to jsNum(grand), "paidAmount" to jsNum(billPaid), "pendingAmount" to jsNum(if (excess > 0) 0.0 else remaining),
             "status" to "completed", "isGstBill" to (gst > 0), "totalExchWt" to jsNum(exchWt), "orderPayments" to payList, "orderIds" to listOf(oid) + sibs.map { it["id"] ?: it.str("_docId") }, "id" to saleId,
-        )).await()
+        ))
 
         val billedIds = listOf(oid.toString()) + sibs.map { idOf(it) }
-        db.collection("inventory").get().await().documents.forEach { d ->
+        db.collection("inventory").bGet().documents.forEach { d ->
             val r = d.data ?: return@forEach
             if (r.str("status") == "sold") return@forEach
             if (billedIds.any { idS -> r.str("source") == "order_$idS" || r.str("reservedOrderId") == idS })
-                d.reference.set(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge()).await()
+                d.reference.bSet(mapOf("status" to "sold", "soldDate" to Instant.now().toString()), SetOptions.merge())
         }
         if (ogValue > 0) for (og in ogIn) {
             val gid = newId()
-            db.collection("old_gold").document(gid).set(linkedMapOf("date" to recDate, "customerId" to custId, "orderId" to oid, "category" to og["description"],
+            db.collection("old_gold").document(gid).bSet(linkedMapOf("date" to recDate, "customerId" to custId, "orderId" to oid, "category" to og["description"],
                 "purity" to og["purity"], "metal" to (og["metal"]?.takeIf { truthy(it) } ?: "Gold"), "grossWt" to (og["grossWt"].takeIf { truthy(it) } ?: og["netWt"]),
                 "stoneWt" to (og["stoneWt"].takeIf { truthy(it) } ?: 0L), "netWt" to og["netWt"], "fineWt" to og["fineWt"], "amount" to og["value"],
-                "status" to "received_in_bill", "id" to gid)).await()
+                "status" to "received_in_bill", "id" to gid))
         }
         val billedDate = Instant.now().toString()
         val pays2 = ArrayList<Any?>((o["payments"] as? List<*>) ?: emptyList<Any>()); pays2.addAll(billing)
         upd["status"] = "billed"; upd["billedDate"] = billedDate; upd["customerId"] = custId; upd["billedSaleId"] = saleId
         if (sibs.isNotEmpty()) upd["billedWithParts"] = sibs.map { it.str("invoiceNo").ifEmpty { null } ?: (it["id"] ?: it.str("_docId")) }
         upd["partsAdvancePaid"] = jsNum(partsAdv); upd["payments"] = pays2
-        ordRef.set(upd, SetOptions.merge()).await()
+        ordRef.bSet(upd, SetOptions.merge())
         // Saath jode hisse: unka maal bhi bik gaya, bill isi number me
         for (so in sibs) {
             val its = allUpd.filter { it.first != null && idOf(it.first!!) == idOf(so) }.map { it.second }
@@ -310,27 +316,27 @@ object OrderBillWriter {
             su["baseAmount"] = jsNum(base); su["grandTotal"] = jsNum(base); su["gstAmount"] = 0L
             su["status"] = "billed"; su["billedDate"] = billedDate; su["customerId"] = custId
             su["billedWithOrderId"] = oid; su["billedInvoiceNo"] = inv; su["billedSaleId"] = saleId
-            db.collection("orders").document(so.str("_docId").ifEmpty { idOf(so) }).set(su, SetOptions.merge()).await()
+            db.collection("orders").document(so.str("_docId").ifEmpty { idOf(so) }).bSet(su, SetOptions.merge())
         }
 
         val cfDate = locks.cash?.let { lockIso(it.target) }
         for (p in billing) {
             val cid = newId()
-            db.collection("cashflow").document(cid).set(linkedMapOf("id" to cid, "date" to (cfDate ?: Instant.now().toString()), "type" to "IN", "mode" to p["mode"],
-                "category" to "Order Final Payment", "amount" to p["amount"], "note" to "Final pay for $inv", "orderId" to oid)).await()
+            db.collection("cashflow").document(cid).bSet(linkedMapOf("id" to cid, "date" to (cfDate ?: Instant.now().toString()), "type" to "IN", "mode" to p["mode"],
+                "category" to "Order Final Payment", "amount" to p["amount"], "note" to "Final pay for $inv", "orderId" to oid))
         }
         if (excess > 0) {
             val ex = Instant.now().toString()
             if (refundMode == "ADV") {
                 val did = newId()
-                db.collection("deposits").document(did).set(linkedMapOf("id" to did, "date" to (locks.rec?.let { lockIso(it.target) } ?: ex), "customerId" to custId, "custName" to custName,
-                    "type" to "IN", "amount" to jsNum(excess), "mode" to "Order Advance", "note" to "Order $inv ka zyada advance", "orderId" to oid)).await()
+                db.collection("deposits").document(did).bSet(linkedMapOf("id" to did, "date" to (locks.rec?.let { lockIso(it.target) } ?: ex), "customerId" to custId, "custName" to custName,
+                    "type" to "IN", "amount" to jsNum(excess), "mode" to "Order Advance", "note" to "Order $inv ka zyada advance", "orderId" to oid))
             } else {
                 val cid = newId()
-                db.collection("cashflow").document(cid).set(linkedMapOf("id" to cid, "date" to (cfDate ?: ex), "type" to "OUT", "mode" to refundMode, "category" to "Order Excess Refund",
-                    "amount" to jsNum(excess), "note" to "Zyada advance wapas: $inv", "refId" to oid, "orderId" to oid, "customerId" to custId)).await()
+                db.collection("cashflow").document(cid).bSet(linkedMapOf("id" to cid, "date" to (cfDate ?: ex), "type" to "OUT", "mode" to refundMode, "category" to "Order Excess Refund",
+                    "amount" to jsNum(excess), "note" to "Zyada advance wapas: $inv", "refId" to oid, "orderId" to oid, "customerId" to custId))
             }
-            ordRef.set(mapOf("excessRefund" to linkedMapOf("amount" to jsNum(excess), "mode" to refundMode, "date" to ex)), SetOptions.merge()).await()
+            ordRef.bSet(mapOf("excessRefund" to linkedMapOf("amount" to jsNum(excess), "mode" to refundMode, "date" to ex)), SetOptions.merge())
         }
         return Result(saleId, excess)
     }

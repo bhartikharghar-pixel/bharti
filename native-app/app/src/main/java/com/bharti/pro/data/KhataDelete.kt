@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.ZoneId
 
 /**
@@ -22,19 +21,20 @@ object KhataDelete {
 
     class NeedConfirm(msg: String) : Exception(msg)
 
-    suspend fun delete(merchantId: String, t: MerchantStatement.Tx, pin: String, okWithoutCashflow: Boolean = false) {
+    suspend fun delete(merchantId: String, t: MerchantStatement.Tx, pin: String, okWithoutCashflow: Boolean = false) = pakka { delete0(merchantId, t, pin, okWithoutCashflow) } // v116
+    private suspend fun delete0(merchantId: String, t: MerchantStatement.Tx, pin: String, okWithoutCashflow: Boolean) {
         blockedWhy(t)?.let { throw IllegalStateException(it) }
         UchinaWriter.checkPin(pin.trim().ifEmpty { throw IllegalStateException("PIN daalo") })
         if (t.oldId != null) {
             val ref = merchRef(merchantId) ?: throw IllegalStateException("Vyapari nahi mila")
-            val mo = ref.get().await().data ?: emptyMap()
+            val mo = ref.bGet().data ?: emptyMap()
             val list = ((mo["oldEntries"] as? List<*>) ?: emptyList<Any>()).filter { e -> S((e as? Map<*, *>)?.get("id")) != S(t.oldId) }
-            ref.set(mapOf("oldEntries" to list), SetOptions.merge()).await()
+            ref.bSet(mapOf("oldEntries" to list), SetOptions.merge())
             return
         }
         val pid = S(t.payId)
         val pRef = db.collection("merchant_payments").document(pid)
-        val p = pRef.get().await().data ?: throw IllegalStateException("Entry pehle hi hat chuki hai")
+        val p = pRef.bGet().data ?: throw IllegalStateException("Entry pehle hi hat chuki hai")
         if (truthy(p["isClearEntry"]) || truthy(p["orderId"])) throw IllegalStateException("Ye entry yahan se delete nahi hogi")
         val dir = if (p["paymentType"] == "IN") "IN" else "OUT"
         val amt = if (p.containsKey("amount") && p["amount"] != null) pf(p["amount"]) else pf(p["cash"])
@@ -44,7 +44,7 @@ object KhataDelete {
         val metalImpact = if (fixed) 0.0 else gold
 
         // 1) judi cashflow line
-        val cfs = db.collection("cashflow").get().await().documents.mapNotNull { d -> d.data?.let { LinkedHashMap<String, Any?>(it).also { m -> m["_docId"] = d.id } } }
+        val cfs = db.collection("cashflow").bGet().documents.mapNotNull { d -> d.data?.let { LinkedHashMap<String, Any?>(it).also { m -> m["_docId"] = d.id } } }
         val pT = MerchantStatement.jsDate(p["date"])
         var linked = cfs.filter { truthy(it["refId"]) && S(it["refId"]) == pid }
         if (linked.isEmpty() && amt > 0) {
@@ -63,7 +63,7 @@ object KhataDelete {
         // 2) stock ka maal wapas
         if (truthy(p["inventoryId"]) && dir == "OUT" && gold > 0) try {
             val iRef = db.collection("inventory").document(S(p["inventoryId"]))
-            val item = iRef.get().await().data
+            val item = iRef.bGet().data
             if (item != null) {
                 val upd = LinkedHashMap<String, Any?>()
                 val back = pf(p["originalGrossWt"])
@@ -79,25 +79,25 @@ object KhataDelete {
                     }
                     upd["note"] = note.replace(" | Partial Transfer", "").replace("Partial Transfer", "").trim()
                 }
-                if (upd.isNotEmpty()) iRef.set(upd, SetOptions.merge()).await()
+                if (upd.isNotEmpty()) iRef.bSet(upd, SetOptions.merge())
             }
         } catch (_: Exception) {}
 
         // 3) purchase bill ka paid wapas
         if (truthy(p["purchaseId"]) && cashImpact > 0) try {
             val prRef = db.collection("purchases").document(S(p["purchaseId"]))
-            val pr = prRef.get().await().data
+            val pr = prRef.bGet().data
             if (pr != null && pr["type"] == "Fixed") {
                 val paid = pf(pr["paidAmount"])
                 val np = if (dir == "OUT") Math.max(0.0, paid - cashImpact) else paid + cashImpact
-                prRef.set(mapOf("paidAmount" to j(np), "dueAmount" to j(Math.max(0.0, pf(pr["totalAmount"]) - np))), SetOptions.merge()).await()
+                prRef.bSet(mapOf("paidAmount" to j(np), "dueAmount" to j(Math.max(0.0, pf(pr["totalAmount"]) - np))), SetOptions.merge())
             }
         } catch (_: Exception) {}
 
         // 4) party ka balance ulta
         val mult = if (dir == "OUT") -1 else 1
         merchRef(S(p["merchantId"]))?.let { mRef ->
-            val m = mRef.get().await().data
+            val m = mRef.bGet().data
             if (m != null) {
                 val upd = LinkedHashMap<String, Any?>()
                 val bal = pf(m["balance"]) - cashImpact * mult
@@ -107,17 +107,17 @@ object KhataDelete {
                     if (p["metal"] == "Silver") upd["silverBalance"] = j(pf(m["silverBalance"]) - metalImpact * mult)
                     else upd["goldBalance"] = j(pf(m["goldBalance"]) - metalImpact * mult)
                 }
-                mRef.set(upd, SetOptions.merge()).await()
+                mRef.bSet(upd, SetOptions.merge())
             }
         }
 
         // 5) cashflow line aur entry
-        for (c in linked) try { db.collection("cashflow").document(c.str("_docId")).delete().await() } catch (_: Exception) {}
-        pRef.delete().await()
+        for (c in linked) try { db.collection("cashflow").document(c.str("_docId")).bDelete() } catch (_: Exception) {}
+        pRef.bDelete()
     }
 
-    private suspend fun merchRef(id: String) = db.collection("merchants").document(id).let { r -> if (r.get().await().exists()) r else null }
-        ?: db.collection("merchants").whereEqualTo("id", id).get().await().documents.firstOrNull()?.reference
+    private suspend fun merchRef(id: String) = db.collection("merchants").document(id).let { r -> if (r.bGet().exists()) r else null }
+        ?: db.collection("merchants").whereEqualTo("id", id).bGet().documents.firstOrNull()?.reference
 
     @Suppress("unused") private val zone: ZoneId = ZoneId.systemDefault()
 }

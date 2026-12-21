@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.ZoneId
 
@@ -14,9 +13,10 @@ object SchemeWriter {
     class Result(val months: Int, val matured: Boolean)
 
     @Suppress("UNCHECKED_CAST")
-    suspend fun payKist(docId: String, payAmt: Double, mode: String, lock: Writer.Lock?): Result {
+    suspend fun payKist(docId: String, payAmt: Double, mode: String, lock: Writer.Lock?): Result = pakka { payKist0(docId, payAmt, mode, lock) } // v116
+    private suspend fun payKist0(docId: String, payAmt: Double, mode: String, lock: Writer.Lock?): Result {
         val ref = db.collection("schemes").document(docId)
-        val s = ref.get().await().data ?: throw IllegalStateException("Scheme nahi mili")
+        val s = ref.bGet().data ?: throw IllegalStateException("Scheme nahi mili")
         val base = QuickDay.pf(s["amount"])
         val paidReq = anyNum(s["paidMonthsRequired"]).toInt().let { if (it == 0) 11 else it }
         if (payAmt < base) throw IllegalStateException("Kam se kam ${Fmt.rs(base)} (1 kist) daaliye")
@@ -32,10 +32,10 @@ object SchemeWriter {
         val applied = marked * base
         val sid = s["id"] ?: docId
         val cid = newId()
-        db.collection("cashflow").document(cid).set(linkedMapOf("id" to cid,
+        db.collection("cashflow").document(cid).bSet(linkedMapOf("id" to cid,
             "date" to (lock?.let { it.target.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString() } ?: now),
             "type" to "IN", "mode" to mode, "category" to "Scheme Installment", "amount" to OrderWriter.jsNum(applied),
-            "note" to "Paid $marked month(s) for Scheme #${if (s.str("schemeNo").isNotEmpty()) "BC-" + s.str("schemeNo") else sid.toString()}", "schemeId" to sid)).await()
+            "note" to "Paid $marked month(s) for Scheme #${if (s.str("schemeNo").isNotEmpty()) "BC-" + s.str("schemeNo") else sid.toString()}", "schemeId" to sid))
         val upd = linkedMapOf<String, Any?>("ledger" to ledger)
         var matured = false
         val paidCount = ledger.count { it["status"] == "paid" }
@@ -45,7 +45,7 @@ object SchemeWriter {
             }
             if (matured) upd["status"] = "completed"
         }
-        ref.set(upd, SetOptions.merge()).await()
+        ref.bSet(upd, SetOptions.merge())
         return Result(marked, matured)
     }
 }

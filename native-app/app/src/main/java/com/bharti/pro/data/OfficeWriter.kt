@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
@@ -31,11 +30,13 @@ object OfficeWriter {
     data class DayLock(val why: String, val target: LocalDate)
 
     private suspend fun lockedDays(): List<String> = try {
-        val d = db.collection("settings").document("cash_milan_history").get().await()
+        val d = db.collection("settings").document("cash_milan_history").bGet()
         @Suppress("UNCHECKED_CAST")
         val h = (d.get("value") as? Map<String, Any?>) ?: emptyMap()
         h.filter { (_, v) -> (v as? Map<*, *>)?.get("isLocked") == true }.keys.sorted()
-    } catch (_: Exception) { emptyList() }
+    } catch (_: Exception) { // v116: net atke to phone me pehle se aayi lock list, khaali maan kar locked din me entry nahi
+        ((Repo.setting("cash_milan_history").value as? Map<*, *>) ?: emptyMap<Any, Any>()).filter { (_, v) -> (v as? Map<*, *>)?.get("isLocked") == true }.keys.map { it.toString() }.sorted()
+    }
 
     /** Purchase / rate cut jaise record: sirf tab rukta hai jab AAJ ka din khud lock ho */
     suspend fun recordLock(day: LocalDate = LocalDate.now()): DayLock? {
@@ -53,7 +54,7 @@ object OfficeWriter {
         if (lock == null) Instant.now().toString() else lock.target.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString()
 
     private suspend fun nextPurchaseNo(): Long {
-        val snap = db.collection("purchases").get().await()
+        val snap = db.collection("purchases").bGet()
         var mx = 0L
         snap.documents.forEach { d -> val n = anyNum(d.get("purchaseNo")).toLong(); if (n > mx) mx = n }
         return mx + 1
@@ -68,9 +69,10 @@ object OfficeWriter {
      * Sona -> Paisa (gold mode). wt = kitna gram kaatna, entered = daala hua bhav/g, basis995 = 99.5 par bhav.
      * Merchant: goldBalance -= wt*mult, balance += totalAmt*mult  (mult = goldBalance >= 0 ? 1 : -1)
      */
-    suspend fun rateCutGold(mId: String, wt: Double, entered: Double, basis995: Boolean, purity: String, lock: DayLock?): Long {
+    suspend fun rateCutGold(mId: String, wt: Double, entered: Double, basis995: Boolean, purity: String, lock: DayLock?): Long = pakka { rateCutGold0(mId, wt, entered, basis995, purity, lock) } // v116
+    private suspend fun rateCutGold0(mId: String, wt: Double, entered: Double, basis995: Boolean, purity: String, lock: DayLock?): Long {
         val ref = db.collection("merchants").document(mId)
-        val m = ref.get().await()
+        val m = ref.bGet()
         if (!m.exists()) throw IllegalStateException("Vyapari nahi mila")
         val mIdVal: Any = m.get("id") ?: mId // website jaisa: vyapari ka apna id jaisa hai waisa
         val curGold = anyNum(m.get("goldBalance"))
@@ -82,30 +84,31 @@ object OfficeWriter {
         var newGold = curGold - wt * mult
         if (abs(newGold) < 0.001) newGold = 0.0
         val newBal = anyNum(m.get("balance")) + total * mult
-        ref.set(mapOf("goldBalance" to num(newGold), "balance" to num(newBal)), SetOptions.merge()).await()
+        ref.bSet(mapOf("goldBalance" to num(newGold), "balance" to num(newBal)), SetOptions.merge())
 
         val now = dateIso(lock)
         val suffix = if (basis995) " [99.5 @ ₹${fmtJs(entered)}]" else ""
         val pId = newId()
-        db.collection("purchases").document(pId).set(hashMapOf(
+        db.collection("purchases").document(pId).bSet(hashMapOf(
             "id" to pId, "purchaseNo" to nextPurchaseNo(), "merchantId" to mIdVal, "date" to now,
             "type" to "Rate Cut (Settlement)", "category" to "Rate Cut ($purity)$suffix",
             "totalFineWeight" to num(-(wt * mult)), "dueAmount" to num(total * mult), "paidAmount" to 0L,
             "totalAmount" to num(total * mult), "itemDetails" to emptyList<Any>(),
-        )).await()
+        ))
         val cId = newId()
-        db.collection("rate_cuts").document(cId).set(hashMapOf(
+        db.collection("rate_cuts").document(cId).bSet(hashMapOf(
             "id" to cId, "merchantId" to mIdVal, "weight" to num(wt * mult), "purity" to purity,
             "rate" to num(locked), "enteredRate" to num(entered), "rateBasis" to if (basis995) "99.5" else "pure",
             "amount" to num(total * mult), "date" to now, "status" to "active",
-        )).await()
+        ))
         return total.toLong()
     }
 
     /** Paisa -> Sona (cash mode). amt rupaye ka bhav kata, utna fine (99.9) sona khaate me */
-    suspend fun rateCutCash(mId: String, amtIn: Double, entered: Double, basis995: Boolean, purity: String, lock: DayLock?): Double {
+    suspend fun rateCutCash(mId: String, amtIn: Double, entered: Double, basis995: Boolean, purity: String, lock: DayLock?): Double = pakka { rateCutCash0(mId, amtIn, entered, basis995, purity, lock) } // v116
+    private suspend fun rateCutCash0(mId: String, amtIn: Double, entered: Double, basis995: Boolean, purity: String, lock: DayLock?): Double {
         val ref = db.collection("merchants").document(mId)
-        val m = ref.get().await()
+        val m = ref.bGet()
         if (!m.exists()) throw IllegalStateException("Vyapari nahi mila")
         val mIdVal: Any = m.get("id") ?: mId // website jaisa: vyapari ka apna id jaisa hai waisa
         val amt = amtIn.roundToLong().toDouble()
@@ -119,23 +122,23 @@ object OfficeWriter {
         if (abs(newGold) < 0.001) newGold = 0.0
         var newCash = cashBal + s * amt
         if (abs(newCash) < 0.5) newCash = 0.0
-        ref.set(mapOf("goldBalance" to num(r3(newGold)), "balance" to num(newCash)), SetOptions.merge()).await()
+        ref.bSet(mapOf("goldBalance" to num(r3(newGold)), "balance" to num(newCash)), SetOptions.merge())
 
         val now = dateIso(lock)
         val suffix = if (basis995) " [99.5 @ ₹${fmtJs(entered)}]" else ""
         val pId = newId()
-        db.collection("purchases").document(pId).set(hashMapOf(
+        db.collection("purchases").document(pId).bSet(hashMapOf(
             "id" to pId, "purchaseNo" to nextPurchaseNo(), "merchantId" to mIdVal, "date" to now,
             "type" to "Rate Cut (Settlement)", "cutMode" to "cash_to_gold", "category" to "Rate Cut Amount→Gold ($purity)$suffix",
             "totalFineWeight" to num(-s * fine), "dueAmount" to num(s * amt), "paidAmount" to 0L, "totalAmount" to num(s * amt),
             "itemDetails" to emptyList<Any>(),
-        )).await()
+        ))
         val cId = newId()
-        db.collection("rate_cuts").document(cId).set(hashMapOf(
+        db.collection("rate_cuts").document(cId).bSet(hashMapOf(
             "id" to cId, "merchantId" to mIdVal, "weight" to num(s * fine), "purity" to purity,
             "rate" to num(locked), "enteredRate" to num(entered), "rateBasis" to if (basis995) "99.5" else "pure",
             "amount" to num(s * amt), "date" to now, "status" to "active", "cutMode" to "cash_to_gold",
-        )).await()
+        ))
         return fine
     }
 
@@ -146,7 +149,7 @@ object OfficeWriter {
         if (!Repo.isSalesman) return "Malik"
         val me = (Repo.user.value ?: "").lowercase()
         return try {
-            val d = db.collection("settings").document("salesmen").get().await()
+            val d = db.collection("settings").document("salesmen").bGet()
             @Suppress("UNCHECKED_CAST")
             ((d.get("value") as? List<Map<String, Any?>>) ?: emptyList()).firstOrNull { (it["email"] as? String)?.lowercase() == me }
                 ?.get("name")?.toString()?.ifBlank { null } ?: "Salesman"
@@ -158,7 +161,7 @@ object OfficeWriter {
         val v = raw.uppercase().trim()
         if (!Regex("^[A-Z0-9]{6}$").matches(v)) throw IllegalStateException("HUID 6 akshar/ank ka hota hai (jaise A1B2C3)")
         val ref = db.collection("inventory").document(docId)
-        val snap = ref.get().await()
+        val snap = ref.bGet()
         if (!snap.exists()) throw IllegalStateException("Ye item stock me nahi mila")
         val fresh: Doc = HashMap<String, Any?>(snap.data ?: emptyMap()).also { if (it["id"] == null) it["id"] = docId }
         val owner = !Repo.isSalesman
@@ -166,7 +169,7 @@ object OfficeWriter {
         if (!owner && Huid.hasHuid(fresh)) throw IllegalStateException("Ye item kisi ne abhi bhar diya hai. Badalna ho to malik se kaho.")
         val myBc = Huid.cleanBc(fresh.str("barcode")).uppercase()
         for (hv in listOf(v, v.lowercase()).distinct()) {
-            val q = db.collection("inventory").whereEqualTo("huid", hv).get().await()
+            val q = db.collection("inventory").whereEqualTo("huid", hv).bGet()
             val dup = q.documents.mapNotNull { it.data }.firstOrNull {
                 it.str("id") != fresh.str("id") && it.str("huid").trim().uppercase() == v && Huid.cleanBc(it.str("barcode")).uppercase() != myBc
             }
@@ -174,19 +177,19 @@ object OfficeWriter {
         }
         val patch = hashMapOf<String, Any?>("huid" to v, "huidBy" to myName(), "huidAt" to Instant.now().toString())
         if (Huid.hasHuid(fresh)) patch["huidOld"] = fresh["huid"]
-        ref.set(patch, SetOptions.merge()).await()
+        ref.bSet(patch, SetOptions.merge())
         return v
     }
 
     // ---------------- SETTINGS ----------------
     private suspend fun setting(key: String): Any? = try {
-        db.collection("settings").document(key).get().await().get("value")
+        db.collection("settings").document(key).bGet().get("value")
     } catch (_: Exception) { null }
 
     private suspend fun putSetting(key: String, value: Any?, withId: Boolean = false) {
         val data = hashMapOf<String, Any?>("key" to key, "value" to value)
         if (withId) data["id"] = key
-        db.collection("settings").document(key).set(data, SetOptions.merge()).await()
+        db.collection("settings").document(key).bSet(data, SetOptions.merge())
     }
 
     /** saveRates: purana object padh kar usme jodo (autoSkipFeed jaise field na mite). Website input ki tarah text me. */
@@ -225,7 +228,7 @@ object OfficeWriter {
             ),
             "ratesAt" to (r["updatedAt"]?.toString() ?: ""), "updatedAt" to Instant.now().toString(),
         )
-        db.collection("shop_public").document("info").set(info).await()
+        db.collection("shop_public").document("info").bSet(info)
     }
 
     fun pinHash(pin: String): String =
