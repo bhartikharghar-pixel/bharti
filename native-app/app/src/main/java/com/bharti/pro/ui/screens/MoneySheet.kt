@@ -64,6 +64,7 @@ private val DEFAULT_EXP = listOf("Tea & Snacks", "Petrol", "Shop Rent", "Electri
 fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = null, preSaleId: String? = null, preAmt: Double? = null, forVyapari: Boolean = false, forStaff: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    var quickSale by remember { mutableStateOf(false) }
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
     val reasons = if (dirIn) listOf("Customer Udhari", "Customer Deposit", "Vyapari se", "Bank se nikala", "Others")
         else listOf("Kharcha", "Vyapari ko", "Staff Salary", "Customer Udhari Diya", "Bank me jama", "Others")
@@ -242,10 +243,16 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
                 else Text("Save Entry", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             Text(
-                if (dirIn) "Quick Sale ke liye: Baaki entry →" else "Gold wala vyapari hisaab / baaki entry →",
+                if (dirIn) "⚡ Quick Sale (bina bill ki bikri) →" else "Sona / Chaandi wala vyapari hisaab → Vyapari page",
                 color = C.Blue, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.fillMaxWidth().press { onClose(); nav.web("index.html") }.padding(vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().press {
+                    if (dirIn) scope.launch {
+                        val lk = try { com.bharti.pro.data.Writer.checkLock(java.time.LocalDate.now()) } catch (_: Exception) { null }
+                        if (lk != null) android.widget.Toast.makeText(ctx, "Aaj ka din lock hai. Quick Book me Unlock karke Quick Sale karein.", android.widget.Toast.LENGTH_LONG).show() else quickSale = true
+                    } else { onClose(); nav.go("merchants") }
+                }.padding(vertical = 14.dp),
             )
+            if (quickSale) QuickSaleSheet(java.time.LocalDate.now().toString(), nav) { quickSale = false; onClose() }
         }
     }
 }

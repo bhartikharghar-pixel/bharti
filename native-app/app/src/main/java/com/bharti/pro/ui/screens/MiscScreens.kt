@@ -268,7 +268,7 @@ fun JangadScreen(nav: Nav) {
     openId?.let { id -> jg.docs.firstOrNull { it.str("_docId") == id }?.let { JangadSheet(it, nav) { openId = null } } ?: run { openId = null } }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Jangad (Approval)", "${openJ.size} khule", onBack = nav::back) { HeaderBtn(label = "+ Naya") { if (Repo.isSalesman) nav.web("jangad.html") else newJ = true } }
+            TopBar("Jangad (Approval)", "${openJ.size} khule", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(label = "+ Naya") { newJ = true } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "HUMARA BAHAR", com.bharti.pro.data.JangadWriter.wtTxt(openJ.filter { it.str("dir") == "diya" }.flatMap { j -> j.list("items").filter { it.str("status") == "out" } }), Color(0xFF6A1B9A))
@@ -384,7 +384,7 @@ fun PurchasesScreen(nav: Nav) {
     }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Purchase", "Vyapari se khareeda maal", onBack = nav::back) { HeaderBtn(label = "+ Nayi Purchase") { if (Repo.isSalesman) nav.web("purchases.html") else nav.go("newpurchase") } }
+            TopBar("Purchase", "Vyapari se khareeda maal", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(label = "+ Nayi Purchase") { nav.go("newpurchase") } }
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "KUL RAQAM", Fmt.short(list.sumOf { it.num("totalAmount") }), C.Text)

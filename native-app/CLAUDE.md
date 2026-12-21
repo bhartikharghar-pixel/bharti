@@ -63,7 +63,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 ## Claude A ka log (version: kya bana)
 - v12–v21 Reports/Daybook/Quick/Settings/HUID/Atki/StockLedger/RateCut, Cash Milan, karigar, order bill, Kaam, BC kist, Jangad, Repair, Purchase · v30 Old gold exchange · v31–v38 cancel, vyapari gold hisaab, purchase delete, old metal, uchina, jangad khaata, salesman, quick sale · v42–v52 order design/karigar badlo/swap, khaata tools, purchase edit, bill format, hissa + ek saath bill, extra item, purana maal, custom swap, naya grahak
 - v55 Grahak khata (deposits.html poora) · v57 Daybook aamne-samne (sone ka wazan) · v58 Vyapari + grahak ki jaankari badlo
-- Bantwara ka mera hissa poora · v64 Quick Book Jama / Naame khaane (website jaisa, sona-chaandi ke saath)
+- Bantwara ka mera hissa poora · v64 Quick Book Jama / Naame khaane (website jaisa, sona-chaandi ke saath) · v67 purane website button hataye: order detail ka "Karigar / Ready / Bill → website", Cashbook "Cash Milan" → Quick Book, Paisa aaya ka Quick Sale → native QuickSaleSheet (aaj lock ho to mana), Paisa gaya ka gold vyapari → Vyapari page, Daybook "Poora" hataya, salesman ko Naya Jangad / Nayi Purchase ka button nahi (website me bhi salesman ko ye page nahi milte: db.js BJ_SM_PAGES)
 
 ## Claude B ka log (version: kya bana)
 - v22 Order GST har item par (`gstOn`) · v23 Girvi me naam/mobile customers se · v24 Naya vyapari · v25 Stock naya item + tag · v26 CA / GST Excel · v27 Drive backup · v28 📷 Slip + 🎤 Bolo · v29 Order ki parchi → Naya Order

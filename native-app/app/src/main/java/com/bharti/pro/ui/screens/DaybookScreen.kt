@@ -95,7 +95,6 @@ fun DaybookScreen(nav: Nav) {
         Column(Modifier.fillMaxSize()) {
             TopBar("Daybook (Rojmel)", day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy", java.util.Locale.ENGLISH)), onBack = nav::back) {
                 HeaderBtn(label = "🖨 Print") { printOpen = true }
-                HeaderBtn(label = "Poora") { nav.web("daybook.html") }
             }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayBar(day, { dayS = it.toString() })

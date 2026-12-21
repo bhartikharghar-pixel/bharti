@@ -177,8 +177,6 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                         modifier = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(C.RedSoft).press { cancelFor = o; open = null }.padding(12.dp))
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Karigar / Ready / Bill karne ke liye order page kholein →", color = C.Blue, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.fillMaxWidth().press { open = null; nav.web("orders.html") }.padding(vertical = 8.dp))
             }
         }
     }

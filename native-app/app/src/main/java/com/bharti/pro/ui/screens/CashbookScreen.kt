@@ -74,7 +74,7 @@ fun CashbookScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Cashbook", "Galla ${Fmt.rs(book.cash)} • Bank ${Fmt.rs(book.bank)}", onBack = nav::back) { HeaderBtn(label = "Cash Milan") { nav.web("cashflow.html") } }
+            TopBar("Cashbook", "Galla ${Fmt.rs(book.cash)} • Bank ${Fmt.rs(book.bank)}", onBack = nav::back) { HeaderBtn(label = "Cash Milan") { nav.go("quick") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "AAYA (IN)", Fmt.rs(tin), C.Green)
