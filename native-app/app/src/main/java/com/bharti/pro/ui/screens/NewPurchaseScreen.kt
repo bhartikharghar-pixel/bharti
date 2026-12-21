@@ -89,6 +89,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
     var billNo by remember { mutableStateOf("") }
     var cat by remember { mutableStateOf("MIX") }
     var subCat by remember { mutableStateOf("") }
+    var prod by remember { mutableStateOf("") } // v103: chaandi product
     var purity by remember { mutableStateOf("22K") }
     var touch by remember { mutableStateOf("91.66") }
     var mark by remember { mutableStateOf("") }
@@ -136,6 +137,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
             gstPct = jsNumStr(QuickDay.pf(p["gstPct"]).takeIf { it != 0.0 } ?: 3.0)
             metal = if (sv) "Silver" else "Gold"
             cat = p.str("category").ifEmpty { "MIX" }
+            prod = inv.docs.firstOrNull { it.str("id") == iv.str("id") }?.str("product") ?: "" // v103
             if (iv.str("name").isNotEmpty() && iv.str("name") != iv.str("category")) subCat = iv.str("name").replace(Regex("\\s+\\d+$"), "").trim()
             pieces = (QuickDay.pf(p["totalPieces"]).toInt().takeIf { it > 0 } ?: 1).toString()
             purity = pur0
@@ -184,10 +186,12 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
         busy = true; err = null
         scope.launch {
             try {
+                com.bharti.pro.data.LooseKey.product = if (metal == "Silver") prod else "" // v103
                 val no = PurchaseWriter.save(PurchaseWriter.In(m, metal, type, date.toString(), billNo.trim(), cat, subCat.trim(), purity, touch, mark.trim(), n,
                     gTot, sTot, pg.map { it.toDoubleOrNull() ?: 0.0 }, ps.map { it.toDoubleOrNull() ?: 0.0 }, wast.toDoubleOrNull() ?: 0.0, if (wastPct) "pct" else "gm",
                     rate.toDoubleOrNull() ?: 0.0, base995, making.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, gstOn, gstPct.toDoubleOrNull() ?: 0.0,
                     slipFine.toDoubleOrNull() ?: 0.0, slipAmt.toDoubleOrNull() ?: 0.0, cash.toDoubleOrNull() ?: 0.0, bank.toDoubleOrNull() ?: 0.0, disc.toDoubleOrNull() ?: 0.0, mode), rates, l, editDoc)
+                if (metal == "Silver") SilverPick.remember(prod, cat) // v103
                 android.widget.Toast.makeText(ctx, "$no save ho gayi", android.widget.Toast.LENGTH_LONG).show()
                 nav.back()
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
@@ -246,6 +250,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
 
                 Glass(Modifier.fillMaxWidth()) {
                     if (allowed.size > 1) { FChips(listOf("Sona", "Chaandi"), if (metal == "Gold") "Sona" else "Chaandi") { setMetal(if (it == "Sona") "Gold" else "Silver") }; Spacer(Modifier.height(8.dp)) }
+                    if (metal == "Silver") { SilverProductChips(prod, inv.docs) { p, box -> prod = p; if (box != null) cat = box }; Spacer(Modifier.height(8.dp)) } // v103
                     FLabel("Category")
                     val cats = PurchaseWriter.categories(metal, gc, sc)
                     FChips(cats.map { if (it == "MIX") "MIX maal" else it }, if (cat == "MIX") "MIX maal" else cat, scroll = true) { cat = if (it == "MIX maal") "MIX" else it }

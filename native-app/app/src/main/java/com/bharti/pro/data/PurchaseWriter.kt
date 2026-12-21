@@ -106,6 +106,7 @@ object PurchaseWriter {
 
     /** Lautata hai "PUR-<no>" */
     suspend fun save(x: In, rates: Map<String, Any?>, locks: Locks, edit: Doc? = null): String {
+        val prod = LooseKey.takeProduct() // v103: chaandi product (sirf loose maal me lagta hai)
         val m = x.merchant
         val mId = m["id"]
         val mcat = m.str("category")
@@ -170,23 +171,23 @@ object PurchaseWriter {
         if (x.mode == "bulk") {
             val clean = x.purity.replace(Regex("[^a-zA-Z0-9]"), "").uppercase()
             // v101: category + purity dono milne par hi purana item (LooseKey), naya barcode poori category se
-            val ex = LooseKey.find(invDocs, catOut, x.purity, "LOOSE-$catPrefix-$clean")
-            val loose = ex?.str("barcode") ?: LooseKey.barcode(catOut, x.purity)
+            val ex = LooseKey.find(invDocs, catOut, x.purity, "LOOSE-$catPrefix-$clean", prod)
+            val loose = ex?.str("barcode") ?: if (prod.isNotBlank()) SilverBox.barcode(catOut, prod, x.purity) else LooseKey.barcode(catOut, x.purity)
             val logKey = LooseKey.newKey()
             val invId: Any?
             if (ex != null) {
                 db.collection("inventory").document(ex.str("_docId")).set(linkedMapOf(
                     "grossWt" to j(t3(pf(ex["grossWt"]) + x.gross)), "stoneWt" to j(t3(pf(ex["stoneWt"]) + x.stone)),
                     "netWt" to j(t3(pf(ex["netWt"]) + totalNet)), "fineWt" to j(t3(pf(ex["fineWt"]) + fineWt)),
-                    "pieces" to (pf(ex["pieces"]).toLong() + pieces),
+                    "pieces" to (pf(ex["pieces"]).toLong() + pieces), "product" to (ex.str("product").ifBlank { prod }),
                     "addLog" to com.google.firebase.firestore.FieldValue.arrayUnion(LooseKey.logEntry(logKey, recDate, x.gross, totalNet, fineWt, pieces.toLong()))), SetOptions.merge()).await()
                 invId = ex["id"] ?: ex.str("_docId")
                 LooseKey.last = LooseKey.Where(catOut, loose, ex.str("name"), totalNet, true)
             } else {
                 val id = newId()
                 db.collection("inventory").document(id).set(linkedMapOf(
-                    "barcode" to loose, "merchantId" to mId, "purchaseDate" to x.dateYmd, "category" to catOut,
-                    "name" to (if (pieces > 1) "Loose / Bulk $finalName (${x.purity})" else "Loose $finalName (${x.purity})"),
+                    "barcode" to loose, "merchantId" to mId, "purchaseDate" to x.dateYmd, "category" to catOut, "product" to prod,
+                    "name" to (if (pieces > 1) "Loose / Bulk ${prod.ifBlank { finalName }} (${x.purity})" else "Loose ${prod.ifBlank { finalName }} (${x.purity})"),
                     "purity" to x.purity, "touchPct" to j(touch), "mark" to x.mark, "pieces" to pieces.toLong(),
                     "grossWt" to j(x.gross), "stoneWt" to j(x.stone), "netWt" to j(totalNet), "fineWt" to j(fineWt),
                     "wastageVal" to j(x.wast), "wastageMode" to x.wastMode, "rate" to j(if (unfixed) 0.0 else rateVal), "making" to j(x.making), "other" to j(x.other),

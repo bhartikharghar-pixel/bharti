@@ -56,6 +56,7 @@ fun PurchaseSlipScreen(nav: Nav) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val pre = remember { PurchaseSlip.pending.also { PurchaseSlip.pending = null } }
     val mer by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
+    val invP by remember { Repo.live("inventory") }.collectAsStateWithLifecycle() // v103
     val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     val gcV by remember { Repo.setting("gold_categories") }.collectAsStateWithLifecycle()
     val scV by remember { Repo.setting("silver_categories") }.collectAsStateWithLifecycle()
@@ -76,7 +77,7 @@ fun PurchaseSlipScreen(nav: Nav) {
     var rate by remember { mutableStateOf(if (pre.ratePerG > 0) QuickDay.js(pre.ratePerG) else "") }
     class L(src: PurchaseSlip.Line) {
         var name by mutableStateOf(src.name); var wt by mutableStateOf(if (src.weight > 0) QuickDay.js(src.weight) else "")
-        var mpg by mutableStateOf(if (src.makingPerG > 0) QuickDay.js(src.makingPerG) else ""); var cat by mutableStateOf<String?>(null)
+        var mpg by mutableStateOf(if (src.makingPerG > 0) QuickDay.js(src.makingPerG) else ""); var cat by mutableStateOf<String?>(null); var prod by mutableStateOf("")
         var pcs by mutableStateOf(if (src.pieces > 0) src.pieces.toString() else "1"); val box = src.box; val code = src.code
         var saved by mutableStateOf<String?>(null)
         val w get() = wt.toDoubleOrNull() ?: 0.0
@@ -109,9 +110,11 @@ fun PurchaseSlipScreen(nav: Nav) {
                     val mode = PurchaseWriter.categoryMode(cat, cm, gc, sc)
                     val n = if (mode == "bulk") (l.pcs.toIntOrNull() ?: 1).coerceAtLeast(1) else 1
                     com.bharti.pro.data.LooseKey.last = null
+                    com.bharti.pro.data.LooseKey.product = if (metal == "Silver") l.prod else "" // v103
                     l.saved = PurchaseWriter.save(PurchaseWriter.In(m, metal, "Fixed", date.toString(), "", cat, l.name.trim(), purity, touch, l.code, n,
                         l.w, 0.0, listOf(l.w), listOf(0.0), 0.0, "pct", r, false, l.making, 0.0, false, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, mode), rates, lk)
                     com.bharti.pro.data.LooseKey.last?.let { wheres += it }
+                    if (metal == "Silver") SilverPick.remember(l.prod, cat) // v103
                 }
                 android.widget.Toast.makeText(ctx, "✅ ${lines.size} purchase save ho gayi: ${lines.joinToString { it.saved ?: "" }}", android.widget.Toast.LENGTH_LONG).show()
                 showWhere = true
@@ -179,6 +182,7 @@ fun PurchaseSlipScreen(nav: Nav) {
                                 FField(l.mpg, { l.mpg = it }, "Majduri ₹/g", Modifier.weight(1f), number = true)
                             }
                             Spacer(Modifier.height(6.dp))
+                            if (metal == "Silver") { SilverProductChips(l.prod, invP.docs) { p, box -> l.prod = p; if (box != null) l.cat = box }; Spacer(Modifier.height(4.dp)) } // v103
                             val cur = l.cat
                             if (cur == null) Text(if (l.box.isNotEmpty()) "\"Box ${l.box}\" wali category nahi mili — neeche chuno" else "Category (box) chuno", color = C.Red, style = MaterialTheme.typography.bodySmall)
                             FChips(cats.map { if (it == "MIX") "MIX maal" else it }, cur?.let { if (it == "MIX") "MIX maal" else it } ?: "", scroll = true) { l.cat = if (it == "MIX maal") "MIX" else it }

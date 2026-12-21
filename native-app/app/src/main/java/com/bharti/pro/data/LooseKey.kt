@@ -16,13 +16,20 @@ object LooseKey {
     fun barcode(cat: String, purity: String) = "LOOSE-" + (if (cat == "MIX") "MIX" else clean(cat)) + "-" + clean(purity)
 
     /** Isi category + purity ka stock me pada loose item (naya ya purana barcode) */
-    fun find(inv: List<Doc>, cat: String, purity: String, oldBarcode: String): Doc? {
+    fun find(inv: List<Doc>, cat: String, purity: String, oldBarcode: String, product: String = ""): Doc? {
         val nb = barcode(cat, purity)
-        return inv.firstOrNull { i ->
-            i.str("status") == "stock" && i["purity"] == purity && i.str("category") == cat &&
-                (i.str("barcode") == nb || i.str("barcode") == oldBarcode)
+        val same = inv.filter { i -> i.str("status") == "stock" && i["purity"] == purity && i.str("category") == cat && i.str("barcode").uppercase().startsWith("LOOSE") }
+        if (product.isNotBlank()) {
+            // v103: product chuna hai - usi product ka item; box me koi product nahi likha to purana item hi
+            same.firstOrNull { it.str("product").equals(product, true) }?.let { return it }
+            if (same.any { it.str("product").isNotBlank() }) return null
         }
+        return same.firstOrNull { i -> i.str("barcode") == nb || i.str("barcode") == oldBarcode }
     }
+
+    /** v103: kharidi ka product (screen save se pehle rakhta hai, PurchaseWriter ek baar leta hai) */
+    @Volatile var product: String = ""
+    fun takeProduct(): String = product.also { product = "" }
 
     fun newKey(): String = System.currentTimeMillis().toString(36) + (1000..9999).random().toString()
 
