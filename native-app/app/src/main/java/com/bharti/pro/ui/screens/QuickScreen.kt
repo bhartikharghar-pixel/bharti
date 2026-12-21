@@ -1,32 +1,18 @@
 package com.bharti.pro.ui.screens
 
-import androidx.compose.foundation.background
+import com.bharti.pro.data.QuickWarn
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,28 +22,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.bharti.pro.data.Fmt
 import com.bharti.pro.data.MilanWriter
 import com.bharti.pro.data.QuickCash
 import com.bharti.pro.data.QuickDay
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.str
-import com.bharti.pro.ui.components.Empty
-import com.bharti.pro.ui.components.Glass
-import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.OfflineBanner
 import com.bharti.pro.ui.components.ScreenBg
-import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.ShimmerList
-import com.bharti.pro.ui.components.TopBar
-import com.bharti.pro.ui.components.press
-import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -65,18 +40,13 @@ import java.time.LocalDate
 /**
  * Quick Book (quick.html): din ki rokad — pichhle LOCK din ke closing se opening, aaj ka IN / OUT, closing galla + bank.
  * Locked din par wahi snapshot dikhta hai jo Cash Milan ke waqt lock hua tha.
- * Paisa aaya / gaya = native entry. Cash Milan (note ginna + din lock), Uchina, Quick Sale → website.
+ * v114: dikhna bilkul website jaisa (QuickWebLook.kt). Nayi entry neeche ke Jama / Naame se (MoneyCorners).
  */
 @Composable
 fun QuickScreen(nav: Nav) {
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
     val milan by remember { Repo.setting("cash_milan_history") }.collectAsStateWithLifecycle()
     var dayS by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var dir by rememberSaveable { mutableStateOf("Khaane") }
-    var more by rememberSaveable { mutableStateOf(false) } // v96 "Aur dekho"
-    val khOpen = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
-    var money by remember { mutableStateOf<Boolean?>(null) }
-    money?.let { d -> MoneySheet(d, nav) { money = null } }
     val day = LocalDate.parse(dayS)
     val isToday = day == LocalDate.now()
     val q by produceState<QuickCash.Out?>(null, cf.docs, milan, dayS) {
@@ -116,98 +86,76 @@ fun QuickScreen(nav: Nav) {
     if (milanOpen && fd != null) MilanSheet(fd, lists, fresh) { milanOpen = false }
     var uchOpen by remember { mutableStateOf(false) }
     if (uchOpen) UchinaSheet(dayS, q?.locked == true) { uchOpen = false }
-    var qsOpen by remember { mutableStateOf(false) }
-    if (qsOpen) QuickSaleSheet(dayS, nav) { qsOpen = false }
     var printOpen by remember { mutableStateOf(false) }
     if (printOpen) QuickBookPrintSheet(dayS) { printOpen = false }
 
+    val merchants by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
+    val jangads by remember { Repo.live("jangads") }.collectAsStateWithLifecycle()
+    val loans by remember { Repo.live("loans") }.collectAsStateWithLifecycle()
+    var reason by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    reason?.let { (d, r) -> MoneySheet(d, nav, preReason = r) { reason = null } }
+    @Suppress("UNCHECKED_CAST")
+    val mism by produceState(emptyList<String>(), cf.docs, milan) { value = withContext(Dispatchers.Default) { QuickWarn.lockedMismatch(cf.docs, (milan as? Map<String, Any?>) ?: emptyMap()) } }
+    val bhavKata = remember(lists.purchases, merchants.docs, dayS) { QuickWarn.bhavKata(lists.purchases, merchants.docs, dayS) }
+    val salesmen = remember(cf.docs, dayS) { QuickWarn.salesmen(cf.docs, dayS) }
+
+    // Khaane ke naam par dabao = wahi page / wahi entry (website jaisa)
+    val onHead: (String) -> Unit = { k ->
+        when (k) {
+            "Sale" -> nav.go("sales")
+            "Girvi Chhudaya", "Girvi Diya" -> nav.go("loans")
+            "Order In" -> nav.go("order")
+            "Repair In", "Repair Out" -> nav.go("repairs")
+            "BC In", "BC Out" -> nav.go("schemes")
+            "Purchase" -> nav.go("purchases")
+            "SaleDueRecv" -> reason = true to "Customer Udhari"
+            "SaleDueGiven" -> reason = false to "Customer Udhari Diya"
+            "Vyapari Aaya" -> reason = true to "Vyapari se"
+            "Vyapari Diya" -> reason = false to "Vyapari ko"
+            "Other In" -> reason = true to "Others"
+            "Other Out" -> reason = false to "Kharcha"
+        }
+    }
+    val onLine: (String) -> Unit = { s ->
+        val kind = s.substringBefore(":"); val id = s.substringAfter(":")
+        fun docId(l: List<com.bharti.pro.data.Doc>) = l.firstOrNull { it.str("id") == id || it.str("_docId") == id }?.str("_docId")
+        when (kind) {
+            "sale" -> docId(lists.sales)?.let { nav.go("sale/$it") }
+            "loan" -> docId(loans.docs)?.let { nav.go("loan/$it") }
+            "customer" -> docId(lists.customers)?.let { nav.go("customer/$it") }
+            "order" -> lists.orders.firstOrNull { it.str("id") == id || it.str("_docId") == id }?.let { o -> OrderOpen.id.value = o.str("_docId"); nav.go(if (o.str("jobType") == "Repair") "repairs" else "order") }
+        }
+    }
+    val onPrint: () -> Unit = { if (q?.locked == true) printOpen = true else android.widget.Toast.makeText(ctx, "Print sirf lock hue din ka hota hai. Pehle Cash Milan karke din lock karein.", android.widget.Toast.LENGTH_LONG).show() }
+
+    // v114: poora page website (quick.html) jaisa — QuickWebLook.kt
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Quick Book", "Roz ki rokad", onBack = nav::back) { HeaderBtn(label = "🖨") { if (q?.locked == true) printOpen = true else android.widget.Toast.makeText(ctx, "Print sirf lock hue din ka hota hai. Pehle Cash Milan karke din lock karo.", android.widget.Toast.LENGTH_LONG).show() }; HeaderBtn(label = "+ Quick Sale") { if (q?.locked == true) android.widget.Toast.makeText(ctx, "Ye din lock hai. Pehle Unlock karein.", android.widget.Toast.LENGTH_LONG).show() else qsOpen = true } }
-            DayBar(day, { dayS = it.toString() }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
-            Spacer(Modifier.height(6.dp))
+            com.bharti.pro.ui.components.BrandHeader()
             if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
             val r = q
             if (cf.loading || r == null) { ShimmerList(); return@Column }
-            val lines = r.lines.filter { dir == "Sab" || (dir == "IN") == it.isIn }.reversed()
-            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
-                if (r.missedDays.isNotEmpty()) item {
-                    Banner(Icons.Rounded.Warning, C.Amber,
-                        "${r.missedDays.size} din ka Cash Milan baaki: " + r.missedDays.takeLast(4).joinToString(", ") { Fmt.dateNoYear(it) } + if (r.missedDays.size > 4) " …" else "",
-                        "Dekho →") { dayS = r.missedDays.first() }
-                }
-                // v96: saaf dikhawat (QuickBookClean.kt) — upar sirf Closing + Gina gaya, baaki "Aur dekho" me
-                item { QuickTopClean(r, fd, more, { more = !more }) { milanOpen = true } }
-                if (more) item {
-                    if (r.locked) Banner(Icons.Rounded.Lock, C.Green, "Ye din LOCK hai (Cash Milan ho gaya). Hisaab ab nahi badlega.", "Dekho →") { milanOpen = true }
-                    else Banner(Icons.Rounded.LockOpen, C.Text2, if (isToday) "Din khula hai. Dukaan band karte waqt Cash Milan karke lock karein." else "Ye din abhi lock nahi hua.",
-                        "Cash Milan →") { milanOpen = true }
-                }
-                if (more) item { QuickMoreClean(r, fd) }
-                if (more && !Repo.isSalesman) item {
-                    FButton("💰 Uchina dena / wapas" + if (fd != null && fd.closeUchinaSum > 0) "  (${Fmt.rs(fd.closeUchinaSum)} bahar)" else "", brush = androidx.compose.ui.graphics.SolidColor(C.GoldSoft), textColor = C.Ink) { uchOpen = true }
-                }
-                item {
-                    FButton(if (r.locked) "🔒 Cash Milan dekho" else "Cash Milan karo (note gin kar lock)", busy = fd == null) { milanOpen = true }
-                }
-                if (isToday && !r.locked) item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FButton("+ Paisa Aaya", Modifier.weight(1f), brush = C.greenBrush, textColor = Color.White) { money = true }
-                        FButton("− Paisa Gaya", Modifier.weight(1f), brush = C.redBrush, textColor = Color.White) { money = false }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 48.dp)) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (r.locked) QwIcon(Icons.Rounded.Lock, "Din lock hai: dekho / unlock", Color(0xFF1E293B), Color(0xFFFBBF24), Color(0xFFF59E0B)) { milanOpen = true }
+                    DateBtn(if (isToday) "Aaj" else "Tareekh", day, { dayS = it.toString() }, Modifier.weight(1f))
+                    QwIcon(Icons.Rounded.Print, "Print", Color(0xFF1976D2), Color.White) { onPrint() }
+                    QwIcon(Icons.Rounded.WbSunny, "Day-End Cash Milan", if (r.locked) Color(0xFF1E293B) else Color(0xFF047857), if (r.locked) Color(0xFFFBBF24) else Color.White, if (r.locked) Color(0xFFF59E0B) else null) {
+                        if (fd != null) milanOpen = true else android.widget.Toast.makeText(ctx, "Hisaab khul raha hai, ek pal rukiye", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
-                item { Seg(listOf("Khaane", "Sab", "IN", "OUT"), dir, { dir = it }) }
-                if (dir == "Khaane") { val kh = khaane; if (kh == null) item { ShimmerList() } else khaaneItemsClean(kh) } // v96
-                else {
-                if (lines.isEmpty()) item { Empty(Icons.Rounded.Bolt, "Is din koi entry nahi") }
-                items(lines, key = { it.doc.str("_docId") }) { l -> QLine(l) }
+                QwTop(r, fd)
+                if (fd != null && !fd.locked && fd.adjSigned != 0.0) {
+                    val short = fd.adjSigned < 0
+                    QwNote("गल्ले में ₹${QuickDay.fmtNum(Math.abs(fd.adjSigned))} ${if (short) "कम पड़ा (Cash Shortage)" else "ज़्यादा मिला (Cash Excess)"} | शुद्ध रोकड़: ₹${QuickDay.fmtNum(fd.closeGalla)}",
+                        if (short) Color(0xFFFEF2F2) else Color(0xFFF0FDF4), if (short) Color(0xFFEF4444) else Color(0xFF10B981), if (short) Color(0xFF991B1B) else Color(0xFF065F46), "मिलान व लॉक करें") { milanOpen = true }
                 }
+                if (mism.isNotEmpty()) QwNote("⚠️ Locked din ke baad entry badli hai! In din ka lock-hisab aur abhi ki entries alag hain, isliye ye paisa cash me nahi ginega:\n" + mism.joinToString("\n"), Color(0xFFFFF3E0), Color(0xFFEF6C00), Color(0xFFBF360C))
+                if (bhavKata.isNotEmpty()) QwNote("⚖️ भाव काटा (Bhav Kata) — sirf vyapari khaate me, naqad nahi. Jama/Nama me nahi joda:\n" + bhavKata.joinToString("\n"), Color(0xFFEFF6FF), Color(0xFF60A5FA), Color(0xFF1E3A8A))
+                QwColumns(khaane, fd, jangads.docs, dayS, !Repo.isSalesman, onHead, onLine, { uchOpen = true }, { nav.go("jangad") })
+                khaane?.let { QwTotals(it, salesmen) }
+                if (fd != null) QwMetal(fd, merchants.docs, isToday)
             }
-        }
-    }
-}
-
-@Composable
-private fun Banner(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, text: String, action: String?, onAction: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.09f)).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, color = tint, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        if (action != null && onAction != null) Text(action, color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp).press(onAction))
-    }
-}
-
-@Composable
-private fun Box3(m: Modifier, label: String, cash: Double, bank: Double, tint: Color, sub: String?) {
-    Glass(m, padding = PaddingValues(horizontal = 9.dp, vertical = 8.dp)) {
-        Text(label, color = C.Text2, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-        Text(Fmt.short(cash + bank), color = tint, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text("C ${Fmt.short(cash)}", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-        Text("B ${Fmt.short(bank)}", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-        if (sub != null) Text(sub, color = C.Text3, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-    }
-}
-
-@Composable
-private fun QLine(l: QuickCash.Line) {
-    val d = l.doc
-    val adj = QuickCash.isMilanAdj(d)
-    Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(if (l.isIn) C.GreenSoft else C.RedSoft), contentAlignment = Alignment.Center) {
-                Icon(if (l.isIn) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward, null, tint = if (l.isIn) C.Green else C.Red, modifier = Modifier.size(15.dp))
-            }
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                Text(withName(d.str("note").ifBlank { d.str("partyName") }.ifBlank { d.str("category").ifBlank { "Entry" } }, rememberNames().of(d)), color = C.Text, style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(Fmt.time(d["date"]), d.str("category"), if (l.bank) d.str("mode").ifBlank { "Bank" } else "Cash", if (adj) "Milan adjust" else "")
-                    .filter { it.isNotBlank() }.joinToString(" • "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text((if (l.isIn) "+" else "−") + Fmt.rs(l.amount), color = if (l.isIn) C.Green else C.Red, style = MaterialTheme.typography.titleSmall)
         }
     }
 }

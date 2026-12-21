@@ -137,7 +137,10 @@ private fun AppShell() {
     val nav = androidx.compose.runtime.remember(ctl) { Nav(ctl, ctx) }
     val entry by ctl.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val showBar = route == "home" || tabs.any { it.route == route } // v100: Home par patti hamesha (Home chuna ho ya nahi)
+    // v114: patti ka pehla page hi app ka asli pehla page (Back usi par laata hai, usse Back = app band). Pehle Home hamesha neeche rehta tha,
+    // isliye Back se nikalne ke baad app dobara kholne par Dashboard dikhta tha.
+    var start by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.bharti.pro.ui.screens.BarPrefs.startRoute()) }
+    val showBar = route == "home" || route == "quick" || tabs.any { it.route == route } // v100: Home par patti hamesha (Home chuna ho ya nahi)
     val barPad = PaddingValues(bottom = 84.dp)
     var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -153,14 +156,10 @@ private fun AppShell() {
         else toTab(if (r == "sales") "newbill" else r)
     }
     val swipeOk = !menuOpen && route in com.bharti.pro.ui.screens.SwipeTabs.order
-    // v100: app khulte hi patti ka pehla page (Home pehle na ho to)
-    var openedFirst by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(route) {
-        if (!openedFirst && route == "home") {
-            openedFirst = true
-            val first = com.bharti.pro.ui.screens.BarPrefs.pages.value.firstOrNull()
-            if (first != null && first != "home") goTab(first)
-        }
+    // Settings me pehla page badla ho to app peeche jaate hi lago (Settings me rehte hue page na uchhle)
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        val want = com.bharti.pro.ui.screens.BarPrefs.startRoute()
+        if (want != start && (route == "home" || route == "settings" || tabs.any { it.route == route })) start = want
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg).swipeTabs(swipeOk, route) { dir ->
@@ -169,7 +168,7 @@ private fun AppShell() {
         else com.bharti.pro.ui.screens.SwipeTabs.target(route, dir)?.let(toTab)
     }) {
         NavHost(
-            ctl, startDestination = "home",
+            ctl, startDestination = start,
             enterTransition = { fadeIn(tween(240)) + slideInHorizontally(tween(300)) { it / 8 } },
             exitTransition = { fadeOut(tween(180)) },
             popEnterTransition = { fadeIn(tween(240)) },

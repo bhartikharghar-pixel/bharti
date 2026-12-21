@@ -14,7 +14,11 @@ class Nav(private val c: NavHostController, private val ctx: Context) {
     fun web(page: String, @Suppress("UNUSED_PARAMETER") title: String = "") {
         ctx.startActivity(Intent(ctx, WebPageActivity::class.java).putExtra(WebPageActivity.EXTRA_OPEN_URL, SITE + page))
     }
-    fun back() { c.popBackStack() }
+    /** v114: pehle page (jad) par Back = app peeche; jad kabhi khaali nahi hoti (warna safed screen) */
+    fun back() {
+        if (c.previousBackStackEntry != null) c.popBackStack()
+        else if (c.currentDestination?.route != "newbill") (ctx as? android.app.Activity)?.moveTaskToBack(true)
+    }
     /** v93: Bill / History tab jaisa jaana (neeche ki patti ki tarah) */
     fun tab(route: String) = c.navigate(route) {
         popUpTo(c.graph.findStartDestination().id) { saveState = true }

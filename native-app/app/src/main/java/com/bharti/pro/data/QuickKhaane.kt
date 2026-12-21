@@ -24,7 +24,7 @@ object QuickKhaane {
     private fun lower(v: Any?) = (if (truthy(v)) js(v) else "").lowercase()
 
     data class Metal(val v: Double, val label: String) { val text get() = (if (v > 0) "+" else "") + f3(v) + "g " + label }
-    class Line(val key: String, var amt: Double, var amtText: String, val mid: String, val right: String, var split: String, val metal: List<Metal>, val isIn: Boolean, val time: String)
+    class Line(val key: String, var amt: Double, var amtText: String, val mid: String, val right: String, var split: String, val metal: List<Metal>, val isIn: Boolean, val time: String, val open: String = "")
     class Out(val logs: LinkedHashMap<String, ArrayList<Line>>, val totals: Map<String, Double>, val sumJama: Double, val sumNama: Double, val namaBeforeClosing: Double) {
         val diff get() = Math.round((sumJama - sumNama) * 100) / 100.0
     }
@@ -105,6 +105,16 @@ object QuickKhaane {
     @Suppress("UNCHECKED_CAST")
     private fun L(v: Any?): List<Map<String, Any?>> = (v as? List<*>)?.mapNotNull { it as? Map<String, Any?> } ?: emptyList()
 
+    /** v114: line par tap = asli bill / order / girvi / grahak ("sale:ID", "order:ID", "loan:ID", "customer:ID") — quick.html pushLog ka href */
+    private fun openOf(r: Map<String, Any?>, isCF: Boolean): String = when {
+        isCF -> if (truthy(r["orderId"])) "order:" + js(r["orderId"]) else if (truthy(r["saleId"])) "sale:" + js(r["saleId"]) else if (truthy(r["customerId"])) "customer:" + js(r["customerId"]) else ""
+        truthy(r["orderItems"]) || r["orderItems"] is List<*> -> if (truthy(r["id"])) "order:" + js(r["id"]) else ""
+        r.containsKey("loanNo") || (r.containsKey("ledger") && r.containsKey("weight")) -> if (truthy(r["id"])) "loan:" + js(r["id"]) else ""
+        truthy(r["orderId"]) -> "order:" + js(r["orderId"])
+        r["items"] is List<*> && r.containsKey("grandTotal") && truthy(r["id"]) -> "sale:" + js(r["id"])
+        else -> ""
+    }
+
     fun compute(D: In, today: String, openingTotal: Double, closingTotal: Double): Out {
         val c0 = D.ctx
         val logs = LinkedHashMap<String, ArrayList<Line>>().also { m -> KEYS.forEach { m[it] = ArrayList() } }
@@ -144,7 +154,7 @@ object QuickKhaane {
             }
             if (list != null) {
                 if (mergeId.isNotEmpty()) { val mt = moneyType(rec["mode"]); logMerge[mergeId] = Mg(list.size, amt, if (mt == "bank") 0.0 else amt, if (mt == "bank") amt else 0.0) }
-                list.add(Line(key, amt, amtOverride?.let { strip(it) } ?: "₹${fmt(amt)}", strip(mid), strip(right), split, metal.filter { it.v != 0.0 }, isIn, timeOf(logTimeRec)))
+                list.add(Line(key, amt, amtOverride?.let { strip(it) } ?: "₹${fmt(amt)}", strip(mid), strip(right), split, metal.filter { it.v != 0.0 }, isIn, timeOf(logTimeRec), openOf(rec, isCF)))
             }
             if (key in PRINT && (amt > 0 || amtOverride != null)) printSum[key] = (printSum[key] ?: 0.0) + amt
             if (isIn) sumJama += amt else sumNama += amt

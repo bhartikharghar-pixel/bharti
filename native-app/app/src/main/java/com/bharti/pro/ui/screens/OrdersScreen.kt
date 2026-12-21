@@ -93,6 +93,11 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
+    // v114: Quick Book ki line se seedha wahi order
+    androidx.compose.runtime.LaunchedEffect(orders.docs, OrderOpen.id.value) {
+        val id = OrderOpen.id.value
+        if (id != null && orders.docs.isNotEmpty()) { open = orders.docs.firstOrNull { it.str("id") == id || it.str("_docId") == id }; OrderOpen.id.value = null }
+    }
     if (diary) KarigarDiarySheet(orders.docs.filter { it.str("jobType") == "Repair" }, { o -> diary = false; open = o }) { diary = false }
     val today = LocalDate.now()
     val shown = remember(orders.docs, cmap, tab, q, repairOnly) {

@@ -79,6 +79,8 @@ object BarPrefs {
         micOff.value = off
         ctx.getSharedPreferences("bj", Context.MODE_PRIVATE).edit().putBoolean("bj_mic_off", off).apply()
     }
+    /** v114: app ka pehla page (Sales = Naya Bill, patti jaisa) */
+    fun startRoute(): String = (pages.value.firstOrNull() ?: "home").let { if (it == "sales") "newbill" else it }
     fun page(r: String) = catalog.firstOrNull { it.route == r }
 
     /** Swipe ka kram: Sales ke pehle Naya Bill (v90 jaisa) */
@@ -92,7 +94,7 @@ object BarPrefs {
 /** Patti par aaye naye page ke neeche jagah (taaki aakhri line patti ke peeche na chhupe) */
 @Composable
 fun BarPad(route: String, content: @Composable () -> Unit) {
-    val on = route in BarPrefs.pages.value && route in BarPrefs.needsPad
+    val on = route == "quick" || route in BarPrefs.pages.value && route in BarPrefs.needsPad // v114: Quick Book par patti hamesha
     Box(Modifier.fillMaxSize().padding(bottom = if (on) 84.dp else 0.dp)) { content() }
 }
 

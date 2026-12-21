@@ -116,6 +116,15 @@ object QuickDay {
         val history: Map<String, Any?>, val uchina: Any?, val ctx: Ctx,
     )
 
+    /** Metal Daybook ki ek line (pushMetalLog). who khaali ho to merchId se vyapari ka naam; suffix = " (Karigar)" */
+    class MetalLine(val cat: String, val wt: Double, val isIn: Boolean, val who: String, val desc: String, val merchId: String = "", val suffix: String = "")
+
+    private fun badge(cat: Any?, bc: Any?): String {
+        val c = js(cat).uppercase(); val b = js(bc).uppercase()
+        return if (c == "MIX" || b.startsWith("LOOSE-MIX")) "MIX maal · " else if (c == "FINE" || b.startsWith("LOOSE-FIN")) "FINE · " else ""
+    }
+    private fun g3(v: Double) = String.format(java.util.Locale.US, "%.3f", v)
+
     class Out(
         val day: String, val locked: Boolean, val prevLock: String?,
         val openCash: Double, val openBank: Double,
@@ -125,6 +134,8 @@ object QuickDay {
         val closeUchinaSum: Double, val closeGalla: Double, val expectedGalla: Double,
         val adjEntry: Doc?, val adjSigned: Double,
         val openNet: Double, val openOld: Double, val openMix: Double, val closingNet: Double, val closingOld: Double, val closingMix: Double,
+        /** v114: aaj ka sona aaya / gaya (Net, Old, Mix) aur uski lines — quick.html Metal Daybook */
+        val metalIn: Triple<Double, Double, Double>, val metalOut: Triple<Double, Double, Double>, val metal: List<MetalLine>, val custom: List<MetalLine>,
     ) {
         val openingTotal get() = openCash + openBank
     }
@@ -168,6 +179,11 @@ object QuickDay {
                 }
             }
         }
+        val metal = ArrayList<MetalLine>(); val custom = ArrayList<MetalLine>()
+        fun ml(dateV: Any?, cat: String, wt: Double, pos: Boolean, who: String, desc: String, merchId: String = "", suffix: String = "") {
+            if (wt > 0 && truthy(dateV) && day(dateV) == today) metal.add(MetalLine(cat, wt, pos, who, desc, merchId, suffix))
+        }
+        fun invNo(o: Doc) = jsOr(o, "invoiceNo").ifEmpty { "ORD-INV" + js(o["id"]).padStart(3, '0') }
         data class PosOg(val dateStr: String, val netWt: Double, val amount: Double, val cust: String?)
         val posOg = ArrayList<PosOg>()
         val custById = D.customers.associateBy { js(it["id"]) }
@@ -179,26 +195,42 @@ object QuickDay {
             val isOrderBill = jt.contains("repair") || js(s["jobType"]).lowercase().contains("order")
             val cx = custById[js(s["customerId"])]
             var out = 0.0; var outLang = 0.0
+            val who = cx?.get("name")?.let { js(it) } ?: jsOr(s, "customerName").ifEmpty { "Unknown" }
+            val invTag = if (truthy(s["invoiceNo"])) " [${js(s["invoiceNo"])}]" else ""
+            val sold = ArrayList<Triple<Doc, Double, Boolean>>()
             for (item in s.list("items")) {
                 if (truthy(item["isOldGold"])) {
                     val sil = checkIsSilver(c, item["purity"])
                     val wt = pf(item["weight"]); val amt = Math.abs(pf(item["total"]))
                     posOg.add(PosOg(js(s["date"]).split("T")[0], wt, amt, if (cx != null) cx["name"]?.let { js(it) } else "Unknown"))
-                    if (!sil && wt > 0) logMetal(s["date"], wt, true, "OLD")
+                    if (!sil && wt > 0) {
+                        logMetal(s["date"], wt, true, "OLD")
+                        ml(s["date"], "OLD", wt, true, who, "${jsOr(item, "itemName", "category").ifEmpty { "Old Gold" }} (${js(item["purity"])}) • POS Exch$invTag")
+                    }
                 } else if (isGold(c, item)) {
-                    if (js(item["barcode"]).uppercase() == "CUSTOM" && !truthy(item["stockId"]) && !truthy(item["inventoryId"])) continue
+                    if (js(item["barcode"]).uppercase() == "CUSTOM" && !truthy(item["stockId"]) && !truthy(item["inventoryId"])) {
+                        val w = safeNet(item)
+                        if (w > 0 && day(s["date"]) == today) custom.add(MetalLine("", w, false, who + invTag, jsOr(item, "category", "itemName").ifEmpty { "Item" } + (if (truthy(item["purity"])) " (${js(item["purity"])})" else "")))
+                        continue
+                    }
                     val fromInv = truthy(item["stockId"]) || truthy(item["inventoryId"]) || truthy(item["barcode"]) || truthy(item["fromInventory"]) ||
                         truthy(item["itemId"]) || (truthy(item["id"]) && !js(item["id"]).startsWith("qs_item_"))
                     if (fromInv) {
                         val w = safeNet(item)
-                        if (isLangadi(item["barcode"]) || js(item["category"]).uppercase() == "FINE") { outLang += w; continue }
-                        out += w
+                        if (isLangadi(item["barcode"]) || js(item["category"]).uppercase() == "FINE") { outLang += w; sold.add(Triple(item, w, true)); continue }
+                        out += w; sold.add(Triple(item, w, false))
                     }
                 }
             }
             val notRepair = !isOrderBill || js(s["jobType"]) != "Repair"
             if (outLang > 0 && notRepair) logMetal(s["date"], outLang, false, "MIX")
-            if ((out > 0 || outLang > 0) && notRepair) { if (out > 0) logMetal(s["date"], out, false, "NET") }
+            if ((out > 0 || outLang > 0) && notRepair) {
+                if (out > 0) logMetal(s["date"], out, false, "NET")
+                sold.forEach { (i, w, lang) ->
+                    ml(s["date"], if (lang) "MIX" else "NET", w, false, who, badge(i["category"], i["barcode"]) + (if (truthy(i["barcode"])) js(i["barcode"]) + " " else "") +
+                        jsOr(i, "category", "itemName").ifEmpty { "Item" } + (if (truthy(i["purity"])) " (${js(i["purity"])})" else "") + "\nSale$invTag")
+                }
+            }
         }
 
         fun ogN(v: Any?) = Math.abs(pf(v))
@@ -215,20 +247,23 @@ object QuickDay {
                     val dv = curVal - ogN(snap["value"]); val dn = curNet - ogN(snap["net"])
                     if ((Math.abs(dv) >= 1 || Math.abs(dn) >= 0.0005) && truthy(o["billedDate"])) parts.add(Triple(dn, curPur, o["billedDate"]))
                 }
-                parts.forEach { (net, pur, d) ->
+                parts.forEachIndexed { pi, (net, pur, d) ->
                     val p = pur.uppercase()
                     val sil = if (Regex("^[0-9.]+%$").matches(p)) c.customSilver.any { it.uppercase() == p } else checkIsSilver(c, pur)
-                    if (sil || net == 0.0) return@forEach
+                    if (sil || net == 0.0) return@forEachIndexed
                     if (net > 0) logMetal(d, net, true, "OLD") else logMetal(d, -net, false, "OLD")
+                    ml(d, "OLD", Math.abs(net), net > 0, custName(o["customerId"]) ?: "Walk-in", "${if (pi > 0) "Order Bill me OG" else "Order Adv OG"} (${invNo(o)})")
                 }
             }
             if (js(o["status"]) == "cancelled") continue
             if (!isGold(c, o)) continue
+            val kNm = jsOr(o, "karigarName", "karigar"); val kId = if (kNm.isEmpty()) jsOr(o, "karigarId", "merchantId") else ""
+            fun kl(d: Any?, w: Double, pos: Boolean, desc: String, cat: String = "NET") = ml(d, cat, w, pos, kNm.ifEmpty { if (kId.isEmpty()) "Karigar" else "" }, desc, kId, " (Karigar)")
             if (js(o["jobType"]) == "Repair") {
                 val rm = o.map("repairMeta") ?: emptyMap()
                 val shop = pn(rm.or("shopIssuedWt", "shopGoldIssued")); val ret = pn(rm.or("rawReturned", "rawMetalReturned"))
-                if (shop > 0) logMetal(rm.or("issuedDate") ?: o["orderDate"], shop, false, "NET")
-                if (ret > 0) logMetal(rm.or("auditDate") ?: o["orderDate"], ret, true, "NET")
+                if (shop > 0) { logMetal(rm.or("issuedDate") ?: o["orderDate"], shop, false, "NET"); kl(rm.or("issuedDate") ?: o["orderDate"], shop, false, "Repair Issue") }
+                if (ret > 0) { logMetal(rm.or("auditDate") ?: o["orderDate"], ret, true, "NET"); kl(rm.or("auditDate") ?: o["orderDate"], ret, true, "Repair Recv") }
             } else if (truthy(o["assignedDate"]) || o.list("metalIssues").isNotEmpty() || D.inventory.any { js(it["source"]) == "order_" + js(o["id"]) }) {
                 val mi = o.list("metalIssues")
                 val issues: List<Triple<Any?, Double, String>> = if (mi.isNotEmpty())
@@ -236,12 +271,12 @@ object QuickDay {
                 else if (!truthy(o["issuedFromOldGold"]) && (truthy(o["sourceStockId"]) || truthy(o["sourceStockBarcode"])) && pn(o["issuedGrossWt"]) > 0)
                     listOf(Triple(o.or("assignedDate", "orderDate"), pn(o["issuedGrossWt"]), js(o["sourceStockBarcode"])))
                 else emptyList()
-                issues.forEach { (d, w, bc) -> if (w > 0) logMetal(d, w, false, if (isLangadi(bc)) "MIX" else "NET") }
+                issues.forEach { (d, w, bc) -> if (w > 0) { val ct = if (isLangadi(bc)) "MIX" else "NET"; logMetal(d, w, false, ct); kl(d, w, false, "Order ke liye stock se diya $bc (${jsOr(o, "invoiceNo", "barcode")})", ct) } }
             } else {
                 val iss = pn(o.or("issuedGrossWt", "assignedWt", "karigarWt", "mixMetalWt"))
-                if (iss > 0) logMetal(o["orderDate"], iss, false, "NET")
+                if (iss > 0) { logMetal(o["orderDate"], iss, false, "NET"); kl(o["orderDate"], iss, false, "Order Metal Issue") }
                 val rcv = pn(o["finalNet"])
-                if (rcv > 0 && js(o["status"]) in setOf("completed", "ready", "billed", "delivered")) logMetal(o["orderDate"], rcv, true, "NET")
+                if (rcv > 0 && js(o["status"]) in setOf("completed", "ready", "billed", "delivered")) { logMetal(o["orderDate"], rcv, true, "NET"); kl(o["orderDate"], rcv, true, "Order Metal Recv") }
             }
         }
 
@@ -249,15 +284,24 @@ object QuickDay {
             val sil = if (truthy(d["metal"])) js(d["metal"]) == "Silver" else checkIsSilver(c, d["purity"])
             if (sil) continue
             when (js(d["type"])) {
-                "KARIGAR_ISSUE" -> { val sent = pf(d["sentWt"]); if (sent > 0) logMetal(d["date"], sent, false, "OLD") }
-                "MELT" -> { val sent = pf(d["sentWt"]); if (sent > 0) logMetal(d["date"], sent, false, "OLD") }
+                "KARIGAR_ISSUE" -> { val sent = pf(d["sentWt"]); if (sent > 0) {
+                    logMetal(d["date"], sent, false, "OLD")
+                    val ko = if (day(d["date"]) == today) D.orders.firstOrNull { js(it["id"]) == js(d["orderId"]) } else null
+                    ml(d["date"], "OLD", sent, false, "", (if (ko != null) "${invNo(ko)} ${custName(ko["customerId"]) ?: "Walk-in"}" else "Order") + " ke liye purana sona" + (if (truthy(d["purity"])) " @ ${js(d["purity"])}" else " (purity baaki)"), js(d["merchantId"]), " (Karigar)")
+                } }
+                "MELT" -> { val sent = pf(d["sentWt"]); if (sent > 0) {
+                    logMetal(d["date"], sent, false, "OLD")
+                    val loss = pf(d["lossWt"]); val no = "Melt Sent (#${jsOr(d, "batchNo", "id")})"
+                    if (loss > 0) { ml(d["date"], "OLD", Math.max(0.0, sent - loss), false, "Refinery", no); ml(d["date"], "OLD", loss, false, "Refinery", "Melting Loss") }
+                    else ml(d["date"], "OLD", sent, false, "Refinery", no)
+                } }
                 "BUY" -> {
                     val cn = if (custById[js(d["customerId"])] != null) custName(d["customerId"]) else "Unknown"
                     val ds = js(d["date"]).split("T")[0]
                     val wt = pf(d["netWt"]); val amt = pf(d["amount"])
                     val dup = posOg.any { it.dateStr == ds && it.netWt == wt && it.amount == amt && it.cust == cn }
                     if (dup || truthy(d["saleId"]) || truthy(d["isPos"])) continue
-                    if (wt > 0) logMetal(d["date"], wt, true, "OLD")
+                    if (wt > 0) { logMetal(d["date"], wt, true, "OLD"); ml(d["date"], "OLD", wt, true, cn ?: "Unknown", "Direct Cash Buy") }
                 }
             }
         }
@@ -282,25 +326,52 @@ object QuickDay {
                 js(mp["goldType"]) != "fixed" && (truthy(mp["inventoryId"]) || truthy(mp["inventoryBarcode"])) && day(mp["date"]) == pd &&
                     pn(mp["gold"]) == mIn && js(mp["merchantId"]) == js(p["merchantId"])
             }
-            if (mIn > 0 && !dbl) logMetal(p["date"], mIn, true, if (isMix) "MIX" else "NET")
+            if (mIn > 0 && !dbl) {
+                logMetal(p["date"], mIn, true, if (isMix) "MIX" else "NET")
+                val aw = pn(p.or("totalNetWeight", "totalWeight", "totalGrossWeight", "grossWt")).let { if (it == 0.0) mIn else it }
+                ml(p["date"], if (isMix) "MIX" else "NET", mIn, true, "", "${badge(p["category"], det.firstOrNull()?.get("barcode"))}Purchase Stock\nWt: ${g3(aw)}g | Tounch: ${pPur.ifEmpty { "24K / Fine" }}", js(p["merchantId"]))
+            }
         }
 
         for (mp in D.mPayments) {
             if (!isGold(c, mp)) continue
             if (js(mp["goldType"]) == "fixed") continue
             var fine = pn(mp["gold"])
-            if (!truthy(mp["inventoryId"]) && !truthy(mp["inventoryBarcode"])) continue
+            if (!truthy(mp["inventoryId"]) && !truthy(mp["inventoryBarcode"])) {
+                if (fine > 0 && day(mp["date"]) == today) custom.add(MetalLine("", fine, js(mp["paymentType"]) != "OUT", "",
+                    (if (js(mp["paymentType"]) == "OUT") "Vyapari/Karigar ko diya" else "Vyapari/Karigar se aaya") + (if (truthy(mp["purity"])) " (${js(mp["purity"])})" else ""), js(mp["merchantId"])))
+                continue
+            }
+            val fine0 = fine
             val cat = if (isLangadi(mp["inventoryBarcode"])) "MIX" else "NET"
             if (pn(mp["originalGrossWt"]) > 0) fine = pn(mp["originalGrossWt"])
             logMetal(mp["date"], fine, js(mp["paymentType"]) != "OUT", cat)
+            val tch = if (truthy(mp["purity"])) js(mp["purity"]) else if (fine > fine0 && fine > 0) String.format(java.util.Locale.US, "%.1f%%", fine0 / fine * 100) else "Fine"
+            ml(mp["date"], cat, fine, js(mp["paymentType"]) != "OUT", jsOr(mp, "merchantName"), "${badge("", mp["inventoryBarcode"])}${if (truthy(mp["inventoryBarcode"])) js(mp["inventoryBarcode"]) + " " else ""}${if (js(mp["paymentType"]) == "OUT") "Unfixed Paid" else "Unfixed Recv"}\nWt: ${g3(fine)}g | Tounch: $tch", js(mp["merchantId"]))
         }
 
+        // buildInvMetalDetail
+        fun invDesc(i: Doc, act: String, net: Double): String {
+            val g = pn(i.or("grossWt", "grossWeight", "weight")); val st = pn(i.or("stoneWt", "stoneWeight")); val pcs = pn(i["pieces"]).toInt()
+            val wi = if (st > 0 && g > 0) "\nGr: ${g3(g)}g | St: ${g3(st)}g" else if (g > 0 && Math.abs(g - net) > 0.001) "\nGr: ${g3(g)}g" else ""
+            val note = jsOr(i, "removeReason", "reason", "note", "remark", "description")
+            return badge(i["category"], i["barcode"]) + listOf(js(i["barcode"]), js(i["purity"]), if (pcs > 1) "$pcs pcs" else "").filter { it.isNotEmpty() }.joinToString(" • ") + "\n$act$wi" + (if (note.isNotEmpty()) "\nNote: $note" else "")
+        }
         for (inv in D.inventory) {
             if (!isGold(c, inv)) continue
             val w = safeNet(inv); val cat = if (isMixInv(inv)) "MIX" else "NET"
-            if (js(inv["source"]) != "purchase" && js(inv["status"]) != "cancelled") logMetal(inv.or("addedDate", "date") ?: "", w, true, cat)
+            if (js(inv["source"]) != "purchase" && js(inv["status"]) != "cancelled") {
+                val ad = inv.or("addedDate", "date") ?: ""
+                logMetal(ad, w, true, cat)
+                val bar = js(inv["source"]).lowercase().startsWith("melt_") || js(inv["barcode"]).uppercase().startsWith("BARGLD")
+                if (day(ad) == today) ml(ad, if (bar) "MIX" else cat, w, true, (if (bar) "Refinery - " else "") + jsOr(inv, "category", "itemName", "name").ifEmpty { "Inventory" },
+                    invDesc(inv, if (bar) "Refined Bar" else if (truthy(inv["source"]) && js(inv["source"]) != "manual") "Add (${js(inv["source"])})" else "Custom Add", w))
+            }
             val st = js(inv["status"])
-            if ((st == "removed" || st == "extracted") && truthy(inv["removeDate"])) logMetal(inv["removeDate"], w, false, cat)
+            if ((st == "removed" || st == "extracted") && truthy(inv["removeDate"])) {
+                logMetal(inv["removeDate"], w, false, cat)
+                if (day(inv["removeDate"]) == today) ml(inv["removeDate"], cat, w, false, jsOr(inv, "category", "itemName", "name").ifEmpty { "Inventory" }, invDesc(inv, if (st == "extracted") "Converted / Extracted" else "Manual Remove", w))
+            }
         }
 
         val closingOld = lockedSnap?.let { pn(it["closingOld"]) } ?: (openOld + todayOldIn - todayOldOut)
@@ -370,7 +441,8 @@ object QuickDay {
         } else closeGalla - adjSigned
 
         return Out(today, locked, prevDate, openCash, openBank, baseIn, baseOut, cIn, cOut, bIn, bOut, closingCash, closingBank,
-            openU, closeU, closeUSum, closeGalla, expected, adj, adjSigned, openNet, openOld, openMix, closingNet, closingOld, closingMix)
+            openU, closeU, closeUSum, closeGalla, expected, adj, adjSigned, openNet, openOld, openMix, closingNet, closingOld, closingMix,
+            Triple(todayNetIn, todayOldIn, todayMixIn), Triple(todayNetOut, todayOldOut, todayMixOut), metal, custom)
     }
 
     /** Lock ke waqt save hone wala snapshot (confirmAndLockCashMilan / autoLockPastDays) */
