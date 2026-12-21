@@ -89,9 +89,10 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            BrandHeader { HeaderBtn(Icons.Rounded.Add, "Naya Bill") { nav.go("newbill") } }
+            val pickMoney = rememberMoneyPick(nav); val goTab = billTabGo(nav) // v93
+            BrandHeader { JamaNaameBtns(pickMoney) }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") nav.go("newbill") })
+                Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") goTab("newbill") })
                 SearchBox(q, { q = it }, "Bill number ya grahak")
             }
             Spacer(Modifier.height(8.dp))

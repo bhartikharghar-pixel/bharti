@@ -97,6 +97,8 @@ fun NewBillScreen(nav: Nav) {
 
     var cust by remember { mutableStateOf<Doc?>(null) }
     var custQ by remember { mutableStateOf("") }
+    var cnName by remember { mutableStateOf("") }   // v93 Naam khaana
+    var cnMob by remember { mutableStateOf("") }    // v93 Mobile khaana
     var newCust by remember { mutableStateOf(false) }
     var ncName by remember { mutableStateOf("") }
     var ncMob by remember { mutableStateOf("") }
@@ -166,11 +168,16 @@ fun NewBillScreen(nav: Nav) {
             it.str("barcode").uppercase().contains(t) || it.str("huid").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("name").uppercase().contains(t)
         }.take(12)
     }
-    val custResults = remember(custs.docs, custQ) {
-        val q = custQ.trim().lowercase(); val d = q.filter { it.isDigit() }
-        if (q.length < 2) emptyList() else custs.docs.filter {
-            it.str("name").lowercase().contains(q) || (d.length >= 3 && it.str("mobile").contains(d))
-        }.take(6)
+    val custResults = remember(custs.docs, custQ, cnName, cnMob) {
+        val n = cnName.trim().lowercase(); val d = cnMob.filter { it.isDigit() }
+        val q = custQ.trim().lowercase(); val qd = q.filter { it.isDigit() }
+        when {
+            n.length >= 2 || d.length >= 3 -> custs.docs.filter {
+                (n.length < 2 || it.str("name").lowercase().contains(n)) && (d.length < 3 || it.str("mobile").contains(d))
+            }.take(6)
+            q.length >= 2 -> custs.docs.filter { it.str("name").lowercase().contains(q) || (qd.length >= 3 && it.str("mobile").contains(qd)) }.take(6)
+            else -> emptyList()
+        }
     }
 
     fun doSave(lock: Writer.Lock?) {
@@ -189,6 +196,18 @@ fun NewBillScreen(nav: Nav) {
     fun save() {
         err = null
         when {
+            cust == null && cnName.isNotBlank() -> { // v93: Naam / Mobile khaane se naya grahak (same mobile ho to wahi grahak)
+                busy = true
+                scope.launch {
+                    try {
+                        val d = cnMob.filter { it.isDigit() }.takeLast(10)
+                        val ex = if (d.length == 10) custs.docs.firstOrNull { it.str("mobile").filter { c -> c.isDigit() }.takeLast(10) == d } else null
+                        cust = ex ?: BillWriter.newCustomer(cnName, cnMob, custs.docs).let { id -> mapOf("id" to id, "name" to cnName.trim(), "mobile" to d, "_docId" to id) }
+                        cnName = ""; cnMob = ""
+                    } catch (e: Exception) { err = e.message } finally { busy = false }
+                    if (cust != null) save()
+                }
+            }
             cust == null -> err = "Pehle customer chuniye"
             cart.isEmpty() && olds.isEmpty() -> err = "Cart khaali hai"
             grand < 0 && paid < grand - 0.5 -> err = "Wapas (${Fmt.rs(-paid)}) dene ki rakam ${Fmt.rs(-grand)} se zyada hai"
@@ -241,7 +260,13 @@ fun NewBillScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar(edit?.let { "Bill edit #${it.invNo}" } ?: "Naya Bill", cust?.str("name"), onBack = nav::back)
+            // v93: website jaisa upar ka hissa (BillTopTabs.kt); bill edit me purana header
+            if (edit != null) TopBar("Bill edit #${edit?.invNo}", cust?.str("name"), onBack = nav::back)
+            else {
+                val pickMoney = rememberMoneyPick(nav); val goTab = billTabGo(nav)
+                com.bharti.pro.ui.components.BrandHeader { JamaNaameBtns(pickMoney) }
+                Seg(listOf("Bill", "History · Baaki"), "Bill", { if (it != "Bill") goTab("sales") }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
+            }
             LazyColumn(
                 Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -291,9 +316,15 @@ fun NewBillScreen(nav: Nav) {
                                 Text("  Customer jodo", color = C.Gold, style = MaterialTheme.typography.labelLarge)
                             }
                         } else {
-                            SearchBox(custQ, { custQ = it }, "Naam ya mobile")
+                            // v93: Naam aur Mobile alag khaane (website jaisa); na mile to save par naya grahak
+                            Row {
+                                Box(Modifier.weight(1.3f)) { Field("Naam", cnName, { cnName = it }, KeyboardType.Text) }
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.weight(1f)) { Field("Mobile", cnMob, { cnMob = it.filter { ch -> ch.isDigit() }.take(10) }, KeyboardType.Phone) }
+                            }
+                            if (cnName.isNotBlank() && custResults.isEmpty()) Text("Ye naya grahak hai: bill save karte hi isi naam aur mobile se ban jayega", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                             custResults.forEach { r ->
-                                Row(Modifier.fillMaxWidth().press { cust = r; custQ = "" }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth().press { cust = r; custQ = ""; cnName = ""; cnMob = "" }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Avatar(r.str("name"), 30.dp)
                                     Spacer(Modifier.width(10.dp))
                                     Text(r.str("name"), color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -329,7 +360,7 @@ fun NewBillScreen(nav: Nav) {
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
                         Row(Modifier.fillMaxWidth().background(C.Ink2).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Cart Items (${cart.size + olds.size})", color = Color.White, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            if (cart.isNotEmpty() || olds.isNotEmpty()) Text("Clear", color = Color(0xFFFF8A65), style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cart.clear(); olds.clear() })
+                            Text("🗑 Clear", color = Color(0xFFFF8A65), style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cart.clear(); olds.clear() })
                         }
                         olds.forEachIndexed { i, o ->
                             if (i > 0 || cart.isNotEmpty()) Divider()
