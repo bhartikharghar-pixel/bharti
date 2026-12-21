@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +52,8 @@ fun CashbookScreen(nav: Nav) {
     var mode by rememberSaveable { mutableStateOf("Cash + Bank") }
     var q by rememberSaveable { mutableStateOf("") }
     val book = remember(cf.docs) { Calc.cashbook(cf.docs) }
+    var contra by remember { mutableStateOf(false) }
+    if (contra) ContraSheet { contra = false }
     val today = LocalDate.now()
     val all = remember(book) { book.days.values.flatMap { it.txs } }
     val list = remember(all, period, dir, mode, q) {
@@ -74,7 +77,10 @@ fun CashbookScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Cashbook", "Galla ${Fmt.rs(book.cash)} • Bank ${Fmt.rs(book.bank)}", onBack = nav::back) { HeaderBtn(label = "Cash Milan") { nav.go("quick") } }
+            TopBar("Cashbook", "Galla ${Fmt.rs(book.cash)} • Bank ${Fmt.rs(book.bank)}", onBack = nav::back) {
+                if (!Repo.isSalesman) { HeaderBtn(label = "🔁 Contra") { contra = true }; Spacer(Modifier.width(6.dp)) }
+                HeaderBtn(label = "Cash Milan") { nav.go("quick") }
+            }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(Modifier.weight(1f), "AAYA (IN)", Fmt.rs(tin), C.Green)
@@ -97,7 +103,10 @@ fun CashbookScreen(nav: Nav) {
                 items(list.take(500)) { x ->
                     Glass(Modifier.fillMaxWidth().padding(vertical = 3.dp), padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                         TxRow(x, showBal = true)
-                        Text(Fmt.date(x.doc["date"]), color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 37.dp, bottom = 6.dp))
+                        androidx.compose.foundation.layout.Row(Modifier.padding(start = 37.dp, bottom = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text(Fmt.date(x.doc["date"]), color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            CashbookDelete(x.doc)
+                        }
                     }
                 }
                 if (list.size > 500) item { Text("Pehli 500 entry dikh rahi hain - samay chhota karein", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp)) }

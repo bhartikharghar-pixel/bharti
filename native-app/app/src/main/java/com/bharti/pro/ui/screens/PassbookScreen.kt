@@ -120,7 +120,13 @@ fun PassbookScreen(nav: Nav) {
                 if (db.txs.isEmpty()) item { Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Is din koi entry nahi") }
                 else item {
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                        db.txs.reversed().forEachIndexed { i, t -> if (i > 0) Divider(); TxRow(t, showBal = true) }
+                        val dups = remember(db.txs) { com.bharti.pro.data.CashDelete.dupIds(db.txs.map { it.doc }) }
+                        db.txs.reversed().forEachIndexed { i, t ->
+                            if (i > 0) Divider(); TxRow(t, showBal = true)
+                            val id = t.doc["_docId"]?.toString() ?: t.doc["id"]?.toString() ?: ""
+                            val canDel = com.bharti.pro.data.CashDelete.passbookDeletable(t.doc)
+                            if (!Repo.isSalesman && (canDel || id in dups)) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.End) { PassbookDelete(t.doc, !canDel && id in dups, cf.docs) }
+                        }
                     }
                 }
             }
