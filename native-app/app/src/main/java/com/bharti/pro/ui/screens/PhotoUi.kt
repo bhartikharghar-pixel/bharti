@@ -91,7 +91,7 @@ fun PhotoBox(label: String, thumbSrc: String, has: Boolean, canEdit: Boolean, fu
         val s = save ?: return
         busy = "Photo save ho rahi hai…"
         scope.launch {
-            try { val d = withContext(Dispatchers.IO) { OrderDesignStore.compress(ctx, uri, maxW, q) }; s(d); big = null
+            try { val d = withContext(Dispatchers.IO) { if (maxH < 100000) PhotoKit.dataUrl(PhotoKit.fit(PhotoKit.load(ctx, uri, 4000), maxW, maxH), q) else OrderDesignStore.compress(ctx, uri, maxW, q) }; s(d); big = null
                 android.widget.Toast.makeText(ctx, "$label save ho gayi", android.widget.Toast.LENGTH_SHORT).show() }
             catch (e: Exception) { android.widget.Toast.makeText(ctx, "Photo save nahi hui: " + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() } finally { busy = null }
         }

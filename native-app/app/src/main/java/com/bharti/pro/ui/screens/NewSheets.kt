@@ -211,6 +211,7 @@ fun NewRepairSheet(onClose: () -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Pair<OfficeWriter.DayLock?, Writer.Lock?>?>(null) }
+    val repPhoto = remember { RepairNewPhoto() }
     if (!rateTouched && rate.isEmpty() && rates != null) rate = RepairWriter.defaultRate(metal, rates)
 
     val total = (extra.toDoubleOrNull() ?: 0.0) * (rate.toDoubleOrNull() ?: 0.0) + (labour.toDoubleOrNull() ?: 0.0)
@@ -223,6 +224,7 @@ fun NewRepairSheet(onClose: () -> Unit) {
                 val inv = RepairWriter.save(RepairWriter.In(cust?.str("id")?.ifEmpty { null } ?: cust?.str("_docId"), name.trim(), mob.trim(), desc.trim(), metal,
                     custWt.toDoubleOrNull() ?: 0.0, purity, extra.toDoubleOrNull() ?: 0.0, rate.toDoubleOrNull() ?: 0.0, labour.toDoubleOrNull() ?: 0.0,
                     adv.toDoubleOrNull() ?: 0.0, mode, due), cust?.str("name"), ol, cl)
+                attachRepairPhoto(inv, repPhoto.data)
                 toast(ctx, "Repair $inv darj ho gaya"); onClose()
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
@@ -263,6 +265,7 @@ fun NewRepairSheet(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             FField(desc, { desc = it }, "Repair me kya karna hai (jaise: chain jodna, polish)")
+            RepairNewPhotoPick(repPhoto)
             Spacer(Modifier.height(10.dp))
             FLabel("Dhatu aur purity")
             FChips(listOf("Sona", "Chaandi"), if (metal == "Gold") "Sona" else "Chaandi") {

@@ -57,6 +57,19 @@ object PhotoStore {
         db.collection("customers").document(c.str("_docId").ifEmpty { c.str("id") }).set(mapOf(field to data), SetOptions.merge()).await()
     }
 
+    // ---------- Repair (repairs.html getRepairImg / repairThumbSrc / setRepairImg) ----------
+    fun repairThumb(o: Doc) = o.str("imageThumb").ifEmpty { o.str("image") }
+    fun repairHas(o: Doc) = repairThumb(o).isNotEmpty() || o["imageRef"] == true
+    suspend fun repairFull(o: Doc): String {
+        if (o.str("image").isNotEmpty()) return o.str("image")
+        return if (o["imageRef"] == true) photoDoc("repair_" + o.str("id")).ifEmpty { o.str("imageThumb") } else ""
+    }
+    suspend fun setRepair(o: Doc, data: String) {
+        val u = if (savePhotoDoc("repair", o.str("id"), data)) linkedMapOf<String, Any?>("image" to "", "imageRef" to true, "imageThumb" to thumb(data))
+        else linkedMapOf("image" to data, "imageRef" to false, "imageThumb" to "")
+        db.collection("orders").document(o.str("_docId").ifEmpty { o.str("id") }).set(u, SetOptions.merge()).await()
+    }
+
     // ---------- Purchase (purchases.html image) ----------
     suspend fun setPurchase(p: Doc, data: String) {
         db.collection("purchases").document(p.str("_docId").ifEmpty { p.str("id") }).set(mapOf("image" to data), SetOptions.merge()).await()

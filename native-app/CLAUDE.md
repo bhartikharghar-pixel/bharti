@@ -95,6 +95,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v83 **Bhasha** Hinglish / हिंदी / English (`data/Lang.kt` + `assets/lang-dict.json` = website ke lang-dict.js ka D; `tr()` common components me: TopBar, HeaderBtn, Seg, FilterChips, Pill, SectionTitle, CardTitle, KV, Empty, SearchBox, FLabel, FChips, FField hint, FButton, side menu, neeche ki patti; Settings me `LangCard`, website page ke liye localStorage bj_lang). Naya shabd chahiye to website ke tools/lang/*.txt me jodo aur lang-dict.json dobara banao. Teesre bantwara ka mera hissa poora (Lagatar tag kanta = laptop)
 - v86 Naye bill me **zyada paisa** advance / wapas (saveBill hubahu)
 - v87 BC **Passbook print** (`BcPassbook.kt`: schemes.html printPassbook chhupe page se, A4 / PDF) + **WhatsApp yaad** (sendWhatsAppReminder + bjReviewLine hubahu, Send user dabata hai)
+- v88 **Repair photo** (`RepairPhoto.kt` + PhotoStore.setRepair = repairs.html setRepairImg / attachPhotoToExistingJob hubahu: photos/repair_<id>, imageRef + imageThumb; repair detail me lagao / badlo, naye repair me bhi; 720 px, JPEG 0.68). Doosre bantwara ka mera hissa bhi poora
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

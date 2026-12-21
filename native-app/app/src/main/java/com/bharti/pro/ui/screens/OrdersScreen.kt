@@ -120,6 +120,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 }
                 Text(listOf(o.str("invoiceNo"), cmob(o)).filter { it.isNotBlank() }.joinToString(" • "), color = C.Text2, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
+                if (o.str("jobType") == "Repair") RepairPhotoBox(o)
                 if (o.str("jobType") != "Repair") OrderDesignBox(orders.docs.firstOrNull { it.str("_docId") == o.str("_docId") } ?: o, orders.docs, !Repo.isSalesman && o["isDeleted"] != true)
                 KV("Kaam", o.str("description").ifBlank { o.str("category") }.ifBlank { "—" })
                 o.list("orderItems").forEach { i -> KV("• " + i.str("category").ifBlank { i.str("name") } + (if (i.str("description").isNotBlank()) " – " + i.str("description") else ""),
