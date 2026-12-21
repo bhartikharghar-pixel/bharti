@@ -1,5 +1,7 @@
 package com.bharti.pro.ui.screens
 
+import android.net.Uri
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -79,7 +81,7 @@ fun HuidScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("HUID & Photo", "Sone ke tag wale maal ka HUID", onBack = nav::back) { HeaderBtn(label = "Photo") { nav.web("huid.html?open=photo") } }
+            TopBar("HUID & Photo", "Sone ke tag wale maal ka HUID", onBack = nav::back) { HeaderBtn(label = "Photo") { nav.go("stockphoto") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SearchBox(q, { q = it }, "Tag / barcode, naam ya HUID")
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,8 +200,7 @@ private fun HuidSheet(i: Doc, nav: Nav, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(14.dp))
             StockPhotoBox(i)
-            Text("Photo ko crop karke saaf (background hatana) karna ho to website wala HUID page.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
-            FButton("Crop + saaf (website)", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { onClose(); nav.web("huid.html?open=photo") }
+            FButton("📸 Model photo / sab photo", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { onClose(); nav.go("stockphoto/" + Uri.encode(Huid.cleanBc(i.str("barcode")))) }
             Spacer(Modifier.height(16.dp))
         }
     }

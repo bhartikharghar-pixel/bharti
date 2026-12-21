@@ -128,6 +128,8 @@ fun StockScreen(nav: Nav) {
                 if (item.str("status") == "order_reserved") KV("Order", item.str("reservedCustName").ifBlank { "Reserved" }, C.Purple)
                 KV("Stock me aaya", Fmt.date(item["addedDate"]))
                 StockPhotoBox(item)
+                if (com.bharti.pro.data.Huid.inStock(item)) Text("📸 Model photo / sab photo", color = C.Blue, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(vertical = 6.dp).press { val c = com.bharti.pro.data.Huid.cleanBc(item.str("barcode")); openItem = null; nav.go("stockphoto/" + android.net.Uri.encode(c)) })
                 if (!item.str("barcode").startsWith("LOOSE")) Text("Barcode ka safar dekho", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(vertical = 6.dp).press { val c = item.str("barcode"); openItem = null; tools = "Track" to c })
                 item.map("onJangad")?.let { j -> KV("Jangad par", j.str("party") + "  (" + j.str("no") + ")", C.Amber) }

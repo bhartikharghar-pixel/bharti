@@ -183,6 +183,8 @@ private fun AppShell() {
             composable("quick") { com.bharti.pro.ui.screens.QuickScreen(nav) }
             composable("settings") { com.bharti.pro.ui.screens.SettingsScreen(nav) }
             composable("huid") { com.bharti.pro.ui.screens.HuidScreen(nav) }
+            composable("stockphoto") { com.bharti.pro.ui.screens.StockPhotoScreen(nav) }
+            composable("stockphoto/{q}") { com.bharti.pro.ui.screens.StockPhotoScreen(nav, it.arguments?.getString("q") ?: "") }
             composable("atki") { com.bharti.pro.ui.screens.AtkiScreen(nav) }
             composable("stockledger") { com.bharti.pro.ui.screens.StockLedgerScreen(nav) }
             composable("ratecut") { com.bharti.pro.ui.screens.RateCutScreen(nav) }

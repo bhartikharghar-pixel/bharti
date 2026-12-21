@@ -63,7 +63,8 @@ import java.io.File
  */
 @Composable
 fun PhotoBox(label: String, thumbSrc: String, has: Boolean, canEdit: Boolean, full: suspend () -> String,
-             save: (suspend (String) -> Unit)?, canRemove: Boolean = false, maxW: Int = 800, q: Int = 72, key: String = label) {
+             save: (suspend (String) -> Unit)?, canRemove: Boolean = false, maxW: Int = 800, q: Int = 72, key: String = label,
+             crop: Boolean = false, maxH: Int = 100000) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val thumb = remember(thumbSrc) { if (thumbSrc.startsWith("data:image")) OrderDesignStore.decode(thumbSrc) else null }
@@ -74,7 +75,19 @@ fun PhotoBox(label: String, thumbSrc: String, has: Boolean, canEdit: Boolean, fu
     val safe = remember(key) { key.filter { it.isLetterOrDigit() }.take(30).ifEmpty { "p" } }
     val camFile = remember(safe) { File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "ph_$safe.jpg") }
     val camUri = remember(camFile) { FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", camFile) }
+    var cropUri by remember { mutableStateOf<Uri?>(null) }
+    var lastCam by remember { mutableStateOf(false) }
+    fun putBmp(bmp: android.graphics.Bitmap) {
+        val s = save ?: return
+        busy = "Photo save ho rahi hai…"
+        scope.launch {
+            try { val d = withContext(Dispatchers.Default) { PhotoKit.dataUrl(PhotoKit.fit(bmp, maxW, maxH), q) }; s(d); big = null
+                android.widget.Toast.makeText(ctx, "$label save ho gayi", android.widget.Toast.LENGTH_SHORT).show() }
+            catch (e: Exception) { android.widget.Toast.makeText(ctx, "Photo save nahi hui: " + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() } finally { busy = null }
+        }
+    }
     fun put(uri: Uri) {
+        if (crop) { cropUri = uri; return }
         val s = save ?: return
         busy = "Photo save ho rahi hai…"
         scope.launch {
@@ -85,6 +98,7 @@ fun PhotoBox(label: String, thumbSrc: String, has: Boolean, canEdit: Boolean, fu
     }
     val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) put(camUri) }
     val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) put(u) }
+    cropUri?.let { u -> PhotoCropDialog(u, onRetake = { cropUri = null; if (lastCam) cam.launch(camUri) else gal.launch("image/*") }) { b -> cropUri = null; if (b != null) putBmp(b) } }
     LaunchedEffect(showFull) { if (showFull && big == null) { val d = try { full() } catch (_: Exception) { "" }; big = if (d.startsWith("data:image")) OrderDesignStore.decode(d) else null } }
 
     if (showFull) AlertDialog(onDismissRequest = { showFull = false }, confirmButton = { TextButton({ showFull = false }) { Text("Band karo", color = C.Ink) } },
@@ -102,8 +116,8 @@ fun PhotoBox(label: String, thumbSrc: String, has: Boolean, canEdit: Boolean, fu
         Column(Modifier.weight(1f)) {
             Text(busy ?: if (has) "$label (dabao = badi)" else "$label nahi hai", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             if (canEdit && save != null && busy == null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cam.launch(camUri) }.padding(vertical = 4.dp))
-                Text("🖼 Gallery", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { gal.launch("image/*") }.padding(vertical = 4.dp))
+                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { lastCam = true; cam.launch(camUri) }.padding(vertical = 4.dp))
+                Text("🖼 Gallery", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { lastCam = false; gal.launch("image/*") }.padding(vertical = 4.dp))
                 if (has && canRemove) Text("Hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { askDel = true }.padding(vertical = 4.dp))
             }
         }
@@ -150,21 +164,17 @@ fun PurchasePhotoBox(p: Doc) {
 @Composable
 fun StockPhotoBox(i0: Doc) {
     val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
+    val smPhoto by remember { Repo.setting("salesman_photo") }.collectAsStateWithLifecycle()
     val i = inv.docs.firstOrNull { it.str("_docId") == i0.str("_docId") } ?: i0
-    var job by remember { mutableStateOf<Pair<String, kotlinx.coroutines.CompletableDeferred<String?>>?>(null) }
-    PhotoBox("Item ki photo", PhotoStore.invThumb(i), PhotoStore.invHas(i), !Repo.isSalesman, { PhotoStore.invFull(i) }, { d ->
-        val done = kotlinx.coroutines.CompletableDeferred<String?>()
-        job = d to done
-        val err = done.await()
-        job = null
-        if (err != null) throw IllegalStateException(err)
-    }, canRemove = true, maxW = 720, q = 72, key = "inv" + i.str("id"))
-    job?.let { (d, done) ->
-        WebJob("inventory.html", "window.firebase && firebase.auth && firebase.auth().currentUser && typeof updateItem === 'function'",
-            "await updateItem('inventory', ${JSONObject.quote(i.str("id"))}, { image: ${JSONObject.quote(d)}, imageUrl: ${JSONObject.quote(d)} }); BJN.done('');") { err ->
-            done.complete(err)
-        }
-    }
+    val own = StockPhotoJs.canEdit(smPhoto)
+    val has = PhotoStore.invHas(i)
+    val job = remember { InvJob() }
+    // photo-box.js jaisa: salesman sirf khaali gehne me photo daale; badalna / hatana malik (ya switch chalu)
+    PhotoBox("Item ki photo", PhotoStore.invThumb(i), has, own || !has, { PhotoStore.invFull(i) }, { d ->
+        val id = StockPhotoJs.invId(i)
+        job.run(if (d.isEmpty()) StockPhotoJs.delPhoto(id, StockPhotoJs.by()) else StockPhotoJs.setPhoto(id, d, StockPhotoJs.by(), onlyIfEmpty = !own))
+    }, canRemove = own, maxW = 720, maxH = 1280, q = 72, key = "inv" + i.str("id"), crop = true)
+    InvJobHost(job)
 }
 
 /**
