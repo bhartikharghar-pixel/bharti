@@ -132,12 +132,12 @@ BJN.done('');"""
 
 /** Ek-ek kaam website ke chhupe page par (WebJob). Ek samay me ek hi. */
 class InvJob {
-    var cur by mutableStateOf<Pair<String, CompletableDeferred<String?>>?>(null)
+    var cur by mutableStateOf<Triple<String, String, CompletableDeferred<String?>>?>(null)
     val busy get() = cur != null
-    suspend fun run(js: String) {
+    suspend fun run(js: String, ready: String = StockPhotoJs.READY) {
         if (cur != null) throw IllegalStateException("Ek kaam chal raha hai, thoda ruko")
         val d = CompletableDeferred<String?>()
-        cur = js to d
+        cur = Triple(js, ready, d)
         val e = try { d.await() } finally { cur = null }
         if (e != null) throw IllegalStateException(e)
     }
@@ -145,7 +145,7 @@ class InvJob {
 
 @Composable
 fun InvJobHost(j: InvJob) {
-    j.cur?.let { (js, d) -> key(d) { WebJob("inventory.html", StockPhotoJs.READY, js) { d.complete(it) } } }
+    j.cur?.let { (js, ready, d) -> key(d) { WebJob("inventory.html", ready, js) { d.complete(it) } } }
 }
 
 private fun natCmp(a: String, b: String): Int {

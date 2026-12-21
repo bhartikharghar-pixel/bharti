@@ -78,6 +78,7 @@ fun StockScreen(nav: Nav) {
     var openCat by remember { mutableStateOf<Calc.CatRow?>(null) }
     var openItem by remember { mutableStateOf<Doc?>(null) }
     var editItem by remember { mutableStateOf<Doc?>(null) }
+    var tagMake by remember { mutableStateOf<Doc?>(null) }
     var tagFor by remember { mutableStateOf<List<String>?>(null) }
     tagFor?.let { TagPrintSheet(it, nav) { tagFor = null } }
     var newItem by remember { mutableStateOf(false) }
@@ -113,6 +114,7 @@ fun StockScreen(nav: Nav) {
         }
     }
     editItem?.let { e -> StockEditSheet(e) { editItem = null } }
+    tagMake?.let { e -> TagMakeSheet(e, nav) { tagMake = null } }
     openItem?.let { item ->
         ModalBottomSheet(onDismissRequest = { openItem = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -120,6 +122,8 @@ fun StockScreen(nav: Nav) {
                 Text(item.str("barcode"), color = C.GoldDeep, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 if (!Repo.isSalesman && item.str("status") !in setOf("sold", "removed", "extracted", "cancelled")) Text("✏️ Item badlo", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(vertical = 4.dp).press { editItem = item; openItem = null })
+                if (!Repo.isSalesman && item.str("status") == "stock" && (item.str("barcode").startsWith("LOOSE") || item.str("category") == "MIX")) Text("🏷 Is maal me se tag banao", color = C.Blue,
+                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 4.dp).press { tagMake = item; openItem = null })
                 Spacer(Modifier.size(8.dp))
                 KV("Category", item.str("category").ifBlank { "—" })
                 KV("Purity", item.str("purity").ifBlank { "—" })
