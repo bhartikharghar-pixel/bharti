@@ -43,14 +43,14 @@ object SilverBox {
     data class BoxRow(val cat: String, val net: Double, val tare: Double, val items: List<Doc>)
 
     fun boxes(inv: List<Doc>, tares: Map<*, *>?): List<BoxRow> =
-        inv.filter { isBoxItem(it) }.groupBy { it.str("category").ifBlank { "Other" } }
+        inv.filter { isBoxItem(it) && Calc.itemWt(it) > 0.0005 }.groupBy { it.str("category").ifBlank { "Other" } } // v110: 0 g wala item nahi
             .map { (c, l) -> BoxRow(c, l.sumOf { Calc.itemWt(it) }, tare(tares, c), l) }
             .sortedWith(compareBy({ boxNo(it.cat) }, { it.cat }))
 
     fun products(inv: List<Doc>, tares: Map<*, *>?): List<ProdRow> {
         val bx = boxes(inv, tares)
         val single = bx.filter { b -> b.items.map { it.str("product") }.distinct().size == 1 }.map { it.cat }.toSet()
-        return inv.filter { isBoxItem(it) }.groupBy { it.str("product").ifBlank { "" } }.map { (p, l) ->
+        return inv.filter { isBoxItem(it) && Calc.itemWt(it) > 0.0005 }.groupBy { it.str("product").ifBlank { "" } }.map { (p, l) -> // v110
             val byBox = l.groupBy { it.str("category") }.map { (c, xs) -> c to xs.sumOf { Calc.itemWt(it) } }.sortedBy { boxNo(it.first) }
             val net = l.sumOf { Calc.itemWt(it) }
             val withBox = net + byBox.filter { it.first in single }.sumOf { tare(tares, it.first) }
@@ -134,6 +134,7 @@ object SilverBox {
             m["fineWt"] = t3(if (old > 0) anyNum(m["fineWt"]) * nw / old else 0.0)
             m["adjustLog"] = (m["adjustLog"] as? List<*>).orEmpty() + mapOf("date" to now, "before" to j(t3(old)), "after" to j(t3(nw)),
                 "why" to "Purane box jodo: asli maal (plastic hataya)")
+            if (nw <= 0.0005) { m["status"] = "removed"; m["removeDate"] = now; m["removeReason"] = "Purane box jodo: khaali item (0 g)"; m["pieces"] = 0L } // v110
         }
 
         // 2) mix box ke hisse
@@ -234,6 +235,42 @@ object BoxNames {
         if (n != old) db.collection("inventory").whereEqualTo("category", old).get().await().documents.forEach { d ->
             val st = d.getString("status") ?: "stock"
             if (st == "stock" || st == "order_reserved") b.update(d.reference, "category", n)
+        }
+        b.commit().await()
+    }
+}
+
+
+/** v110: "Bina product theek karo" - ek product wale box ke bina product item ko wahi product, aur 0 g wale item band. Kul wazan nahi badalta. */
+object BoxFix {
+    data class Fix(val item: Doc, val cat: String, val product: String?, val close: Boolean)
+
+    fun list(inv: List<Doc>): List<Fix> =
+        inv.filter { SilverBox.isBoxItem(it) }.groupBy { it.str("category") }.flatMap { (c, l) ->
+            val ps = l.filter { Calc.itemWt(it) > 0.0005 }.map { it.str("product") }.filter { it.isNotBlank() }.distinct()
+            l.mapNotNull { i ->
+                when {
+                    Calc.itemWt(i) <= 0.0005 -> Fix(i, c, null, true)
+                    i.str("product").isBlank() && ps.size == 1 -> Fix(i, c, ps[0], false)
+                    else -> null
+                }
+            }
+        }.sortedBy { it.cat }
+
+    /** Jin box me bina product maal hai par box me 2+ product hain (ya ek bhi nahi): ye aapko khud chunne honge */
+    fun leftBoxes(inv: List<Doc>): List<String> =
+        inv.filter { SilverBox.isBoxItem(it) }.groupBy { it.str("category") }.filter { (_, l) ->
+            val ps = l.filter { Calc.itemWt(it) > 0.0005 }.map { it.str("product") }.filter { it.isNotBlank() }.distinct()
+            ps.size != 1 && l.any { Calc.itemWt(it) > 0.0005 && it.str("product").isBlank() }
+        }.keys.sorted()
+
+    suspend fun apply(fixes: List<Fix>) {
+        if (fixes.isEmpty()) return
+        val db = Repo.db; val b = db.batch(); val now = java.time.LocalDateTime.now().toString()
+        fixes.forEach { f ->
+            val ref = db.collection("inventory").document(f.item.str("_docId").ifBlank { f.item.str("id") })
+            if (f.close) b.set(ref, mapOf("status" to "removed", "removeDate" to now, "removeReason" to "Bina product theek karo: khaali item (0 g)", "pieces" to 0L), SetOptions.merge())
+            else b.set(ref, mapOf("product" to f.product), SetOptions.merge())
         }
         b.commit().await()
     }

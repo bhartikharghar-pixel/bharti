@@ -137,6 +137,7 @@ fun SilverLinkScreen(nav: Nav) {
         Column(Modifier.fillMaxSize()) {
             TopBar("Purane box jodo", "Save dabane tak kuch nahi badlega", onBack = nav::back)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).imePadding()) {
+                BoxFixButton(inv.docs) // v110
                 // ---- product list ----
                 Glass(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text("Product", color = C.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
