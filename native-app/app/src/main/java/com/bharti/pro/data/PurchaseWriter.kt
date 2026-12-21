@@ -109,6 +109,7 @@ object PurchaseWriter {
         val prod = LooseKey.takeProduct() // v103: chaandi product (sirf loose maal me lagta hai)
         val ptag = ParchiTag.take() // v112: kai line ki parchi
         val noStock = ptag?.noStock == true || edit?.get("sirfParchi") == true // v112: sirf parchi = stock nahi
+        val sb = SafeBatch() // v115: pakka save, sab ek saath
         val m = x.merchant
         val mId = m["id"]
         val mcat = m.str("category")
@@ -165,8 +166,8 @@ object PurchaseWriter {
             val oldInvId = edit.list("itemDetails").firstOrNull()?.str("id") ?: ""
             if (oldInvId.isNotEmpty()) { val it0 = invDocs.firstOrNull { it.str("id") == oldInvId }; if (it0 != null && it0.str("status") != "stock") throw IllegalStateException("Edit nahi ho sakta: item bik chuka hai") }
             keepBarcodes = edit.list("itemDetails").map { it.str("barcode") }.filter { it.isNotEmpty() && !it.uppercase().startsWith("LOOSE") && !it.uppercase().startsWith("BL") }
-            delete(edit, rates, keepRecord = true)
-            invDocs = db.collection("inventory").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
+            delete(edit, rates, keepRecord = true, batch = sb)
+            invDocs = sb.overlay("inventory", invDocs) // v115
         }
         val catOut = if (x.cat == "MIX") "MIX" else x.cat
         val details = mutableListOf<Map<String, Any?>>()
@@ -178,22 +179,22 @@ object PurchaseWriter {
             val logKey = LooseKey.newKey()
             val invId: Any?
             if (ex != null) {
-                db.collection("inventory").document(ex.str("_docId")).set(linkedMapOf(
+                sb.set(db.collection("inventory").document(ex.str("_docId")), linkedMapOf(
                     "grossWt" to j(t3(pf(ex["grossWt"]) + x.gross)), "stoneWt" to j(t3(pf(ex["stoneWt"]) + x.stone)),
                     "netWt" to j(t3(pf(ex["netWt"]) + totalNet)), "fineWt" to j(t3(pf(ex["fineWt"]) + fineWt)),
                     "pieces" to (pf(ex["pieces"]).toLong() + pieces), "product" to (ex.str("product").ifBlank { prod }),
-                    "addLog" to com.google.firebase.firestore.FieldValue.arrayUnion(LooseKey.logEntry(logKey, recDate, x.gross, totalNet, fineWt, pieces.toLong()))), SetOptions.merge()).await()
+                    "addLog" to com.google.firebase.firestore.FieldValue.arrayUnion(LooseKey.logEntry(logKey, recDate, x.gross, totalNet, fineWt, pieces.toLong()))), merge = true)
                 invId = ex["id"] ?: ex.str("_docId")
                 LooseKey.last = LooseKey.Where(catOut, loose, ex.str("name"), totalNet, true)
             } else {
                 val id = newId()
-                db.collection("inventory").document(id).set(linkedMapOf(
+                sb.set(db.collection("inventory").document(id), linkedMapOf(
                     "barcode" to loose, "merchantId" to mId, "purchaseDate" to x.dateYmd, "category" to catOut, "product" to prod,
                     "name" to (if (pieces > 1) "Loose / Bulk ${prod.ifBlank { finalName }} (${x.purity})" else "Loose ${prod.ifBlank { finalName }} (${x.purity})"),
                     "purity" to x.purity, "touchPct" to j(touch), "mark" to x.mark, "pieces" to pieces.toLong(),
                     "grossWt" to j(x.gross), "stoneWt" to j(x.stone), "netWt" to j(totalNet), "fineWt" to j(fineWt),
                     "wastageVal" to j(x.wast), "wastageMode" to x.wastMode, "rate" to j(if (unfixed) 0.0 else rateVal), "making" to j(x.making), "other" to j(x.other),
-                    "status" to "stock", "source" to "purchase", "image" to "", "addedDate" to fullDate, "id" to id)).await()
+                    "status" to "stock", "source" to "purchase", "image" to "", "addedDate" to fullDate, "id" to id))
                 invId = id
                 LooseKey.last = LooseKey.Where(catOut, loose, if (pieces > 1) "Loose / Bulk $finalName (${x.purity})" else "Loose $finalName (${x.purity})", totalNet, false)
             }
@@ -221,7 +222,7 @@ object PurchaseWriter {
                     "grossWt" to j(g), "stoneWt" to j(s), "netWt" to j(npp), "fineWt" to j(sf), "wastageVal" to j(x.wast), "wastageMode" to x.wastMode,
                     "rate" to j(if (unfixed) 0.0 else rateVal), "making" to j(mkPP), "other" to j(otPP), "status" to "stock", "source" to "purchase", "image" to "",
                     "addedDate" to fullDate, "id" to id)
-                db.collection("inventory").document(id).set(item).await()
+                sb.set(db.collection("inventory").document(id), item)
                 details += item
             }
             LooseKey.last = LooseKey.Where(catOut, details.joinToString { it.str("barcode") }, if (pieces > 1) "$finalName ($pieces)" else finalName, totalNet, false)
@@ -245,16 +246,16 @@ object PurchaseWriter {
             "purchaseNo" to pno, "id" to pid))
         if (edit != null) { pRec.remove("purchaseNo"); if (keepPurchaseNo != null) pRec["purchaseNo"] = keepPurchaseNo; pRec["image"] = edit.str("image") }
         ptag?.let { t -> pRec["parchiId"] = t.id; pRec["parchiNo"] = t.no; if (t.noStock) pRec["sirfParchi"] = true; t.gst?.let { g -> pRec["gstAmount"] = j(g) } } // v112
-        db.collection("purchases").document(pdoc).set(pRec, SetOptions.merge()).await()
+        sb.set(db.collection("purchases").document(pdoc), pRec, merge = true)
         val pnoTxt = pRec["purchaseNo"]?.takeIf { truthy(it) }?.let { if (it is Number) RepairFlow.js(it.toDouble()) else it.toString() } ?: pid
         val mr = db.collection("merchants").document(mId.toString())
-        mr.get().await().data?.let { md ->
+        sb.read(mr)?.let { md ->
             val upd = linkedMapOf<String, Any?>()
             if (unfixed) {
                 if (silv) upd["silverBalance"] = j(pf(md["silverBalance"]) + fineWt) else upd["goldBalance"] = j(pf(md["goldBalance"]) + fineWt)
                 upd["balance"] = j(pf(md["balance"]) - paid)
             } else upd["balance"] = j(pf(md["balance"]) + due)
-            mr.set(upd, SetOptions.merge()).await()
+            sb.set(mr, upd, merge = true)
         }
         val mName = m.str("name")
         val cfCat = if (unfixed) "Merchant Advance" else "Purchase Payment"
@@ -262,9 +263,10 @@ object PurchaseWriter {
         for ((md, amt) in listOf("Cash" to paidCash, "Bank Transfer" to paidBank)) {
             if (amt <= 0) continue
             val id = newId()
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to cfDate, "type" to "OUT", "mode" to md, "category" to cfCat, "amount" to j(amt),
-                "merchantId" to mId, "merchantName" to mName, "note" to "Payment for PUR-$pnoTxt to $mName", "purchaseId" to pid, "id" to id)).await()
+            sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to cfDate, "type" to "OUT", "mode" to md, "category" to cfCat, "amount" to j(amt),
+                "merchantId" to mId, "merchantName" to mName, "note" to "Payment for PUR-$pnoTxt to $mName", "purchaseId" to pid, "id" to id))
         }
+        sb.commit()
         return "PUR-$pnoTxt"
     }
 
@@ -293,40 +295,42 @@ object PurchaseWriter {
         return null
     }
 
-    suspend fun delete(p: Doc, rates: Map<String, Any?>, keepRecord: Boolean = false) {
+    suspend fun delete(p: Doc, rates: Map<String, Any?>, keepRecord: Boolean = false, batch: SafeBatch? = null) {
+        val sb = batch ?: SafeBatch() // v115: pakka save
         val oldDue = pf(p["dueAmount"]); val oldFine = pf(p["totalFineWeight"]); val oldPaid = pf(p["paidAmount"])
         val silv = p["metal"] == "Silver" || isSilver(p.str("purity"), rates)
         val pid = p.str("id")
         db.collection("cashflow").get().await().documents.forEach { d ->
             val f = d.data ?: return@forEach
             val hit = if (truthy(f["purchaseId"])) f.str("purchaseId") == pid else f.str("note").let { it.contains("PUR-$pid") || it.contains("Purchase #$pid") }
-            if (hit) d.reference.delete().await()
+            if (hit) sb.delete(d.reference)
         }
-        if (!keepRecord) db.collection("purchases").document(p.str("_docId").ifEmpty { pid }).delete().await()
+        if (!keepRecord) sb.delete(db.collection("purchases").document(p.str("_docId").ifEmpty { pid }))
         for (i in p.list("itemDetails")) {
             val ref = db.collection("inventory").document(i.str("id"))
-            val it = ref.get().await().data ?: continue
+            val it = sb.read(ref) ?: continue
             if (isBulkBc(i.str("barcode"))) {
                 val g = t3(Math.max(0.0, pf(it["grossWt"]) - pf(i["grossWt"])))
                 val st = t3(Math.max(0.0, pf(it["stoneWt"]) - pf(i["stoneWt"])))
                 val n = t3(Math.max(0.0, pf(it["netWt"]) - pf(i["netWt"])))
                 val fw = t3(Math.max(0.0, pf(it["fineWt"]) - pf(i["fineWt"])))
                 var pcs = Math.max(0L, anyNum(it["pieces"]).toLong() - (anyNum(i["pieces"]).toLong().let { v -> if (v == 0L) 1L else v }))
-                if (g <= 0.001 && n <= 0.001) ref.delete().await()
-                else { if (pcs < 1) pcs = 1; ref.set(mapOf("grossWt" to j(g), "stoneWt" to j(st), "netWt" to j(n), "fineWt" to j(fw), "pieces" to pcs, "addLog" to LooseKey.dropLog(it, i)), SetOptions.merge()).await() }
-            } else ref.delete().await()
+                if (g <= 0.001 && n <= 0.001) sb.delete(ref)
+                else { if (pcs < 1) pcs = 1; sb.set(ref, mapOf("grossWt" to j(g), "stoneWt" to j(st), "netWt" to j(n), "fineWt" to j(fw), "pieces" to pcs, "addLog" to LooseKey.dropLog(it, i)), merge = true) }
+            } else sb.delete(ref)
         }
         if (truthy(p["merchantId"])) {
             val mr = db.collection("merchants").document(p.str("merchantId"))
-            mr.get().await().data?.let { m ->
+            sb.read(mr)?.let { m ->
                 val u = linkedMapOf<String, Any?>()
                 if (p["type"] == "Fixed") u["balance"] = j(pf(m["balance"]) - oldDue)
                 else {
                     if (silv) u["silverBalance"] = j(pf(m["silverBalance"]) - oldFine) else u["goldBalance"] = j(pf(m["goldBalance"]) - oldFine)
                     u["balance"] = j(pf(m["balance"]) + oldPaid)
                 }
-                mr.set(u, SetOptions.merge()).await()
+                sb.set(mr, u, merge = true)
             }
         }
+        if (batch == null) sb.commit()
     }
 }

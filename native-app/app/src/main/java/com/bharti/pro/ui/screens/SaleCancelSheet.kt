@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,12 +56,17 @@ fun SaleCancelSheet(s: Doc, nav: Nav, onClose: () -> Unit) {
     var tags by remember { mutableStateOf<List<String>?>(null) }
     val inv = s.str("invoiceNo").ifBlank { s.str("id") }
     val refund = amt.toDoubleOrNull() ?: 0.0
-    val needsCash = refund > 0 || (anyNum(s["oldGoldDeduction"]) > 0 && !isOrd)
+    // v115: is bill ka advance (zyada diya paisa jo grahak ke khaate me gaya)
+    var adv by remember { mutableStateOf<SaleCancel.Adv?>(null) }
+    var advWay by remember { mutableStateOf("Advance bhi wapas do") }
+    LaunchedEffect(s.str("id")) { adv = try { SaleCancel.billAdvance(s) } catch (_: Exception) { null } }
+    val advBack = if (advWay.startsWith("Advance bhi")) (adv?.canBack ?: 0.0) else 0.0
+    val needsCash = refund > 0 || advBack > 0.5 || (anyNum(s["oldGoldDeduction"]) > 0 && !isOrd)
 
     fun go(lock: Writer.Lock?) {
         busy = true; err = null
         scope.launch {
-            try { done = SaleCancel.cancel(s.str("_docId").ifBlank { s.str("id") }, refund, mode, lock, modes, rates) }
+            try { done = SaleCancel.cancel(s.str("_docId").ifBlank { s.str("id") }, refund, mode, lock, modes, rates, advBack) }
             catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Bill cancel nahi hua. Internet check karke dobara try karein. (" + Repo.friendly(e) + ")" }
             finally { busy = false }
         }
@@ -124,6 +130,14 @@ fun SaleCancelSheet(s: Doc, nav: Nav, onClose: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             FLabel("Kaise wapas diya")
             FChips(listOf("Cash", "UPI", "Bank Transfer"), mode) { mode = it }
+            adv?.takeIf { it.canBack > 0.5 }?.let { a ->
+                Spacer(Modifier.height(10.dp))
+                Text("💰 Is bill ka ${Fmt.rs(a.canBack)} advance grahak ke khaate me hai (zyada diya paisa).", color = C.Text, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
+                FChips(listOf("Advance bhi wapas do", "Khaate me rehne do"), advWay) { advWay = it }
+                if (advBack > 0.5) Text("Grahak ko kul ${Fmt.rs(refund + advBack)} (${mode}) wapas: bill ka ${Fmt.rs(refund)} + advance ${Fmt.rs(advBack)}.",
+                    color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            }
             Spacer(Modifier.height(10.dp))
             Text("☑ Maal apne aap stock me wapas aayega.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }

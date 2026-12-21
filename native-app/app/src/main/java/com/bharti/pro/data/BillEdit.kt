@@ -70,13 +70,14 @@ object BillEdit {
     private fun j(v: Double): Any = if (v % 1.0 == 0.0 && abs(v) < 1e15) v.toLong() else v
 
     /** updateStockStatusInternal(items, 'stock') */
-    internal suspend fun restore(items: List<Doc>, modes: Map<*, *>?, rates: Map<*, *>?) {
+    internal suspend fun restore(items: List<Doc>, modes: Map<*, *>?, rates: Map<*, *>?, batch: SafeBatch? = null) {
         val db = Repo.db
+        val sb = batch ?: SafeBatch() // v115
         for (m in items) {
             if (m["isOldGold"] == true) continue
             val id = m.str("id"); if (id.isBlank() || id.startsWith("manual_")) continue
             val ref = db.collection("inventory").document(id)
-            val item = ref.get().await().data ?: continue
+            val item = sb.read(ref) ?: continue
             val sellQty = m.num("sellQty").toInt().let { if (it <= 0) 1 else it }
             val sellGross = if (m["grossWt"] != null) m.num("grossWt") else m.num("weight")
             val sellStone = m.num("stoneWt")
@@ -86,24 +87,25 @@ object BillEdit {
             val up = hashMapOf<String, Any?>("status" to "stock", "soldDate" to null)
             if (!loose || wtNotCut) {
                 if (item.num("pieces").toInt() < 1) up["pieces"] = 1L
-                ref.update(up).await(); continue
+                sb.update(ref, up); continue
             }
             val g = item.num("grossWt") + sellGross; val n = item.num("netWt") + sellNet
             up["pieces"] = (item.num("pieces").toInt() + sellQty).toLong()
             up["grossWt"] = g; up["stoneWt"] = item.num("stoneWt") + sellStone; up["netWt"] = n; up["weight"] = g
             up["fineWt"] = n * BillWriter.purityFactor(item.str("purity"), rates)
-            ref.update(up).await()
+            sb.update(ref, up)
         }
+        if (batch == null) sb.commit()
     }
 
     /** updateStockStatusInternal(cart, 'sold') (BillWriter jaisa) */
-    private suspend fun sell(cart: List<CartLine>, modes: Map<*, *>?, rates: Map<*, *>?) {
+    private suspend fun sell(cart: List<CartLine>, modes: Map<*, *>?, rates: Map<*, *>?, sb: SafeBatch) {
         val db = Repo.db
         val now = Instant.now().toString()
         for (l in cart) {
             if (l.invId.isBlank() || l.invId.startsWith("manual_")) continue
             val ref = db.collection("inventory").document(l.invId)
-            val item = ref.get().await().data ?: continue
+            val item = sb.read(ref) ?: continue
             val up = HashMap<String, Any?>()
             if (BillWriter.isLot(item, modes)) {
                 val pcs = max(0, (item.num("pieces").toInt().let { if (it == 0) 1 else it }) - l.sellQty)
@@ -115,7 +117,7 @@ object BillEdit {
                 if (n <= 0.01) { up["status"] = "sold"; up["soldDate"] = now; up["pieces"] = 0L }
                 else { up["status"] = "stock"; up["pieces"] = (if (pcs <= 0) 1 else pcs).toLong() }
             } else { up["status"] = "sold"; up["soldDate"] = now }
-            ref.update(up).await()
+            sb.update(ref, up)
         }
     }
 
@@ -147,22 +149,23 @@ object BillEdit {
         if (overPaid > 0) payments.add(linkedMapOf("mode" to if (adv) "Advance" else "Cash", "amount" to j(-overPaid), "date" to nowIso,
             "note" to if (adv) "Bill Edit: Advance me" else "Bill Edit Refund"))
 
+        val sb = SafeBatch() // v115: pakka save
         // 1) BC: purane bill ka kata wapas (grahak badla to purane grahak ko), phir naya
         var oldBc = old.num("bcWalletDeduction")
         val oldBcCust = old.str("customerId").ifEmpty { cid }
         if (oldBc > 0 && oldBcCust != cid) {
             val oc = db.collection("customers").document(oldBcCust)
-            oc.get().await().data?.let { c -> oc.update("bcBalance", j(anyNum(c["bcBalance"]) + oldBc)).await() }
+            sb.read(oc)?.let { c -> sb.update(oc, mapOf("bcBalance" to j(anyNum(c["bcBalance"]) + oldBc))) }
             oldBc = 0.0
         }
-        BcWallet.settle(bcInfo?.takeIf { it.custId == cid } ?: BcWallet.Info(cid, 0.0, emptyList(), 0.0), bcApplied, oldBc)
+        BcWallet.settle(bcInfo?.takeIf { it.custId == cid } ?: BcWallet.Info(cid, 0.0, emptyList(), 0.0), bcApplied, oldBc, batch = sb)
 
         // 2) is bill ke purane sone ke record hatao
-        db.collection("old_gold").get().await().documents.filter { QuickDay.js(it.data?.get("saleId")) == sid }.forEach { it.reference.delete().await() }
+        db.collection("old_gold").get().await().documents.filter { QuickDay.js(it.data?.get("saleId")) == sid }.forEach { sb.delete(it.reference) }
 
         // 3) purana maal stock me wapas, phir naya cart bika
-        restore(e.origItems, modes, rates)
-        sell(cart, modes, rates)
+        restore(e.origItems, modes, rates, sb)
+        sell(cart, modes, rates, sb)
 
         // 4) bill (number aur tareekh wahi)
         val sale = linkedMapOf<String, Any?>(
@@ -174,17 +177,17 @@ object BillEdit {
         )
         old["madeIn"]?.let { sale["madeIn"] = it }
         old["salesmanEmail"]?.let { sale["salesmanEmail"] = it }
-        ref.set(sale).await()
+        sb.set(ref, sale)
 
         // 5) purana sona dobara (POS Exchange)
         var ot = System.currentTimeMillis() + 500
         for (o in olds) {
             val id = (ot++).toString(); val m = o.toMap()
-            db.collection("old_gold").document(id).set(linkedMapOf(
+            sb.set(db.collection("old_gold").document(id), linkedMapOf(
                 "saleId" to sid, "type" to "BUY", "metal" to o.metal, "customerId" to cid, "date" to originalDate,
                 "description" to m["category"], "purity" to m["purity"], "grossWt" to m["grossWt"], "stoneWt" to m["stoneWt"],
                 "netWt" to m["netWt"], "fineWt" to m["fineWt"], "rate" to m["rate"], "exchPct" to 100L, "amount" to j(o.value), "mode" to "POS Exchange", "id" to id,
-            )).await()
+            ))
         }
 
         var t = System.currentTimeMillis() + 1
@@ -192,27 +195,28 @@ object BillEdit {
         if (overPaid > 0) {
             val id = (t++).toString()
             if (adv) {
-                val cn = db.collection("customers").document(cid).get().await().data?.str("name") ?: ""
-                db.collection("deposits").document(id).set(linkedMapOf("date" to nowIso, "customerId" to cid, "custName" to cn, "type" to "IN", "amount" to j(overPaid),
-                    "mode" to "Bill Edit", "saleId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa advance me", "id" to id)).await()
+                val cn = sb.read(db.collection("customers").document(cid))?.str("name") ?: ""
+                sb.set(db.collection("deposits").document(id), linkedMapOf("date" to nowIso, "customerId" to cid, "custName" to cn, "type" to "IN", "amount" to j(overPaid),
+                    "mode" to "Bill Edit", "saleId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa advance me", "id" to id))
             } else {
-                db.collection("cashflow").document(id).set(linkedMapOf("date" to nowIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Edit Refund", "amount" to j(overPaid),
-                    "customerId" to cid, "refId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa wapas", "id" to id)).await()
+                sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to nowIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Edit Refund", "amount" to j(overPaid),
+                    "customerId" to cid, "refId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa wapas", "id" to id))
             }
         }
         // 7) hatayi payment ki ulti entry
         for (p in e.deleted) {
             val id = (t++).toString(); val a = p.num("amount")
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to nowIso, "type" to if (a < 0) "IN" else "OUT", "mode" to p.str("mode").ifEmpty { "Cash" },
-                "category" to "POS Payment Reversal", "amount" to j(abs(a)), "note" to "Reversed payment for Bill #$invNo (Edit)", "id" to id)).await()
+            sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to nowIso, "type" to if (a < 0) "IN" else "OUT", "mode" to p.str("mode").ifEmpty { "Cash" },
+                "category" to "POS Payment Reversal", "amount" to j(abs(a)), "note" to "Reversed payment for Bill #$invNo (Edit)", "id" to id))
         }
         // 8) nayi payment
         for (p in newPays) {
             val id = (t++).toString()
-            db.collection("cashflow").document(id).set(linkedMapOf("date" to payIso, "type" to if (p.amount < 0) "OUT" else "IN", "mode" to p.mode,
+            sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to payIso, "type" to if (p.amount < 0) "OUT" else "IN", "mode" to p.mode,
                 "category" to if (p.amount < 0) "POS Refund (Payout)" else "POS Due Payment", "amount" to j(abs(p.amount)),
-                "note" to "Payment for Bill #$invNo (Edited)", "id" to id)).await()
+                "note" to "Payment for Bill #$invNo (Edited)", "id" to id))
         }
+        sb.commit()
         return BillWriter.Result(e.docId, invNo)
     }
 }

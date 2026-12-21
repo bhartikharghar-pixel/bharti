@@ -34,23 +34,25 @@ object BcWallet {
     private fun j(v: Double): Any = if (v % 1.0 == 0.0 && Math.abs(v) < 1e15) v.toLong() else v
 
     /** saveBill: bill banne ke baad wallet aur scheme ka hisaab */
-    suspend fun settle(info: Info, applied: Double, returned: Double = 0.0) {
+    suspend fun settle(info: Info, applied: Double, returned: Double = 0.0, batch: SafeBatch? = null) {
         if (applied <= 0 && info.maturedTotal <= 0 && returned <= 0) return
         val db = Repo.db
+        val sb = batch ?: SafeBatch() // v115: pakka save
         var t = System.currentTimeMillis() + 50
         for (s in info.matured) {
             val sid = s.str("id")
             val now = Instant.now().toString()
-            db.collection("schemes").document(sid).update(mapOf("status" to "redeemed", "redeemDate" to now)).await()
+            sb.update(db.collection("schemes").document(sid), mapOf("status" to "redeemed", "redeemDate" to now))
             val id = (t++).toString()
             val no = s.str("schemeNo").let { if (it.isNotBlank()) "BC-$it" else sid }
-            db.collection("cashflow").document(id).set(linkedMapOf(
+            sb.set(db.collection("cashflow").document(id), linkedMapOf(
                 "date" to now, "type" to "OUT", "mode" to "System", "category" to "Scheme Bonus Expense", "amount" to s["amount"],
                 "note" to "1 Month Bonus for Matured Scheme #$no (Auto-Redeemed at POS)", "schemeId" to s["id"], "id" to id,
-            )).await()
+            ))
         }
         val ref = db.collection("customers").document(info.custId)
-        val cur = QuickDay.pf(ref.get().await().data?.get("bcBalance"))
-        ref.update("bcBalance", j(cur + info.maturedTotal + returned - applied)).await()
+        val cur = QuickDay.pf(sb.read(ref)?.get("bcBalance"))
+        sb.update(ref, mapOf("bcBalance" to j(cur + info.maturedTotal + returned - applied)))
+        if (batch == null) sb.commit()
     }
 }

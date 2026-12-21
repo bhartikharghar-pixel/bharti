@@ -19,6 +19,22 @@ object SaleCancel {
     /** openCancelModal: refund pehle se mila hua paisa, order bill me 0 */
     fun defaultRefund(s: Doc): Double = if (isOrdBill(s)) 0.0 else Math.max(0.0, s.num("paidAmount"))
 
+    /** v115: is bill ne grahak ke khaate me jo advance daala (zyada paisa), aur khaate me abhi kitna bacha hai */
+    data class Adv(val bill: Double, val left: Double) { val canBack get() = Math.max(0.0, Math.min(bill, left)) }
+    suspend fun billAdvance(s: Doc): Adv {
+        val sid = QuickDay.js(s["id"]).ifEmpty { s.str("_docId") }
+        val cid = QuickDay.js(s["customerId"])
+        if (cid.isEmpty()) return Adv(0.0, 0.0)
+        val deps = try { db.collection("deposits").get().await().documents.mapNotNull { it.data } } catch (_: Exception) { return Adv(0.0, 0.0) }
+        val bill = deps.filter { QuickDay.js(it["saleId"]) == sid && it.str("type") == "IN" }.sumOf { pf(it["amount"]) } -
+            deps.filter { QuickDay.js(it["saleId"]) == sid && it.str("type") == "OUT" }.sumOf { pf(it["amount"]) }
+        var left = 0.0
+        deps.filter { QuickDay.js(it["customerId"]) == cid }.forEach { d ->
+            when (d.str("type")) { "IN" -> left += pf(d["amount"]); "OUT" -> left -= pf(d["amount"]) }
+        }
+        return Adv(Math.max(0.0, bill), Math.max(0.0, left))
+    }
+
     /** checkIsSilver(purity, metal) */
     fun silver(purity: Any?, metal: Any?, rates: Map<*, *>?): Boolean {
         val m = (metal?.toString() ?: "").lowercase()
@@ -77,7 +93,7 @@ object SaleCancel {
     class Done(val msg: String, val tagIds: List<String>)
 
     /** confirmCancelSale. lock = aaj ka din lock ho to agle khule din par (db.js _applyDayLockGuard) */
-    suspend fun cancel(docId: String, refund: Double, refundMode: String, lock: Writer.Lock?, modes: Map<*, *>?, rates: Map<*, *>?): Done {
+    suspend fun cancel(docId: String, refund: Double, refundMode: String, lock: Writer.Lock?, modes: Map<*, *>?, rates: Map<*, *>?, advBack: Double = 0.0): Done {
         if (Repo.isSalesman) throw IllegalStateException("Ye kaam sirf malik kar sakte hain.")
         val ref = db.collection("sales").document(docId)
         val sale = ref.get().await().data ?: throw IllegalStateException("Bill nahi mila")
@@ -89,7 +105,8 @@ object SaleCancel {
         val cfIso = lock?.target?.atTime(LocalTime.of(0, 5))?.atZone(ZoneId.systemDefault())?.toInstant()?.toString() ?: nowIso
         val inv = sale.str("invoiceNo").ifBlank { id }
 
-        ref.set(mapOf("status" to "cancelled", "cancelledAt" to nowIso, "refundedAmount" to j(refund)), SetOptions.merge()).await()
+        val sb = SafeBatch() // v115: pakka save, sab ek saath
+        sb.set(ref, mapOf("status" to "cancelled", "cancelledAt" to nowIso, "refundedAmount" to j(refund)), merge = true)
 
         val bc = sale.num("bcWalletDeduction")
         if (bc > 0 && sale.str("customerId").isNotBlank()) {
@@ -97,31 +114,41 @@ object SaleCancel {
             val cref = db.collection("customers").document(cid).let { r ->
                 if (r.get().await().exists()) r else db.collection("customers").whereEqualTo("id", sale["customerId"]).get().await().documents.firstOrNull()?.reference
             }
-            if (cref != null) cref.get().await().data?.let { c -> cref.update("bcBalance", j(pf(c["bcBalance"]) + bc)).await() }
+            if (cref != null) sb.read(cref)?.let { c -> sb.update(cref, mapOf("bcBalance" to j(pf(c["bcBalance"]) + bc))) }
         }
 
         val printIds = ArrayList<String>()
-        if (isOrd) printIds.addAll(revertOrderBill(sale, ids, modes, rates))
+        if (isOrd) printIds.addAll(revertOrderBill(sale, ids, modes, rates, sb))
         else {
-            BillEdit.restore(sale.list("items"), modes, rates)
+            BillEdit.restore(sale.list("items"), modes, rates, sb)
             sale.list("items").filter { it["isOldGold"] != true && it.str("id").isNotBlank() && !Regex("^(manual_|qs_item_)").containsMatchIn(it.str("id")) }.forEach { printIds.add(it.str("id")) }
         }
 
         db.collection("old_gold").get().await().documents.filter { d ->
             val g = d.data ?: return@filter false
             QuickDay.js(g["saleId"]) == id || (isOrd && QuickDay.js(g["orderId"]) in ids && g.str("status") == "received_in_bill")
-        }.forEach { it.reference.delete().await() }
+        }.forEach { sb.delete(it.reference) }
 
         var n = System.currentTimeMillis()
         suspend fun cash(type: String, mode: String, cat: String, amt: Double, note: String) {
             val cfId = (n++).toString()
-            db.collection("cashflow").document(cfId).set(hashMapOf<String, Any?>(
+            sb.set(db.collection("cashflow").document(cfId), hashMapOf<String, Any?>(
                 "date" to cfIso, "type" to type, "mode" to mode, "category" to cat, "amount" to j(amt), "note" to note, "id" to cfId,
-            )).await()
+            ))
         }
         if (refund > 0) cash("OUT", refundMode, "Bill Cancellation Refund", refund, "Refund for Cancelled Bill #$inv")
         val og = sale.num("oldGoldDeduction")
         if (og > 0 && !isOrd) cash("OUT", "Metal Exchange", "Bill Cancellation Reversal", og, "Reversing Exchange for Cancelled Bill #$inv")
+        // v115: is bill ka advance bhi wapas (grahak ke khaate se nikla, CustKhata "Advance Refunded" jaisa)
+        if (advBack > 0.5) {
+            val c = sale["customerId"]
+            val cn = try { sb.read(db.collection("customers").document(QuickDay.js(c)))?.str("name") ?: "" } catch (_: Exception) { "" }
+            val did = (n++).toString()
+            sb.set(db.collection("deposits").document(did), linkedMapOf("id" to did, "date" to cfIso, "customerId" to c, "custName" to cn, "type" to "OUT",
+                "amount" to j(advBack), "mode" to refundMode, "saleId" to sale["id"], "note" to "Bill #$inv cancel: advance wapas"))
+            cash("OUT", refundMode, "Deposit Return (Nikal)", advBack, "Refund to $cn (Bill #$inv cancel: advance)")
+        }
+        sb.commit()
 
         // Wapas aaye tag wale maal ka barcode
         val tags = ArrayList<String>()
@@ -136,7 +163,7 @@ object SaleCancel {
     }
 
     /** revertOrderBill: order wapas Ready, maal wapas Order tab me, diya paisa order me jama */
-    private suspend fun revertOrderBill(sale: Doc, ids: List<String>, modes: Map<*, *>?, rates: Map<*, *>?): List<String> {
+    private suspend fun revertOrderBill(sale: Doc, ids: List<String>, modes: Map<*, *>?, rates: Map<*, *>?, sb: SafeBatch): List<String> {
         val handled = HashSet<String>(); val back = ArrayList<String>()
         for (d in db.collection("inventory").get().await().documents) {
             val inv = d.data ?: continue
@@ -145,20 +172,20 @@ object SaleCancel {
             if (!ids.any { oid -> src == "order_$oid" || rid == oid }) continue
             val up = hashMapOf<String, Any?>("status" to if (truthy(inv["reservedOrderId"])) "order_reserved" else "stock", "soldDate" to null)
             if (inv.num("pieces").toInt() < 1) up["pieces"] = 1L
-            d.reference.update(up).await()
+            sb.update(d.reference, up)
             val iid = inv.str("id").ifEmpty { d.id }
             handled.add(iid); back.add(iid)
         }
         val extra = sale.list("items").filter { it["isOldGold"] != true && it.str("id").isNotBlank() && it.str("id") !in handled && !Regex("^(oi_|manual_|qs_item_)").containsMatchIn(it.str("id")) }
-        if (extra.isNotEmpty()) { BillEdit.restore(extra, modes, rates); extra.forEach { back.add(it.str("id")) } }
+        if (extra.isNotEmpty()) { BillEdit.restore(extra, modes, rates, sb); extra.forEach { back.add(it.str("id")) } }
         val main = QuickDay.js(sale["orderId"]).ifEmpty { ids[0] }
         for (oid in ids) {
             val oref = db.collection("orders").document(oid)
-            val o = oref.get().await().data ?: continue
+            val o = sb.read(oref) ?: continue
             val up = hashMapOf<String, Any?>("status" to "completed", "billedDate" to null, "billedSaleId" to null, "billedWithParts" to null,
                 "billedWithOrderId" to null, "billedInvoiceNo" to null, "billCancelledSaleId" to sale.str("id"))
             if (oid == main) up["advancePaid"] = j(Math.max(pf(o["advancePaid"]), pf(sale["paidAmount"])))
-            oref.set(up, SetOptions.merge()).await()
+            sb.set(oref, up, merge = true)
         }
         return back
     }

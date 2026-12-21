@@ -110,12 +110,7 @@ object QuickSaleWriter {
         if (x.gstOn) { base = Math.round(gross / (1 + x.gstPct / 100)).toDouble(); gst = gross - base }
         val local = (Fmt.parse(dateIso) ?: java.time.LocalDateTime.now())
         val prefix = String.format("%02d", local.monthValue) + (local.year % 100).toString().padStart(2, '0')
-        var mx = 0
-        db.collection("sales").get().await().documents.forEach { d ->
-            val inv = d.getString("invoiceNo") ?: return@forEach
-            if (inv.startsWith(prefix)) Regex("^(\\d+)").find(inv.substring(prefix.length))?.let { val v = it.groupValues[1].toInt(); if (v > mx) mx = v }
-        }
-        val invoiceNo = "$prefix${mx + 1}-QS"
+        val invoiceNo = "$prefix${BillNo.next(prefix)}-QS" // v115: counter se, double nahi
         // grahak
         var cid: Any?; var cname: String
         if (x.cust != null) { cid = x.cust["id"]; cname = x.cust.str("name").ifEmpty { "Customer" } }

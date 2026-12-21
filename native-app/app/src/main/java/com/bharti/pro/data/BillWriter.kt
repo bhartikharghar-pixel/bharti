@@ -155,18 +155,16 @@ object BillWriter {
         val adv = overAdv && !Repo.isSalesman
         val nowIso = now.toString()
 
-        // Bill number hamesha taaza list se
-        val all = db.collection("sales").get().await().documents.map { it.data ?: emptyMap() }
+        // v115: bill number counter se (do phone par bhi double nahi)
         val prefix = String.format("%02d", local.monthValue) + (local.year % 100).toString().padStart(2, '0')
-        val invNo = prefix + nextInvSeq(all, prefix)
+        val invNo = prefix + BillNo.next(prefix)
+        val sb = SafeBatch() // v115: pakka save, sab ek saath
 
         // 1) Stock ghatao
         for (l in cart) {
             if (l.invId.startsWith("manual_")) continue
             val ref = db.collection("inventory").document(l.invId)
-            val snap = ref.get().await()
-            if (!snap.exists()) continue
-            val item = snap.data ?: continue
+            val item = sb.read(ref) ?: continue
             val up = HashMap<String, Any?>()
             if (isLot(item, modes)) {
                 val pcs = max(0, (item.num("pieces").toInt().let { if (it == 0) 1 else it }) - l.sellQty)
@@ -180,7 +178,7 @@ object BillWriter {
             } else {
                 up["status"] = "sold"; up["soldDate"] = now.toString()
             }
-            ref.update(up).await()
+            sb.update(ref, up)
         }
 
         // 2) Bill
@@ -196,20 +194,20 @@ object BillWriter {
             "isGstBill" to applyGst, "status" to "completed", "id" to saleId, "madeIn" to "BhartiPro",
         )
         if (Repo.isSalesman) { sale["salesmanEmail"] = Repo.user.value }
-        db.collection("sales").document(saleId).set(sale).await()
-        bcInfo?.let { BcWallet.settle(it, bcApplied) }
+        sb.set(db.collection("sales").document(saleId), sale)
+        bcInfo?.let { BcWallet.settle(it, bcApplied, batch = sb) }
 
         // 2b) Purana sona: old_gold me BUY (POS Exchange)
         var ot = System.currentTimeMillis() + 500
         for (o in olds) {
             val id = (ot++).toString()
             val m = o.toMap()
-            db.collection("old_gold").document(id).set(linkedMapOf(
+            sb.set(db.collection("old_gold").document(id), linkedMapOf(
                 "saleId" to saleId, "type" to "BUY", "metal" to o.metal, "customerId" to customerId, "date" to dateIso,
                 "description" to m["category"], "purity" to m["purity"], "grossWt" to m["grossWt"], "stoneWt" to m["stoneWt"],
                 "netWt" to m["netWt"], "fineWt" to m["fineWt"], "rate" to m["rate"], "exchPct" to 100L,
                 "amount" to (if (o.value % 1.0 == 0.0) o.value.toLong() else o.value), "mode" to "POS Exchange", "id" to id,
-            )).await()
+            ))
         }
 
         // 2c) Zyada paisa: advance (deposits) ya Cash wapas (cashflow)
@@ -219,23 +217,24 @@ object BillWriter {
             val amt: Any = if (overPaid % 1.0 == 0.0) overPaid.toLong() else overPaid
             if (adv) {
                 val cn = try { db.collection("customers").document(customerId).get().await().data?.str("name") ?: "" } catch (_: Exception) { "" }
-                db.collection("deposits").document(id).set(linkedMapOf("date" to nowIso, "customerId" to customerId, "custName" to cn, "type" to "IN", "amount" to amt,
-                    "mode" to "POS Bill", "saleId" to saleId, "note" to "Bill #$invNo: zyada diya paisa advance me", "id" to id)).await()
+                sb.set(db.collection("deposits").document(id), linkedMapOf("date" to nowIso, "customerId" to customerId, "custName" to cn, "type" to "IN", "amount" to amt,
+                    "mode" to "POS Bill", "saleId" to saleId, "note" to "Bill #$invNo: zyada diya paisa advance me", "id" to id))
             } else {
-                db.collection("cashflow").document(id).set(linkedMapOf("date" to nowIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Extra Refund", "amount" to amt,
-                    "customerId" to customerId, "refId" to saleId, "note" to "Bill #$invNo: zyada diya paisa wapas", "id" to id)).await()
+                sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to nowIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Extra Refund", "amount" to amt,
+                    "customerId" to customerId, "refId" to saleId, "note" to "Bill #$invNo: zyada diya paisa wapas", "id" to id))
             }
         }
 
         // 3) Har payment ki cashflow entry
         for (p in payments) {
             val id = (t++).toString()
-            db.collection("cashflow").document(id).set(hashMapOf(
+            sb.set(db.collection("cashflow").document(id), hashMapOf(
                 "id" to id, "date" to dateIso, "type" to if (p.amount < 0) "OUT" else "IN", "mode" to p.mode,
                 "category" to if (p.amount < 0) "POS Refund (Payout)" else "POS Sale",
                 "amount" to kotlin.math.abs(p.amount), "note" to "Payment for Bill #$invNo",
-            )).await()
+            ))
         }
+        sb.commit()
         return Result(saleId, invNo)
     }
 
