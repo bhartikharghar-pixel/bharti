@@ -156,6 +156,8 @@ fun SchemeManageSheet(s: Doc, onKist: () -> Unit, onClose: () -> Unit) {
     var confirm by remember { mutableStateOf<SchemeAsk?>(null) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    var passbook by remember { mutableStateOf(false) }
+    if (passbook) BcPassbookPrintSheet(s.str("id").ifEmpty { docId }, cName) { passbook = false }
 
     fun ask(text: String, act: suspend (Writer.Lock?) -> String) {
         err = null; busy = true
@@ -183,6 +185,12 @@ fun SchemeManageSheet(s: Doc, onKist: () -> Unit, onClose: () -> Unit) {
             Text("${SchemeOps.bcNo(s)} • $cName", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${Fmt.rs(s.num("amount"))}/mahina • Jama ${r.jamaM}/${SchemeOps.paidReq(s)} • " + when (st) { "active" -> "Chalu"; "completed" -> "Matured"; else -> "Band" } +
                 (if (wallet > 0) " • Wallet ${Fmt.rs(wallet)}" else ""), color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Text("🖨 Passbook", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { passbook = true }.padding(vertical = 4.dp))
+                if (st == "active") Text("💬 WhatsApp yaad", color = C.Green, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+                    scope.launch { bcWhatsAppReminder(ctx, s, c?.str("mobile") ?: "") }
+                }.padding(vertical = 4.dp))
+            }
             Spacer(Modifier.height(12.dp))
             val light = SolidColor(C.Field)
             if (st == "active") { FButton("Kist jama karo") { onKist() }; Spacer(Modifier.height(8.dp)) }
