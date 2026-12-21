@@ -75,6 +75,7 @@ fun StockScreen(nav: Nav) {
     val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(Unit) { StockJump.take()?.let { (t, s) -> tab = t; q = s } } // v101
     var openCat by remember { mutableStateOf<Calc.CatRow?>(null) }
     var openItem by remember { mutableStateOf<Doc?>(null) }
     var editItem by remember { mutableStateOf<Doc?>(null) }
@@ -95,7 +96,7 @@ fun StockScreen(nav: Nav) {
     val rows = remember(inv.docs, tab) { Calc.catRows(inv.docs, tab) }
     val search = remember(inv.docs, tab, q) {
         val t = q.trim().uppercase()
-        if (t.isEmpty()) emptyList() else inv.docs.filter { Calc.inStock(it) && Calc.stockTab(it, tab) }.filter {
+        if (t.isEmpty()) emptyList() else inv.docs.filter { Calc.inStock(it) }.filter { // v101: search har dhaatu me
             it.str("barcode").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("name").uppercase().contains(t) ||
                 it.str("huid").uppercase().contains(t) || it.str("reservedCustName").uppercase().contains(t)
         }.take(200)
@@ -117,6 +118,8 @@ fun StockScreen(nav: Nav) {
     }
     editItem?.let { e -> StockEditSheet(e) { editItem = null } }
     tagMake?.let { e -> TagMakeSheet(e, nav) { tagMake = null } }
+    var srcFor by remember { mutableStateOf<Doc?>(null) } // v101
+    srcFor?.let { e -> LooseSourcesSheet(e) { srcFor = null } }
     openItem?.let { item ->
         ModalBottomSheet(onDismissRequest = { openItem = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -126,6 +129,8 @@ fun StockScreen(nav: Nav) {
                     modifier = Modifier.padding(vertical = 4.dp).press { editItem = item; openItem = null })
                 if (!Repo.isSalesman && item.str("status") == "stock" && (item.str("barcode").startsWith("LOOSE") || item.str("category") == "MIX")) Text("🏷 Is maal me se tag banao", color = C.Blue,
                     style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 4.dp).press { tagMake = item; openItem = null })
+                if (!Repo.isSalesman && item.str("barcode").startsWith("LOOSE")) Text("🔍 Is item me kaunsi purchase judi", color = C.Blue, // v101
+                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 4.dp).press { srcFor = item; openItem = null })
                 Spacer(Modifier.size(8.dp))
                 KV("Category", item.str("category").ifBlank { "—" })
                 KV("Purity", item.str("purity").ifBlank { "—" })
@@ -231,6 +236,8 @@ private fun CatRowView(r: Calc.CatRow, silver: Boolean, onClick: () -> Unit) {
                 Text(" = ${r.close}", color = C.Text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
             Text(g3(r.net) + " g", color = if (silver) C.Silver else C.GoldDeep, style = MaterialTheme.typography.titleSmall)
+            val looseAdd = r.items.sumOf { com.bharti.pro.data.LooseKey.addedOn(it, java.time.LocalDate.now()) } // v101
+            if (looseAdd > 0.0005) Text("+${g3(looseAdd)} g aaj juda", color = C.Green, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = C.Text3, modifier = Modifier.size(18.dp))
     }

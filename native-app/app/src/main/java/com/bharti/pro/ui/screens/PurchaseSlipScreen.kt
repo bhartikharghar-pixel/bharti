@@ -94,6 +94,9 @@ fun PurchaseSlipScreen(nav: Nav) {
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lockAsk by remember { mutableStateOf<PurchaseWriter.Locks?>(null) }
+    val wheres = remember { mutableStateListOf<com.bharti.pro.data.LooseKey.Where>() } // v101
+    var showWhere by remember { mutableStateOf(false) }
+    if (showWhere) PurchaseWhereDialog(wheres.toList(), metal == "Silver", nav) { showWhere = false; nav.back() }
 
     fun saveAll(lk: PurchaseWriter.Locks) {
         val m = merch ?: return
@@ -105,11 +108,13 @@ fun PurchaseSlipScreen(nav: Nav) {
                     val cat = l.cat ?: "MIX"
                     val mode = PurchaseWriter.categoryMode(cat, cm, gc, sc)
                     val n = if (mode == "bulk") (l.pcs.toIntOrNull() ?: 1).coerceAtLeast(1) else 1
+                    com.bharti.pro.data.LooseKey.last = null
                     l.saved = PurchaseWriter.save(PurchaseWriter.In(m, metal, "Fixed", date.toString(), "", cat, l.name.trim(), purity, touch, l.code, n,
                         l.w, 0.0, listOf(l.w), listOf(0.0), 0.0, "pct", r, false, l.making, 0.0, false, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, mode), rates, lk)
+                    com.bharti.pro.data.LooseKey.last?.let { wheres += it }
                 }
                 android.widget.Toast.makeText(ctx, "✅ ${lines.size} purchase save ho gayi: ${lines.joinToString { it.saved ?: "" }}", android.widget.Toast.LENGTH_LONG).show()
-                nav.back()
+                showWhere = true
             } catch (e: Exception) {
                 err = (if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e)) +
                     (if (lines.any { it.saved != null }) "\n\nJo ✓ ho gayi wo save hain; dobara dabane par sirf bachi hui save hongi." else "")

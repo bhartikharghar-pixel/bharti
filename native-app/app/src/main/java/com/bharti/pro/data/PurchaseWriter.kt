@@ -169,15 +169,19 @@ object PurchaseWriter {
         val details = mutableListOf<Map<String, Any?>>()
         if (x.mode == "bulk") {
             val clean = x.purity.replace(Regex("[^a-zA-Z0-9]"), "").uppercase()
-            val loose = "LOOSE-$catPrefix-$clean"
-            val ex = invDocs.firstOrNull { it.str("barcode") == loose && it["purity"] == x.purity && it.str("status") == "stock" }
+            // v101: category + purity dono milne par hi purana item (LooseKey), naya barcode poori category se
+            val ex = LooseKey.find(invDocs, catOut, x.purity, "LOOSE-$catPrefix-$clean")
+            val loose = ex?.str("barcode") ?: LooseKey.barcode(catOut, x.purity)
+            val logKey = LooseKey.newKey()
             val invId: Any?
             if (ex != null) {
                 db.collection("inventory").document(ex.str("_docId")).set(linkedMapOf(
                     "grossWt" to j(t3(pf(ex["grossWt"]) + x.gross)), "stoneWt" to j(t3(pf(ex["stoneWt"]) + x.stone)),
                     "netWt" to j(t3(pf(ex["netWt"]) + totalNet)), "fineWt" to j(t3(pf(ex["fineWt"]) + fineWt)),
-                    "pieces" to (pf(ex["pieces"]).toLong() + pieces)), SetOptions.merge()).await()
+                    "pieces" to (pf(ex["pieces"]).toLong() + pieces),
+                    "addLog" to com.google.firebase.firestore.FieldValue.arrayUnion(LooseKey.logEntry(logKey, recDate, x.gross, totalNet, fineWt, pieces.toLong()))), SetOptions.merge()).await()
                 invId = ex["id"] ?: ex.str("_docId")
+                LooseKey.last = LooseKey.Where(catOut, loose, ex.str("name"), totalNet, true)
             } else {
                 val id = newId()
                 db.collection("inventory").document(id).set(linkedMapOf(
@@ -188,8 +192,9 @@ object PurchaseWriter {
                     "wastageVal" to j(x.wast), "wastageMode" to x.wastMode, "rate" to j(if (unfixed) 0.0 else rateVal), "making" to j(x.making), "other" to j(x.other),
                     "status" to "stock", "source" to "purchase", "image" to "", "addedDate" to fullDate, "id" to id)).await()
                 invId = id
+                LooseKey.last = LooseKey.Where(catOut, loose, if (pieces > 1) "Loose / Bulk $finalName (${x.purity})" else "Loose $finalName (${x.purity})", totalNet, false)
             }
-            details += linkedMapOf("id" to invId, "barcode" to loose, "category" to catOut, "name" to "Loose $finalName (${x.purity})", "purity" to x.purity,
+            details += linkedMapOf("id" to invId, "logKey" to (if (ex != null) logKey else null), "barcode" to loose, "category" to catOut, "name" to "Loose $finalName (${x.purity})", "purity" to x.purity,
                 "touchPct" to j(touch), "mark" to x.mark, "pieces" to pieces.toLong(), "grossWt" to j(x.gross), "stoneWt" to j(x.stone),
                 "netWt" to j(totalNet), "fineWt" to j(fineWt), "rate" to j(if (unfixed) 0.0 else rateVal))
         } else {
@@ -216,6 +221,7 @@ object PurchaseWriter {
                 db.collection("inventory").document(id).set(item).await()
                 details += item
             }
+            LooseKey.last = LooseKey.Where(catOut, details.joinToString { it.str("barcode") }, if (pieces > 1) "$finalName ($pieces)" else finalName, totalNet, false)
         }
         var pno = 0L
         if (edit == null) {
@@ -303,7 +309,7 @@ object PurchaseWriter {
                 val fw = t3(Math.max(0.0, pf(it["fineWt"]) - pf(i["fineWt"])))
                 var pcs = Math.max(0L, anyNum(it["pieces"]).toLong() - (anyNum(i["pieces"]).toLong().let { v -> if (v == 0L) 1L else v }))
                 if (g <= 0.001 && n <= 0.001) ref.delete().await()
-                else { if (pcs < 1) pcs = 1; ref.set(mapOf("grossWt" to j(g), "stoneWt" to j(st), "netWt" to j(n), "fineWt" to j(fw), "pieces" to pcs), SetOptions.merge()).await() }
+                else { if (pcs < 1) pcs = 1; ref.set(mapOf("grossWt" to j(g), "stoneWt" to j(st), "netWt" to j(n), "fineWt" to j(fw), "pieces" to pcs, "addLog" to LooseKey.dropLog(it, i)), SetOptions.merge()).await() }
             } else ref.delete().await()
         }
         if (truthy(p["merchantId"])) {
