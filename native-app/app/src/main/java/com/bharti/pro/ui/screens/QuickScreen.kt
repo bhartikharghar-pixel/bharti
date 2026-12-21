@@ -73,6 +73,7 @@ fun QuickScreen(nav: Nav) {
     val milan by remember { Repo.setting("cash_milan_history") }.collectAsStateWithLifecycle()
     var dayS by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var dir by rememberSaveable { mutableStateOf("Khaane") }
+    var more by rememberSaveable { mutableStateOf(false) } // v96 "Aur dekho"
     val khOpen = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     var money by remember { mutableStateOf<Boolean?>(null) }
     money?.let { d -> MoneySheet(d, nav) { money = null } }
@@ -122,7 +123,7 @@ fun QuickScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Quick Book", "Roz ki rokad aur Cash Milan", onBack = nav::back) { HeaderBtn(label = "🖨") { if (q?.locked == true) printOpen = true else android.widget.Toast.makeText(ctx, "Print sirf lock hue din ka hota hai. Pehle Cash Milan karke din lock karo.", android.widget.Toast.LENGTH_LONG).show() }; HeaderBtn(label = "+ Quick Sale") { if (q?.locked == true) android.widget.Toast.makeText(ctx, "Ye din lock hai. Pehle Unlock karein.", android.widget.Toast.LENGTH_LONG).show() else qsOpen = true } }
+            TopBar("Quick Book", "Roz ki rokad", onBack = nav::back) { HeaderBtn(label = "🖨") { if (q?.locked == true) printOpen = true else android.widget.Toast.makeText(ctx, "Print sirf lock hue din ka hota hai. Pehle Cash Milan karke din lock karo.", android.widget.Toast.LENGTH_LONG).show() }; HeaderBtn(label = "+ Quick Sale") { if (q?.locked == true) android.widget.Toast.makeText(ctx, "Ye din lock hai. Pehle Unlock karein.", android.widget.Toast.LENGTH_LONG).show() else qsOpen = true } }
             DayBar(day, { dayS = it.toString() }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
             Spacer(Modifier.height(6.dp))
             if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
@@ -135,35 +136,19 @@ fun QuickScreen(nav: Nav) {
                         "${r.missedDays.size} din ka Cash Milan baaki: " + r.missedDays.takeLast(4).joinToString(", ") { Fmt.dateNoYear(it) } + if (r.missedDays.size > 4) " …" else "",
                         "Dekho →") { dayS = r.missedDays.first() }
                 }
-                item {
+                // v96: saaf dikhawat (QuickBookClean.kt) — upar sirf Closing + Gina gaya, baaki "Aur dekho" me
+                item { QuickTopClean(r, fd, more, { more = !more }) { milanOpen = true } }
+                if (more) item {
                     if (r.locked) Banner(Icons.Rounded.Lock, C.Green, "Ye din LOCK hai (Cash Milan ho gaya). Hisaab ab nahi badlega.", "Dekho →") { milanOpen = true }
                     else Banner(Icons.Rounded.LockOpen, C.Text2, if (isToday) "Din khula hai. Dukaan band karte waqt Cash Milan karke lock karein." else "Ye din abhi lock nahi hua.",
                         "Cash Milan →") { milanOpen = true }
                 }
-                item { QuickTopCard(r, fd) }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box3(Modifier.weight(1f), "OPENING", r.openCash, r.openBank, C.Text, if (r.prevLock != null) "Lock ${Fmt.dateNoYear(r.prevLock)} se" else null)
-                        Box3(Modifier.weight(1f), "JAMA (IN)", r.inCash, r.inBank, C.Green, null)
-                        Box3(Modifier.weight(1f), "NAAME (OUT)", r.outCash, r.outBank, C.Red, null)
-                    }
-                }
-                if (!Repo.isSalesman) item {
+                if (more) item { QuickMoreClean(r, fd) }
+                if (more && !Repo.isSalesman) item {
                     FButton("💰 Uchina dena / wapas" + if (fd != null && fd.closeUchinaSum > 0) "  (${Fmt.rs(fd.closeUchinaSum)} bahar)" else "", brush = androidx.compose.ui.graphics.SolidColor(C.GoldSoft), textColor = C.Ink) { uchOpen = true }
                 }
                 item {
                     FButton(if (r.locked) "🔒 Cash Milan dekho" else "Cash Milan karo (note gin kar lock)", busy = fd == null) { milanOpen = true }
-                }
-                fd?.let { o ->
-                    item {
-                        Glass(Modifier.fillMaxWidth()) {
-                            Text("SONA (gram) — opening → closing", color = C.Text2, style = MaterialTheme.typography.labelSmall)
-                            Spacer(Modifier.height(4.dp))
-                            Line2("Net (dukaan ka stock)", "${gram3(o.openNet)} → ${gram3(o.closingNet)}", C.GoldDeep)
-                            Line2("Old (purana sona)", "${gram3(o.openOld)} → ${gram3(o.closingOld)}", C.Purple)
-                            Line2("Mix (langadi / fine)", "${gram3(o.openMix)} → ${gram3(o.closingMix)}", C.Text)
-                        }
-                    }
                 }
                 if (isToday && !r.locked) item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,14 +157,10 @@ fun QuickScreen(nav: Nav) {
                     }
                 }
                 item { Seg(listOf("Khaane", "Sab", "IN", "OUT"), dir, { dir = it }) }
-                if (dir == "Khaane") { val kh = khaane; if (kh == null) item { ShimmerList() } else khaaneItems(kh, khOpen) }
+                if (dir == "Khaane") { val kh = khaane; if (kh == null) item { ShimmerList() } else khaaneItemsClean(kh) } // v96
                 else {
                 if (lines.isEmpty()) item { Empty(Icons.Rounded.Bolt, "Is din koi entry nahi") }
                 items(lines, key = { it.doc.str("_docId") }) { l -> QLine(l) }
-                }
-                item {
-                    Text("Print (🖨) lock hue din ka website jaisa Hindi rojmel chhapta hai. Khaane website jaise (sona-chaandi ke saath); Sab / IN / OUT me sirf paisa wali entry.",
-                        color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp))
                 }
             }
         }
