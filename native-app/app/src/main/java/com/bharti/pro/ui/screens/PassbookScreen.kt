@@ -65,7 +65,8 @@ import java.time.ZoneOffset
 @Composable
 fun PassbookScreen(nav: Nav) {
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
-    val book = remember(cf.docs) { Calc.cashbook(cf.docs) }
+    val nl = rememberNames() // v95
+    val book = remember(cf.docs, nl) { Calc.cashbook(cf.docs, nl::of) }
     var dayStr by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val day = LocalDate.parse(dayStr)
     var pick by remember { mutableStateOf(false) }

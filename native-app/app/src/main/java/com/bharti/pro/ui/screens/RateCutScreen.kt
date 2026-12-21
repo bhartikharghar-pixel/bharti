@@ -116,7 +116,7 @@ fun RateCutScreen(nav: Nav) {
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(names[c.str("merchantId")]?.ifBlank { null } ?: "Unknown", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text(names[c.str("merchantId")]?.ifBlank { null } ?: c.str("merchantName").ifBlank { c.str("partyName") }.ifBlank { "Unknown" }, color = C.Text, style = MaterialTheme.typography.titleSmall)
                                 Text("${Fmt.date(c["date"])} ${Fmt.time(c["date"])} • ${c.str("purity")} • ₹${c.str("rate")}/g" +
                                     if (c.str("rateBasis") == "99.5" && c.str("enteredRate").isNotEmpty()) " (99.5: ₹${c.str("enteredRate")})" else "",
                                     color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 2)

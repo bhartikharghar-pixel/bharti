@@ -76,7 +76,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     val orders by remember { Repo.live("orders") }.collectAsStateWithLifecycle()
     val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
     val cmap = remember(custs.docs) { custs.docs.associateBy { it.str("id") } }
-    fun cname(o: Doc) = o.str("custName").ifBlank { cmap[o.str("customerId")]?.str("name") ?: "" }
+    fun cname(o: Doc) = cmap[o.str("customerId")]?.str("name")?.ifBlank { null } ?: o.str("custName") // v95: website jaisa pehle list
     fun cmob(o: Doc) = o.str("custMobile").ifBlank { cmap[o.str("customerId")]?.str("mobile") ?: "" }
     var payFor by remember { mutableStateOf<Doc?>(null) }
     var assignFor by remember { mutableStateOf<Doc?>(null) }

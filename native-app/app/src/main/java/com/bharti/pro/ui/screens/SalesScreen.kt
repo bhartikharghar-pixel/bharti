@@ -110,7 +110,7 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(shown, key = { it.str("_docId") }) { s ->
-                    SaleCard(s, names[s.str("customerId")] ?: "", Modifier.animateItem()) { nav.go("sale/${s.str("_docId")}") }
+                    SaleCard(s, names[s.str("customerId")]?.ifBlank { null } ?: s.str("customerName").ifBlank { s.str("custName") }, Modifier.animateItem()) // v95 { nav.go("sale/${s.str("_docId")}") }
                 }
             }
         }

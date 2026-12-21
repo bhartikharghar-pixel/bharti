@@ -58,7 +58,7 @@ object Calc {
         return s.contains("upi") || s.contains("bank") || s.contains("card") || s.contains("online") || s.contains("cheque")
     }
 
-    fun cashbook(cashflow: List<Doc>): Cashbook {
+    fun cashbook(cashflow: List<Doc>, nameOf: ((Doc) -> String)? = null): Cashbook {
         val rows = cashflow.filter {
             val m = it.str("mode").lowercase()
             !m.contains("system") && !m.contains("metal") && it.num("amount") > 0
@@ -82,7 +82,7 @@ object Calc {
             val inn = type == "IN"
             if (inn) { if (isCash) cash += amt else bank += amt } else { if (isCash) cash -= amt else bank -= amt }
             if (key == today && cat != "Contra (Transfer)") { if (inn) tIn += amt else tOut += amt }
-            val title = d.str("note").ifBlank { d.str("partyName") }.ifBlank { cat }
+            val title = d.str("note").ifBlank { d.str("partyName") }.ifBlank { cat }.let { t -> nameOf?.let { com.bharti.pro.ui.screens.withName(t, it(d)) } ?: t } // v95 naam
             days.getOrPut(key) { ArrayList() }.add(
                 Tx(d, at, key, inn, amt, isCash, cat, title, d.str("mode").ifEmpty { "Cash" }, cash, bank)
             )

@@ -115,7 +115,7 @@ private fun SchemeCard(s: Doc, onClick: (() -> Unit)? = null) {
     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(s.str("custName").ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(rememberNames().cust(s.str("customerId")).ifBlank { s.str("custName") }.ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("BC-${s.str("schemeNo").ifBlank { s.str("id").takeLast(4) }} • ${Fmt.rs(s.num("amount"))}/mahina • Shuru ${Fmt.date(s["startDate"])}", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
             when (s.str("status")) {
@@ -226,7 +226,7 @@ fun DuesScreen(nav: Nav) {
                         Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(d.str("custName").ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                    Text(rememberNames().of(d).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall) // v95
                                     Text("${Fmt.date(d["date"])} • Diya ${Fmt.rs(d.num("origAmount"))}", color = C.Text3, style = MaterialTheme.typography.bodySmall)
                                 }
                                 Text(Fmt.rs(d.num("amount")), color = C.Red, style = MaterialTheme.typography.titleSmall)
@@ -235,10 +235,10 @@ fun DuesScreen(nav: Nav) {
                     }
                 } else {
                     if (adv.isEmpty()) item { Empty(Icons.Rounded.CurrencyRupee, "Koi advance nahi") }
-                    items(adv, key = { it.first }) { (_, name, amt) ->
+                    items(adv, key = { it.first }) { (cid, name, amt) ->
                         Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(name.ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                Text(rememberNames().cust(cid).ifBlank { name }.ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)) // v95
                                 Text(Fmt.rs(amt), color = C.Green, style = MaterialTheme.typography.titleSmall)
                             }
                         }
@@ -291,7 +291,7 @@ fun JangadScreen(nav: Nav) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text((if (isL) "← LIYA " else "DIYA → ") + j.str("no"), color = if (isL) C.Blue else Color(0xFF6A1B9A), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                Text(j.str("party").ifBlank { "Party" }, color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text(j.str("party").ifBlank { rememberNames().of(j) }.ifBlank { "Party" }, color = C.Text, style = MaterialTheme.typography.titleSmall)
                                 Text("${Fmt.date(j["date"])} • " + (if (j.str("status") == "closed") "Band ${Fmt.date(j["closedDate"])}" else "$days din se") + " • ${items.size} item", color = if (j.str("status") != "closed" && days >= 7) C.Red else C.Text3, style = MaterialTheme.typography.bodySmall)
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -379,7 +379,7 @@ fun PurchasesScreen(nav: Nav) {
     val names = remember(ms.docs) { ms.docs.associate { it.str("id") to it.str("name") } }
     val today = LocalDate.now()
     var openP by remember { mutableStateOf<String?>(null) }
-    openP?.let { id -> pu.docs.firstOrNull { it.str("_docId") == id }?.let { PurchaseSheet(it, names[it.str("merchantId")] ?: "Vyapari", nav) { openP = null } } ?: run { openP = null } }
+    openP?.let { id -> pu.docs.firstOrNull { it.str("_docId") == id }?.let { PurchaseSheet(it, names[it.str("merchantId")]?.ifBlank { null } ?: it.str("merchantName").ifBlank { it.str("partyName") }.ifBlank { "Vyapari" }, nav) { openP = null } } ?: run { openP = null } }
     val list = remember(pu.docs, tab) {
         pu.docs.filter { val d = Fmt.day(it["date"]); tab == "Sab" || (d != null && d.year == today.year && d.month == today.month) }
             .sortedByDescending { Fmt.parse(it["date"])?.toString() ?: "" }
@@ -402,7 +402,7 @@ fun PurchasesScreen(nav: Nav) {
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { openP = p.str("_docId") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(names[p.str("merchantId")]?.ifBlank { null } ?: "Vyapari", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text(names[p.str("merchantId")]?.ifBlank { null } ?: p.str("merchantName").ifBlank { p.str("partyName") }.ifBlank { "Vyapari" }, color = C.Text, style = MaterialTheme.typography.titleSmall)
                                 Text("#${p.str("purchaseNo")} • ${Fmt.date(p["date"])} • ${p.str("metal")} • ${p.num("totalPieces").toLong()} pcs", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -517,7 +517,7 @@ private fun KistSheet(s: Doc, onClose: () -> Unit) {
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
             Text("Kist jama • BC-${s.str("schemeNo").ifBlank { s.str("id").takeLast(4) }}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("${s.str("custName")} • ${Fmt.rs(base)}/mahina • $pending kist baaki", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Text("${rememberNames().cust(s.str("customerId")).ifBlank { s.str("custName") }} • ${Fmt.rs(base)}/mahina • $pending kist baaki", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(12.dp))
             FField(amt, { amt = it }, "Raqam", number = true, prefix = "₹")
             Text(if (months > 0) "$months kist jama hogi = ${Fmt.rs(months * base)}" else "Kam se kam ${Fmt.rs(base)} (1 kist)", color = C.GoldDeep, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))

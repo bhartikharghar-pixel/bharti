@@ -180,7 +180,7 @@ private fun BucketCard(b: DayCash.Bucket) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(e.desc.ifBlank { "Entry" }, color = C.Text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(Fmt.time(e.doc["date"]), e.party, if (e.bank > 0 && e.cash > 0) "Cash + Bank" else if (e.bank > 0) "Bank" else "Cash")
+                        Text(listOf(Fmt.time(e.doc["date"]), e.party.ifBlank { rememberNames().of(e.doc) }, if (e.bank > 0 && e.cash > 0) "Cash + Bank" else if (e.bank > 0) "Bank" else "Cash")
                             .filter { it.isNotBlank() }.joinToString(" • "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     }
                     Text(Fmt.rs(e.amount), color = tint, style = MaterialTheme.typography.labelLarge)

@@ -51,7 +51,8 @@ fun CashbookScreen(nav: Nav) {
     var dir by rememberSaveable { mutableStateOf("Sab") }
     var mode by rememberSaveable { mutableStateOf("Cash + Bank") }
     var q by rememberSaveable { mutableStateOf("") }
-    val book = remember(cf.docs) { Calc.cashbook(cf.docs) }
+    val nl = rememberNames() // v95
+    val book = remember(cf.docs, nl) { Calc.cashbook(cf.docs, nl::of) }
     var contra by remember { mutableStateOf(false) }
     if (contra) ContraSheet { contra = false }
     val today = LocalDate.now()

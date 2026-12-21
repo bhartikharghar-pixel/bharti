@@ -221,7 +221,7 @@ private fun QLine(l: QuickCash.Line) {
             }
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
-                Text(d.str("note").ifBlank { d.str("partyName") }.ifBlank { d.str("category").ifBlank { "Entry" } }, color = C.Text, style = MaterialTheme.typography.bodyMedium,
+                Text(withName(d.str("note").ifBlank { d.str("partyName") }.ifBlank { d.str("category").ifBlank { "Entry" } }, rememberNames().of(d)), color = C.Text, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(Fmt.time(d["date"]), d.str("category"), if (l.bank) d.str("mode").ifBlank { "Bank" } else "Cash", if (adj) "Milan adjust" else "")
                     .filter { it.isNotBlank() }.joinToString(" • "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
