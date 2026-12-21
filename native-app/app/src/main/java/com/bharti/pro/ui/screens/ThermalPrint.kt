@@ -169,6 +169,12 @@ window.bjDoPrint = async function(){ try { await BJThermal.print(await window.__
 fun openWhatsApp(ctx: Context, mobile: String, msg: String) {
     var p = mobile.filter { it.isDigit() }
     if (p.length == 10) p = "91$p"
-    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$p?text=" + Uri.encode(msg))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    catch (e: Exception) { Toast.makeText(ctx, "WhatsApp nahi khula", Toast.LENGTH_SHORT).show() }
+    // v98: Settings ki pasand (WhatsApp Business / Personal) pehle, na ho to doosra, phir koi bhi
+    val first = if (ctx.getSharedPreferences("bj", Context.MODE_PRIVATE).getString("bj_wa_which", "business") == "personal") "com.whatsapp" else "com.whatsapp.w4b"
+    val uri = Uri.parse("https://wa.me/$p?text=" + Uri.encode(msg))
+    for (pkg in listOf(first, if (first == "com.whatsapp") "com.whatsapp.w4b" else "com.whatsapp", null)) {
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).apply { if (pkg != null) setPackage(pkg) }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }
+        catch (_: Exception) {}
+    }
+    Toast.makeText(ctx, "WhatsApp nahi khula", Toast.LENGTH_SHORT).show()
 }
