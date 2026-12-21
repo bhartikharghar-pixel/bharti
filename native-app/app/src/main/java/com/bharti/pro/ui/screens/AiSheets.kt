@@ -182,6 +182,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
     val camFile = remember { File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "slip.jpg") }
     val camUri = remember { FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", camFile) }
 
+    var purchase by remember { mutableStateOf(false) }
     fun read(uri: Uri) {
         err = null; res = null; rows.clear(); step = "Photo chhoti kar raha hoon"
         scope.launch {
@@ -189,6 +190,15 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
                 val b64 = withContext(Dispatchers.IO) { readBitmap(ctx, uri) }
                 lastB64 = b64
                 step = "Gemini se jawab"
+                if (purchase) {
+                    // 🛒 vyapari ki parchi: alag sawal, phir Parchi se Purchase screen (save wahan khud dabate ho)
+                    val pp = JSONArray().put(JSONObject().put("text", com.bharti.pro.data.PurchaseSlip.PROMPT)).put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
+                    var pr = com.bharti.pro.data.PurchaseSlip.parse(Gemini.ask(ctx, pp))
+                    if (pr.lines.isEmpty() && Gemini.lastModel != Gemini.STRONG) { step = "Dhyan se dobara padh raha hoon"; try { pr = com.bharti.pro.data.PurchaseSlip.parse(Gemini.ask(ctx, pp, model = Gemini.STRONG)) } catch (_: Exception) {} }
+                    if (pr.lines.isEmpty()) { err = "Parchi me koi item line nahi padh paaye. Saaf photo lo (poori parchi, seedhi)."; return@launch }
+                    com.bharti.pro.data.PurchaseSlip.pending = pr
+                    onClose(); nav.go("purchaseslip"); return@launch
+                }
                 val parts = JSONArray().put(JSONObject().put("text", AiPrompts.SLIP)).put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
                 var r = Gemini.ask(ctx, parts)
                 val weak = r.optString("type").isEmpty() || (r.optString("type") == "kharch" && expRows(r.optJSONArray("expenses")).isEmpty())
@@ -214,8 +224,18 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
             if (step != null) Text("⏳ $step…", color = C.Blue, style = MaterialTheme.typography.titleSmall)
             else if (r == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FButton("📷 Camera", Modifier.weight(1f)) { cam() }
-                    FButton("🖼 Gallery", Modifier.weight(1f), brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { gal.launch("image/*") }
+                    FButton("📷 Camera", Modifier.weight(1f)) { purchase = false; cam() }
+                    FButton("🖼 Gallery", Modifier.weight(1f), brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { purchase = false; gal.launch("image/*") }
+                }
+                if (!com.bharti.pro.data.Repo.isSalesman) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("🛒 Vyapari ki parchi (Purchase)", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                    Text("Bhav, har item ka wazan, majduri aur box padh kar Purchase bharega. Save aap dekh kar dabaoge.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FButton("🛒 Camera", Modifier.weight(1f)) { purchase = true; cam() }
+                        FButton("🛒 Gallery", Modifier.weight(1f), brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { purchase = true; gal.launch("image/*") }
+                    }
                 }
             } else when (r.optString("_type")) {
                 "kharch" -> KharchEditor(rows) { onClose() }
