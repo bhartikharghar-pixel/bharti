@@ -862,6 +862,7 @@
                 <div style="background: #e8f5e9; border: 1px solid #c8e6c9; border-radius: 8px; padding: 12px; margin-bottom: 15px;">
                     <div style="font-weight: 700; border-bottom: 1px solid #a5d6a7; padding-bottom: 5px; margin-bottom: 8px; color: #2e7d32;"><i class="fas fa-money-check-alt"></i> Advance Payment History</div>
                     <div id="vPaymentHistoryList"></div>
+                    <div id="vDupFixBox"></div>
                     <div style="display:flex; justify-content:space-between; font-size:0.95rem; font-weight:bold; border-top:1px solid #a5d6a7; padding-top:6px; margin-top:6px; color: #2e7d32;">
                         <span>Total Advance Paid:</span> <strong id="vTotalAdvBrk">₹0</strong>
                     </div>
@@ -2853,6 +2854,7 @@
             let pending = grandTotal - oldVal - adv;
             if (o.status === 'billed' || o.status === 'delivered' || o.status === 'deleted' || o.isDeleted) pending = 0; 
             updateDueUI(pending, o.status, o.isDeleted);
+            bjDupFinalUI(o);
             setText('voTotal', '₹' + Math.round(grandTotal).toLocaleString('en-IN'));
             setText('voAdv', '₹' + Math.round(adv).toLocaleString('en-IN'));
             document.getElementById('voOld').innerHTML = oldVal > 0 ? `<br>Purana sona <b>₹${Math.round(oldVal).toLocaleString('en-IN')}</b>` : '';
@@ -2998,6 +3000,84 @@
         }
         function voOpenMore() { document.getElementById('vMoreSheet').classList.add('on'); }
         function voCloseMore() { document.getElementById('vMoreSheet').classList.remove('on'); }
+
+        // 21 Dec: ek baar ka sudhaar - jis bill me "Final liya" galti se do baar juda (same rakam, 10 minute ke andar)
+        function bjDupFinalFind(o) {
+            if (!o || !(o.status === 'billed' || o.status === 'delivered') || !Array.isArray(o.payments)) return null;
+            const fin = o.payments.map((p, i) => ({ p, i })).filter(x => x.p && x.p.note === 'Final liya');
+            if (fin.length < 2) return null;
+            const keep = fin[0], extra = fin.slice(1).filter(x => Math.abs((parseFloat(x.p.amount) || 0) - (parseFloat(keep.p.amount) || 0)) < 0.01
+                && Math.abs(new Date(x.p.date) - new Date(keep.p.date)) < 10 * 60 * 1000);
+            if (!extra.length) return null;
+            return { keep, extra, amt: parseFloat(keep.p.amount) || 0, dup: extra.reduce((a, x) => a + (parseFloat(x.p.amount) || 0), 0) };
+        }
+        function bjDupFinalUI(o) {
+            const box = document.getElementById('vDupFixBox'); if (!box) return;
+            const f = bjDupFinalFind(o);
+            const __u = (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) || null;
+            if (!f || (typeof bjIsSalesmanEmail === 'function' && __u && bjIsSalesmanEmail(__u.email))) { box.innerHTML = ''; return; }
+            box.innerHTML = `<div style="margin-top:10px; background:#fff3e0; border:1px solid #ffb74d; border-radius:8px; padding:10px; font-size:0.85rem; color:#5d4037;">
+                ⚠️ Is bill me <b>Final liya ₹${f.amt.toLocaleString('en-IN')}</b> galti se ${f.extra.length + 1} baar juda hai (Bill do baar dabne se).
+                <button type="button" onclick="bjDupFinalFix('${o.id}')" style="display:block; width:100%; margin-top:8px; background:#e65100; color:#fff; border:none; border-radius:6px; padding:9px; font-weight:700;">🔧 Ise theek karo (ek baar)</button></div>`;
+        }
+        async function bjDupFinalFix(oid) {
+            try {
+                const o = await getItem('orders', oid);
+                const f = bjDupFinalFind(o);
+                if (!f) { showToast('Isme theek karne layak kuch nahi mila.', 'info'); return; }
+                const sale = o.billedSaleId ? await getItem('sales', o.billedSaleId) : null;
+                const oldGT = parseFloat(o.grandTotal) || 0, newGT = oldGT - f.dup;
+                const oldRO = parseFloat(o.roundOff) || 0, newRO = oldRO - f.dup;
+                const mode = (prompt('Bachi ₹' + f.amt.toLocaleString('en-IN') + ' kis tarah mili thi? (UPI / Cash / Card)', 'UPI') || '').trim();
+                if (!mode) return;
+                const M = ['UPI', 'Cash', 'Card'].find(x => x.toLowerCase() === mode.toLowerCase()) || mode;
+                const cf = ((await getAllItems('cashflow')) || []).filter(c => c.category === 'Order Final Payment' && String(c.orderId) === String(o.id)
+                    && Math.abs((parseFloat(c.amount) || 0) - f.amt) < 0.01).sort((a, b) => new Date(a.date) - new Date(b.date));
+                const msg = 'Ye badlega:\n'
+                    + `• Doosri ₹${f.dup.toLocaleString('en-IN')} (${f.extra.map(x => x.p.mode).join(', ')}) payment order se hategi\n`
+                    + `• Cashbook se ${Math.min(f.extra.length, Math.max(0, cf.length - 1))} "Order Final Payment" entry hategi\n`
+                    + `• Bachi ₹${f.amt.toLocaleString('en-IN')} ka mode: ${M}\n`
+                    + `• Kul ₹${oldGT.toLocaleString('en-IN')} → ₹${newGT.toLocaleString('en-IN')} (round off ₹${oldRO.toLocaleString('en-IN')} → ₹${newRO.toLocaleString('en-IN')})\n`
+                    + (sale ? `• Sales bill ${sale.invoiceNo || ''} bhi ₹${newGT.toLocaleString('en-IN')}\n` : '')
+                    + '\nTheek karun?';
+                if (!confirm(msg)) return;
+                // 1) cashflow pehle (din lock ho to yahin ruk jayega, kuch nahi badlega)
+                const extraCf = cf.slice(1).slice(-f.extra.length);
+                for (const c of extraCf) await deleteItem('cashflow', c.id);
+                if (cf[0] && cf[0].mode !== M) { cf[0].mode = M; await updateItem('cashflow', cf[0]); }
+                // 2) order
+                const drop = new Set(f.extra.map(x => x.i));
+                o.payments = o.payments.filter((p, i) => !drop.has(i));
+                const kp = o.payments.find(p => p.note === 'Final liya' && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01); if (kp) kp.mode = M;
+                o.roundOff = Math.round(newRO * 100) / 100; o.grandTotal = Math.round(newGT * 100) / 100;
+                o.dupFinalFixed = { date: new Date().toISOString(), removed: f.dup, mode: M };
+                await updateItem('orders', o);
+                // 3) sales bill
+                if (sale) {
+                    sale.roundOff = Math.round(((parseFloat(sale.roundOff) || 0) - f.dup) * 100) / 100;
+                    sale.grandTotal = Math.round(((parseFloat(sale.grandTotal) || 0) - f.dup) * 100) / 100;
+                    sale.paidAmount = Math.round(((parseFloat(sale.paidAmount) || 0) - f.dup) * 100) / 100;
+                    if (Array.isArray(sale.orderPayments)) {
+                        let left = f.extra.length; const out = [];
+                        for (let k = sale.orderPayments.length - 1; k >= 0; k--) {
+                            const p = sale.orderPayments[k];
+                            if (left > 0 && p && p.note === 'Final liya' && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01) { left--; continue; }
+                            out.unshift(p);
+                        }
+                        const sp = out.find(p => p && p.note === 'Final liya' && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01); if (sp) sp.mode = M;
+                        sale.orderPayments = out;
+                    }
+                    await updateItem('sales', sale);
+                }
+                showToast('✅ Theek ho gaya', 'success');
+                try { await loadOrders(); } catch (e) {}
+                if (typeof openViewModal === 'function') { try { openViewModal(o.id); } catch (e) { location.reload(); } }
+                else location.reload();
+            } catch (e) {
+                console.error('dup final fix', e);
+                alert('Sudhaar poora nahi hua: ' + (e && e.message ? e.message : e) + '\n\nAgar din lock hai to pehle Quick page par us din ko Unlock karo, phir dobara dabao.');
+            }
+        }
 
         function updateDueUI(pending, status, isDeleted = false) {
             const vDueLabel = document.getElementById('vDueLabel');
@@ -4692,7 +4772,26 @@
             document.getElementById('billRemainingDue').innerText = "₹" + Math.max(0, netDue - paidNow).toLocaleString();
         }
 
+        // 21 Dec: Bill do baar dabne (ya save atak kar dobara dabane) par "Final liya" do baar judta tha. Ab ek waqt me ek hi save,
+        // aur pichhli koshish ka "Final liya" pehle hata kar hi naya judta hai.
+        let __bjBillBusy = false;
         async function confirmFinalBill() {
+            if (__bjBillBusy) { showToast('Bill save ho raha hai, ruko…', 'info'); return; }
+            __bjBillBusy = true;
+            const btns = [...document.querySelectorAll('#billingModal button')].filter(b => (b.getAttribute('onclick') || '').includes('confirmFinalBill'));
+            btns.forEach(b => { b.disabled = true; b.dataset.bjTxt = b.innerHTML; b.innerHTML = 'Save ho raha hai…'; });
+            billingPayments = billingPayments.filter(p => p.note !== 'Final liya');
+            try { await confirmFinalBillInner(); }
+            catch (e) {
+                console.error('bill save', e);
+                alert('Bill poora save nahi hua: ' + (e && e.message ? e.message : e) + '\n\nDobara dabane se pehle Order aur Sales page kholkar dekh lo ki bill bana ya nahi.');
+            } finally {
+                billingPayments = billingPayments.filter(p => p.note !== 'Final liya');
+                btns.forEach(b => { b.disabled = false; if (b.dataset.bjTxt) b.innerHTML = b.dataset.bjTxt; });
+                __bjBillBusy = false;
+            }
+        }
+        async function confirmFinalBillInner() {
             const o = activeJobData;
             const finalCustId = document.getElementById('billCustId').value;
             if(!finalCustId) return showToast("Select customer.", "error");
