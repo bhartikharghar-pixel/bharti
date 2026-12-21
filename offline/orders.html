@@ -3002,12 +3002,14 @@
         function voCloseMore() { document.getElementById('vMoreSheet').classList.remove('on'); }
 
         // 21 Dec: ek baar ka sudhaar - jis bill me "Final liya" galti se do baar juda (same rakam, 10 minute ke andar)
+        // bill ke waqt li gayi payment (Final liya ya bill me jodi payment)
+        function bjIsBillPay(p) { return !!p && (p.note === 'Final liya' || p.stage === 'billing'); }
         function bjDupFinalFind(o) {
             if (!o || !(o.status === 'billed' || o.status === 'delivered') || !Array.isArray(o.payments)) return null;
-            const fin = o.payments.map((p, i) => ({ p, i })).filter(x => x.p && x.p.note === 'Final liya');
+            const fin = o.payments.map((p, i) => ({ p, i })).filter(x => bjIsBillPay(x.p));
             if (fin.length < 2) return null;
             const keep = fin[0], extra = fin.slice(1).filter(x => Math.abs((parseFloat(x.p.amount) || 0) - (parseFloat(keep.p.amount) || 0)) < 0.01
-                && Math.abs(new Date(x.p.date) - new Date(keep.p.date)) < 10 * 60 * 1000);
+                && (!x.p.date || !keep.p.date || Math.abs(new Date(x.p.date) - new Date(keep.p.date)) < 10 * 60 * 1000));
             if (!extra.length) return null;
             return { keep, extra, amt: parseFloat(keep.p.amount) || 0, dup: extra.reduce((a, x) => a + (parseFloat(x.p.amount) || 0), 0) };
         }
@@ -3048,7 +3050,7 @@
                 // 2) order
                 const drop = new Set(f.extra.map(x => x.i));
                 o.payments = o.payments.filter((p, i) => !drop.has(i));
-                const kp = o.payments.find(p => p.note === 'Final liya' && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01); if (kp) kp.mode = M;
+                const kp = o.payments.find(p => bjIsBillPay(p) && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01); if (kp) kp.mode = M;
                 o.roundOff = Math.round(newRO * 100) / 100; o.grandTotal = Math.round(newGT * 100) / 100;
                 o.dupFinalFixed = { date: new Date().toISOString(), removed: f.dup, mode: M };
                 await updateItem('orders', o);
@@ -3061,10 +3063,10 @@
                         let left = f.extra.length; const out = [];
                         for (let k = sale.orderPayments.length - 1; k >= 0; k--) {
                             const p = sale.orderPayments[k];
-                            if (left > 0 && p && p.note === 'Final liya' && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01) { left--; continue; }
+                            if (left > 0 && bjIsBillPay(p) && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01) { left--; continue; }
                             out.unshift(p);
                         }
-                        const sp = out.find(p => p && p.note === 'Final liya' && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01); if (sp) sp.mode = M;
+                        const sp = out.find(p => bjIsBillPay(p) && Math.abs((parseFloat(p.amount) || 0) - f.amt) < 0.01); if (sp) sp.mode = M;
                         sale.orderPayments = out;
                     }
                     await updateItem('sales', sale);
