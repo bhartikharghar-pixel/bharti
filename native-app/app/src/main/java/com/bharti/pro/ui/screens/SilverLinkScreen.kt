@@ -78,9 +78,12 @@ fun SilverLinkScreen(nav: Nav) {
     fun eff(i: com.bharti.pro.data.Doc): Double = maalEdit[i.str("_docId")]?.toDoubleOrNull() ?: Calc.itemWt(i)
     fun maalChanges() = boxes.flatMap { b -> b.items.mapNotNull { i ->
         val nw = maalEdit[i.str("_docId")]?.toDoubleOrNull() ?: return@mapNotNull null
-        if (Math.abs(nw - Calc.itemWt(i)) < 0.0005) null else Triple(b.cat, i, nw)
+        if (Math.abs(nw - Calc.itemWt(i)) < 0.0005 || pakka[b.cat] != true) null else Triple(b.cat, i, nw)
     } }
     var ask by remember { mutableStateOf(false) }
+    val pakka = remember { mutableStateMapOf<String, Boolean>() } // v106: sirf tick wale box save
+    fun isPakka(cat: String) = pakka[cat] == true
+    fun done(b: SilverBox.BoxRow) = b.items.isNotEmpty() && b.items.all { it.str("product").isNotBlank() }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
@@ -89,14 +92,18 @@ fun SilverLinkScreen(nav: Nav) {
     fun moveProdOf(w: SilverBox.Wrong) = moveProd[wKey(w)] ?: SilverBox.guess(w.detail, products) ?: prodOf(w.item.str("_docId"), w.item)
 
     if (ask) {
-        val nItems = boxes.sumOf { b -> b.items.count { prodOf(it.str("_docId"), it).isNotEmpty() } }
-        val nSplit = splits.values.sumOf { l -> l.count { (it.wt.toDoubleOrNull() ?: 0.0) > 0 } }
-        val mv = wrong.filter { moveOn[wKey(it)] != false && moveProdOf(it).isNotEmpty() }
+        val pk = boxes.filter { isPakka(it.cat) }
+        val nItems = pk.sumOf { b -> b.items.count { prodOf(it.str("_docId"), it).isNotEmpty() } }
+        val pkIds = pk.flatMap { b -> b.items.map { it.str("_docId") } }.toSet()
+        val nSplit = splits.filterKeys { it in pkIds }.values.sumOf { l -> l.count { (it.wt.toDoubleOrNull() ?: 0.0) > 0 } }
+        val mv = wrong.filter { moveOn[wKey(it)] == true && moveProdOf(it).isNotEmpty() }
         AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Card, title = { Text("Save karun?") },
             text = {
                 val ch = maalChanges()
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("$nItems item ka product, $nSplit mix hissa, aur ${mv.size} galat box ka maal (${g3(mv.sumOf { it.net })}) apne box me jayega.")
+                    Text(if (pk.isEmpty()) "Koi box pakka nahi kiya." else "Ye ${pk.size} box save honge: ${pk.joinToString { it.cat }}", fontWeight = FontWeight.SemiBold)
+                    Text("$nItems item ka product, $nSplit mix hissa, aur ${mv.size} galat box ka maal (${g3(mv.sumOf { it.net })}) apne box me jayega. Baaki box jaise hain waise rahenge.",
+                        modifier = Modifier.padding(top = 4.dp))
                     if (ch.isNotEmpty()) {
                         Text("Maal ka wazan badlega:", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                         ch.forEach { (c, i, nw) -> val o = Calc.itemWt(i)
@@ -112,9 +119,9 @@ fun SilverLinkScreen(nav: Nav) {
                     scope.launch {
                         try {
                             val ip = LinkedHashMap<String, String>()
-                            boxes.forEach { b -> b.items.forEach { i -> prodOf(i.str("_docId"), i).takeIf { it.isNotEmpty() }?.let { ip[i.str("_docId")] = it } } }
-                            val sp = splits.mapValues { (_, l) -> l.mapNotNull { r -> r.wt.toDoubleOrNull()?.takeIf { it > 0 && r.product.isNotBlank() }?.let { SilverBox.Split(r.product, it, r.pcs.toIntOrNull() ?: 1) } } }
-                            val tr = tares.mapNotNull { (k, v) -> v.toDoubleOrNull()?.let { k to it } }.toMap()
+                            pk.forEach { b -> b.items.forEach { i -> prodOf(i.str("_docId"), i).takeIf { it.isNotEmpty() }?.let { ip[i.str("_docId")] = it } } }
+                            val sp = splits.filterKeys { it in pkIds }.mapValues { (_, l) -> l.mapNotNull { r -> r.wt.toDoubleOrNull()?.takeIf { it > 0 && r.product.isNotBlank() }?.let { SilverBox.Split(r.product, it, r.pcs.toIntOrNull() ?: 1) } } }
+                            val tr = tares.filterKeys { isPakka(it) }.mapNotNull { (k, v) -> v.toDoubleOrNull()?.let { k to it } }.toMap()
                             SilverBox.save(products.toList(), tr, ip, sp, mv.map { SilverBox.Move(it, moveProdOf(it)) }, inv.docs,
                                 maalChanges().associate { (_, i, nw) -> i.str("_docId") to nw })
                             android.widget.Toast.makeText(ctx, "✅ Box jud gaye", android.widget.Toast.LENGTH_LONG).show()
@@ -160,7 +167,7 @@ fun SilverLinkScreen(nav: Nav) {
                     wrong.forEach { w ->
                         val k = wKey(w)
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(moveOn[k] != false, { moveOn[k] = it })
+                            Checkbox(moveOn[k] == true, { moveOn[k] = it })
                             Column(Modifier.weight(1f)) {
                                 Text("PUR-${w.purchase.str("purchaseNo").ifEmpty { w.purchase.str("id") }} • ${g3(w.net)}", color = C.Text, style = MaterialTheme.typography.bodyMedium)
                                 Text("${w.item.str("category")} (${w.item.str("name")}) → ${w.toCat}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -173,11 +180,15 @@ fun SilverLinkScreen(nav: Nav) {
                 // ---- har box ----
                 Text("Har box ke andar ka maal", color = C.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
                 if (products.isEmpty()) Text("Pehle upar product jodo, phir har item ke saamne product chuno.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                Text("${boxes.count { done(it) }} me se ${boxes.size} box ho gaye. Jis box ko theek kar lo, uspar \"Ye box pakka\" tick karo: Save par sirf wahi save honge.",
+                    color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp))
                 boxes.forEach { b ->
-                    Glass(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Glass(Modifier.fillMaxWidth().padding(vertical = 5.dp), highlight = isPakka(b.cat)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(isPakka(b.cat), { pakka[b.cat] = it })
                             Column(Modifier.weight(1f)) {
-                                Text(b.cat, color = C.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(b.cat + if (done(b)) "  ✓ Ho gaya" else "", color = if (done(b)) C.Green else C.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(if (isPakka(b.cat)) "Ye box pakka • Save hoga" else "Tick karo to save hoga", color = if (isPakka(b.cat)) C.Green else C.Text3, style = MaterialTheme.typography.labelSmall)
                                 Text("Maal ${g3(b.net)}", color = C.Text3, style = MaterialTheme.typography.bodySmall)
                             }
                             FField(tares[b.cat] ?: "", { tares[b.cat] = it }, "Plastic g", Modifier.width(110.dp), number = true)
@@ -228,7 +239,9 @@ fun SilverLinkScreen(nav: Nav) {
                 val bad = boxes.any { b -> b.items.any { i -> (splits[i.str("_docId")].orEmpty().sumOf { it.wt.toDoubleOrNull() ?: 0.0 }) > eff(i) + 0.0005 } }
                 if (bad) Text("Kisi item me mix ka wazan uske kul se zyada hai.", color = C.Red, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
-                FButton("Save karo", busy = busy) { if (!bad) ask = true }
+                val anyPick = boxes.any { isPakka(it.cat) } || wrong.any { moveOn[wKey(it)] == true }
+                if (!anyPick) Text("Koi box ya purchase tick nahi hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                FButton("Save karo", busy = busy) { if (!bad && anyPick) ask = true }
                 Spacer(Modifier.height(120.dp))
             }
         }
