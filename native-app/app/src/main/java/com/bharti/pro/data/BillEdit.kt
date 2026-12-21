@@ -70,7 +70,7 @@ object BillEdit {
     private fun j(v: Double): Any = if (v % 1.0 == 0.0 && abs(v) < 1e15) v.toLong() else v
 
     /** updateStockStatusInternal(items, 'stock') */
-    private suspend fun restore(items: List<Doc>, modes: Map<*, *>?, rates: Map<*, *>?) {
+    internal suspend fun restore(items: List<Doc>, modes: Map<*, *>?, rates: Map<*, *>?) {
         val db = Repo.db
         for (m in items) {
             if (m["isOldGold"] == true) continue

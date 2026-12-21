@@ -145,6 +145,8 @@ fun SaleDetailScreen(nav: Nav, docId: String) {
     val cust by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
     val s = sales.docs.firstOrNull { it.str("_docId") == docId }
     var dueOpen by remember { mutableStateOf(false) }
+    var cancelOpen by remember { mutableStateOf(false) }
+    if (cancelOpen && s != null) SaleCancelSheet(s, nav) { cancelOpen = false }
     if (dueOpen && s != null) SaleDueSheet(s, cust.docs.firstOrNull { it.str("id") == s.str("customerId") }?.str("name") ?: s.str("customerName")) { dueOpen = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
@@ -215,6 +217,10 @@ fun SaleDetailScreen(nav: Nav, docId: String) {
                             pays.forEach { p -> KV("${p.str("mode").ifBlank { "Cash" }} • ${Fmt.date(p["date"])}", Fmt.rs(p.num("amount"))) }
                         }
                     }
+                }
+                if (!Repo.isSalesman && s.str("status") != "cancelled") item {
+                    Spacer(Modifier.height(6.dp))
+                    FButton("Bill cancel karo", brush = androidx.compose.ui.graphics.SolidColor(C.RedSoft), textColor = C.Red) { cancelOpen = true }
                 }
             }
         }
