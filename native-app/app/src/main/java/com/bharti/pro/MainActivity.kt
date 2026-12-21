@@ -212,6 +212,7 @@ private fun AppShell() {
             composable("girvi/{key}") { CustomerLoansScreen(nav, Uri.decode(it.arguments?.getString("key") ?: "")) }
         }
 
+        if (showBar && !menuOpen) com.bharti.pro.ui.screens.MoneyCorners(nav) { toTab("loans") } // v97: Jama | Naame har page par (patti ke peeche se)
         if (showBar) BottomBar(if (menuOpen) "menu" else route, Modifier.align(Alignment.BottomCenter), goTab)
 
         // Sidebar: website jaisa daayein (right) se khulta hai

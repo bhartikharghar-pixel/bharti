@@ -61,14 +61,14 @@ private val DEFAULT_EXP = listOf("Tea & Snacks", "Petrol", "Shop Rent", "Electri
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = null, preSaleId: String? = null, preAmt: Double? = null, forVyapari: Boolean = false, forStaff: Boolean = false, onClose: () -> Unit) {
+fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = null, preSaleId: String? = null, preAmt: Double? = null, forVyapari: Boolean = false, forStaff: Boolean = false, preReason: String? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var quickSale by remember { mutableStateOf(false) }
     val cf by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
     val reasons = if (dirIn) listOf("Customer Udhari", "Customer Deposit", "Vyapari se", "Bank se nikala", "Others")
         else listOf("Kharcha", "Vyapari ko", "Staff Salary", "Customer Udhari Diya", "Bank me jama", "Others")
-    var reason by remember { mutableStateOf(if (forStaff) "Staff Salary" else if (forVyapari) (if (dirIn) "Vyapari se" else "Vyapari ko") else reasons.first()) }
+    var reason by remember { mutableStateOf(if (forStaff) "Staff Salary" else if (forVyapari) (if (dirIn) "Vyapari se" else "Vyapari ko") else preReason?.takeIf { it in reasons } ?: reasons.first()) } // v97 preReason
     var amt by remember { mutableStateOf(preAmt?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
     val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
     val merchs by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()

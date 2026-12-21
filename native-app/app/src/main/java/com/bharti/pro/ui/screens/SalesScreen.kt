@@ -114,7 +114,6 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
                 }
             }
         }
-        JamaNaameFloat(nav, bottomPad.calculateBottomPadding() - 6.dp) // v94
     }
 }
 

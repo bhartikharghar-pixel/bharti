@@ -443,7 +443,6 @@ fun NewBillScreen(nav: Nav) {
             }
         }
         // Save patti neeche
-        if (edit == null) JamaNaameFloat(nav, 86.dp) // v94: Save Bill ki patti ke theek upar
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(C.Card).navigationBarsPadding().padding(12.dp)) {
             Row(
                 Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(C.Ink).press { if (!busy) save() },
