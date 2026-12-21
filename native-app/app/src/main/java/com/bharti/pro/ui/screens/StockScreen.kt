@@ -84,6 +84,9 @@ fun StockScreen(nav: Nav) {
     var tools by remember { mutableStateOf<Pair<String, String>?>(null) } // StockToolsSheet: tab + barcode
     tools?.let { (t, c) -> StockToolsSheet(inv.docs, t, c) { tools = null } }
     var tagPick by remember { mutableStateOf(false) }
+    var histOpen by remember { mutableStateOf(false) }
+    if (histOpen) StockHistorySheet(inv.docs) { histOpen = false }
+    val stockCtx = androidx.compose.ui.platform.LocalContext.current
     if (tagPick) TagPickSheet(nav) { tagPick = false }
 
     val rows = remember(inv.docs, tab) { Calc.catRows(inv.docs, tab) }
@@ -152,7 +155,7 @@ fun StockScreen(nav: Nav) {
                             "History" to Color(0xFF8E24AA), "Tag Print" to Color(0xFF334155), "Excel" to Color(0xFF10B981),
                         ).forEach { (l, c) ->
                             Text(l, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c).press { when { l == "Tag Print" -> tagPick = true; !Repo.isSalesman && l == "Tracking" -> tools = "Track" to ""; !Repo.isSalesman && l == "Restore" -> tools = "Wapas" to ""; !Repo.isSalesman && l == "Remove" -> tools = "Nikalo" to ""; else -> nav.web("inventory.html") } }.padding(horizontal = 13.dp, vertical = 7.dp))
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c).press { when { l == "History" -> histOpen = true; l == "Excel" -> exportStockCsv(stockCtx, inv.docs); l == "Tag Print" -> tagPick = true; !Repo.isSalesman && l == "Tracking" -> tools = "Track" to ""; !Repo.isSalesman && l == "Restore" -> tools = "Wapas" to ""; !Repo.isSalesman && l == "Remove" -> tools = "Nikalo" to ""; else -> nav.web("inventory.html") } }.padding(horizontal = 13.dp, vertical = 7.dp))
                         }
                     }
                 }
