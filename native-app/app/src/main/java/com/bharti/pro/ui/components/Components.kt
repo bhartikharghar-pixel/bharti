@@ -1,5 +1,7 @@
 package com.bharti.pro.ui.components
 
+import com.bharti.pro.data.tr
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -140,8 +142,8 @@ fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null
                 }
             } else Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = C.GoldLight.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(title), style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = C.GoldLight.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             actions()
         }
@@ -159,7 +161,7 @@ fun HeaderBtn(icon: ImageVector? = null, label: String? = null, onClick: () -> U
     ) {
         if (icon != null) Icon(icon, label, tint = C.Gold, modifier = Modifier.size(17.dp))
         if (icon != null && label != null) Spacer(Modifier.width(5.dp))
-        if (label != null) Text(label, color = C.Gold, style = MaterialTheme.typography.labelLarge)
+        if (label != null) Text(tr(label), color = C.Gold, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -179,7 +181,7 @@ fun SearchBox(value: String, onChange: (String) -> Unit, hint: String, modifier:
         Icon(Icons.Rounded.Search, null, tint = C.Text3, modifier = Modifier.size(19.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(hint, color = C.Text3, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            if (value.isEmpty()) Text(tr(hint), color = C.Text3, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             BasicTextField(
                 value, onChange, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = C.Text),
@@ -203,7 +205,7 @@ fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit, mod
                     .clip(RoundedCornerShape(10.dp)).background(bg).press { onSelect(o) }.padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(o, color = if (on) C.GoldDeep else C.Text2, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
+                Text(tr(o), color = if (on) C.GoldDeep else C.Text2, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -230,7 +232,7 @@ fun FilterChips(options: List<String>, selected: String, onSelect: (String) -> U
                     .press { onSelect(o) }.padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(o, color = if (on) C.Gold else C.Text2, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(tr(o), color = if (on) C.Gold else C.Text2, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 counts[o]?.let {
                     Spacer(Modifier.width(5.dp))
                     Text("$it", color = if (on) C.GoldLight.copy(alpha = 0.8f) else C.Text3, style = MaterialTheme.typography.labelMedium)
@@ -260,7 +262,7 @@ fun IconBadge(icon: ImageVector, tint: Color, size: Dp = 36.dp) {
 @Composable
 fun Pill(text: String, color: Color) {
     Text(
-        text, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1,
+        tr(text), color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.10f))
             .border(1.dp, color.copy(alpha = 0.22f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 1.dp),
     )
@@ -269,7 +271,7 @@ fun Pill(text: String, color: Color) {
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = C.Text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(tr(text), color = C.Text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }
@@ -278,7 +280,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Compos
 @Composable
 fun CardTitle(text: String, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = C.Text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(tr(text), color = C.Text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
     Divider()
@@ -288,7 +290,7 @@ fun CardTitle(text: String, trailing: (@Composable () -> Unit)? = null) {
 @Composable
 fun KV(k: String, v: String, vColor: Color = C.Text, bold: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(k, color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(tr(k), color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Text(v, color = vColor, style = MaterialTheme.typography.bodyMedium, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
     }
 }
@@ -298,7 +300,7 @@ fun Empty(icon: ImageVector, title: String, sub: String? = null) {
     Column(Modifier.fillMaxWidth().padding(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         IconBadge(icon, C.GoldDeep, 52.dp)
         Spacer(Modifier.height(10.dp))
-        Text(title, color = C.Text, style = MaterialTheme.typography.titleSmall)
+        Text(tr(title), color = C.Text, style = MaterialTheme.typography.titleSmall)
         if (sub != null) { Spacer(Modifier.height(2.dp)); Text(sub, color = C.Text3, style = MaterialTheme.typography.bodySmall) }
     }
 }

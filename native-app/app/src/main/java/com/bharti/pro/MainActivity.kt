@@ -1,5 +1,7 @@
 package com.bharti.pro
 
+import com.bharti.pro.data.tr
+
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -84,6 +86,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        com.bharti.pro.data.Lang.init(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), // header kaala hai
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
@@ -253,7 +256,7 @@ private fun BottomBar(route: String?, modifier: Modifier, onTab: (String) -> Uni
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(t.icon, t.label, tint = if (on) C.Ink else C.Text3, modifier = Modifier.size(20.dp))
-                    Text(t.label, color = if (on) C.Ink else C.Text2, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                    Text(tr(t.label), color = if (on) C.Ink else C.Text2, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
                 }
             }
         }

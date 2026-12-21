@@ -1,5 +1,7 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.data.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -58,7 +60,7 @@ import java.time.ZoneOffset
 
 @Composable
 fun FLabel(t: String, modifier: Modifier = Modifier) {
-    Text(t, color = C.Text2, style = MaterialTheme.typography.labelLarge, modifier = modifier.padding(bottom = 6.dp))
+    Text(tr(t), color = C.Text2, style = MaterialTheme.typography.labelLarge, modifier = modifier.padding(bottom = 6.dp))
 }
 
 @Composable
@@ -70,7 +72,7 @@ fun FChips(opts: List<String>, sel: String, scroll: Boolean = false, onSel: (Str
         opts.forEach { o ->
             val on = o == sel
             Text(
-                o, color = if (on) C.Gold else C.Text, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                tr(o), color = if (on) C.Gold else C.Text, style = MaterialTheme.typography.labelLarge, maxLines = 1,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) C.Ink else C.Field)
                     .border(1.dp, if (on) C.Ink else C.Stroke, RoundedCornerShape(10.dp)).press { onSel(o) }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -92,7 +94,7 @@ fun FField(
     ) {
         if (prefix != null) { Text(prefix, color = C.Text2, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.width(6.dp)) }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(hint, color = C.Text3, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            if (value.isEmpty()) Text(tr(hint), color = C.Text3, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             BasicTextField(
                 value,
                 { v -> onChange(if (digitsOnly) v.filter { it.isDigit() } else if (number) v.filter { it.isDigit() || it == '.' } else v) },
@@ -114,7 +116,7 @@ fun FButton(text: String, modifier: Modifier = Modifier, brush: Brush = C.inkBru
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(color = textColor, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-        else Text(text, color = textColor, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        else Text(tr(text), color = textColor, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
     }
 }
 

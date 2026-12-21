@@ -238,6 +238,7 @@ fun SettingsScreen(nav: Nav) {
                 if (!Repo.isSalesman) item { DriveCard() }
                 if (!Repo.isSalesman) item { ShopPageCard() }
                 if (!Repo.isSalesman) item { BackupCard() }
+                item { LangCard() }
                 item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.web("settings.html") }) {
                         Text("Phone ki settings (website)", color = C.Text, style = MaterialTheme.typography.titleSmall)

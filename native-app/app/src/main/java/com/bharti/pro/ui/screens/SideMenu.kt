@@ -1,5 +1,7 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.data.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -112,7 +114,7 @@ fun SideMenu(current: String?, onPick: (MenuItem) -> Unit, onLogout: () -> Unit)
             GROUPS.forEach { (title, items) ->
                 val list = if (sm) items.filter { it.page in SALESMAN } else items
                 if (list.isNotEmpty()) {
-                    Text(title, color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
+                    Text(tr(title), color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
                     list.forEach { m ->
                         val on = m.route != null && m.route == current
                         Row(
@@ -122,7 +124,7 @@ fun SideMenu(current: String?, onPick: (MenuItem) -> Unit, onLogout: () -> Unit)
                         ) {
                             Icon(m.icon, null, tint = m.tint, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(14.dp))
-                            Text(m.label, color = if (on) C.GoldDeep else C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                            Text(tr(m.label), color = if (on) C.GoldDeep else C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
                         }
                     }
                 }
