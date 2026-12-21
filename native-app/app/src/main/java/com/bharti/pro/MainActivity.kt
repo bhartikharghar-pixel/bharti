@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.bharti.pro.ui.screens.swipeTabs
+import com.bharti.pro.ui.screens.MoneyCorners
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -212,7 +213,7 @@ private fun AppShell() {
             composable("girvi/{key}") { CustomerLoansScreen(nav, Uri.decode(it.arguments?.getString("key") ?: "")) }
         }
 
-        if (showBar && !menuOpen) com.bharti.pro.ui.screens.MoneyCorners(nav) { toTab("loans") } // v97: Jama | Naame har page par (patti ke peeche se)
+        if (showBar && !menuOpen) MoneyCorners(nav) { toTab("loans") } // v97: Jama | Naame har page par (patti ke peeche se)
         if (showBar) BottomBar(if (menuOpen) "menu" else route, Modifier.align(Alignment.BottomCenter), goTab)
 
         // Sidebar: website jaisa daayein (right) se khulta hai
