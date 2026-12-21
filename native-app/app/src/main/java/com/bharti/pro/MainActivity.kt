@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.bharti.pro.ui.screens.swipeTabs
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -142,15 +143,24 @@ private fun AppShell() {
     val barPad = PaddingValues(bottom = 84.dp)
     var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val goTab: (String) -> Unit = { r ->
-        if (r == "menu") menuOpen = true
-        else ctl.navigate(r) {
+    val toTab: (String) -> Unit = { r ->
+        ctl.navigate(r) {
             popUpTo(ctl.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true; restoreState = true
         }
     }
+    // v90: Sales dabate hi pehle Naya Bill; History swipe se (SwipeTabs.kt)
+    val goTab: (String) -> Unit = { r ->
+        if (r == "menu") menuOpen = true
+        else toTab(if (r == "sales") "newbill" else r)
+    }
+    val swipeOk = !menuOpen && route in com.bharti.pro.ui.screens.SwipeTabs.order
 
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    Box(Modifier.fillMaxSize().background(C.Bg).swipeTabs(swipeOk, route) { dir ->
+        if (route == "newbill" && com.bharti.pro.ui.screens.SwipeTabs.block)
+            android.widget.Toast.makeText(ctx, "Bill me maal bhara hai. Pehle bill save karo ya maal hatao.", android.widget.Toast.LENGTH_SHORT).show()
+        else com.bharti.pro.ui.screens.SwipeTabs.target(route, dir)?.let(toTab)
+    }) {
         NavHost(
             ctl, startDestination = "home",
             enterTransition = { fadeIn(tween(240)) + slideInHorizontally(tween(300)) { it / 8 } },

@@ -109,6 +109,9 @@ fun NewBillScreen(nav: Nav) {
     var applyGst by remember { mutableStateOf(true) }
     var disc by remember { mutableStateOf("") }
     val pays = remember { mutableStateListOf<Payment>() }
+    // v90: bhara bill swipe se na chhoote (SwipeTabs.kt)
+    androidx.compose.runtime.SideEffect { SwipeTabs.block = cart.isNotEmpty() || olds.isNotEmpty() || pays.isNotEmpty() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { SwipeTabs.block = false } }
     var payMode by remember { mutableStateOf("Cash") }
     var payAmt by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
