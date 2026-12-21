@@ -137,6 +137,7 @@ object BillWriter {
         payments: List<Payment>, modes: Map<*, *>?, rates: Map<*, *>?, lockTarget: LocalDate?,
         olds: List<OldLine> = emptyList(),
         bcInfo: BcWallet.Info? = null, bcApplied: Double = 0.0,
+        overAdv: Boolean = false,
     ): Result {
         val db = Repo.db
         val now = Instant.now()
@@ -149,6 +150,10 @@ object BillWriter {
         val exchWt = olds.sumOf { it.netWt }
         val grand = sub + gst - oldTot - discount - bcApplied
         val paid = payments.sumOf { it.amount }
+        // Zyada paisa (saveBill): total se zyada jama -> advance (grahak ke khaate me) ya Cash wapas. Salesman advance nahi likh sakta.
+        val overPaid = if (grand >= 0 && grand - paid < -0.5) Math.round((paid - grand) * 100) / 100.0 else 0.0
+        val adv = overAdv && !Repo.isSalesman
+        val nowIso = now.toString()
 
         // Bill number hamesha taaza list se
         val all = db.collection("sales").get().await().documents.map { it.data ?: emptyMap() }
@@ -184,8 +189,10 @@ object BillWriter {
             "invoiceNo" to invNo, "date" to dateIso, "customerId" to customerId, "items" to cart.map { it.toMap() } + olds.map { it.toMap() },
             "subTotal" to sub, "gst" to gst, "oldGoldDeduction" to oldTot, "totalExchWt" to exchWt,
             "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to bcApplied, "roundOff" to 0.0,
-            "grandTotal" to grand, "paidAmount" to paid, "pendingAmount" to grand - paid,
-            "payments" to payments.map { mapOf("mode" to it.mode, "amount" to it.amount, "date" to dateIso) },
+            "grandTotal" to grand, "paidAmount" to if (overPaid > 0) grand else paid, "pendingAmount" to if (overPaid > 0) 0.0 else grand - paid,
+            "payments" to payments.map { mapOf<String, Any?>("mode" to it.mode, "amount" to it.amount, "date" to dateIso) } +
+                (if (overPaid > 0) listOf(mapOf<String, Any?>("mode" to if (adv) "Advance" else "Cash", "amount" to -overPaid, "date" to nowIso,
+                    "note" to if (adv) "Bill: Advance me" else "Bill Extra Refund")) else emptyList()),
             "isGstBill" to applyGst, "status" to "completed", "id" to saleId, "madeIn" to "BhartiPro",
         )
         if (Repo.isSalesman) { sale["salesmanEmail"] = Repo.user.value }
@@ -205,8 +212,22 @@ object BillWriter {
             )).await()
         }
 
-        // 3) Har payment ki cashflow entry
+        // 2c) Zyada paisa: advance (deposits) ya Cash wapas (cashflow)
         var t = System.currentTimeMillis() + 1
+        if (overPaid > 0) {
+            val id = (t++).toString()
+            val amt: Any = if (overPaid % 1.0 == 0.0) overPaid.toLong() else overPaid
+            if (adv) {
+                val cn = try { db.collection("customers").document(customerId).get().await().data?.str("name") ?: "" } catch (_: Exception) { "" }
+                db.collection("deposits").document(id).set(linkedMapOf("date" to nowIso, "customerId" to customerId, "custName" to cn, "type" to "IN", "amount" to amt,
+                    "mode" to "POS Bill", "saleId" to saleId, "note" to "Bill #$invNo: zyada diya paisa advance me", "id" to id)).await()
+            } else {
+                db.collection("cashflow").document(id).set(linkedMapOf("date" to nowIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Extra Refund", "amount" to amt,
+                    "customerId" to customerId, "refId" to saleId, "note" to "Bill #$invNo: zyada diya paisa wapas", "id" to id)).await()
+            }
+        }
+
+        // 3) Har payment ki cashflow entry
         for (p in payments) {
             val id = (t++).toString()
             db.collection("cashflow").document(id).set(hashMapOf(

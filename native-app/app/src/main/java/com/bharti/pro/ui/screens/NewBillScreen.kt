@@ -131,6 +131,9 @@ fun NewBillScreen(nav: Nav) {
     // Bill edit (BillEdit.kt): Sales ke bill se purana bill bhara khulta hai
     val edit = remember { com.bharti.pro.data.BillEdit.pending.also { com.bharti.pro.data.BillEdit.pending = null }?.let { com.bharti.pro.data.BillEdit.Session(it) } }
     var askOver by remember { mutableStateOf(false) }
+    var askNewOver by remember { mutableStateOf(false) }
+    var smOver by remember { mutableStateOf(false) }
+    var newOverAdv by remember { mutableStateOf(false) }
     LaunchedEffect(custs.docs.size) {
         val e = edit ?: return@LaunchedEffect
         if (e.loaded || custs.docs.isEmpty()) return@LaunchedEffect
@@ -172,7 +175,7 @@ fun NewBillScreen(nav: Nav) {
         scope.launch {
             try {
                 done = if (edit != null) com.bharti.pro.data.BillEdit.save(edit, cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt)
-                    else BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt)
+                    else BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt, newOverAdv)
             } catch (e: Exception) { err = "Bill save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
@@ -187,13 +190,18 @@ fun NewBillScreen(nav: Nav) {
             cart.isEmpty() && olds.isEmpty() -> err = "Cart khaali hai"
             grand < 0 && paid < grand - 0.5 -> err = "Wapas (${Fmt.rs(-paid)}) dene ki rakam ${Fmt.rs(-grand)} se zyada hai"
             edit != null && grand >= 0 && paid > grand + 0.5 -> askOver = true
-            grand >= 0 && paid > grand + 0.5 -> err = "Jama (${Fmt.rs(paid)}) bill se zyada hai. Zyada paisa / advance wala bill abhi website se banayein."
+            grand >= 0 && paid > grand + 0.5 -> if (sm) smOver = true else askNewOver = true
             sm && due > 0.5 -> err = "Abhi ${Fmt.rs(due)} baaki hai. Salesman udhaar bill nahi bana sakta - pura paisa lo."
             due > 0.5 || (grand < 0 && due < -0.5) -> askDue = true
             else -> afterDue()
         }
     }
 
+    if (askNewOver) BillEditOverDialog(paid - grand, onPick = { a -> askNewOver = false; newOverAdv = a; afterDue() }, onClose = { askNewOver = false })
+    if (smOver) AlertDialog(onDismissRequest = { smOver = false }, containerColor = C.Card,
+        confirmButton = { TextButton({ smOver = false; newOverAdv = false; afterDue() }) { Text("Theek hai, save karo", color = C.Ink) } },
+        dismissButton = { TextButton({ smOver = false }) { Text("Nahi", color = C.Text2) } },
+        text = { Text("Customer ne ${Fmt.rs(Math.round((paid - grand) * 100) / 100.0)} zyada diya hai - itna Cash wapas karein (Cashbook OUT).") })
     if (askOver) BillEditOverDialog(paid - grand, onPick = { a -> askOver = false; edit?.overAdv = a; afterDue() }, onClose = { askOver = false })
     if (askDue) AlertDialog(
         onDismissRequest = { askDue = false },
