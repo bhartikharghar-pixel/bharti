@@ -100,6 +100,8 @@ fun CustomersScreen(nav: Nav) {
             FilterChips(listOf("Sab", "Udhari", "Girvi"), filter, { filter = it },
                 mapOf("Udhari" to rows.count { it.due > 0.5 }, "Girvi" to rows.count { it.loanCount > 0 }))
             Spacer(Modifier.height(6.dp))
+            CustToolsRow(cust.docs)
+            Spacer(Modifier.height(6.dp))
             if (!cust.loading && (cust.fromCache || cust.error != null)) OfflineBanner(cust.fromCache, cust.error)
             if (cust.loading) { ShimmerList(); return@Column }
             if (shown.isEmpty()) { Empty(Icons.Rounded.People, "Koi grahak nahi mila"); return@Column }
@@ -189,13 +191,24 @@ fun CustomerDetailScreen(nav: Nav, docId: String) {
                         CustomerPhotoCard(c)
                     }
                 }
+                item { Cust360Card(c, sales.docs) }
                 if (myLoans.isNotEmpty()) {
                     item { SectionTitle("Girvi (${myLoans.size})", Modifier.padding(top = 2.dp)) }
                     items(myLoans, key = { "l" + it.str("_docId") }) { l -> LoanCard(l, inset = false) { nav.go("loan/${l.str("_docId")}") } }
                 }
                 item { SectionTitle("Bill (${mySales.size})") }
                 if (mySales.isEmpty()) item { Text("Abhi koi bill nahi", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 6.dp)) }
-                items(mySales, key = { "s" + it.str("_docId") }) { s -> SaleCard(s, null) { nav.go("sale/${s.str("_docId")}") } }
+                items(mySales, key = { "s" + it.str("_docId") }) { s ->
+                    Column {
+                        SaleCard(s, null) { nav.go("sale/${s.str("_docId")}") }
+                        if (!Repo.isSalesman && s["status"] != "cancelled" && s.num("pendingAmount") > 0.005) {
+                            var dueOpen by remember { mutableStateOf(false) }
+                            Text("💰 Baaki lo (${Fmt.rs(s.num("pendingAmount"))})", color = C.Green, style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 8.dp, top = 4.dp).press { dueOpen = true })
+                            if (dueOpen) CustDueDialog(s) { dueOpen = false }
+                        }
+                    }
+                }
             }
         }
     }
