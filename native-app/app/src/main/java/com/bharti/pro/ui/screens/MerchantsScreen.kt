@@ -199,6 +199,7 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
                         }
                     }
                 }
+                if (!Repo.isSalesman) item { MerchantDeleteLink(m, ordersL.docs) { nav.back() } }
                 item { SectionTitle("Len-den (${rows.size})", Modifier.padding(top = 2.dp)) }
                 item {
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {

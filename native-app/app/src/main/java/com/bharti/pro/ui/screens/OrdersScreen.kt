@@ -87,10 +87,12 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var cancelFor by remember { mutableStateOf<Doc?>(null) }
     var swapFor by remember { mutableStateOf<Doc?>(null) }
     var histFor by remember { mutableStateOf<Doc?>(null) }
+    var diary by remember { mutableStateOf(false) }
     var delFor by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
+    if (diary) KarigarDiarySheet(orders.docs.filter { it.str("jobType") == "Repair" }, { o -> diary = false; open = o }) { diary = false }
     val today = LocalDate.now()
     val shown = remember(orders.docs, cmap, tab, q, repairOnly) {
         val t = q.trim().lowercase()
@@ -200,7 +202,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Repair") { newRep = true } }
+            if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { HeaderBtn(label = "📒 Diary") { diary = true }; if (!Repo.isSalesman) { androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp)); HeaderBtn(Icons.Rounded.Add, "Naya Repair") { newRep = true } } }
             else BrandHeader { if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.go("neworder") } }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Seg(listOf("Sab", "Pending", "Karigar", "Ready", "Billed", "Cancel"), tab, { tab = it }, scroll = true)

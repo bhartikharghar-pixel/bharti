@@ -89,6 +89,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
     var askLogout by remember { mutableStateOf(false) }
     var money by remember { mutableStateOf<Boolean?>(null) }
     money?.let { d -> MoneySheet(d, nav) { money = null } }
+    RateAskDialog()
     var collect by remember { mutableStateOf<com.bharti.pro.data.Doc?>(null) }
     collect?.let { s ->
         val c = cust.docs.firstOrNull { it.str("id") == s.str("customerId") }
