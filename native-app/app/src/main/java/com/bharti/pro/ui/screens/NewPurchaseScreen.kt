@@ -46,6 +46,7 @@ import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.TopBar
+import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
@@ -208,7 +209,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar(if (editId != null) "Purchase badlo" else "Nayi Purchase", if (editId != null) "PUR-" + (editDoc?.str("purchaseNo")?.ifEmpty { null } ?: editDoc?.str("id") ?: "") else "Vyapari se maal", onBack = nav::back)
+            TopBar(if (editId != null) "Purchase badlo" else "Nayi Purchase", if (editId != null) "PUR-" + (editDoc?.str("purchaseNo")?.ifEmpty { null } ?: editDoc?.str("id") ?: "") else "Vyapari se maal", onBack = nav::back) { if (editId == null) HeaderBtn(label = "📋 Kai line") { nav.go("kailine") } } // v112
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(12.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Glass(Modifier.fillMaxWidth()) {
                     FLabel("Vyapari")

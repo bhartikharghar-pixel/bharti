@@ -107,6 +107,8 @@ object PurchaseWriter {
     /** Lautata hai "PUR-<no>" */
     suspend fun save(x: In, rates: Map<String, Any?>, locks: Locks, edit: Doc? = null): String {
         val prod = LooseKey.takeProduct() // v103: chaandi product (sirf loose maal me lagta hai)
+        val ptag = ParchiTag.take() // v112: kai line ki parchi
+        val noStock = ptag?.noStock == true || edit?.get("sirfParchi") == true // v112: sirf parchi = stock nahi
         val m = x.merchant
         val mId = m["id"]
         val mcat = m.str("category")
@@ -153,7 +155,7 @@ object PurchaseWriter {
         val totalNet = t3(c.net)   // totalNet input = physicalNet.toFixed(3)
         val catPrefix = if (x.cat == "MIX") "MIX" else if (x.cat.length >= 3) x.cat.substring(0, 3).uppercase() else x.cat.uppercase()
         var invDocs = db.collection("inventory").get().await().documents.mapNotNull { d -> d.data?.toMutableMap()?.also { it["_docId"] = d.id } }
-        if (x.mode == "bulk" || x.cat == "MIX") {
+        if (!noStock && (x.mode == "bulk" || x.cat == "MIX")) {
             val hasInd = invDocs.any { i -> i.str("category") == x.cat && i.str("status") == "stock" && i.str("barcode").isNotEmpty() &&
                 !i.str("barcode").uppercase().startsWith("LOOSE") && !i.str("barcode").uppercase().startsWith("BL") }
             if (hasInd && x.cat != "MIX") throw IllegalStateException("Is category me pehle se alag barcode wale item hain. Bulk aur alag tag mila nahi sakte!")
@@ -168,7 +170,7 @@ object PurchaseWriter {
         }
         val catOut = if (x.cat == "MIX") "MIX" else x.cat
         val details = mutableListOf<Map<String, Any?>>()
-        if (x.mode == "bulk") {
+        if (noStock) { LooseKey.last = null } else if (x.mode == "bulk") { // v112
             val clean = x.purity.replace(Regex("[^a-zA-Z0-9]"), "").uppercase()
             // v101: category + purity dono milne par hi purana item (LooseKey), naya barcode poori category se
             val ex = LooseKey.find(invDocs, catOut, x.purity, "LOOSE-$catPrefix-$clean", prod)
@@ -242,6 +244,7 @@ object PurchaseWriter {
             "discountAmount" to j(disc), "merchantSlipAmount" to j(if (slipAmtVal > 0) slipAmtVal else 0.0), "systemAmount" to j(systemAmt),
             "purchaseNo" to pno, "id" to pid))
         if (edit != null) { pRec.remove("purchaseNo"); if (keepPurchaseNo != null) pRec["purchaseNo"] = keepPurchaseNo; pRec["image"] = edit.str("image") }
+        ptag?.let { t -> pRec["parchiId"] = t.id; pRec["parchiNo"] = t.no; if (t.noStock) pRec["sirfParchi"] = true; t.gst?.let { g -> pRec["gstAmount"] = j(g) } } // v112
         db.collection("purchases").document(pdoc).set(pRec, SetOptions.merge()).await()
         val pnoTxt = pRec["purchaseNo"]?.takeIf { truthy(it) }?.let { if (it is Number) RepairFlow.js(it.toDouble()) else it.toString() } ?: pid
         val mr = db.collection("merchants").document(mId.toString())

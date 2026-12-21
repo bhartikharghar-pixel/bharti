@@ -197,7 +197,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
                     if (pr.lines.isEmpty() && Gemini.lastModel != Gemini.STRONG) { step = "Dhyan se dobara padh raha hoon"; try { pr = com.bharti.pro.data.PurchaseSlip.parse(Gemini.ask(ctx, pp, model = Gemini.STRONG)) } catch (_: Exception) {} }
                     if (pr.lines.isEmpty()) { err = "Parchi me koi item line nahi padh paaye. Saaf photo lo (poori parchi, seedhi)."; return@launch }
                     com.bharti.pro.data.PurchaseSlip.pending = pr
-                    onClose(); nav.go("purchaseslip"); return@launch
+                    onClose(); nav.go("kailine"); return@launch
                 }
                 val parts = JSONArray().put(JSONObject().put("text", AiPrompts.SLIP)).put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
                 var r = Gemini.ask(ctx, parts)
