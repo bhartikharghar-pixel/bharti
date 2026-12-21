@@ -121,7 +121,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
         if (slipOpen) PhotoSlipSheet(nav) { slipOpen = false }
         if (voiceOpen) VoiceSheet(nav) { voiceOpen = false }
         BrandHeader {
-            if (!sm) { HeaderBtn(label = "📷") { slipOpen = true }; Spacer(Modifier.width(6.dp)); HeaderBtn(label = "🎤") { voiceOpen = true }; Spacer(Modifier.width(6.dp)) }
+            if (!sm) { HeaderBtn(label = "📷") { slipOpen = true }; if (!BarPrefs.micOff.value) { Spacer(Modifier.width(6.dp)); HeaderBtn(label = "🎤") { voiceOpen = true } }; Spacer(Modifier.width(6.dp)) } // v99 mic band
             if (!sm) HeaderBtn(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide" else "Show") { show = !show }
             Spacer(Modifier.width(8.dp))
             HeaderBtn(Icons.AutoMirrored.Rounded.Logout) { askLogout = true }

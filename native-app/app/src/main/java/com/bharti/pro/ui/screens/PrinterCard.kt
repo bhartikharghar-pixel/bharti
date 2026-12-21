@@ -50,7 +50,7 @@ import org.json.JSONObject
  * bj_thermal_v1 {paper, address, name}, bj_a4_v1 {host, port, path, name, model, duplex}, bj_wa_which (business / personal).
  * Isliye app ke saare print (website ke code se) waise hi chalte rehte hain.
  */
-private val KEYS = listOf("bj_thermal_v1", "bj_a4_v1", "bj_wa_which")
+private val KEYS = listOf("bj_thermal_v1", "bj_a4_v1", "bj_wa_which", "bj_mic_off")
 
 /** Website ki phone storage padho / likho (site ki ek chhoti file khol kar) */
 class WebStore {

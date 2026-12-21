@@ -15,7 +15,7 @@ import kotlin.math.abs
  * Jo cheez khud side me khiskti hai (chips ki line, list) uska swipe pehle usi ka rehta hai.
  */
 object SwipeTabs {
-    val order = listOf("home", "newbill", "sales", "order", "loans")
+    val order: List<String> get() = BarPrefs.swipeOrder() // v99: chuni hui patti ke kram se
 
     /** Naya Bill me maal / purana sona / payment bhara ho to swipe se page nahi badlega */
     @Volatile var block = false

@@ -240,11 +240,11 @@ fun SettingsScreen(nav: Nav) {
                 if (!Repo.isSalesman) item { BackupCard() }
                 item { LangCard() }
                 // v98: printer aur WhatsApp app me (PrinterCard.kt), website wali phone setting hi likhta hai
-                item { val st = rememberWebStore(); Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ThermalPrinterCard(st); A4PrinterCard(st); WhatsAppCard(st) } }
+                item { val st = rememberWebStore(); Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ThermalPrinterCard(st); A4PrinterCard(st); WhatsAppCard(st); BarMicCard(st) } }
                 item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.web("settings.html") }) {
                         Text("Website wali baaki settings", color = C.Text, style = MaterialTheme.typography.titleSmall)
-                        Text("Mic, website ki neeche ki patti, Dukaan Camera aur Danger Zone (poora data mitana).", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                        Text("Dukaan Camera aur Danger Zone (poora data mitana).", color = C.Text3, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

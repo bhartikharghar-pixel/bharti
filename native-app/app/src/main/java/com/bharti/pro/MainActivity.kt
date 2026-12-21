@@ -125,18 +125,15 @@ private fun Root() {
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 // Aapki website ki neeche wali patti jaisi: Home, Sales, Order, Girvi, Menu
-private val tabs = listOf(
-    Tab("home", "Home", Icons.Rounded.Home),
-    Tab("sales", "Sales", Icons.AutoMirrored.Rounded.ReceiptLong),
-    Tab("order", "Order", Icons.Rounded.RoomService),
-    Tab("loans", "Girvi", Icons.Rounded.Savings),
-    Tab("menu", "Menu", Icons.Rounded.Menu),
-)
+// v99: Settings me chuni hui patti (BarPrefs.kt), Menu hamesha aakhir me
+private val tabs: List<Tab> get() = com.bharti.pro.ui.screens.BarPrefs.pages.value.mapNotNull { r -> com.bharti.pro.ui.screens.BarPrefs.page(r)?.let { Tab(it.route, it.label, it.icon) } } +
+    Tab("menu", "Menu", Icons.Rounded.Menu)
 
 @Composable
 private fun AppShell() {
     val ctl = rememberNavController()
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.remember { com.bharti.pro.ui.screens.BarPrefs.load(ctx); 0 } // v99
     val nav = androidx.compose.runtime.remember(ctl) { Nav(ctl, ctx) }
     val entry by ctl.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -173,8 +170,8 @@ private fun AppShell() {
             composable("sales", enterTransition = { fadeIn(tween(200)) }) { SalesScreen(nav, barPad) }
             composable("order", enterTransition = { fadeIn(tween(200)) }) { OrdersScreen(nav, barPad) }
             composable("loans", enterTransition = { fadeIn(tween(200)) }) { LoansScreen(nav, barPad) }
-            composable("customers") { CustomersScreen(nav) }
-            composable("stock") { StockScreen(nav) }
+            composable("customers") { com.bharti.pro.ui.screens.BarPad("customers") { CustomersScreen(nav) } }
+            composable("stock") { com.bharti.pro.ui.screens.BarPad("stock") { StockScreen(nav) } }
             composable("newbill") { NewBillScreen(nav) }
             composable("neworder") { com.bharti.pro.ui.screens.NewOrderScreen(nav) }
             composable("editorder/{id}") { com.bharti.pro.ui.screens.NewOrderScreen(nav, Uri.decode(it.arguments?.getString("id") ?: "")) }
@@ -191,12 +188,12 @@ private fun AppShell() {
             composable("staff") { com.bharti.pro.ui.screens.StaffScreen(nav) }
             composable("kaam") { com.bharti.pro.ui.screens.KaamScreen(nav) }
             composable("dues") { com.bharti.pro.ui.screens.DuesScreen(nav) }
-            composable("cashbook") { com.bharti.pro.ui.screens.CashbookScreen(nav) }
+            composable("cashbook") { com.bharti.pro.ui.screens.BarPad("cashbook") { com.bharti.pro.ui.screens.CashbookScreen(nav) } }
             composable("jangad") { com.bharti.pro.ui.screens.JangadScreen(nav) }
             composable("purchases") { com.bharti.pro.ui.screens.PurchasesScreen(nav) }
             composable("reports") { com.bharti.pro.ui.screens.ReportsScreen(nav) }
             composable("daybook") { com.bharti.pro.ui.screens.DaybookScreen(nav) }
-            composable("quick") { com.bharti.pro.ui.screens.QuickScreen(nav) }
+            composable("quick") { com.bharti.pro.ui.screens.BarPad("quick") { com.bharti.pro.ui.screens.QuickScreen(nav) } }
             composable("settings") { com.bharti.pro.ui.screens.SettingsScreen(nav) }
             composable("huid") { com.bharti.pro.ui.screens.HuidScreen(nav) }
             composable("stockphoto") { com.bharti.pro.ui.screens.StockPhotoScreen(nav) }
@@ -204,7 +201,7 @@ private fun AppShell() {
             composable("atki") { com.bharti.pro.ui.screens.AtkiScreen(nav) }
             composable("stockledger") { com.bharti.pro.ui.screens.StockLedgerScreen(nav) }
             composable("ratecut") { com.bharti.pro.ui.screens.RateCutScreen(nav) }
-            composable("repairs") { OrdersScreen(nav, PaddingValues(bottom = 16.dp), repairOnly = true) }
+            composable("repairs") { com.bharti.pro.ui.screens.BarPad("repairs") { OrdersScreen(nav, PaddingValues(bottom = 16.dp), repairOnly = true) } }
             composable("passbook") { PassbookScreen(nav) }
             composable("customer/{id}") { CustomerDetailScreen(nav, it.arguments?.getString("id") ?: "") }
             composable("sale/{id}") { SaleDetailScreen(nav, it.arguments?.getString("id") ?: "") }
@@ -230,7 +227,7 @@ private fun AppShell() {
                 SideMenu(route, onPick = { m ->
                     menuOpen = false
                     when {
-                        m.route != null && m.route in setOf("home", "sales", "order", "loans") -> goTab(m.route)
+                        m.route != null && m.route in com.bharti.pro.ui.screens.BarPrefs.pages.value -> goTab(m.route)
                         m.route != null -> nav.go(m.route)
                         else -> nav.web(m.page)
                     }
