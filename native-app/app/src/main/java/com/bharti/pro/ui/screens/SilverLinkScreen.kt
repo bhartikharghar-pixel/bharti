@@ -73,6 +73,7 @@ fun SilverLinkScreen(nav: Nav) {
     val moveOn = remember { mutableStateMapOf<String, Boolean>() }
     val moveProd = remember { mutableStateMapOf<String, String>() }
     var newP by remember { mutableStateOf("") }
+    val pakka = remember { mutableStateMapOf<String, Boolean>() } // v106: sirf tick wale box save
     val maalEdit = remember { mutableStateMapOf<String, String>() } // v104: docId -> asli maal
     val tareFrom = remember { mutableStateMapOf<String, String>() }  // box -> kis item se plastic ghatana
     fun eff(i: com.bharti.pro.data.Doc): Double = maalEdit[i.str("_docId")]?.toDoubleOrNull() ?: Calc.itemWt(i)
@@ -81,7 +82,6 @@ fun SilverLinkScreen(nav: Nav) {
         if (Math.abs(nw - Calc.itemWt(i)) < 0.0005 || pakka[b.cat] != true) null else Triple(b.cat, i, nw)
     } }
     var ask by remember { mutableStateOf(false) }
-    val pakka = remember { mutableStateMapOf<String, Boolean>() } // v106: sirf tick wale box save
     fun isPakka(cat: String) = pakka[cat] == true
     fun done(b: SilverBox.BoxRow) = b.items.isNotEmpty() && b.items.all { it.str("product").isNotBlank() }
     var busy by remember { mutableStateOf(false) }
