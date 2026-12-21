@@ -641,6 +641,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="db.js?v=96"></script>
+    <script src="silver-product.js?v=1"></script>
     <script src="auto-bhav.js?v=1"></script>
     <script src="android-bridge.js?v=4"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -929,6 +930,7 @@
             catsToUse.filter(cat => cat !== 'MIX').forEach(cat => catSelect.innerHTML += `<option value="${cat}">${cat}</option>`);
             catSelect.innerHTML += `<option value="Other">Other</option>`;
             catSelect.value = 'MIX';
+            if (window.BJSilverProd) BJSilverProd.mount('itemCategory', metal, allInventoryData, handlePurchaseCategoryChange); // v109: chaandi product se
         }
 
         function populatePurityDropdowns() {
@@ -1316,8 +1318,11 @@
                     const oldLooseBarcode = `LOOSE-${catPrefix}-${cleanPurity}`;
                     const newLooseBarcode = `LOOSE-${cat === 'MIX' ? 'MIX' : String(cat).replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${cleanPurity}`;
                     const invList = (await getAllItems('inventory')) || [];
-                    const existingItem = invList.find(i => (i.barcode === newLooseBarcode || i.barcode === oldLooseBarcode) && i.purity === purity && i.status === 'stock' && (i.category || '') === bjLooseCat);
-                    const looseBarcode = existingItem ? existingItem.barcode : newLooseBarcode;
+                    // v109: chaandi ka product chuna (naya purchase) to usi product ka item, barcode app jaisa
+                    const bjProd = (isSilv && cat !== 'MIX' && !document.getElementById('editPurchaseId').value && window.BJSilverProd) ? BJSilverProd.selected() : '';
+                    const existingItem = bjProd ? BJSilverProd.find(invList, bjLooseCat, purity, bjProd)
+                        : invList.find(i => (i.barcode === newLooseBarcode || i.barcode === oldLooseBarcode) && i.purity === purity && i.status === 'stock' && (i.category || '') === bjLooseCat);
+                    const looseBarcode = existingItem ? existingItem.barcode : (bjProd ? BJSilverProd.barcode(bjLooseCat, bjProd, purity) : newLooseBarcode);
                     const bjLogKey = existingItem ? (Date.now().toString(36) + Math.floor(1000 + Math.random() * 9000)) : null;
 
                     let invId = null;
@@ -1330,6 +1335,7 @@
                         // purane item me juda maal: Stock / report me "+" dikhane ke liye
                         existingItem.addLog = (Array.isArray(existingItem.addLog) ? existingItem.addLog : []).concat([{ k: bjLogKey, date: fullDateIso, grossWt: totalGross, netWt: totalNet, fineWt: fineWt, pieces: pieces, by: 'purchase' }]);
                         if (photoData) existingItem.image = photoData;
+                        if (bjProd && !existingItem.product) existingItem.product = bjProd;
                         await updateItem('inventory', existingItem);
                         invId = existingItem.id;
                     } else {
@@ -1344,9 +1350,11 @@
                             rate: isUnfixed ? 0 : rateVal, making: totalMaking, other: totalOther,
                             status: 'stock', source: 'purchase', image: photoData, addedDate: fullDateIso
                         };
+                        if (bjProd) { newBulkItem.product = bjProd; newBulkItem.name = `Loose ${bjProd} (${purity})`; }
                         invId = await addItem('inventory', newBulkItem);
                     }
 
+                    if (bjProd) { await BJSilverProd.remember(bjProd, bjLooseCat); BJSilverProd.clear(); }
                     // Store ONLY purchased delta for safe future deletion/editing
                     itemDetailsArray.push({
                         id: invId, logKey: bjLogKey, barcode: looseBarcode, category: cat === 'MIX' ? 'MIX' : cat,
