@@ -755,6 +755,12 @@
                 🔨 Ye <b>Order ka bill</b> hai. Cancel karne par order wapas <b>Ready</b> ho jayega aur maal Order tab me aa jayega. Customer ka diya paisa order me jama rahega.<br>
                 Paisa lautana ho to Refund 0 rehne do aur baad me <b>Order page se order Cancel</b> karo (wahan refund aur naya tag dono hote hain).
             </div>
+            <div id="cAdvBox" style="display:none; background:#e8f5e9; border:1px solid #a5d6a7; border-radius:8px; padding:10px; margin-bottom:12px; font-size:0.88rem;">
+                💰 Is bill ka <b id="cAdvAmt">₹0</b> advance grahak ke khaate me hai (zyada diya paisa).<br>
+                <label style="display:inline-flex; align-items:center; gap:6px; margin-top:6px;"><input type="radio" name="cAdvWay" value="back" checked> Advance bhi wapas do</label>
+                <label style="display:inline-flex; align-items:center; gap:6px; margin-left:12px;"><input type="radio" name="cAdvWay" value="keep"> Khaate me rehne do</label>
+                <input type="hidden" id="cAdvVal" value="0">
+            </div>
             <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff3e0; padding:10px; border-radius:6px; border:1px solid #ffe0b2;">
                 <input type="checkbox" id="cRevertStock" checked disabled style="width:20px; height:20px; accent-color:#ef6c00;"> 
                 <label for="cRevertStock" style="margin:0; color:#ef6c00;">Items will be forcefully restored to Inventory Stock.</label>
@@ -2100,6 +2106,21 @@
         // --- 🔥 FIREBASE ENGINE INTEGRATION START 🔥 ---
 
         // Is mahine ka sabse bada bill number + 1 (bill delete hone par bhi number dobara na aaye)
+        // Bill number counter (settings/bill_counter, native app bhi yahi). Net na ho to purana tarika.
+        async function bjNextBillNo(prefix, scanMax) {
+            try {
+                const ref = db.collection('settings').doc('bill_counter');
+                const tx = db.runTransaction(async t => {
+                    const s = await t.get(ref);
+                    const cur = parseInt(((s.exists && s.data().value) || {})[prefix], 10) || 0;
+                    const n = Math.max(cur, scanMax) + 1;
+                    t.set(ref, { value: { [prefix]: n } }, { merge: true });
+                    return n;
+                });
+                return await Promise.race([tx, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 7000))]);
+            } catch (e) { console.warn('bill counter', e); return scanMax + 1; }
+        }
+
         function nextInvSeq(list, prefix) {
             let mx = 0;
             (list || []).forEach(x => {
@@ -2179,7 +2200,7 @@
                 try { const fs = await getAllItems('sales'); if (Array.isArray(fs)) allSalesData = fs; } catch (e) { console.warn('sales taaza nahi', e); }
                 const dObj = new Date(originalDate);
                 const prefix = String(dObj.getMonth() + 1).padStart(2, '0') + String(dObj.getFullYear()).slice(-2);
-                invNo = `${prefix}${nextInvSeq(allSalesData, prefix)}`;
+                invNo = `${prefix}${await bjNextBillNo(prefix, nextInvSeq(allSalesData, prefix) - 1)}`; // counter se: do phone par bhi double nahi
             }
 
             const cleanPayments = payments.map(p => {
@@ -2594,7 +2615,25 @@
                 document.getElementById('cBillOldGoldDiv').style.display = 'none';
             }
             
+            // Is bill ka advance (zyada diya paisa) aur grahak ke khaate me bacha advance
+            const advBox = document.getElementById('cAdvBox'); if (advBox) advBox.style.display = 'none';
+            document.getElementById('cAdvVal').value = '0';
             openModal('cancelModal');
+            try {
+                const deps = await getAllItems('deposits');
+                let bill = 0, left = 0;
+                (deps || []).forEach(d => {
+                    const a = parseFloat(d.amount) || 0;
+                    if (String(d.saleId) === String(sale.id)) bill += d.type === 'IN' ? a : (d.type === 'OUT' ? -a : 0);
+                    if (String(d.customerId) === String(sale.customerId)) left += d.type === 'IN' ? a : (d.type === 'OUT' ? -a : 0);
+                });
+                const can = Math.max(0, Math.min(bill, left));
+                if (can > 0.5 && advBox) {
+                    document.getElementById('cAdvAmt').innerText = '₹' + can.toLocaleString('en-IN');
+                    document.getElementById('cAdvVal').value = String(can);
+                    advBox.style.display = 'block';
+                }
+            } catch (e) { console.warn('bill advance', e); }
         }
 
         async function confirmCancelSale() {
@@ -2659,6 +2698,18 @@
                         date: new Date().toISOString(), type: 'OUT', mode: 'Metal Exchange',
                         category: 'Bill Cancellation Reversal', amount: sale.oldGoldDeduction, note: `Reversing Exchange for Cancelled Bill #${sale.invoiceNo || formatInv(id)}`
                     });
+                }
+
+                // Is bill ka advance bhi wapas (deposits.html "Advance Refunded" jaisa)
+                const advBack = (document.querySelector('input[name="cAdvWay"]:checked') || {}).value === 'back' ? (parseFloat(document.getElementById('cAdvVal').value) || 0) : 0;
+                if (advBack > 0.5) {
+                    let cn = '';
+                    try { const c = await getItem('customers', sale.customerId); cn = (c && c.name) || ''; } catch (e) {}
+                    const inv0 = sale.invoiceNo || formatInv(id);
+                    await addItem('deposits', { customerId: sale.customerId, custName: cn, date: new Date().toISOString(), type: 'OUT',
+                        amount: advBack, mode: refundMode, saleId: sale.id, note: `Bill #${inv0} cancel: advance wapas` });
+                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: refundMode, category: 'Deposit Return (Nikal)',
+                        amount: advBack, note: `Refund to ${cn} (Bill #${inv0} cancel: advance)` });
                 }
 
                 closeModal('cancelModal');
