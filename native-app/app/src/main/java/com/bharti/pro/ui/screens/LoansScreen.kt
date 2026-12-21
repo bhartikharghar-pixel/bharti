@@ -268,7 +268,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
     val l = loans.docs.firstOrNull { it.str("_docId") == docId }
     val cmap = rememberCustMap()
     var jama by remember { mutableStateOf(false) }
-    if (jama && l != null) GirviJamaSheet(l) { jama = false }
+    if (jama && l != null) LoanPaySheet(l, "Girvi #${loanNo(l)} • ${loanName(l, cmap)}") { jama = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(l?.let { "Girvi #" + loanNo(it) } ?: "Girvi", l?.let { loanName(it, cmap) }, onBack = nav::back) {
