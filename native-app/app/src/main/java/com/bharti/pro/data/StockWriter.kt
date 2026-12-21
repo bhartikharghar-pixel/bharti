@@ -81,6 +81,31 @@ object StockWriter {
         if (name.isEmpty()) name = if (i.bulk) "General Loose" else cat
         val out = ArrayList<String>()
 
+        val prod = LooseKey.takeProduct() // v105: chaandi product (box = category)
+        if (i.bulk && prod.isNotBlank()) {
+            if (i.gross <= 0) throw IllegalStateException("Sahi wazan likhiye")
+            val g = i.gross; val s = i.stone; val n = Math.max(0.0, g - s); val f = n * pf
+            val ex = all.firstOrNull { it.str("category") == cat && it.str("product").equals(prod, true) && it.str("purity") == purity && it.str("status") == "stock" && it.str("barcode").uppercase().startsWith("LOOSE") }
+                ?: all.firstOrNull { it.str("category") == cat && it.str("product").isBlank() && it.str("purity") == purity && it.str("status") == "stock" && it.str("barcode").uppercase().startsWith("LOOSE")
+                    && all.none { o -> o.str("category") == cat && o.str("status") == "stock" && o.str("product").isNotBlank() } }
+            if (ex != null) {
+                db.collection("inventory").document(ex.str("_docId")).set(mapOf(
+                    "grossWt" to j(r3(QuickDay.pf(ex["grossWt"]) + g)), "stoneWt" to j(r3(QuickDay.pf(ex["stoneWt"]) + s)),
+                    "netWt" to j(r3(QuickDay.pf(ex["netWt"]) + n)), "fineWt" to j(r3(QuickDay.pf(ex["fineWt"]) + f)),
+                    "pieces" to (QuickDay.pf(ex["pieces"]).toLong() + i.pieces), "metal" to i.metal, "product" to prod,
+                    "addLog" to com.google.firebase.firestore.FieldValue.arrayUnion(LooseKey.logEntry(LooseKey.newKey(), now, g, n, f, i.pieces.toLong()).toMutableMap().also { it["by"] = "manual" }),
+                ), SetOptions.merge()).await()
+            } else {
+                val id = newId().toString()
+                db.collection("inventory").document(id).set(linkedMapOf<String, Any?>(
+                    "barcode" to SilverBox.barcode(cat, prod, purity), "category" to cat, "product" to prod, "name" to "Loose $prod ($purity)",
+                    "purity" to purity, "metal" to i.metal, "grossWt" to j(g), "stoneWt" to j(s), "netWt" to j(n), "fineWt" to j(f),
+                    "pieces" to i.pieces.toLong(), "status" to "stock", "source" to "manual", "addedDate" to now, "docNo" to docNo,
+                    "huid" to "", "image" to "", "imageUrl" to "", "id" to id,
+                )).await()
+            }
+            return out
+        }
         if (i.bulk) {
             if (i.gross <= 0) throw IllegalStateException("Sahi wazan likhiye")
             val g = i.gross; val s = i.stone; val n = Math.max(0.0, g - s); val f = n * pf

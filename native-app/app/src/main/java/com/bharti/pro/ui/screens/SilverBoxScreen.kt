@@ -31,6 +31,7 @@ import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.TopBar
+import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import java.util.Locale
 
@@ -38,6 +39,7 @@ import java.util.Locale
 @Composable
 fun SilverBoxScreen(nav: Nav) {
     val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val tareV by remember { Repo.setting("box_tare") }.collectAsStateWithLifecycle()
     val tares = tareV as? Map<*, *>
     var view by rememberSaveable { mutableStateOf("Product") }
@@ -46,6 +48,9 @@ fun SilverBoxScreen(nav: Nav) {
     val prods = remember(inv.docs, tareV) { SilverBox.products(inv.docs, tares) }
     val boxes = remember(inv.docs, tareV) { SilverBox.boxes(inv.docs, tares) }
     val noProd = prods.firstOrNull { it.product.isEmpty() }
+    var nameFor by remember { mutableStateOf<Pair<String?, Double>?>(null) } // v105: (purana naam ya null = naya box, plastic)
+    nameFor?.let { (o, t) -> BoxNameDialog(o, t, { nameFor = null }) { n ->
+        nameFor = null; android.widget.Toast.makeText(ctx, if (o == null) "Box \"$n\" ban gaya" else "Naam badla: $o → $n", android.widget.Toast.LENGTH_LONG).show(); open = null } }
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
@@ -78,6 +83,10 @@ fun SilverBoxScreen(nav: Nav) {
                         }
                     }
                 }
+                if (view == "Box" && !Repo.isSalesman) item {
+                    Text("+ Naya box", color = C.Blue, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(vertical = 6.dp).press { nameFor = Pair(null, 0.0) })
+                }
                 if (view == "Box") items(boxes, key = { "b" + it.cat }) { b ->
                     Glass(Modifier.fillMaxWidth().padding(vertical = 4.dp), onClick = { open = if (open == b.cat) null else b.cat }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -90,6 +99,8 @@ fun SilverBoxScreen(nav: Nav) {
                         }
                         if (open == b.cat) {
                             Spacer(Modifier.height(6.dp))
+                            if (!Repo.isSalesman) Text("✏️ Naam / plastic badlo", color = C.Blue, style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(bottom = 4.dp).press { nameFor = Pair(b.cat, b.tare) })
                             b.items.forEach { i ->
                                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                                     Text(i.str("product").ifBlank { "(product nahi) " + i.str("name") }, color = if (i.str("product").isBlank()) C.Red else C.Text2,

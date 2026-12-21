@@ -25,6 +25,7 @@ object LooseKey {
             if (same.any { it.str("product").isNotBlank() }) return null
         }
         return same.firstOrNull { i -> i.str("barcode") == nb || i.str("barcode") == oldBarcode }
+            ?: same.firstOrNull { i -> i.str("product").isBlank() && i.str("subFolder").isBlank() } // v105: box ka naam badla ho to bhi usi box ka loose
     }
 
     /** v103: kharidi ka product (screen save se pehle rakhta hai, PurchaseWriter ek baar leta hai) */

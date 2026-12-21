@@ -187,3 +187,54 @@ object SilverBox {
         b.commit().await()
     }
 }
+
+/** v105: Box banana / naam badalna. Purane bill, purchase aur bika maal purane naam se hi rehte hain. */
+object BoxNames {
+    private val db get() = Repo.db
+    private suspend fun get(k: String): Any? = db.collection("settings").document(k).get().await().get("value")
+
+    suspend fun silverCats(): MutableList<String> =
+        ((get("silver_categories") as? List<*>)?.map { it.toString() } ?: PurchaseWriter.SILVER_CATS).toMutableList()
+
+    fun clash(name: String, cats: List<String>, except: String? = null): Boolean =
+        cats.any { it.trim().equals(name.trim(), true) && !it.equals(except ?: "\u0000", true) }
+
+    suspend fun create(name: String, tare: Double?) {
+        val n = name.trim(); if (n.isEmpty()) throw IllegalStateException("Box ka naam likho")
+        val cats = silverCats(); if (clash(n, cats)) throw IllegalStateException("\"$n\" naam ka box pehle se hai")
+        cats += n
+        val b = db.batch()
+        b.set(db.collection("settings").document("silver_categories"), mapOf("value" to cats))
+        b.set(db.collection("settings").document("category_modes"), mapOf("value" to mapOf(n to "bulk")), SetOptions.merge())
+        if (tare != null && tare > 0) b.set(db.collection("settings").document("box_tare"), mapOf("value" to mapOf(n to OrderWriter.jsNum(jsFixed(tare, 3)))), SetOptions.merge())
+        b.commit().await()
+    }
+
+    suspend fun rename(old: String, name: String, tare: Double?) {
+        val n = name.trim(); if (n.isEmpty()) throw IllegalStateException("Box ka naam likho")
+        val cats = silverCats()
+        if (n != old && clash(n, cats, old)) throw IllegalStateException("\"$n\" naam ka box pehle se hai")
+        val b = db.batch()
+        val newCats = cats.map { if (it == old) n else it }.let { if (old !in cats && n !in it) it + n else it }
+        b.set(db.collection("settings").document("silver_categories"), mapOf("value" to newCats))
+        (get("category_modes") as? Map<*, *>)?.let { m ->
+            val out = m.entries.associate { (k, v) -> (if (k == old) n else k.toString()) to v }.toMutableMap()
+            if (!out.containsKey(n)) out[n] = "bulk"
+            b.set(db.collection("settings").document("category_modes"), mapOf("value" to out))
+        }
+        val tares = ((get("box_tare") as? Map<*, *>)?.entries?.associate { (k, v) -> (if (k == old) n else k.toString()) to v } ?: emptyMap()).toMutableMap()
+        if (tare != null) tares[n] = OrderWriter.jsNum(jsFixed(tare, 3))
+        b.set(db.collection("settings").document("box_tare"), mapOf("value" to tares))
+        (get("product_box") as? Map<*, *>)?.let { m ->
+            b.set(db.collection("settings").document("product_box"), mapOf("value" to m.entries.associate { (k, v) -> k.toString() to (if (v == old) n else v) }))
+        }
+        (get("sub_categories") as? Map<*, *>)?.let { m ->
+            if (m.containsKey(old)) b.set(db.collection("settings").document("sub_categories"), mapOf("value" to m.entries.associate { (k, v) -> (if (k == old) n else k.toString()) to v }))
+        }
+        if (n != old) db.collection("inventory").whereEqualTo("category", old).get().await().documents.forEach { d ->
+            val st = d.getString("status") ?: "stock"
+            if (st == "stock" || st == "order_reserved") b.update(d.reference, "category", n)
+        }
+        b.commit().await()
+    }
+}
