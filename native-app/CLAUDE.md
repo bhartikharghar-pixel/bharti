@@ -80,7 +80,8 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v65 Website wale 4 purane button app me: Stock ke Tracking / Restore / Remove → StockToolsSheet, Tag Print → `TagPickSheet` (kai item tick, TSC); Naya Bill ke baad Print → billprint; 🎤 sale → Naya Bill (`SaleSlip.fromVoice`); Purchase Tag print → TagPrintSheet (itemDetails barcode)
 - v66 Sales bill ka baaki paisa **Jama** (`SaleDueSheet.kt` + `data/SaleDue.kt` = sales.html saveDuePayment hubahu: cashflow "Purani Udhari Jama" pehle, phir sale pendingAmount / paidAmount / payments; lock hua din = agle khule din ki date, db.js jaisa; 269ST cash chetavani)
 - v68 Stock **History** (`StockHistory.kt` = openDocHistoryModal: docNo IN / removeDocNo OUT parchi, cancelled, items) + **Excel** (exportInventoryCSV jaise column, CSV share). Parchi ka Edit / Cancel abhi website par
-- Agla (haan ke baad): Naye Order me stock se item, HUID photo crop + model photo
+- v70 Naye Order me **stock se item** (`OrderStockPick.kt` + `data/OrderStock.kt` = searchStockForOrderIntake / selectStockItemForOrder / reserveStockForOrder hubahu: order_reserved, loose maal ka hissa osplit_, sab stock ke ho to order 'completed', catalog se hatao, stock photo = design). Hook: NewOrderScreen (1 line), OrderWriter.saveOrder (prepare + afterSave)
+- Agla (haan ke baad): HUID photo crop + model photo
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

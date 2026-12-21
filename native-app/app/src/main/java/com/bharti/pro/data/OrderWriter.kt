@@ -262,8 +262,10 @@ object OrderWriter {
         job["status"] = "pending"; job["advancePaid"] = jsNum(adv); job["payments"] = payments
         job["invoiceNo"] = inv; job["id"] = id
         job.putAll(extra) // photo se bana order: kitaab ka OD No (njExtraOrderFields)
+        OrderStock.prepare(job, items)
         db.collection("orders").document(id).set(job).await()
         OrderSlip.savePhoto(id, photo)
+        OrderStock.afterSave(id, job, photo.isNotEmpty())
 
         val cfDate = locks.cash?.let { lockIso(it.target) } ?: payIso
         for ((a, m) in pays) {

@@ -241,6 +241,7 @@ fun NewOrderScreen(nav: Nav) {
                     }
                 }
                 ItemForm(rates) { items.add(it) }
+                OrderStockPick(rates, items.mapNotNull { it["stockId"]?.toString() }) { items.add(it) }
 
                 // ---------- purana maal ----------
                 OldGoldForm(rates, ogs, defaultSilver = items.isNotEmpty() && items.all { it["metal"] == "Silver" })
@@ -289,8 +290,8 @@ fun NewOrderScreen(nav: Nav) {
 
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodyMedium) }
                 FButton("Order save karo", busy = busy) { save() }
-                Text("Naye order me stock se item → website ka Order page (design photo save ke baad order khol kar yahin)", color = C.Blue, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.fillMaxWidth().press { nav.web("orders.html") }.padding(vertical = 6.dp))
+                Text("Design photo: order save karke order kholo, wahin lagao. Stock wale item ki photo apne aap design ban jaati hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                 Spacer(Modifier.height(20.dp).navigationBarsPadding())
             }
         }
