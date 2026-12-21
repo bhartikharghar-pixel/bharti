@@ -33,7 +33,7 @@ object KarigarWriter {
     }
 
     // ---------------- Assign: sone ka source ----------------
-    private fun ogIsSilver(purity: Any?, rates: Map<String, Any?>): Boolean {
+    fun ogIsSilver(purity: Any?, rates: Map<String, Any?>): Boolean {
         if (!truthy(purity)) return false
         val p = purity.toString().uppercase()
         @Suppress("UNCHECKED_CAST")

@@ -163,6 +163,7 @@ private fun AppShell() {
             composable("stock") { StockScreen(nav) }
             composable("newbill") { NewBillScreen(nav) }
             composable("neworder") { com.bharti.pro.ui.screens.NewOrderScreen(nav) }
+            composable("editorder/{id}") { com.bharti.pro.ui.screens.NewOrderScreen(nav, Uri.decode(it.arguments?.getString("id") ?: "")) }
             composable("newpurchase") { com.bharti.pro.ui.screens.NewPurchaseScreen(nav) }
             composable("billformat") { com.bharti.pro.ui.screens.BillFormatScreen(nav) }
             composable("custkhata") { com.bharti.pro.ui.screens.CustKhataScreen(nav) }

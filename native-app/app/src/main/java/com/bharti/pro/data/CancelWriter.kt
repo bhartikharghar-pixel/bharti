@@ -47,7 +47,7 @@ object CancelWriter {
         return inv.filter { it.str("id") in ids && it.str("status") == "order_reserved" }
     }
 
-    private suspend fun releaseReserved(o: Doc) {
+    suspend fun releaseReserved(o: Doc) {
         for (item in o.list("orderItems")) {
             if (item["fromStock"] != true || !truthy(item["stockId"])) continue
             val ref = db.collection("inventory").document(item.str("stockId"))

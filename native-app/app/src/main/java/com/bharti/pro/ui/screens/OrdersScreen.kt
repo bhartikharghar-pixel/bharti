@@ -86,6 +86,8 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var repBill by remember { mutableStateOf<Doc?>(null) }
     var cancelFor by remember { mutableStateOf<Doc?>(null) }
     var swapFor by remember { mutableStateOf<Doc?>(null) }
+    var histFor by remember { mutableStateOf<Doc?>(null) }
+    var delFor by remember { mutableStateOf<Doc?>(null) }
     var tab by rememberSaveable { mutableStateOf("Sab") }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<Doc?>(null) }
@@ -130,6 +132,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 o.list("payments").forEach { p -> KV("   ${Fmt.date(p["date"])} ${p.str("mode")}", Fmt.rs(p.num("amount")), C.Green) }
                 if (o.num("grandTotal") > 0 && o.str("status") !in setOf("billed", "delivered")) KV("Baaki (andaaz)", Fmt.rs(o.num("grandTotal") - o.num("oldGoldValue") - o.num("advancePaid")), C.Red, bold = true)
                 if (o["isDeleted"] != true) OrderPrintButtons(o, orders.docs, cname(o), cmob(o))
+                if (!Repo.isSalesman && o.str("jobType") != "Repair") OrderEditHooks(orders.docs.firstOrNull { it.str("_docId") == o.str("_docId") } ?: o, nav, { histFor = it }, { delFor = it; open = null })
                 val canPay = !Repo.isSalesman && o.str("status") !in setOf("billed", "delivered", "cancelled", "deleted") && o["isDeleted"] != true
                 if (canPay) {
                     Spacer(Modifier.height(12.dp))
@@ -187,6 +190,8 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     repBill?.let { o -> RepBillSheet(o, cname(o)) { repBill = null } }
     cancelFor?.let { o -> CancelSheet(o, orders.docs) { cancelFor = null } }
     swapFor?.let { o -> SwapSheet(o, cname(o)) { swapFor = null } }
+    histFor?.let { o -> EditHistoryDialog(o) { histFor = null } }
+    delFor?.let { o -> OrderDeleteFlowLive(o, orders.docs) { delFor = null } }
     if (newRep) NewRepairSheet { newRep = false }
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
