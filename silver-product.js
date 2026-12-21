@@ -135,6 +135,8 @@
     window.BJSilverProd = {
         mount, find, barcode, remember, boxFor,
         selected: () => sel,
+        select: p => { sel = p || ''; },   // v113: kai line parchi se
+        products: () => prods.slice(),
         clear: () => { sel = ''; Object.keys(st).forEach(k => { const b = document.getElementById('bjSp_' + k); if (b && b.style.display !== 'none') draw(k, st[k].inv, st[k].onChange); }); },
         logEntry: (date, g, n, f, pcs, by) => ({ k: Date.now().toString(36) + Math.floor(1000 + Math.random() * 9000), date, grossWt: g, netWt: n, fineWt: f, pieces: pcs, by })
     };
