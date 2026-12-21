@@ -38,6 +38,7 @@ import com.bharti.pro.ui.components.Pill
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import java.io.File
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -80,6 +81,31 @@ private fun stockDocs(inv: List<Doc>): List<StockDocRow> {
 fun StockHistorySheet(inv: List<Doc>, onClose: () -> Unit) {
     val docs = remember(inv) { stockDocs(inv) }
     var open by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var editDoc by remember { mutableStateOf<StockDocRow?>(null) }
+    var askCancel by remember { mutableStateOf<StockDocRow?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    val job = remember { InvJob() }
+    InvJobHost(job)
+    editDoc?.let { d -> StockDocEditSheet(d.docNo, d.items.toList()) { editDoc = null } }
+    askCancel?.let { d ->
+        val ids = d.items.map { it.str("id").ifBlank { it.str("_docId") } }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { askCancel = null }, containerColor = C.Card,
+            text = { Text(if (d.inn) "Parchi [${d.docNo}] poori cancel karein? Iske saare item cancelled ho jayenge.\n\nKul item: ${d.items.size}"
+                else "Hatane wali parchi [${d.docNo}] cancel karke ye maal wapas stock me laayein?\n\nKul item: ${d.items.size}") },
+            confirmButton = { androidx.compose.material3.TextButton({
+                askCancel = null; busy = d.docNo
+                scope.launch {
+                    try {
+                        job.run(if (d.inn) StockDocJs.cancelIn(ids) else StockDocJs.cancelOut(ids))
+                        Toast.makeText(ctx, if (d.inn) "Parchi cancel ho gayi" else "Maal wapas stock me aa gaya", Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) { Toast.makeText(ctx, "Nahi hua: " + (e.message ?: ""), Toast.LENGTH_LONG).show() }
+                    finally { busy = null }
+                }
+            }) { Text("Haan", color = C.Red) } },
+            dismissButton = { androidx.compose.material3.TextButton({ askCancel = null }) { Text("Nahi", color = C.Text2) } })
+    }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 18.dp).navigationBarsPadding()) {
             Text("Stock History (parchi)", color = C.Ink, style = MaterialTheme.typography.titleLarge)
@@ -101,6 +127,18 @@ fun StockHistorySheet(inv: List<Doc>, onClose: () -> Unit) {
                                     Pill(if (d.inn) "STOCK IN" else "STOCK REMOVED", if (d.inn) C.Green else C.Red)
                                     if (d.cancelled) Pill("CANCELLED", C.Text3)
                                 }
+                            }
+                        }
+                        if (open == k && !d.cancelled && !com.bharti.pro.data.Repo.isSalesman) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 6.dp, start = 6.dp)) {
+                            if (busy == d.docNo) Text("Ho raha hai…", color = C.Text3, style = MaterialTheme.typography.labelLarge)
+                            else {
+                                Text("✏️ Edit", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { if (!job.busy) editDoc = d })
+                                Text("↩ Cancel", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+                                    if (job.busy) return@press
+                                    if (d.inn && d.items.any { it.str("status") in setOf("sold", "removed", "order_reserved") })
+                                        Toast.makeText(ctx, "Ye parchi cancel nahi ho sakti! Iska kuch maal bik gaya, order me rakha hai ya hata diya gaya hai.", Toast.LENGTH_LONG).show()
+                                    else askCancel = d
+                                })
                             }
                         }
                         if (open == k) d.items.forEach { i ->
