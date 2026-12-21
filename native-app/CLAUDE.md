@@ -98,6 +98,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v88 **Repair photo** (`RepairPhoto.kt` + PhotoStore.setRepair = repairs.html setRepairImg / attachPhotoToExistingJob hubahu: photos/repair_<id>, imageRef + imageThumb; repair detail me lagao / badlo, naye repair me bhi; 720 px, JPEG 0.68). Doosre bantwara ka mera hissa bhi poora
 - v89 **Camera crash fix**: manifest me CAMERA hai, isliye TakePicture bina runtime ijazat ke SecurityException se app band karta tha. Ab `SafeCamera.kt` rememberSafeCamera(uri) pehle ijazat maangta hai (PhotoBox, StockPhotoScreen, RepairPhoto, AiSheets, OrderDesign). Naya camera lagao to yahi use karo
 - v90 **Swipe tabs**: `SwipeTabs.kt` (Modifier.swipeTabs, kram home → newbill → sales → order → loans). Neeche ki patti ka Sales ab pehle `newbill` kholta hai (MainActivity goTab), History swipe se. NewBillScreen me cart/purana sona/payment bhara ho to `SwipeTabs.block` (swipe band, sandesh). Andar ki cheez (chips ki line) khiskaye to swipe nahi hota
+- v91 **Order list photo**: `OrderListPhoto.kt` har order ke saath 46dp chhoti photo (designThumb / designFromOrderId; repair me PhotoStore.repairThumb), dabane par badi (OrderDesignStore.full / repairFull). OrdersScreen me sirf hook + sort ab orderDate ulta (naye order upar)
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

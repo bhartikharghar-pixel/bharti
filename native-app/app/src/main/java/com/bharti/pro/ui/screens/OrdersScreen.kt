@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.font.FontWeight
@@ -108,7 +109,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
             }
             okTab && (t.isEmpty() || cname(o).lowercase().contains(t) || cmob(o).contains(t) ||
                 o.str("description").lowercase().contains(t) || o.str("invoiceNo").lowercase().contains(t) || o.str("bookNo").lowercase().contains(t))
-        }.sortedWith(compareBy<Doc> { Fmt.day(it["dueDate"]) ?: LocalDate.MAX }.thenByDescending { it.str("id") })
+        }.sortedWith(compareByDescending<Doc> { Fmt.day(it["orderDate"]) ?: LocalDate.MIN }.thenByDescending { it.str("id") }) // v91: naye order upar
     }
 
     open?.let { o ->
@@ -222,6 +223,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     val late = due != null && due < today && o.str("status") in ACTIVE
                     Glass(Modifier.fillMaxWidth().animateItem(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { open = o }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            OrderListPhoto(o, orders.docs); androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp)) // v91
                             Column(Modifier.weight(1f)) {
                                 Text(cname(o).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(listOf(o.str("description").ifBlank { o.str("category") }, o.str("invoiceNo")).filter { it.isNotBlank() }.joinToString(" • "),
