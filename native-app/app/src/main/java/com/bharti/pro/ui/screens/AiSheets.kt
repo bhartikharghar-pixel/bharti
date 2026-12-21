@@ -201,7 +201,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
             } catch (e: Gemini.NoKey) { hasKey = false } catch (e: Exception) { err = e.message ?: "Photo nahi padh paaye" } finally { step = null }
         }
     }
-    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) read(camUri) }
+    val cam = rememberSafeCamera(camUri) { ok -> if (ok) read(camUri) }
     val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) read(u) }
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
@@ -214,7 +214,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
             if (step != null) Text("⏳ $step…", color = C.Blue, style = MaterialTheme.typography.titleSmall)
             else if (r == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FButton("📷 Camera", Modifier.weight(1f)) { cam.launch(camUri) }
+                    FButton("📷 Camera", Modifier.weight(1f)) { cam() }
                     FButton("🖼 Gallery", Modifier.weight(1f), brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) { gal.launch("image/*") }
                 }
             } else when (r.optString("_type")) {

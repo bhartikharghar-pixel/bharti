@@ -199,7 +199,7 @@ fun StockPhotoScreen(nav: Nav, q0: String = "") {
             }
         } else cropUri = u
     }
-    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) onUri(camUri) else pick = null }
+    val cam = rememberSafeCamera(camUri) { ok -> if (ok) onUri(camUri) else pick = null }
     val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) onUri(u) else pick = null }
 
     fun runJob(id: String, wait: String, done: String, js: suspend () -> String, after: () -> Unit = {}) {
@@ -211,7 +211,7 @@ fun StockPhotoScreen(nav: Nav, q0: String = "") {
     }
 
     cropUri?.let { u ->
-        PhotoCropDialog(u, onRetake = { cropUri = null; if (lastCam) cam.launch(camUri) else gal.launch("image/*") }) { bmp ->
+        PhotoCropDialog(u, onRetake = { cropUri = null; if (lastCam) cam() else gal.launch("image/*") }) { bmp ->
             cropUri = null
             val pk = pick
             pick = null
@@ -227,7 +227,7 @@ fun StockPhotoScreen(nav: Nav, q0: String = "") {
     }
     src?.let { id ->
         AlertDialog(onDismissRequest = { src = null }, containerColor = C.Card, title = { Text("Photo kahan se?") },
-            confirmButton = { TextButton({ src = null; pick = id to "photo"; lastCam = true; cam.launch(camUri) }) { Text("📷 Camera", color = C.Ink) } },
+            confirmButton = { TextButton({ src = null; pick = id to "photo"; lastCam = true; cam() }) { Text("📷 Camera", color = C.Ink) } },
             dismissButton = { TextButton({ src = null; pick = id to "photo"; lastCam = false; gal.launch("image/*") }) { Text("🖼 Gallery", color = C.Ink) } })
     }
     zoom?.let { z ->

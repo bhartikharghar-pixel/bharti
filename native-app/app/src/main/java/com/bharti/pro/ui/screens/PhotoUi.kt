@@ -96,9 +96,9 @@ fun PhotoBox(label: String, thumbSrc: String, has: Boolean, canEdit: Boolean, fu
             catch (e: Exception) { android.widget.Toast.makeText(ctx, "Photo save nahi hui: " + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() } finally { busy = null }
         }
     }
-    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) put(camUri) }
+    val cam = rememberSafeCamera(camUri) { ok -> if (ok) put(camUri) }
     val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) put(u) }
-    cropUri?.let { u -> PhotoCropDialog(u, onRetake = { cropUri = null; if (lastCam) cam.launch(camUri) else gal.launch("image/*") }) { b -> cropUri = null; if (b != null) putBmp(b) } }
+    cropUri?.let { u -> PhotoCropDialog(u, onRetake = { cropUri = null; if (lastCam) cam() else gal.launch("image/*") }) { b -> cropUri = null; if (b != null) putBmp(b) } }
     LaunchedEffect(showFull) { if (showFull && big == null) { val d = try { full() } catch (_: Exception) { "" }; big = if (d.startsWith("data:image")) OrderDesignStore.decode(d) else null } }
 
     if (showFull) AlertDialog(onDismissRequest = { showFull = false }, confirmButton = { TextButton({ showFull = false }) { Text("Band karo", color = C.Ink) } },
@@ -116,7 +116,7 @@ fun PhotoBox(label: String, thumbSrc: String, has: Boolean, canEdit: Boolean, fu
         Column(Modifier.weight(1f)) {
             Text(busy ?: if (has) "$label (dabao = badi)" else "$label nahi hai", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             if (canEdit && save != null && busy == null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { lastCam = true; cam.launch(camUri) }.padding(vertical = 4.dp))
+                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { lastCam = true; cam() }.padding(vertical = 4.dp))
                 Text("🖼 Gallery", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { lastCam = false; gal.launch("image/*") }.padding(vertical = 4.dp))
                 if (has && canRemove) Text("Hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { askDel = true }.padding(vertical = 4.dp))
             }

@@ -126,7 +126,7 @@ fun OrderDesignBox(o: Doc, all: List<Doc>, canEdit: Boolean) {
             catch (e: Exception) { android.widget.Toast.makeText(ctx, "Photo save nahi hui: " + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() } finally { busy = null }
         }
     }
-    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) put(camUri) }
+    val cam = rememberSafeCamera(camUri) { ok -> if (ok) put(camUri) }
     val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) put(u) }
     LaunchedEffect(showFull) { if (showFull && full == null) { val d = OrderDesignStore.full(o, all); full = if (d.isNotEmpty()) OrderDesignStore.decode(d) else null } }
 
@@ -144,7 +144,7 @@ fun OrderDesignBox(o: Doc, all: List<Doc>, canEdit: Boolean) {
         Column(Modifier.weight(1f)) {
             Text(if (busy != null) busy!! else if (hasAny) "Design photo (dabao = badi)" else "Design photo nahi hai", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             if (canEdit && busy == null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cam.launch(camUri) }.padding(vertical = 4.dp))
+                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cam() }.padding(vertical = 4.dp))
                 Text("🖼 Gallery", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { gal.launch("image/*") }.padding(vertical = 4.dp))
                 if (hasAny && o.str("designFromOrderId").isEmpty()) Text("Hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { askDel = true }.padding(vertical = 4.dp))
             }

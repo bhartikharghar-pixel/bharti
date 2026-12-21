@@ -64,7 +64,7 @@ fun RepairNewPhotoPick(st: RepairNewPhoto) {
     val camUri = remember { FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", camFile) }
     fun put(u: Uri) { busy = true; scope.launch { try { st.data = withContext(Dispatchers.IO) { repairCompress(ctx, u) } } catch (_: Exception) {
         android.widget.Toast.makeText(ctx, "Photo nahi khuli", android.widget.Toast.LENGTH_SHORT).show() } finally { busy = false } } }
-    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) put(camUri) }
+    val cam = rememberSafeCamera(camUri) { ok -> if (ok) put(camUri) }
     val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) put(u) }
     val bmp = remember(st.data) { if (st.data.startsWith("data:image")) OrderDesignStore.decode(st.data) else null }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 4.dp)) {
@@ -74,7 +74,7 @@ fun RepairNewPhotoPick(st: RepairNewPhoto) {
         Column {
             Text("Gehne ki photo (marzi se)", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cam.launch(camUri) }.padding(vertical = 4.dp))
+                Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cam() }.padding(vertical = 4.dp))
                 Text("🖼 Gallery", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { gal.launch("image/*") }.padding(vertical = 4.dp))
                 if (st.data.isNotEmpty()) Text("✕ Hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { st.data = "" }.padding(vertical = 4.dp))
             }

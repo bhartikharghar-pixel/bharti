@@ -96,6 +96,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v86 Naye bill me **zyada paisa** advance / wapas (saveBill hubahu)
 - v87 BC **Passbook print** (`BcPassbook.kt`: schemes.html printPassbook chhupe page se, A4 / PDF) + **WhatsApp yaad** (sendWhatsAppReminder + bjReviewLine hubahu, Send user dabata hai)
 - v88 **Repair photo** (`RepairPhoto.kt` + PhotoStore.setRepair = repairs.html setRepairImg / attachPhotoToExistingJob hubahu: photos/repair_<id>, imageRef + imageThumb; repair detail me lagao / badlo, naye repair me bhi; 720 px, JPEG 0.68). Doosre bantwara ka mera hissa bhi poora
+- v89 **Camera crash fix**: manifest me CAMERA hai, isliye TakePicture bina runtime ijazat ke SecurityException se app band karta tha. Ab `SafeCamera.kt` rememberSafeCamera(uri) pehle ijazat maangta hai (PhotoBox, StockPhotoScreen, RepairPhoto, AiSheets, OrderDesign). Naya camera lagao to yahi use karo
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.
