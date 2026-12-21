@@ -149,7 +149,9 @@ fun StaffScreen(nav: Nav) {
     var pay by remember { mutableStateOf<Doc?>(null) }
     pay?.let { e -> MoneySheet(false, nav, preCust = e, forStaff = true) { pay = null } }
     var act by remember { mutableStateOf<Doc?>(null) }; var form by remember { mutableStateOf<Pair<Doc?, Boolean>?>(null) }
-    act?.let { e -> StaffActionsSheet(e, onPay = { pay = e; act = null }, onEdit = { form = e to true; act = null }, onClose = { act = null }) }
+    var khataE by remember { mutableStateOf<Doc?>(null) }
+    khataE?.let { e -> StaffKhataSheet(e) { khataE = null } }
+    act?.let { e -> StaffActionsSheet(e, onPay = { pay = e; act = null }, onEdit = { form = e to true; act = null }, onClose = { act = null }, onKhata = { khataE = e; act = null }) }
     form?.let { (e, _) -> StaffFormSheet(e) { form = null } }
     val today = LocalDate.now()
     val paidThisMonth = remember(sal.docs) {

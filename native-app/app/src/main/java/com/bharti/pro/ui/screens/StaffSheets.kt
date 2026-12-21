@@ -86,7 +86,7 @@ fun StaffFormSheet(edit: Doc?, onClose: () -> Unit) {
 /** Staff dabao: salary / advance do, chhutti katao, details badlo */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StaffActionsSheet(e: Doc, onPay: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
+fun StaffActionsSheet(e: Doc, onPay: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit, onKhata: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val salary = e.num("salary")
@@ -108,6 +108,7 @@ fun StaffActionsSheet(e: Doc, onPay: () -> Unit, onEdit: () -> Unit, onClose: ()
             FButton("Chhutti / penalty katao", brush = SolidColor(C.Field), textColor = C.Ink) { leave = true }
             Spacer(Modifier.height(8.dp))
             FButton("Details badlo", brush = SolidColor(C.Field), textColor = C.Ink) { onEdit() }
+            if (onKhata != null) { Spacer(Modifier.height(8.dp)); FButton("📒 T-khaata / salary chadhao / staff jama", brush = SolidColor(C.Field), textColor = C.Ink) { onKhata() } }
             if (leave) {
                 Spacer(Modifier.height(12.dp))
                 Text("Chhutti ki katauti khaate me NAMA hoti hai, cash book par asar nahi.", color = C.Text3, style = MaterialTheme.typography.bodySmall)

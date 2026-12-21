@@ -139,7 +139,7 @@ fun CustomerDetailScreen(nav: Nav, docId: String) {
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             var editC by remember { mutableStateOf(false) }
-            if (editC && c != null) EditCustomerSheet(c) { editC = false }
+            if (editC && c != null) EditCustomerSheet(c, { editC = false }) { nav.back() }
             TopBar(c?.str("name") ?: "Customer", c?.str("city")?.ifBlank { null }, onBack = nav::back) { if (c != null && !Repo.isSalesman) HeaderBtn(label = "✏️ Badlo") { editC = true } }
             if (c == null) { if (cust.loading) ShimmerList() else Empty(Icons.Rounded.People, "Grahak nahi mila"); return@Column }
             val id = c.str("id")

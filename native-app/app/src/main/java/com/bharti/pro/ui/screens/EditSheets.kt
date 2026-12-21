@@ -16,6 +16,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bharti.pro.ui.components.press
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,9 +90,9 @@ fun EditMerchantSheet(m: Doc, onClose: () -> Unit) {
 }
 
 /** Grahak ki jaankari badlo (customers.html editCustomer + saveCustomer edit). Photo / tags → website */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun EditCustomerSheet(c: Doc, onClose: () -> Unit) {
+fun EditCustomerSheet(c: Doc, onClose: () -> Unit, onDeleted: () -> Unit = {}) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(c.str("name")) }
     var nameHi by remember { mutableStateOf(c.str("nameHi")) }
@@ -99,6 +103,21 @@ fun EditCustomerSheet(c: Doc, onClose: () -> Unit) {
     var gstin by remember { mutableStateOf(c.str("gstin")) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    val tags = remember { androidx.compose.runtime.mutableStateListOf<String>().also { l -> ((c["tags"] as? List<*>) ?: emptyList<Any>()).forEach { t -> t?.toString()?.let { l.add(it) } } } }
+    var newTag by remember { mutableStateOf("") }
+    var askDel by remember { mutableStateOf(false) }
+    val salesL by remember { Repo.live("sales") }.collectAsStateWithLifecycle()
+    val loansL by remember { Repo.live("loans") }.collectAsStateWithLifecycle()
+    val depL by remember { Repo.live("deposits") }.collectAsStateWithLifecycle()
+    val ordL by remember { Repo.live("orders") }.collectAsStateWithLifecycle()
+    val schL by remember { Repo.live("schemes") }.collectAsStateWithLifecycle()
+    if (askDel) androidx.compose.material3.AlertDialog(onDismissRequest = { askDel = false }, containerColor = C.Card,
+        text = { Text("${c.str("name")} ko hamesha ke liye delete karein? Ye wapas nahi aayega.") },
+        confirmButton = { androidx.compose.material3.TextButton({ askDel = false; scope.launch {
+            try { EditWriter.deleteCustomer(c); android.widget.Toast.makeText(ctx, "Grahak delete ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose(); onDeleted() }
+            catch (e: Exception) { err = "Delete nahi hua: " + Repo.friendly(e) }
+        } }) { Text("Haan, delete", color = C.Red) } },
+        dismissButton = { androidx.compose.material3.TextButton({ askDel = false }) { Text("Nahi", color = C.Text2) } })
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Grahak ki jaankari badlo", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -113,18 +132,36 @@ fun EditCustomerSheet(c: Doc, onClose: () -> Unit) {
                 Column(Modifier.weight(1f)) { FLabel("PAN"); FField(pan, { pan = it.uppercase().take(10) }, "ABCDE1234F") }
             }
             Spacer(Modifier.height(6.dp)); FLabel("GSTIN"); FField(gstin, { gstin = it.uppercase() }, "27ABCDE1234F1Z5")
-            Text("Photo aur tag website ke Customers page se.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(10.dp)); FLabel("Tag (grahak ki pehchaan)")
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (EditWriter.PRESET_TAGS + tags.filter { it !in EditWriter.PRESET_TAGS }).distinct().forEach { t ->
+                    val on = t in tags
+                    Text((if (on) "✓ " else "") + t, color = if (on) androidx.compose.ui.graphics.Color.White else C.Text2, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(vertical = 3.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(if (on) C.Ink else C.Field)
+                            .press { if (on) tags.remove(t) else tags.add(t) }.padding(horizontal = 10.dp, vertical = 5.dp))
+                }
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { FField(newTag, { newTag = it }, "Apna tag likho") }
+                Text("+ Jodo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { val v = newTag.trim(); if (v.isNotEmpty() && v !in tags) tags.add(v); newTag = "" }.padding(10.dp))
+            }
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(12.dp))
             FButton("Save karo", busy = busy) {
                 busy = true; err = null
                 scope.launch {
                     try {
-                        EditWriter.customer(c, name, nameHi, mobile, aadhar, pan, gstin, city)
+                        EditWriter.customer(c, name, nameHi, mobile, aadhar, pan, gstin, city, tags.toList())
                         android.widget.Toast.makeText(ctx, "Jaankari badal di", android.widget.Toast.LENGTH_SHORT).show(); onClose()
                     } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
                 }
             }
+            Text("🗑 Grahak delete karo", color = C.Red, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 12.dp).press {
+                    val why = EditWriter.deleteBlock(c, salesL.docs, loansL.docs, depL.docs, ordL.docs, schL.docs)
+                    if (salesL.loading || loansL.loading || depL.loading || ordL.loading || schL.loading) err = "Ruko, len-den check ho raha hai..."
+                    else if (why != null) err = why else askDel = true
+                }.padding(vertical = 6.dp))
             Spacer(Modifier.height(18.dp))
         }
     }

@@ -34,7 +34,7 @@ object EditWriter {
         ref.set(patch, SetOptions.merge()).await()
     }
 
-    suspend fun customer(c: Doc, name0: String, nameHi: String, mobile0: String, aadhar0: String, pan0: String, gstin0: String, city: String) {
+    suspend fun customer(c: Doc, name0: String, nameHi: String, mobile0: String, aadhar0: String, pan0: String, gstin0: String, city: String, tags: List<String>? = null) {
         val name = name0.trim(); val mobile = mobile0.trim(); val aadhar = aadhar0.trim(); val pan = pan0.trim().uppercase()
         val gstin = gstin0.trim().uppercase().replace(Regex("\\s+"), "")
         if (name.isEmpty() || mobile.isEmpty()) throw IllegalStateException("Naam aur mobile zaroori hai")
@@ -48,7 +48,31 @@ object EditWriter {
             if (aadhar.isNotEmpty() && x.str("aadhar") == aadhar) throw IllegalStateException("Ye Aadhar pehle se kisi aur grahak ka hai")
             if (pan.isNotEmpty() && x.str("pan") == pan) throw IllegalStateException("Ye PAN pehle se kisi aur grahak ka hai")
         }
-        db.collection("customers").document(c.str("_docId").ifEmpty { myId }).set(linkedMapOf("name" to name, "nameHi" to nameHi.trim(), "mobile" to mobile,
-            "aadhar" to aadhar, "pan" to pan, "gstin" to gstin, "city" to city), SetOptions.merge()).await()
+        db.collection("customers").document(c.str("_docId").ifEmpty { myId }).set(linkedMapOf<String, Any?>("name" to name, "nameHi" to nameHi.trim(), "mobile" to mobile,
+            "aadhar" to aadhar, "pan" to pan, "gstin" to gstin, "city" to city).also { m -> if (tags != null) m["tags"] = tags }, SetOptions.merge()).await()
     }
+
+    /** customers.html PRESET_TAGS */
+    val PRESET_TAGS = listOf("Good Customer", "Credit Allowed", "No Credit", "Bargainer", "Clear Accounts", "Low Making", "High Making")
+
+    /** deleteCustomer: koi len-den ho to mana (bikri, chalu girvi ka mool, deposit, order, BC) */
+    fun deleteBlock(c: Doc, sales: List<Doc>, loans: List<Doc>, deposits: List<Doc>, orders: List<Doc>, schemes: List<Doc>): String? {
+        val id = c.str("id")
+        val totalSales = sales.filter { it.str("customerId") == id && it["status"] != "cancelled" }.sumOf { pf(it["grandTotal"]) }
+        var loanPrin = 0.0
+        loans.filter { it.str("customerId") == id && it["status"] == "active" }.forEach { l ->
+            val led = (l["ledger"] as? List<*>)
+            loanPrin += if (led != null && led.isNotEmpty()) pf((led.last() as? Map<*, *>)?.get("closingPrincipal")) else pf(l["amount"])
+            loanPrin += ((l["topUps"] as? List<*>) ?: emptyList<Any>()).sumOf { t -> val m = t as? Map<*, *>; Math.max(0.0, pf(m?.get("amount")) - pf(m?.get("paidPrincipal"))) }
+        }
+        var dep = 0.0
+        deposits.filter { it.str("customerId") == id }.forEach { d ->
+            when (d["type"]) { "IN" -> dep += pf(d["amount"]); "OUT" -> dep -= pf(d["amount"]); "ADV_CORRECTION" -> dep += Math.max(0.0, pf(d["amount"]) - pf(d["appliedToBills"])) }
+        }
+        val hasOrders = orders.any { it.str("customerId") == id }
+        val hasSch = schemes.any { it.str("customerId") == id }
+        return if (totalSales > 0 || loanPrin > 0 || dep != 0.0 || hasOrders || hasSch)
+            "⚠️ Ye grahak delete nahi hoga. Iske naam par len-den hai (bikri, girvi, order, BC ya deposit)." else null
+    }
+    suspend fun deleteCustomer(c: Doc) { db.collection("customers").document(c.str("_docId").ifEmpty { c.str("id") }).delete().await() }
 }
