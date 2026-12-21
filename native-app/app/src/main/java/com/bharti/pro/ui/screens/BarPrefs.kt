@@ -82,7 +82,8 @@ object BarPrefs {
     fun page(r: String) = catalog.firstOrNull { it.route == r }
 
     /** Swipe ka kram: Sales ke pehle Naya Bill (v90 jaisa) */
-    fun swipeOrder(): List<String> = pages.value.flatMap { if (it == "sales") listOf("newbill", "sales") else listOf(it) }
+    fun swipeOrder(): List<String> = (if ("home" in pages.value) emptyList() else listOf("home")) + // v100: Home chuna na ho to bhi Home se swipe
+        pages.value.flatMap { if (it == "sales") listOf("newbill", "sales") else listOf(it) }
 
     /** Ye pages apni neeche ki jagah khud nahi chhodte; patti par hon to unke neeche jagah chhodo */
     val needsPad = setOf("quick", "stock", "customers", "cashbook", "repairs")
@@ -115,7 +116,7 @@ fun BarMicCard(st: WebStore) {
     }
     Glass(Modifier.fillMaxWidth()) {
         Text("📌 Neeche ki patti", color = C.Text, style = MaterialTheme.typography.titleSmall)
-        Text("${BarPrefs.MIN} se ${BarPrefs.MAX} pages chuno. Menu ka button hamesha rahega. Swipe aur Jama / Naame bhi inhi pages par chalenge. Isi phone par save hota hai.",
+        Text("${BarPrefs.MIN} se ${BarPrefs.MAX} pages chuno. Pehla page app khulte hi khulega. Menu ka button hamesha rahega, aur Home Menu me bhi milega. Isi phone par save hota hai.",
             color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
         cur.forEachIndexed { i, r ->
             val p = BarPrefs.page(r) ?: return@forEachIndexed

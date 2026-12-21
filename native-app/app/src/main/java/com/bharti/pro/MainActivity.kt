@@ -137,7 +137,7 @@ private fun AppShell() {
     val nav = androidx.compose.runtime.remember(ctl) { Nav(ctl, ctx) }
     val entry by ctl.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val showBar = tabs.any { it.route == route }
+    val showBar = route == "home" || tabs.any { it.route == route } // v100: Home par patti hamesha (Home chuna ho ya nahi)
     val barPad = PaddingValues(bottom = 84.dp)
     var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -153,6 +153,15 @@ private fun AppShell() {
         else toTab(if (r == "sales") "newbill" else r)
     }
     val swipeOk = !menuOpen && route in com.bharti.pro.ui.screens.SwipeTabs.order
+    // v100: app khulte hi patti ka pehla page (Home pehle na ho to)
+    var openedFirst by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(route) {
+        if (!openedFirst && route == "home") {
+            openedFirst = true
+            val first = com.bharti.pro.ui.screens.BarPrefs.pages.value.firstOrNull()
+            if (first != null && first != "home") goTab(first)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(C.Bg).swipeTabs(swipeOk, route) { dir ->
         if (route == "newbill" && com.bharti.pro.ui.screens.SwipeTabs.block)
@@ -227,7 +236,7 @@ private fun AppShell() {
                 SideMenu(route, onPick = { m ->
                     menuOpen = false
                     when {
-                        m.route != null && m.route in com.bharti.pro.ui.screens.BarPrefs.pages.value -> goTab(m.route)
+                        m.route != null && (m.route == "home" || m.route in com.bharti.pro.ui.screens.BarPrefs.pages.value) -> goTab(m.route)
                         m.route != null -> nav.go(m.route)
                         else -> nav.web(m.page)
                     }
