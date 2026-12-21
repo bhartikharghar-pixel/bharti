@@ -1310,9 +1310,15 @@
                 // BULK / LOOSE STOCK (FIX: Store ONLY this purchase's delta in itemDetailsArray!)
                 if (finalMode === 'bulk') {
                     const cleanPurity = purity.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-                    const looseBarcode = `LOOSE-${catPrefix}-${cleanPurity}`;
+                    // 21 Dec: pehle "S box 1" aur "S box 12" dono ka barcode LOOSE-S B-... banta tha, aur maal ek hi item me jud jaata tha.
+                    // Ab purana item tabhi jab category + purity dono wahi hon; naya barcode poori category se.
+                    const bjLooseCat = cat === 'MIX' ? 'MIX' : cat;
+                    const oldLooseBarcode = `LOOSE-${catPrefix}-${cleanPurity}`;
+                    const newLooseBarcode = `LOOSE-${cat === 'MIX' ? 'MIX' : String(cat).replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${cleanPurity}`;
                     const invList = (await getAllItems('inventory')) || [];
-                    const existingItem = invList.find(i => i.barcode === looseBarcode && i.purity === purity && i.status === 'stock');
+                    const existingItem = invList.find(i => (i.barcode === newLooseBarcode || i.barcode === oldLooseBarcode) && i.purity === purity && i.status === 'stock' && (i.category || '') === bjLooseCat);
+                    const looseBarcode = existingItem ? existingItem.barcode : newLooseBarcode;
+                    const bjLogKey = existingItem ? (Date.now().toString(36) + Math.floor(1000 + Math.random() * 9000)) : null;
 
                     let invId = null;
                     if (existingItem) {
@@ -1321,6 +1327,8 @@
                         existingItem.netWt = parseFloat((parseFloat(existingItem.netWt) + totalNet).toFixed(3));
                         existingItem.fineWt = parseFloat((parseFloat(existingItem.fineWt) + fineWt).toFixed(3));
                         existingItem.pieces = parseInt(existingItem.pieces || 0) + pieces;
+                        // purane item me juda maal: Stock / report me "+" dikhane ke liye
+                        existingItem.addLog = (Array.isArray(existingItem.addLog) ? existingItem.addLog : []).concat([{ k: bjLogKey, date: fullDateIso, grossWt: totalGross, netWt: totalNet, fineWt: fineWt, pieces: pieces, by: 'purchase' }]);
                         if (photoData) existingItem.image = photoData;
                         await updateItem('inventory', existingItem);
                         invId = existingItem.id;
@@ -1341,7 +1349,7 @@
 
                     // Store ONLY purchased delta for safe future deletion/editing
                     itemDetailsArray.push({
-                        id: invId, barcode: looseBarcode, category: cat === 'MIX' ? 'MIX' : cat,
+                        id: invId, logKey: bjLogKey, barcode: looseBarcode, category: cat === 'MIX' ? 'MIX' : cat,
                         name: `Loose ${finalName} (${purity})`, purity: purity, touchPct: touchPctVal,
                         mark: mark, pieces: pieces, grossWt: totalGross, stoneWt: totalStone,
                         netWt: totalNet, fineWt: fineWt, rate: isUnfixed ? 0 : rateVal
@@ -1824,7 +1832,11 @@
                         invItem.pieces = Math.max(0, (parseInt(invItem.pieces) || 0) - (parseInt(i.pieces) || 1));
                         // Record tabhi mitao jab WAJAN khatam ho; nag 0 par bhi bacha wajan rakho
                         if (invItem.grossWt <= 0.001 && invItem.netWt <= 0.001) await deleteItem('inventory', invItem.id);
-                        else { if (invItem.pieces < 1) invItem.pieces = 1; await updateItem('inventory', invItem); }
+                        else {
+                            if (invItem.pieces < 1) invItem.pieces = 1;
+                            if (i.logKey && Array.isArray(invItem.addLog)) invItem.addLog = invItem.addLog.filter(e => e && e.k !== i.logKey);
+                            await updateItem('inventory', invItem);
+                        }
                     } else if (invItem) {
                         await deleteItem('inventory', invItem.id);
                     }
