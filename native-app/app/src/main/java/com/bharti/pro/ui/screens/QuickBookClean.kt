@@ -28,6 +28,7 @@ import com.bharti.pro.data.QuickCash
 import com.bharti.pro.data.QuickDay
 import com.bharti.pro.data.QuickKhaane
 import com.bharti.pro.data.anyNum
+import com.bharti.pro.data.tr
 import com.bharti.pro.ui.components.Glass
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
