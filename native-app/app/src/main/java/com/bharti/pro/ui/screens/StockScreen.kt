@@ -88,6 +88,7 @@ fun StockScreen(nav: Nav) {
     var tagPick by remember { mutableStateOf(false) }
     var histOpen by remember { mutableStateOf(false) }
     if (histOpen) StockHistorySheet(inv.docs) { histOpen = false }
+    var catOpen by remember { mutableStateOf(false) }
     val stockCtx = androidx.compose.ui.platform.LocalContext.current
     if (tagPick) TagPickSheet(nav) { tagPick = false }
 
@@ -100,6 +101,7 @@ fun StockScreen(nav: Nav) {
         }.take(200)
     }
     val silverTab = tab == "Chaandi"
+    if (catOpen) CategorySheet(inv.docs, silverTab) { catOpen = false }
 
     openCat?.let { c ->
         ModalBottomSheet(onDismissRequest = { openCat = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Bg) {
@@ -162,10 +164,10 @@ fun StockScreen(nav: Nav) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
                             "Tracking" to Color(0xFF0284C7), "Restore" to Color(0xFF10B981), "Remove" to Color(0xFFDC2626),
-                            "History" to Color(0xFF8E24AA), "Tag Print" to Color(0xFF334155), "Excel" to Color(0xFF10B981),
+                            "History" to Color(0xFF8E24AA), "Tag Print" to Color(0xFF334155), "Excel" to Color(0xFF10B981), "Category" to Color(0xFF6C1122),
                         ).forEach { (l, c) ->
                             Text(l, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c).press { when { l == "History" -> histOpen = true; l == "Excel" -> exportStockCsv(stockCtx, inv.docs); l == "Tag Print" -> tagPick = true; !Repo.isSalesman && l == "Tracking" -> tools = "Track" to ""; !Repo.isSalesman && l == "Restore" -> tools = "Wapas" to ""; !Repo.isSalesman && l == "Remove" -> tools = "Nikalo" to ""; else -> nav.web("inventory.html") } }.padding(horizontal = 13.dp, vertical = 7.dp))
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(c).press { when { l == "History" -> histOpen = true; l == "Excel" -> exportStockCsv(stockCtx, inv.docs); l == "Tag Print" -> tagPick = true; !Repo.isSalesman && l == "Category" -> catOpen = true; !Repo.isSalesman && l == "Tracking" -> tools = "Track" to ""; !Repo.isSalesman && l == "Restore" -> tools = "Wapas" to ""; !Repo.isSalesman && l == "Remove" -> tools = "Nikalo" to ""; else -> nav.web("inventory.html") } }.padding(horizontal = 13.dp, vertical = 7.dp))
                         }
                     }
                 }
