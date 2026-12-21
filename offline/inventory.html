@@ -973,6 +973,7 @@
 <div id="toast">Message Saved!</div>
 
 <script src="db.js"></script>
+<script src="silver-product.js?v=1"></script>
 <script src="auto-bhav.js?v=1"></script>
 <script src="android-bridge.js?v=4"></script>
 <script src="kaam-badge.js?v=3"></script>
@@ -2452,7 +2453,8 @@
         document.getElementById('manPhotoBase64').value = '';
         document.getElementById('manPhotoPreview').style.display = 'none';
     }
-    function handleManualMetalChange() { populateCategoryDropdowns(document.getElementById('manMetal').value); populatePurityDropdowns(document.getElementById('manMetal').value, 'manPurity'); handleManCategoryChange(); }
+    function handleManualMetalChange() { populateCategoryDropdowns(document.getElementById('manMetal').value); populatePurityDropdowns(document.getElementById('manMetal').value, 'manPurity'); handleManCategoryChange();
+        if (window.BJSilverProd) BJSilverProd.mount('manCategory', document.getElementById('manMetal').value, allInventory, handleManCategoryChange); } // v109: chaandi product se
     function handleManCategoryChange() { 
         const cat = document.getElementById('manCategory').value;
         const modeSelect = document.getElementById('manStockMode');
@@ -2653,27 +2655,34 @@
             const cleanPurity = String(purity).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
             const cleanName = String(finalFolderName).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
             const cleanCatName = String(cat).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-            const barcode = `LOOSE-${cleanCatName}-${cleanName}-${cleanPurity}`;
+            // v109: chaandi ka product chuna to usi product ka item (app jaisa barcode), aur juda maal addLog me
+            const bjProd = (metalType === 'Silver' && cat !== 'MIX' && window.BJSilverProd) ? BJSilverProd.selected() : '';
+            const barcode = bjProd ? BJSilverProd.barcode(cat, bjProd, purity) : `LOOSE-${cleanCatName}-${cleanName}-${cleanPurity}`;
             
-            let existingItem = allInventory.find(i => i.barcode === barcode && i.purity === purity && i.status === 'stock');
+            let existingItem = bjProd ? BJSilverProd.find(allInventory, cat, purity, bjProd) : allInventory.find(i => i.barcode === barcode && i.purity === purity && i.status === 'stock');
             if (existingItem) {
                 existingItem.grossWt = parseFloat((parseFloat(existingItem.grossWt) + g).toFixed(3));
                 existingItem.stoneWt = parseFloat((parseFloat(existingItem.stoneWt || 0) + s).toFixed(3));
                 existingItem.netWt = parseFloat((parseFloat(existingItem.netWt) + n).toFixed(3));
                 existingItem.fineWt = parseFloat((parseFloat(existingItem.fineWt) + f).toFixed(3));
                 existingItem.pieces = parseInt(existingItem.pieces || 0) + pieces;
-                existingItem.subFolder = finalFolderName;
+                if (!bjProd) existingItem.subFolder = finalFolderName;
                 existingItem.metal = metalType;
+                if (bjProd) {
+                    if (!existingItem.product) existingItem.product = bjProd;
+                    existingItem.addLog = (Array.isArray(existingItem.addLog) ? existingItem.addLog : []).concat([BJSilverProd.logEntry(new Date().toISOString(), g, n, f, pieces, 'manual')]);
+                }
                 if (photoBase64) {
                     existingItem.image = photoBase64;
                     existingItem.imageUrl = photoBase64;
                 }
                 await updateItem('inventory', existingItem);
             } else {
-                const item = { barcode, category: cat, name: useFolder ? finalFolderName : `Loose ${cat} ${purity}`, subFolder: finalFolderName, purity, metal: metalType, grossWt: g, stoneWt: s, netWt: n, fineWt: f, pieces, status: 'stock', source: 'manual', addedDate: new Date().toISOString(), docNo: currentDocNo, huid: '', image: photoBase64, imageUrl: photoBase64 };
+                const item = { barcode, category: cat, name: bjProd ? `Loose ${bjProd} (${purity})` : (useFolder ? finalFolderName : `Loose ${cat} ${purity}`), subFolder: bjProd ? '' : finalFolderName, ...(bjProd ? { product: bjProd } : {}), purity, metal: metalType, grossWt: g, stoneWt: s, netWt: n, fineWt: f, pieces, status: 'stock', source: 'manual', addedDate: new Date().toISOString(), docNo: currentDocNo, huid: '', image: photoBase64, imageUrl: photoBase64 };
                 await addItem('inventory', item); 
                 allInventory.push(item);
             }
+            if (bjProd) { await BJSilverProd.remember(bjProd, cat); BJSilverProd.clear(); }
         } else {
             const isSilv = (metalType === 'Silver');
             if(pieces <= 1) {
