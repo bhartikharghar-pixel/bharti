@@ -236,10 +236,12 @@ fun SettingsScreen(nav: Nav) {
                     }
                 }
                 if (!Repo.isSalesman) item { DriveCard() }
+                if (!Repo.isSalesman) item { ShopPageCard() }
+                if (!Repo.isSalesman) item { BackupCard() }
                 item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.web("settings.html") }) {
-                        Text("Baaki settings (website)", color = C.Text, style = MaterialTheme.typography.titleSmall)
-                        Text("Thermal / A4 printer, WhatsApp, Mic, Bhasha, Grahak shopping page, Restore, Dukaan camera.",
+                        Text("Phone ki settings (website)", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                        Text("Thermal / A4 printer chunna, WhatsApp auto, Mic, Bhasha, Dukaan camera — ye is phone me hi rehti hain aur app ke print / camera wahi lete hain, isliye website wale page se hi badlo.",
                             color = C.Text3, style = MaterialTheme.typography.bodySmall)
                     }
                 }
