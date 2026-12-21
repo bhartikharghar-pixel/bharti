@@ -88,7 +88,7 @@ object SilverBox {
      * mix box ke hisse (naya item usi box me), aur galat box ka maal apne box me.
      */
     suspend fun save(products: List<String>, tares: Map<String, Double>, itemProduct: Map<String, String>,
-                     splits: Map<String, List<Split>>, moves: List<Move>, inv: List<Doc>) {
+                     splits: Map<String, List<Split>>, moves: List<Move>, inv: List<Doc>, maal: Map<String, Double> = emptyMap()) {
         val b = db.batch()
         val now = LocalDateTime.now().toString()
         b.set(db.collection("settings").document("silver_products"), mapOf("value" to products))
@@ -122,6 +122,19 @@ object SilverBox {
 
         // 1) har item ka product
         itemProduct.forEach { (docId, p) -> st[docId]?.let { it["product"] = p } }
+
+        // 1b) v104: asli maal (purane wazan me plastic juda tha) - net naya, gross utna hi badle, fine usi anupaat me
+        maal.forEach { (docId, nw) ->
+            val m = st[docId] ?: return@forEach
+            val old = Calc.itemWt(m)
+            if (nw < 0 || Math.abs(nw - old) < 0.0005) return@forEach
+            val d = old - nw
+            m["netWt"] = t3(Math.max(0.0, anyNum(m["netWt"]).let { if (it > 0) it else anyNum(m["grossWt"]) } - d))
+            m["grossWt"] = t3(Math.max(0.0, anyNum(m["grossWt"]) - d))
+            m["fineWt"] = t3(if (old > 0) anyNum(m["fineWt"]) * nw / old else 0.0)
+            m["adjustLog"] = (m["adjustLog"] as? List<*>).orEmpty() + mapOf("date" to now, "before" to j(t3(old)), "after" to j(t3(nw)),
+                "why" to "Purane box jodo: asli maal (plastic hataya)")
+        }
 
         // 2) mix box ke hisse
         splits.forEach { (docId, list) ->

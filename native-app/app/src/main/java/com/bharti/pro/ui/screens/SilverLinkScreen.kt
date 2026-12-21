@@ -48,6 +48,8 @@ import java.util.Locale
  * Product list, har box ka plastic wazan, har loose item ka product, mix box ke hisse,
  * aur galat box me gaya maal (jaise Gents chain me S box 12 ka) wapas apne box me.
  */
+private fun jsRound3(v: Double) = Math.round(v * 1000) / 1000.0
+
 private class SplitRow { var product by mutableStateOf(""); var wt by mutableStateOf(""); var pcs by mutableStateOf("1") }
 
 @Composable
@@ -71,6 +73,13 @@ fun SilverLinkScreen(nav: Nav) {
     val moveOn = remember { mutableStateMapOf<String, Boolean>() }
     val moveProd = remember { mutableStateMapOf<String, String>() }
     var newP by remember { mutableStateOf("") }
+    val maalEdit = remember { mutableStateMapOf<String, String>() } // v104: docId -> asli maal
+    val tareFrom = remember { mutableStateMapOf<String, String>() }  // box -> kis item se plastic ghatana
+    fun eff(i: com.bharti.pro.data.Doc): Double = maalEdit[i.str("_docId")]?.toDoubleOrNull() ?: Calc.itemWt(i)
+    fun maalChanges() = boxes.flatMap { b -> b.items.mapNotNull { i ->
+        val nw = maalEdit[i.str("_docId")]?.toDoubleOrNull() ?: return@mapNotNull null
+        if (Math.abs(nw - Calc.itemWt(i)) < 0.0005) null else Triple(b.cat, i, nw)
+    } }
     var ask by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -84,7 +93,19 @@ fun SilverLinkScreen(nav: Nav) {
         val nSplit = splits.values.sumOf { l -> l.count { (it.wt.toDoubleOrNull() ?: 0.0) > 0 } }
         val mv = wrong.filter { moveOn[wKey(it)] != false && moveProdOf(it).isNotEmpty() }
         AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Card, title = { Text("Save karun?") },
-            text = { Text("$nItems item ka product, $nSplit mix hissa, aur ${mv.size} galat box ka maal (${g3(mv.sumOf { it.net })}) apne box me jayega. Kul wazan wahi rahega.") },
+            text = {
+                val ch = maalChanges()
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("$nItems item ka product, $nSplit mix hissa, aur ${mv.size} galat box ka maal (${g3(mv.sumOf { it.net })}) apne box me jayega.")
+                    if (ch.isNotEmpty()) {
+                        Text("Maal ka wazan badlega:", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                        ch.forEach { (c, i, nw) -> val o = Calc.itemWt(i)
+                            Text("$c (${i.str("name")}): ${g3(o)} → ${g3(nw)} (${if (nw < o) "−" else "+"}${g3(Math.abs(nw - o))})", style = MaterialTheme.typography.bodySmall) }
+                        val tot = ch.sumOf { (_, i, nw) -> nw - Calc.itemWt(i) }
+                        Text("Kul ${if (tot < 0) "kam" else "zyada"}: ${g3(Math.abs(tot))}", color = C.Red, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    } else Text("Kul wazan wahi rahega.", modifier = Modifier.padding(top = 6.dp))
+                }
+            },
             confirmButton = {
                 TextButton({
                     ask = false; busy = true; err = null
@@ -94,7 +115,8 @@ fun SilverLinkScreen(nav: Nav) {
                             boxes.forEach { b -> b.items.forEach { i -> prodOf(i.str("_docId"), i).takeIf { it.isNotEmpty() }?.let { ip[i.str("_docId")] = it } } }
                             val sp = splits.mapValues { (_, l) -> l.mapNotNull { r -> r.wt.toDoubleOrNull()?.takeIf { it > 0 && r.product.isNotBlank() }?.let { SilverBox.Split(r.product, it, r.pcs.toIntOrNull() ?: 1) } } }
                             val tr = tares.mapNotNull { (k, v) -> v.toDoubleOrNull()?.let { k to it } }.toMap()
-                            SilverBox.save(products.toList(), tr, ip, sp, mv.map { SilverBox.Move(it, moveProdOf(it)) }, inv.docs)
+                            SilverBox.save(products.toList(), tr, ip, sp, mv.map { SilverBox.Move(it, moveProdOf(it)) }, inv.docs,
+                                maalChanges().associate { (_, i, nw) -> i.str("_docId") to nw })
                             android.widget.Toast.makeText(ctx, "✅ Box jud gaye", android.widget.Toast.LENGTH_LONG).show()
                             nav.back()
                         } catch (e: Exception) { err = "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
@@ -162,11 +184,16 @@ fun SilverLinkScreen(nav: Nav) {
                         }
                         b.items.forEach { i ->
                             val id = i.str("_docId")
-                            val net = Calc.itemWt(i)
+                            val net = eff(i)
                             val rows = splits[id].orEmpty()
                             val splitW = rows.sumOf { it.wt.toDoubleOrNull() ?: 0.0 }
                             Text("${i.str("name")} • ${g3(net)}" + if (splitW > 0) " (isme bacha ${g3(net - splitW)})" else "",
                                 color = if (splitW > net) C.Red else C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Asli maal", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(70.dp))
+                                FField(maalEdit[id] ?: com.bharti.pro.data.QuickDay.js(Calc.itemWt(i)), { maalEdit[id] = it }, "g", Modifier.width(120.dp), number = true)
+                                if (maalEdit[id] != null) Text("  pehle ${g3(Calc.itemWt(i))}", color = C.Text3, style = MaterialTheme.typography.labelSmall)
+                            }
                             if (products.isNotEmpty()) FChips(products.toList(), prodOf(id, i), scroll = true) { itemProd[id] = it }
                             rows.forEach { r ->
                                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,10 +208,24 @@ fun SilverLinkScreen(nav: Nav) {
                             if (products.isNotEmpty()) Text("+ Is box me doosra product (mix)", color = C.Blue, style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.padding(top = 4.dp).press { splits[id] = rows + SplitRow() })
                         }
+                        val tv = tares[b.cat]?.toDoubleOrNull() ?: 0.0
+                        if (tv > 0) {
+                            if (b.items.size > 1) {
+                                Text("Plastic kis item se ghatana hai:", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                                val names = b.items.map { it.str("name") + " • " + it.str("_docId").takeLast(4) }
+                                val cur = tareFrom[b.cat] ?: b.items.first().str("_docId")
+                                FChips(names, names[b.items.indexOfFirst { it.str("_docId") == cur }.coerceAtLeast(0)], scroll = true) { n -> tareFrom[b.cat] = b.items[names.indexOf(n)].str("_docId") }
+                            }
+                            Text("− Maal me se plastic ghatao (${g3(tv)})", color = C.Red, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 8.dp).press {
+                                    val t = b.items.firstOrNull { it.str("_docId") == (tareFrom[b.cat] ?: b.items.first().str("_docId")) } ?: return@press
+                                    maalEdit[t.str("_docId")] = com.bharti.pro.data.QuickDay.js(jsRound3(Math.max(0.0, Calc.itemWt(t) - tv)))
+                                })
+                        }
                     }
                 }
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
-                val bad = boxes.any { b -> b.items.any { i -> (splits[i.str("_docId")].orEmpty().sumOf { it.wt.toDoubleOrNull() ?: 0.0 }) > Calc.itemWt(i) + 0.0005 } }
+                val bad = boxes.any { b -> b.items.any { i -> (splits[i.str("_docId")].orEmpty().sumOf { it.wt.toDoubleOrNull() ?: 0.0 }) > eff(i) + 0.0005 } }
                 if (bad) Text("Kisi item me mix ka wazan uske kul se zyada hai.", color = C.Red, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
                 FButton("Save karo", busy = busy) { if (!bad) ask = true }
