@@ -56,11 +56,14 @@ fun MerchantKhataScreen(nav: Nav, id: String) {
     val inv by remember { Repo.live("inventory") }.collectAsStateWithLifecycle()
     var showAll by remember { mutableStateOf(false) }
     var khPrint by remember { mutableStateOf(false) }
+    var delT by remember { mutableStateOf<Tx?>(null) }
+    val ctxK = androidx.compose.ui.platform.LocalContext.current
     val m = ms.docs.firstOrNull { it.str("id") == id || it.str("_docId") == id }
     val loading = listOf(ms, pur, pay, ord, inv).any { it.loading }
     val rep by produceState<MerchantStatement.Report?>(null, m, pur.docs, pay.docs, ord.docs, inv.docs, loading) {
         value = if (m == null || loading) null else withContext(Dispatchers.Default) { MerchantStatement.build(m, pur.docs, pay.docs, ord.docs, inv.docs) }
     }
+    delT?.let { t -> if (m != null) KhataDeleteDialog(m.str("id").ifEmpty { m.str("_docId") }, t) { delT = null } }
     if (m != null && khPrint) MerchantKhataPrintSheet(m.str("id"), m.str("name")) { khPrint = false }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
@@ -114,9 +117,17 @@ fun MerchantKhataScreen(nav: Nav, id: String) {
                     Text(if (r.hasClear && !showAll) "Hisaab saaf (clear) ho chuka hai. Pehle ki entries dekhne ke liye upar \"🕘 Purana Hisaab Dekho\" dabao." else "Abhi koi entry nahi.",
                         color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
                 }
+                val lastClrIdx = v.rows.indexOfLast { it.isClear }
                 items(v.rows.asReversed()) { t ->
                     if (t.isClear) Sep("— ${ds(t.date)} ko hisaab saaf (Neel) — upar naya, neeche purana —")
-                    else Entry(t, showG, showS, balTxt(t.runCash, t.runGold, t.runSilver))
+                    else {
+                        // saaf ho chuke hisaab ki entry delete nahi (khLockedSet)
+                        val canDel = !Repo.isSalesman && (t.payId != null || t.oldId != null) && v.rows.indexOf(t) > lastClrIdx
+                        Entry(t, showG, showS, balTxt(t.runCash, t.runGold, t.runSilver), if (canDel) ({
+                            val why = com.bharti.pro.data.KhataDelete.blockedWhy(t)
+                            if (why != null) android.widget.Toast.makeText(ctxK, why, android.widget.Toast.LENGTH_LONG).show() else delT = t
+                        }) else null)
+                    }
                 }
                 if (v.rows.isNotEmpty()) item { Sep("${if (v.fresh) "Opening (saaf hone ke baad)" else "Opening"}: ${balTxt(v.openC, v.openG, v.openS)}") }
                 if (r.pendingGold > 0 || r.pendingSilver > 0) item {
@@ -151,7 +162,7 @@ private fun Chip(t: String, jama: Boolean?) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Entry(t: Tx, showG: Boolean, showS: Boolean, bal: String) {
+private fun Entry(t: Tx, showG: Boolean, showS: Boolean, bal: String, onDel: (() -> Unit)? = null) {
     val anyJ = t.gold > 0 || t.silver > 0 || t.cash > 0; val anyN = t.gold < 0 || t.silver < 0 || t.cash < 0
     val edge = if (t.isRateCut || (anyJ && anyN)) Color(0xFF7C3AED) else if (anyJ) LENA else if (anyN) DENA else SAAF
     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
@@ -179,6 +190,9 @@ private fun Entry(t: Tx, showG: Boolean, showS: Boolean, bal: String) {
             if (t.pendingGross > 0) Chip("${MerchantStatement.w3(t.pendingGross)} g purity baaki", false)
             t.fx.filter { it.wt > 0 }.forEach { f -> Chip("(${MerchantStatement.w3(f.wt)} g ${if (f.metal == "Silver") "Chandi" else "Sona"} ${if (f.side == "J") "liya" else "diya"}, bhav ₹${MerchantStatement.inr(f.rate)})", null) }
         }
-        Text("Iske baad: $bal", color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Text("Iske baad: $bal", color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+            if (onDel != null) Text("🗑", style = MaterialTheme.typography.titleSmall, modifier = Modifier.press { onDel() }.padding(horizontal = 6.dp))
+        }
     }
 }
