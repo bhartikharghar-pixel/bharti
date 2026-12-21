@@ -285,7 +285,8 @@ object QuickKhaane {
                 continue
             }
             val udhari = curUdh
-            val paid = Math.max(0.0, Math.abs(pn(s["paidAmount"])) - laterPaid)
+            val rawPaid = pn(s["paidAmount"]) // v108: bill par wapas diya paisa (minus) minus hi gino, website quick.html jaisa
+            val paid = if (rawPaid < 0) rawPaid else Math.max(0.0, rawPaid - laterPaid)
             val og = Math.abs(pn(s["oldGoldDeduction"]))
             cFlows.forEach { c ->
                 if (!truthy(c["alreadyHandled"]) && same(c["date"], today)) {
