@@ -115,6 +115,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v106 **Purane box jodo: sirf pakka box save**: har box par "Ye box pakka" tick; Save par sirf tick wale box ka product, mix, asli maal aur plastic. Galat box wali purchase pehle se tick nahi (sirf tick wali hilti). Box ke sab item par product ho to "✓ Ho gaya", upar "N me se M box ho gaye". Save dialog me kaunse box save honge.
 - v107 Purane box jodo ginti ka kram theek ("12 me se 4 box ho gaye").
 - v108 (Claude B): Quick Book khaane me bill par wapas diya paisa (minus paidAmount) ab minus ginta hai, website jaisa (₹800 Jama/Naame farak). Sirf dikhana, data nahi badla.
+- v109 (Claude B): Stock → Chaandi me product ki list (📦 box button), aur naya page "Chaandi ka hisaab" (product se Opening + Aaya − Bika ± Badlav = Closing, sirf wazan). Data nahi badla. Files: SilverHisaab.kt, SilverStockList.kt, SilverHisaabScreen.kt; hook StockScreen, MainActivity.
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

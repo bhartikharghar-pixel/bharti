@@ -102,6 +102,9 @@ fun StockScreen(nav: Nav) {
         }.take(200)
     }
     val silverTab = tab == "Chaandi"
+    var silverView by rememberSaveable { mutableStateOf("Product") } // v109: Chaandi product se / box se
+    val tareV by remember { Repo.setting("box_tare") }.collectAsStateWithLifecycle()
+    val silverProds = remember(inv.docs, tareV) { if (silverTab) com.bharti.pro.data.SilverBox.products(inv.docs, tareV as? Map<*, *>) else emptyList() }
     if (catOpen) CategorySheet(inv.docs, silverTab) { catOpen = false }
 
     openCat?.let { c ->
@@ -183,7 +186,11 @@ fun StockScreen(nav: Nav) {
                     if (search.isEmpty()) item { Empty(Icons.Rounded.Inventory2, "Koi item nahi mila") }
                     items(search, key = { it.str("_docId") }) { d -> ItemRow(d, Modifier.animateItem()) { openItem = d } }
                 } else {
-                    item {
+                    if (silverTab) item { Seg(listOf("Product", "Box"), silverView, { silverView = it }) } // v109
+                    if (silverTab && silverView == "Product") item {
+                        SilverProductList(silverProds, onBox = { c -> rows.firstOrNull { it.cat == c }?.let { openCat = it } }, onHisaab = { nav.go("silverhisaab") })
+                    }
+                    if (!(silverTab && silverView == "Product")) item {
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Ink).padding(horizontal = 12.dp, vertical = 9.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -194,14 +201,17 @@ fun StockScreen(nav: Nav) {
                             if (!silverTab) Sum("FINE", g3(rows.sumOf { it.fine }))
                         }
                     }
-                    if (rows.isEmpty()) item { Empty(Icons.Rounded.Inventory2, "Is tab me stock nahi") }
+                    val prodView = silverTab && silverView == "Product"
+                    val listRows = if (prodView) rows.filter { r -> r.items.none { com.bharti.pro.data.SilverBox.isBoxItem(it) } } else rows // v109: product view me sirf tag wala maal neeche
+                    if (prodView && listRows.isNotEmpty()) item { Text("Tag wala chaandi maal", color = C.Text2, style = MaterialTheme.typography.labelLarge) }
+                    if (listRows.isEmpty()) { if (!prodView) item { Empty(Icons.Rounded.Inventory2, "Is tab me stock nahi") } }
                     else item {
                         Glass(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
                             Row(Modifier.fillMaxWidth().background(C.Field).padding(horizontal = 12.dp, vertical = 6.dp)) {
                                 Text("Category", color = C.Text2, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                                 Text("Shuru + Aaya − Gaya = Abhi", color = C.Text2, style = MaterialTheme.typography.labelSmall)
                             }
-                            rows.forEachIndexed { i, r ->
+                            listRows.forEachIndexed { i, r ->
                                 if (i > 0) Divider()
                                 CatRowView(r, silverTab) { openCat = r }
                             }

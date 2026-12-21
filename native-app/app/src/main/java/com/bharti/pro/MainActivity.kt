@@ -183,6 +183,7 @@ private fun AppShell() {
             composable("stock") { com.bharti.pro.ui.screens.BarPad("stock") { StockScreen(nav) } }
             composable("silverbox") { com.bharti.pro.ui.screens.SilverBoxScreen(nav) } // v102
             composable("silverlink") { com.bharti.pro.ui.screens.SilverLinkScreen(nav) }
+            composable("silverhisaab") { com.bharti.pro.ui.screens.SilverHisaabScreen(nav) } // v109
             composable("newbill") { NewBillScreen(nav) }
             composable("neworder") { com.bharti.pro.ui.screens.NewOrderScreen(nav) }
             composable("editorder/{id}") { com.bharti.pro.ui.screens.NewOrderScreen(nav, Uri.decode(it.arguments?.getString("id") ?: "")) }
