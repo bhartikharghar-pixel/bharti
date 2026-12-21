@@ -1,6 +1,10 @@
 package com.bharti.pro.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -39,9 +43,23 @@ fun RowScope.JamaNaameBtns(onPick: (Boolean) -> Unit) {
 @Composable
 private fun Pill2(label: String, bg: Color, onClick: () -> Unit) {
     Row(
-        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(bg).press(onClick).padding(horizontal = 12.dp),
+        Modifier.height(40.dp).shadow(6.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(bg).press(onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) { Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
+}
+
+/** v94: website jaisa neeche ki patti ke theek upar tairte Jama (baayein, hara) aur Naame (daayein, laal) */
+@Composable
+fun BoxScope.JamaNaameFloat(nav: Nav, above: androidx.compose.ui.unit.Dp) {
+    val pick = rememberMoneyPick(nav)
+    Row(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = above),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Pill2("↓ Jama", Color(0xFF1E8E3E)) { pick(true) }
+        Spacer(Modifier.weight(1f))
+        Pill2("Naame ↑", Color(0xFFD32F2F)) { pick(false) }
+    }
 }
 
 /** Jama / Naame sheet ki jagah; header ke button isko set karte hain */

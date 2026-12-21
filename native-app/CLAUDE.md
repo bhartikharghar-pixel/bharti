@@ -100,6 +100,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v90 **Swipe tabs**: `SwipeTabs.kt` (Modifier.swipeTabs, kram home → newbill → sales → order → loans). Neeche ki patti ka Sales ab pehle `newbill` kholta hai (MainActivity goTab), History swipe se. NewBillScreen me cart/purana sona/payment bhara ho to `SwipeTabs.block` (swipe band, sandesh). Andar ki cheez (chips ki line) khiskaye to swipe nahi hota
 - v91 **Order list photo**: `OrderListPhoto.kt` har order ke saath 46dp chhoti photo (designThumb / designFromOrderId; repair me PhotoStore.repairThumb), dabane par badi (OrderDesignStore.full / repairFull). OrdersScreen me sirf hook + sort ab orderDate ulta (naye order upar)
 - v93 **Naya Bill upar website jaisa**: `BillTopTabs.kt` (JamaNaameBtns → MoneySheet, billTabGo → Nav.tab). Naya Bill: BrandHeader + Bill / History · Baaki tab (bill edit me purana TopBar), Naam + Mobile alag khaane (save par naya grahak, same mobile ho to wahi grahak), Clear hamesha. Sales History: header me Jama / Naame, Bill tab Nav.tab se. Nav.kt me `tab()`
+- v94 **Jama / Naame tairte**: header se hata kar `JamaNaameFloat` (BillTopTabs.kt), website jaisa neeche ki patti ke theek upar: Sales History (bottom bar ke upar) aur Naya Bill (Save Bill patti ke upar, bill edit me nahi)
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

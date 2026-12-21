@@ -263,12 +263,12 @@ fun NewBillScreen(nav: Nav) {
             // v93: website jaisa upar ka hissa (BillTopTabs.kt); bill edit me purana header
             if (edit != null) TopBar("Bill edit #${edit?.invNo}", cust?.str("name"), onBack = nav::back)
             else {
-                val pickMoney = rememberMoneyPick(nav); val goTab = billTabGo(nav)
-                com.bharti.pro.ui.components.BrandHeader { JamaNaameBtns(pickMoney) }
+                val goTab = billTabGo(nav)
+                com.bharti.pro.ui.components.BrandHeader()
                 Seg(listOf("Bill", "History · Baaki"), "Bill", { if (it != "Bill") goTab("sales") }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
             }
             LazyColumn(
-                Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp),
+                Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 160.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 slipWarns?.let { w -> item { SaleSlipBanner(w) } }
@@ -443,6 +443,7 @@ fun NewBillScreen(nav: Nav) {
             }
         }
         // Save patti neeche
+        if (edit == null) JamaNaameFloat(nav, 86.dp) // v94: Save Bill ki patti ke theek upar
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(C.Card).navigationBarsPadding().padding(12.dp)) {
             Row(
                 Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(C.Ink).press { if (!busy) save() },

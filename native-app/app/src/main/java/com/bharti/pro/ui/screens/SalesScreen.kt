@@ -89,8 +89,8 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            val pickMoney = rememberMoneyPick(nav); val goTab = billTabGo(nav) // v93
-            BrandHeader { JamaNaameBtns(pickMoney) }
+            val goTab = billTabGo(nav) // v93
+            BrandHeader()
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") goTab("newbill") })
                 SearchBox(q, { q = it }, "Bill number ya grahak")
@@ -106,7 +106,7 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
             if (sales.loading) { ShimmerList(); return@Column }
             if (shown.isEmpty()) { Empty(Icons.AutoMirrored.Rounded.ReceiptLong, "Koi bill nahi", "Doosra filter chuniye"); return@Column }
             LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = bottomPad.calculateBottomPadding() + 16.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = bottomPad.calculateBottomPadding() + 64.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(shown, key = { it.str("_docId") }) { s ->
@@ -114,6 +114,7 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
                 }
             }
         }
+        JamaNaameFloat(nav, bottomPad.calculateBottomPadding() - 6.dp) // v94
     }
 }
 
