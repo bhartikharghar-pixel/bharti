@@ -77,6 +77,7 @@ fun StockScreen(nav: Nav) {
     var q by rememberSaveable { mutableStateOf("") }
     var openCat by remember { mutableStateOf<Calc.CatRow?>(null) }
     var openItem by remember { mutableStateOf<Doc?>(null) }
+    var editItem by remember { mutableStateOf<Doc?>(null) }
     var tagFor by remember { mutableStateOf<List<String>?>(null) }
     tagFor?.let { TagPrintSheet(it, nav) { tagFor = null } }
     var newItem by remember { mutableStateOf(false) }
@@ -111,11 +112,14 @@ fun StockScreen(nav: Nav) {
             }
         }
     }
+    editItem?.let { e -> StockEditSheet(e) { editItem = null } }
     openItem?.let { item ->
         ModalBottomSheet(onDismissRequest = { openItem = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
                 Text(item.str("name").ifBlank { item.str("category") }, color = C.Text, style = MaterialTheme.typography.titleLarge)
                 Text(item.str("barcode"), color = C.GoldDeep, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                if (!Repo.isSalesman && item.str("status") !in setOf("sold", "removed", "extracted", "cancelled")) Text("✏️ Item badlo", color = C.Blue, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(vertical = 4.dp).press { editItem = item; openItem = null })
                 Spacer(Modifier.size(8.dp))
                 KV("Category", item.str("category").ifBlank { "—" })
                 KV("Purity", item.str("purity").ifBlank { "—" })
