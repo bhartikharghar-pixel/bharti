@@ -419,6 +419,7 @@
 
         function isGold(item) {
             if (!item) return true; 
+            if (item.repairMeta && item.repairMeta.metal === 'Silver') return false; // chandi ki repair (metal repairMeta me likha hai)
             if (item.barcode && String(item.barcode).toUpperCase().startsWith('SIL')) return false;
 
             let text = String(
@@ -654,7 +655,10 @@
                     if (o.jobType === 'Repair') {
                         let shopIssued = parseNum(o.repairMeta?.shopIssuedWt || o.repairMeta?.shopGoldIssued);
                         let returnedRaw = parseNum(o.repairMeta?.rawReturned || o.repairMeta?.rawMetalReturned);
-                        if (shopIssued > 0) logMetal(o.repairMeta?.issuedDate || o.orderDate, shopIssued, false, 'NET');
+                        // Jis stock se diya usi khaane se ghatao: langadi = MIX, baaki = NET
+                        const repSrc = inventory.find(iv => String(iv.id) === String(o.repairMeta?.sourceStockId || ''));
+                        const repMix = !!repSrc && ['LANGADI', 'REFINERY'].includes(String(repSrc.category || '').toUpperCase());
+                        if (shopIssued > 0) logMetal(o.repairMeta?.issuedDate || o.orderDate, shopIssued, false, repMix ? 'MIX' : 'NET');
                         // Wapas aaya kachcha sona RAW-RET banke stock me judta hai (wahi IN hai). Yahan dobara mat gino, sirf purane record jinme stock item nahi bana.
                         const rawInStock = inventory.some(iv => iv.category === 'Raw Metal Returned' && String(iv.source || '') === 'order_' + o.id);
                         if (returnedRaw > 0 && !rawInStock) logMetal(o.repairMeta?.auditDate || o.orderDate, returnedRaw, true, 'NET');

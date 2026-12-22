@@ -463,6 +463,7 @@
 
     function isGold(item) {
         if (!item) return true; 
+        if (item.repairMeta && item.repairMeta.metal === 'Silver') return false; // chandi ki repair (metal repairMeta me likha hai)
         if (item.barcode && (String(item.barcode).toUpperCase().startsWith('SIL') || String(item.barcode).toUpperCase().startsWith('BARSLV'))) return false;
         if (item.metal && String(item.metal).toLowerCase() === 'silver') return false;
         if (checkIsSilver(item.purity)) return false;
@@ -736,13 +737,16 @@
                         let shopIssued = parseNum(o.repairMeta?.shopIssuedWt || o.repairMeta?.shopGoldIssued);
                         let returnedRaw = parseNum(o.repairMeta?.rawReturned || o.repairMeta?.rawMetalReturned);
                         
-                        if (shopIssued > 0) logMetal(o.repairMeta?.issuedDate || o.orderDate, shopIssued, false, 'NET');
+                        // Jis stock se diya usi khaane se ghatao: FINE / langadi = MIX, baaki = NET
+                        const repSrc = inventory.find(iv => String(iv.id) === String(o.repairMeta?.sourceStockId || ''));
+                        const repMix = !!repSrc && isMixInventoryItem(repSrc);
+                        if (shopIssued > 0) logMetal(o.repairMeta?.issuedDate || o.orderDate, shopIssued, false, repMix ? 'MIX' : 'NET');
                         // Wapas aaya kachcha sona RAW-RET banke stock me judta hai (wahi IN hai). Yahan dobara mat gino, sirf purane record jinme stock item nahi bana.
                         const rawInStock = inventory.some(iv => iv.category === 'Raw Metal Returned' && String(iv.source || '') === 'order_' + o.id);
                         if (returnedRaw > 0 && !rawInStock) logMetal(o.repairMeta?.auditDate || o.orderDate, returnedRaw, true, 'NET');
 
                         let iDate = o.repairMeta?.issuedDate || o.orderDate;
-                        if (isSameDay(iDate, today) && shopIssued > 0) pushMetalLog(shopIssued, 'Net', kName, 'Repair Issue', false);
+                        if (isSameDay(iDate, today) && shopIssued > 0) pushMetalLog(shopIssued, repMix ? 'Mix' : 'Net', kName, 'Repair Issue', false);
                         let aDate = o.repairMeta?.auditDate || o.orderDate;
                         if (isSameDay(aDate, today) && returnedRaw > 0 && !rawInStock) pushMetalLog(returnedRaw, 'Net', kName, 'Repair Recv', true);
                     } else {
