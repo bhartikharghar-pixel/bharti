@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +53,10 @@ fun OrderPrintButtons(o0: Doc, all: List<Doc>, name: String, mobile: String) {
                 job = "Karigar parchi" to "var o = $oJ; var m = ${jsJson(merch(o.str("merchantId")))}; var designSrc = ${JSONObject.quote(design)};\n$ORDER_KARIGAR_JS"
             }
         }
+        // v126: website jaisa WhatsApp
+        val st = o.str("status")
+        if (o.str("merchantId").isNotBlank() && (st == "in_progress" || st == "with_karigar")) links += "💬 Karigar ko bhejo" to { scope.launch { OrderWa.karigar(ctx, o, all, merch(o.str("merchantId"))) } }
+        if (st != "cancelled" && st != "deleted") links += "💬 Customer ko batao" to { OrderWa.customer(ctx, o, o.str("custName"), o.str("custMobile")) }
     } else {
         links += "🖨 Receipt" to { job = "Repair receipt" to "var o = $oJ;\n$REPAIR_RECEIPT_JS" }
         if (meta.str("merchantId").isNotBlank()) links += "🖨 Karigar parchi" to {
@@ -61,8 +66,10 @@ fun OrderPrintButtons(o0: Doc, all: List<Doc>, name: String, mobile: String) {
     }
     if (links.isEmpty()) return
     Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        links.forEach { (l, f) -> Text(l, color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press(f)) }
+    links.chunked(if (repair) 3 else 2).forEach { r ->
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            r.forEach { (l, f) -> Text(l, color = if (l.startsWith("💬")) C.Green else C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press(f).padding(vertical = 5.dp)) }
+        }
     }
     job?.let { (t, js) -> ThermalPrintSheet(t, js) { job = null } }
 }

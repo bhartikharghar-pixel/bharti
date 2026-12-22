@@ -143,6 +143,7 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
                 else {
                     val part = KarigarWriter.assign(o, rates, kk["id"] ?: kk.str("_docId"), stn, note, give, g, if (give) pur else "", if (give) src else "", estV, l,
                         if (showPick) picked.toList().sorted() else null, ords.docs)
+                    OrderWa.ask.value = (part ?: o).let { d -> d.str("_docId").ifBlank { d.str("id") } } // v126: WhatsApp poocho
                     if (part != null) {
                         android.widget.Toast.makeText(ctx, "${part.str("invoiceNo")} karigar ko diya. Baaki item ${o.str("invoiceNo")} me hain - unhe bhi karigar ko dena.", android.widget.Toast.LENGTH_LONG).show()
                         onClose(); return@launch

@@ -205,6 +205,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     if (newRep) NewRepairSheet { newRep = false }
     payFor?.let { o -> OrderPaySheet(o) { payFor = null } }
     assignFor?.let { o -> AssignSheet(o) { assignFor = null } }
+    if (assignFor == null) KarigarWaAsk(orders.docs)
     recvFor?.let { o -> ReceiveSheet(o) { recvFor = null } }
     billFor?.let { o -> OrderBillSheet(o, cname(o), nav, { billFor = null }, orders.docs) }
 
