@@ -287,7 +287,7 @@ fun NewBillScreen(nav: Nav) {
 
     if (customSheet) CustomItemSheet(rates, gstDefault, sm, onAdd = { cart.add(it); customSheet = false }, onClose = { customSheet = false })
     if (oldSheet) OldGoldSheet(rates, onAdd = { olds.add(it); oldSheet = false }, onClose = { oldSheet = false })
-    picking?.let { item -> ItemSheet(item, rates, modes, gstDefault, sm, onAdd = { cart.add(it); picking = null; itemQ = "" }, onClose = { picking = null }) }
+    picking?.let { item -> ItemSheet(item, rates, modes, gstDefault, sm, onAdd = { cart.add(SilverSale.tag(it, item)); picking = null; itemQ = "" }, onClose = { picking = null }) } // v132: chaandi product ka naam
 
     // v122: neeche ki patti yahan bhi (bill edit me nahi)
     val barOn = edit == null
@@ -376,8 +376,10 @@ fun NewBillScreen(nav: Nav) {
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         SearchBox(itemQ, { itemQ = it }, "Scan Barcode or Search Category...")
-                        if (itemQ.trim().length >= 2 && itemResults.isEmpty()) Text("Stock me nahi mila", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-                        itemResults.forEach { it2 ->
+                        val silverGroups = SilverSale.matches(itemQ, inv.docs, inCart) // v132: chaandi product se
+                        SilverSaleList(silverGroups) { picking = it }
+                        if (itemQ.trim().length >= 2 && itemResults.isEmpty() && silverGroups.isEmpty()) Text("Stock me nahi mila", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                        itemResults.filter { r -> silverGroups.none { g -> g.second.any { it.str("id") == r.str("id") } } }.forEach { it2 ->
                             Row(Modifier.fillMaxWidth().press { picking = it2 }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(it2.str("barcode"), color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -412,7 +414,7 @@ fun NewBillScreen(nav: Nav) {
                             if (i > 0) Divider()
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("${l.barcode} • ${l.category}", color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${SilverSale.label(l)} • ${l.category}", color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${l.purity} • ${Fmt.wt(l.netWt)} • ₹${l.rate}/g • Making ${Fmt.rs(l.makingAmount)}", color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                                 }
                                 Text(Fmt.rs(if (applyGst) l.total else l.baseAmount), color = C.Text, style = MaterialTheme.typography.titleSmall)

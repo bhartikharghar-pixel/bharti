@@ -107,7 +107,7 @@ fun BillPrintScreen(nav: Nav, saleDocId: String) {
         }, "BJN")
         val html = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=820">
 <script>window.getSetting = async function(k){ return k === 'bill_print_format' ? $fmtJ : null; };</script>
-<script src="qrcode-gen.js?v=1"></script><script src="bill-print.js?v=5"></script>
+<script src="qrcode-gen.js?v=1"></script><script src="bill-print.js?v=6"></script>
 </head><body style="margin:0;background:#fff">
 <div id="bjBillArea" style="display:block"></div>
 <script>
