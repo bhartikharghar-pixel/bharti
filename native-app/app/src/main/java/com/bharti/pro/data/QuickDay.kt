@@ -263,7 +263,9 @@ object QuickDay {
                 val rm = o.map("repairMeta") ?: emptyMap()
                 val shop = pn(rm.or("shopIssuedWt", "shopGoldIssued")); val ret = pn(rm.or("rawReturned", "rawMetalReturned"))
                 if (shop > 0) { logMetal(rm.or("issuedDate") ?: o["orderDate"], shop, false, "NET"); kl(rm.or("issuedDate") ?: o["orderDate"], shop, false, "Repair Issue") }
-                if (ret > 0) { logMetal(rm.or("auditDate") ?: o["orderDate"], ret, true, "NET"); kl(rm.or("auditDate") ?: o["orderDate"], ret, true, "Repair Recv") }
+                // v117: wapas aaya kachcha sona RAW-RET banke stock me judta hai (wahi IN hai): dobara mat gino
+                val rawInStock = ret > 0 && D.inventory.any { js(it["category"]) == "Raw Metal Returned" && js(it["source"]) == "order_" + js(o["id"]) }
+                if (ret > 0 && !rawInStock) { logMetal(rm.or("auditDate") ?: o["orderDate"], ret, true, "NET"); kl(rm.or("auditDate") ?: o["orderDate"], ret, true, "Repair Recv") }
             } else if (truthy(o["assignedDate"]) || o.list("metalIssues").isNotEmpty() || D.inventory.any { js(it["source"]) == "order_" + js(o["id"]) }) {
                 val mi = o.list("metalIssues")
                 val issues: List<Triple<Any?, Double, String>> = if (mi.isNotEmpty())

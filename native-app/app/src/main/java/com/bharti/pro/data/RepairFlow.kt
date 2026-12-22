@@ -73,6 +73,12 @@ object RepairFlow {
         orderStillIn(o, o.str("status"))
         if (mId.isEmpty()) throw IllegalStateException("Karigar chuniye")
         if (shopGold > 0 && stockId.isEmpty()) throw IllegalStateException("Fine sona/chaandi kis stock se ghatana hai, chuniye")
+        // v117: stock se zyada sona mat do
+        val src = if (shopGold > 0) db.collection("inventory").document(stockId).bGet().data else null
+        if (shopGold > 0) {
+            val have = if (src != null && src.str("status") == "stock") pf(src["netWt"]) else 0.0
+            if (shopGold > have + 0.0005) throw IllegalStateException("Is stock me sirf ${Fmt.wt(have)} hai, ${js(shopGold)}g nahi de sakte")
+        }
         val parsedM: Any = mId.toLongOrNull() ?: mId
         val m0 = LinkedHashMap(meta(o))
         val now = Instant.now().toString()
@@ -220,7 +226,7 @@ object RepairFlow {
             "invoiceNo" to inv, "orderId" to o["id"],
             "items" to listOf(linkedMapOf("id" to "rep_" + o.str("id"), "category" to "Repair Service", "purity" to "-", "weight" to j(used), "rate" to j(rate), "makingAmount" to j(lab), "total" to j(fb))),
             "subTotal" to j(fb), "discount" to 0L, "gst" to 0L, "oldGoldDeduction" to 0L, "grandTotal" to j(fb),
-            "paidAmount" to j(fb), "pendingAmount" to j(Math.max(0.0, fb - totalRecv)), "status" to "completed", "id" to sid))
+            "paidAmount" to j(Math.min(fb, totalRecv)), "pendingAmount" to j(Math.max(0.0, fb - totalRecv)), "status" to "completed", "id" to sid))
         val cfd = locks.cash?.let { lockIso(it.target) } ?: now
         for ((md, a) in pays) {
             val id = newId()
