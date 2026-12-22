@@ -58,6 +58,7 @@ object QuickDay {
 
     fun isGold(c: Ctx, i: Doc?): Boolean {
         if (i == null) return true
+        if ((i["repairMeta"] as? Map<*, *>)?.get("metal") == "Silver") return false // v118: chandi ki repair
         val bc = js(i["barcode"])
         if (truthy(i["barcode"]) && (bc.uppercase().startsWith("SIL") || bc.uppercase().startsWith("BARSLV"))) return false
         if (truthy(i["metal"]) && js(i["metal"]).lowercase() == "silver") return false
@@ -262,7 +263,9 @@ object QuickDay {
             if (js(o["jobType"]) == "Repair") {
                 val rm = o.map("repairMeta") ?: emptyMap()
                 val shop = pn(rm.or("shopIssuedWt", "shopGoldIssued")); val ret = pn(rm.or("rawReturned", "rawMetalReturned"))
-                if (shop > 0) { logMetal(rm.or("issuedDate") ?: o["orderDate"], shop, false, "NET"); kl(rm.or("issuedDate") ?: o["orderDate"], shop, false, "Repair Issue") }
+                // v118: jis stock se diya usi khaane se ghatao (FINE / langadi = MIX)
+                val sid = js(rm["sourceStockId"]); val ict = if (sid.isNotEmpty() && D.inventory.any { js(it["id"]) == sid && isMixInv(it) }) "MIX" else "NET"
+                if (shop > 0) { logMetal(rm.or("issuedDate") ?: o["orderDate"], shop, false, ict); kl(rm.or("issuedDate") ?: o["orderDate"], shop, false, "Repair Issue", ict) }
                 // v117: wapas aaya kachcha sona RAW-RET banke stock me judta hai (wahi IN hai): dobara mat gino
                 val rawInStock = ret > 0 && D.inventory.any { js(it["category"]) == "Raw Metal Returned" && js(it["source"]) == "order_" + js(o["id"]) }
                 if (ret > 0 && !rawInStock) { logMetal(rm.or("auditDate") ?: o["orderDate"], ret, true, "NET"); kl(rm.or("auditDate") ?: o["orderDate"], ret, true, "Repair Recv") }
