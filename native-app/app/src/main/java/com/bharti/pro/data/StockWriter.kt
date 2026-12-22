@@ -1,7 +1,6 @@
 package com.bharti.pro.data
 
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
 import java.time.Instant
 
 /**
@@ -68,8 +67,16 @@ object StockWriter {
 
     /** Lautata hai naye (tag wale) item ke docId — inhi ka tag chhapta hai */
     suspend fun save(i: In): List<String> {
+        val prod = LooseKey.takeProduct() // v105: chaandi product (box = category). pakka dobara chal sakta hai, isliye bahar
+        return pakka { save0(i, prod) } // v119
+    }
+    private suspend fun save0(i: In, prod: String): List<String> {
         if (i.category.isBlank()) throw IllegalStateException("Category chuniye")
-        val all = db.collection("inventory").get().await().documents.map { d -> (d.data ?: emptyMap()) + ("_docId" to d.id) }
+        // v119: do phone ek saath naya maal daalein to ek hi barcode na bane. Stock padhne se PEHLE ye nishan padho:
+        // beech me doosre phone ne maal daala to nishan badla milega aur poora kaam taaze stock par dobara chalega.
+        val mark = db.collection("settings").document("stock_add_mark")
+        mark.bGet()
+        val all = db.collection("inventory").bGet().documents.map { d -> (d.data ?: emptyMap()) + ("_docId" to d.id) }
         val taken = all.map { it.str("barcode") }.toMutableList()
         val now = Instant.now().toString()
         val docNo = "DOC-" + System.currentTimeMillis()
@@ -80,8 +87,8 @@ object StockWriter {
         if (!i.bulk || i.useFolder) name = i.subCat.trim()
         if (name.isEmpty()) name = if (i.bulk) "General Loose" else cat
         val out = ArrayList<String>()
+        mark.bSet(mapOf("key" to "stock_add_mark", "value" to docNo + "-" + (1000..9999).random()))
 
-        val prod = LooseKey.takeProduct() // v105: chaandi product (box = category)
         if (i.bulk && prod.isNotBlank()) {
             if (i.gross <= 0) throw IllegalStateException("Sahi wazan likhiye")
             val g = i.gross; val s = i.stone; val n = Math.max(0.0, g - s); val f = n * pf
@@ -89,20 +96,20 @@ object StockWriter {
                 ?: all.firstOrNull { it.str("category") == cat && it.str("product").isBlank() && it.str("purity") == purity && it.str("status") == "stock" && it.str("barcode").uppercase().startsWith("LOOSE")
                     && all.none { o -> o.str("category") == cat && o.str("status") == "stock" && o.str("product").isNotBlank() } }
             if (ex != null) {
-                db.collection("inventory").document(ex.str("_docId")).set(mapOf(
+                db.collection("inventory").document(ex.str("_docId")).bSet(mapOf(
                     "grossWt" to j(r3(QuickDay.pf(ex["grossWt"]) + g)), "stoneWt" to j(r3(QuickDay.pf(ex["stoneWt"]) + s)),
                     "netWt" to j(r3(QuickDay.pf(ex["netWt"]) + n)), "fineWt" to j(r3(QuickDay.pf(ex["fineWt"]) + f)),
                     "pieces" to (QuickDay.pf(ex["pieces"]).toLong() + i.pieces), "metal" to i.metal, "product" to prod,
                     "addLog" to com.google.firebase.firestore.FieldValue.arrayUnion(LooseKey.logEntry(LooseKey.newKey(), now, g, n, f, i.pieces.toLong()).toMutableMap().also { it["by"] = "manual" }),
-                ), SetOptions.merge()).await()
+                ), SetOptions.merge())
             } else {
                 val id = newId().toString()
-                db.collection("inventory").document(id).set(linkedMapOf<String, Any?>(
+                db.collection("inventory").document(id).bSet(linkedMapOf<String, Any?>(
                     "barcode" to SilverBox.barcode(cat, prod, purity), "category" to cat, "product" to prod, "name" to "Loose $prod ($purity)",
                     "purity" to purity, "metal" to i.metal, "grossWt" to j(g), "stoneWt" to j(s), "netWt" to j(n), "fineWt" to j(f),
                     "pieces" to i.pieces.toLong(), "status" to "stock", "source" to "manual", "addedDate" to now, "docNo" to docNo,
                     "huid" to "", "image" to "", "imageUrl" to "", "id" to id,
-                )).await()
+                ))
             }
             return out
         }
@@ -114,19 +121,19 @@ object StockWriter {
             val barcode = "LOOSE-${clean(cat)}-${clean(folder)}-${clean(purity)}"
             val ex = all.firstOrNull { it.str("barcode") == barcode && it.str("purity") == purity && it.str("status") == "stock" }
             if (ex != null) {
-                db.collection("inventory").document(ex.str("_docId")).set(mapOf(
+                db.collection("inventory").document(ex.str("_docId")).bSet(mapOf(
                     "grossWt" to j(r3(QuickDay.pf(ex["grossWt"]) + g)), "stoneWt" to j(r3(QuickDay.pf(ex["stoneWt"]) + s)),
                     "netWt" to j(r3(QuickDay.pf(ex["netWt"]) + n)), "fineWt" to j(r3(QuickDay.pf(ex["fineWt"]) + f)),
                     "pieces" to (QuickDay.pf(ex["pieces"]).toLong() + i.pieces), "subFolder" to folder, "metal" to i.metal,
-                ), SetOptions.merge()).await()
+                ), SetOptions.merge())
             } else {
                 val id = newId().toString()
-                db.collection("inventory").document(id).set(linkedMapOf<String, Any?>(
+                db.collection("inventory").document(id).bSet(linkedMapOf<String, Any?>(
                     "barcode" to barcode, "category" to cat, "name" to if (i.useFolder) folder else "Loose $cat $purity", "subFolder" to folder,
                     "purity" to purity, "metal" to i.metal, "grossWt" to j(g), "stoneWt" to j(s), "netWt" to j(n), "fineWt" to j(f),
                     "pieces" to i.pieces.toLong(), "status" to "stock", "source" to "manual", "addedDate" to now, "docNo" to docNo,
                     "huid" to "", "image" to "", "imageUrl" to "", "id" to id,
-                )).await()
+                ))
             }
             return out // loose ka tag nahi chhapta (autoPrint)
         }
@@ -151,7 +158,7 @@ object StockWriter {
             )
             if (one) item["source"] = "manual"
             item["addedDate"] = now; item["docNo"] = docNo; item["huid"] = ""; item["image"] = ""; item["imageUrl"] = ""; item["id"] = id
-            db.collection("inventory").document(id).set(item).await()
+            db.collection("inventory").document(id).bSet(item)
             if (cat != "MIX" && !barcode.contains("MIX")) out.add(id)
         }
         return out
@@ -159,10 +166,12 @@ object StockWriter {
 
     /** Nayi sub-category (toggleManSubCatInput): settings/sub_categories me jodo */
     @Suppress("UNCHECKED_CAST")
-    suspend fun addSubCat(cat: String, sub: String) {
+    suspend fun addSubCat(cat: String, sub: String) = pakka { addSubCat0(cat, sub) } // v119
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun addSubCat0(cat: String, sub: String) {
         val ref = db.collection("settings").document("sub_categories")
-        val cur = (ref.get().await().get("value") as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf()
+        val cur = (ref.bGet().get("value") as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf()
         val l = ((cur[cat] as? List<*>)?.map { it.toString() } ?: emptyList()).toMutableList()
-        if (!l.contains(sub)) { l.add(sub); cur[cat] = l; ref.set(mapOf("key" to "sub_categories", "value" to cur), SetOptions.merge()).await() }
+        if (!l.contains(sub)) { l.add(sub); cur[cat] = l; ref.bSet(mapOf("key" to "sub_categories", "value" to cur), SetOptions.merge()) }
     }
 }
