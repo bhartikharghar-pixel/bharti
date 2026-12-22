@@ -596,7 +596,7 @@
                             <div class="form-group" style="margin-bottom:0;"><label>Stone pcs</label><input type="number" id="oiStonePcs" step="1" placeholder="e.g. 1"></div>
                             <div class="form-group" style="margin-bottom:0;"><label>Kaunsa stone</label><input type="text" id="oiStoneDesc" placeholder="e.g. Ruby"></div>
                         </div>
-                        <div id="oiShopStoneFields" class="form-group" style="display:none; margin-bottom:0;"><label>Stone ka daam (₹)</label><input type="number" id="oiStoneAmt" step="1" value="0" oninput="calcOIItem()"></div>
+                        <div id="oiShopStoneFields" class="form-group" style="display:none; margin:8px 0 0;"><label>Stone ka daam (₹)</label><input type="number" id="oiStoneAmt" step="1" value="0" oninput="calcOIItem()"></div>
                         <div id="oiStoneBreak" style="margin-top:8px; font-size:0.85rem; font-weight:bold; color:#6a1b9a;"></div>
                     </div>
                     <div class="nj-ph-row" id="njPhBtn">
@@ -2107,7 +2107,6 @@
             const owner = document.getElementById('oiStoneOwner').value;
             const stoneAmt = (stone > 0 && owner === 'shop') ? (parseFloat(document.getElementById('oiStoneAmt').value) || 0) : 0;
             document.getElementById('oiStoneOwnerBox').style.display = stone > 0 ? 'block' : 'none';
-            document.getElementById('oiCustStoneFields').style.display = owner === 'customer' ? 'grid' : 'none';
             document.getElementById('oiShopStoneFields').style.display = owner === 'shop' ? 'block' : 'none';
             document.getElementById('oiStoneBreak').innerText = stone > 0
                 ? `Sona (iska bill): ${net.toFixed(3)} g  |  Stone: ${stone.toFixed(3)} g ${owner === 'customer' ? '(customer ka, paisa nahi)' : '(dukan ka, ₹' + stoneAmt + ')'}  |  Kul wazan: ${gross.toFixed(3)} g`
@@ -2154,10 +2153,10 @@
             if (stone > 0 && !stockId) {
                 const owner = document.getElementById('oiStoneOwner').value;
                 itemObj.stoneOwner = owner;
-                if (owner === 'customer') {
-                    itemObj.custStonePcs = parseInt(document.getElementById('oiStonePcs').value) || 0;
-                    itemObj.custStoneDesc = document.getElementById('oiStoneDesc').value.trim();
-                } else {
+                // Naam aur pcs dukan ke stone ke bhi (field ka naam purana hi: custStone...)
+                itemObj.custStonePcs = parseInt(document.getElementById('oiStonePcs').value) || 0;
+                itemObj.custStoneDesc = document.getElementById('oiStoneDesc').value.trim();
+                if (owner !== 'customer') {
                     itemObj.stoneAmt = parseFloat(document.getElementById('oiStoneAmt').value) || 0;
                 }
             }
@@ -2362,7 +2361,7 @@
         function stoneNoteHtml(i) {
             if (!(i.stoneWt > 0) || !i.stoneOwner) return '';
             if (i.stoneOwner === 'customer') return `<br><small style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-gem"></i> Customer ka stone: ${i.stoneWt}g${i.custStonePcs ? ', ' + i.custStonePcs + ' pcs' : ''}${i.custStoneDesc ? ' (' + i.custStoneDesc + ')' : ''}</small>`;
-            return `<br><small style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-gem"></i> Dukan ka stone: ${i.stoneWt}g = ₹${i.stoneAmt || 0}</small>`;
+            return `<br><small style="color:#6a1b9a; font-weight:bold;"><i class="fas fa-gem"></i> Dukan ka stone: ${i.stoneWt}g${i.custStonePcs ? ', ' + i.custStonePcs + ' pcs' : ''}${i.custStoneDesc ? ' (' + escHtmlV(i.custStoneDesc) + ')' : ''} = ₹${i.stoneAmt || 0}</small>`;
         }
 
         function calcOrderGrandTotal() {
@@ -3505,6 +3504,8 @@
                 showToast('Ek karigar ko ek baar me ek hi dhatu ke item. Sona aur chandi alag-alag do.', 'error');
             }
             applyAssignMetal(activeJobData);
+            // Stone ko haath se nahi badla ho to chune item ke hisaab se dobara bharo
+            if (readStoneBox() === assignStoneAuto) fillAssignStones(activeJobData);
         }
         // Chune item ke dhatu se purity / stock / label
         function applyAssignMetal(o, fromOpen) {
@@ -3558,24 +3559,38 @@
                 document.getElementById('aOldGoldBox').style.display = 'none';
                 populateAssignSource();
             }
-            let st = o.issuedStones || {};
-            if (!o.issuedStones) {
-                const cs = (o.orderItems || []).filter(i => !i.fromStock && !i.stockId && i.stoneOwner === 'customer' && i.stoneWt > 0);
-                if (cs.length) {
-                    st = { given: true, unit: 'g',
-                        wt: parseFloat(cs.reduce((a, i) => a + (parseFloat(i.stoneWt) || 0), 0).toFixed(3)),
-                        pcs: cs.reduce((a, i) => a + (parseInt(i.custStonePcs) || 0), 0) || '',
-                        desc: 'Customer ka stone' + (cs.map(i => i.custStoneDesc).filter(Boolean).length ? ': ' + cs.map(i => i.custStoneDesc).filter(Boolean).join(', ') : '') };
-                }
-            }
+            fillAssignStones(o);
+            document.getElementById('aKarigarNote').value = o.karigarNote || '';
+            closeModal('viewJobModal'); openModal('assignModal');
+        }
+
+        // Order me likha stone (customer ka ya dukan ka) karigar ke form me apne aap: sirf chune hue item ka
+        let assignStoneAuto = '';
+        function readStoneBox() {
+            return ['aStoneDesc', 'aStonePcs', 'aStoneWt', 'aStoneUnit'].map(x => document.getElementById(x).value).join('|') + '|' + document.getElementById('aGiveStone').checked;
+        }
+        function orderStonesOf(o) {
+            const isNew = !(o.status === 'in_progress' || o.status === 'with_karigar');
+            if (o.issuedStones && (o.issuedStones.given || !isNew)) return o.issuedStones;
+            const its = o.orderItems || [], picked = assignPickedIdx();
+            // Purana, pehle se karigar ke paas gaya order: dukan ka stone apne aap "diya" mat maano
+            const cs = (picked !== null ? picked : assignCustomIdx(o)).map(k => its[k]).filter(i => i && parseFloat(i.stoneWt) > 0 && (isNew || i.stoneOwner === 'customer'));
+            if (!cs.length) return {};
+            const part = (list, label) => { const d = list.map(i => (i.custStoneDesc || '').trim()).filter(Boolean); return list.length ? label + (d.length ? ': ' + d.join(', ') : '') : ''; };
+            return { given: true, unit: 'g',
+                wt: parseFloat(cs.reduce((a, i) => a + (parseFloat(i.stoneWt) || 0), 0).toFixed(3)),
+                pcs: cs.reduce((a, i) => a + (parseInt(i.custStonePcs) || 0), 0) || '',
+                desc: [part(cs.filter(i => i.stoneOwner === 'customer'), 'Customer ka stone'), part(cs.filter(i => i.stoneOwner !== 'customer'), 'Dukan ka stone')].filter(Boolean).join(' + ') };
+        }
+        function fillAssignStones(o) {
+            const st = orderStonesOf(o);
             document.getElementById('aGiveStone').checked = !!st.given;
             document.getElementById('aStoneDesc').value = st.desc || '';
             document.getElementById('aStonePcs').value = st.pcs || '';
             document.getElementById('aStoneWt').value = st.wt || '';
             document.getElementById('aStoneUnit').value = st.unit || 'g';
-            document.getElementById('aKarigarNote').value = o.karigarNote || '';
             toggleStoneSection();
-            closeModal('viewJobModal'); openModal('assignModal');
+            assignStoneAuto = readStoneBox();
         }
 
         function toggleStoneSection() {
