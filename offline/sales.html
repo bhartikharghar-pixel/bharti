@@ -787,7 +787,8 @@
     <script src="auto-bhav.js?v=1"></script>
 <script src="review-link.js?v=3"></script>
     <script src="qrcode-gen.js?v=1"></script>
-<script src="bill-print.js?v=5"></script>
+<script src="bill-print.js?v=6"></script>
+<script src="silver-sale.js?v=1"></script>
     <!-- HUID aur Photo ab alag page par (huid.html, menu me 'HUID & Photo') -->
     <script src="android-bridge.js?v=4"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -1140,9 +1141,12 @@
             if(term.length < 1) { document.getElementById('itemEntry').style.display = 'none'; return; }
             const list = await getAllItems('inventory');
             const matches = list.filter(i => i.status === 'stock' && (i.barcode.includes(term) || i.category.toUpperCase().includes(term) || (i.name && i.name.toUpperCase().includes(term)))).slice(0,5);
-            if(matches.length > 0) {
+            // Chaandi product se (Payal likho to Payal, har box me kitna bacha) - app v132 jaisa
+            const pg = window.BJSilverSale ? BJSilverSale.render(term, list, box, cart, loadItem) : [];
+            const pIds = new Set(pg.flatMap(g => g.items.map(x => String(x.id))));
+            if(matches.filter(i => !pIds.has(String(i.id))).length > 0) {
                 box.style.display = 'block';
-                matches.forEach(i => {
+                matches.filter(i => !pIds.has(String(i.id))).forEach(i => {
                     const d = document.createElement('div'); d.className = 'suggestion-item';
                     const pcsStr = i.pieces > 1 ? `[${i.pieces} Pcs] ` : '';
                     const displayName = i.name ? i.name : i.category;
@@ -1333,6 +1337,7 @@
             
             cart.push({
                 id: id, isOldGold: false,
+                ...(currentSelectedItem && currentSelectedItem.product && String(currentSelectedItem.barcode || '').toUpperCase().startsWith('LOOSE') ? { product: currentSelectedItem.product, itemName: currentSelectedItem.product } : {}), // chaandi product ka naam bill par
                 barcode: document.getElementById('itemCode').value,
                 category: document.getElementById('itemCat').value,
                 purity: document.getElementById('itemPurity').value,
@@ -1780,7 +1785,7 @@
             billRoundOff = 0; // maal badla: round-off dobara likhna hoga
             const b = document.getElementById('cartBody'); b.innerHTML = '';
             cart.forEach((i, idx) => {
-                let descTxt = i.barcode;
+                let descTxt = i.product ? `${i.product} (${i.category})` : i.barcode; // chaandi product
                 if(i.huid) descTxt += ` | HUID: ${i.huid}`; 
                 
                 if(!i.isOldGold) {

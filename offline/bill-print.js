@@ -258,8 +258,8 @@
                 else mkTxt = money(mk);
             }
             const rateTxt = F.rateUnit === 'kg' ? `₹${Math.round(rate * 1000).toLocaleString('en-IN')}/kg` : `₹${rate.toLocaleString('en-IN')}`;
-            const name = esc(i.category || i.itemName || 'Item');
-            const bc = (F.showBarcode && i.barcode && i.barcode !== 'CUSTOM') ? `<br><span style="font-size:8.5px; color:#555;">[${esc(i.barcode)}]</span>` : '';
+            const name = esc(i.product || i.category || i.itemName || 'Item'); // chaandi product (Payal) ho to wahi naam
+            const bc = (F.showBarcode && i.barcode && i.barcode !== 'CUSTOM' && !(i.product && String(i.barcode).toUpperCase().startsWith('LOOSE'))) ? `<br><span style="font-size:8.5px; color:#555;">[${esc(i.barcode)}]</span>` : '';
             const td = [];
             if (showCol('hsn')) td.push(`<td>${esc(i.hsn || F.hsn || '7113')}</td>`);
             td.push(`<td style="text-align:left;"><b>${name}</b>${bc}</td>`);
