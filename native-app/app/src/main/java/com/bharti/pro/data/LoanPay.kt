@@ -23,6 +23,22 @@ object LoanPay {
     /** <input type=date> → new Date("YYYY-MM-DD").toISOString() */
     fun dayIso(d: LocalDate) = d.toString() + "T00:00:00.000Z"
 
+    /**
+     * v135: jama ka samay. App / Dashboard ki girvi (ya top-up) ki date me asli samay hota hai; jama 05:30 ka ho to mahina poora
+     * hone wale din naya mahina jama ke BAAD ginta tha (1 mahine ka byaaj kam). Isliye jama us din girvi ke samay ke theek baad.
+     * Din wahi rehta hai, aur website ka loan-engine bhi yahi ginega.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun payIso(l: Map<String, Any?>, day: LocalDate): String {
+        val base = java.time.Instant.parse(dayIso(day)).atZone(zone).toLocalDateTime()
+        val tops = (l["topUps"] as? List<Map<String, Any?>>) ?: emptyList()
+        val late = (listOf(l["date"]) + tops.map { it["date"] }).mapNotNull { Fmt.parse(it)?.toLocalTime() }.maxOrNull() ?: return dayIso(day)
+        if (late <= base.toLocalTime()) return dayIso(day)
+        val end = java.time.LocalTime.of(23, 59, 59)
+        val t = if (late >= end) java.time.LocalTime.of(23, 59, 59, 999_000_000) else late.withNano(0).plusSeconds(1)
+        return LoanEngine.iso(day.atTime(t))
+    }
+
     private fun payMap(iso: String, cash: Double, bank: Double, disc: Int): MutableMap<String, Any?> {
         val m = linkedMapOf<String, Any?>("date" to iso, "totalAmount" to LoanEngine.jn(cash + bank), "cashAmount" to LoanEngine.jn(cash),
             "bankAmount" to LoanEngine.jn(bank), "interestPaid" to 0L, "principalPaid" to 0L)
@@ -44,7 +60,7 @@ object LoanPay {
     class Settle(val settle: Double, val disc: Double)
     fun settle(l: Doc, day: LocalDate, disc: Int): Settle? {
         val c = LoanEngine.copy(l)
-        val probe = payMap(day.atTime(12, 0).atZone(zone).toInstant().toString(), 1e12, 0.0, disc)
+        val probe = payMap(payIso(l, day), 1e12, 0.0, disc)
         probe["discountDays"] = disc.toLong(); probe["_probe"] = true
         pays(c).add(probe)
         LoanEngine.recalc(c)
@@ -64,7 +80,7 @@ object LoanPay {
     class Probe(val applied: Double, val extra: Double, val willClose: Boolean)
     fun probe(l: Doc, day: LocalDate, cash: Double, bank: Double, disc: Int): Probe {
         val c = LoanEngine.copy(l)
-        val p = payMap(dayIso(day), cash, bank, disc); p["_probe"] = true
+        val p = payMap(payIso(l, day), cash, bank, disc); p["_probe"] = true
         pays(c).add(p)
         LoanEngine.recalc(c)
         val pp = found(c) ?: p
@@ -75,7 +91,7 @@ object LoanPay {
     /** Salesman: is jama se loan band ho jaayega? (band karna sirf malik) */
     fun wouldClose(l: Doc, day: LocalDate, cash: Double): Boolean {
         val c = LoanEngine.copy(l)
-        pays(c).add(payMap(dayIso(day), cash, 0.0, 0))
+        pays(c).add(payMap(payIso(l, day), cash, 0.0, 0))
         LoanEngine.recalc(c)
         return c["status"] == "closed"
     }
@@ -105,7 +121,7 @@ object LoanPay {
         val start = Fmt.parse(l["date"])?.toLocalDate()
         if (start != null && day.isBefore(start)) throw IllegalStateException("Jama Date loan shuru hone ki date (${start.dayOfMonth}/${start.monthValue}/${start.year}) se pehle ki nahi ho sakti!")
         val iso = dayIso(day)
-        val p = payMap(iso, cash, bank, if (Repo.isSalesman) 0 else disc)
+        val p = payMap(payIso(l, day), cash, bank, if (Repo.isSalesman) 0 else disc)
         smWho()?.let { (nm, em) -> p["by"] = nm; p["byEmail"] = em }
         pays(l).add(p)
         LoanEngine.recalc(l)

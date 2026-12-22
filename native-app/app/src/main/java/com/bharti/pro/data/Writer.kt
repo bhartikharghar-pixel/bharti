@@ -231,7 +231,7 @@ object Writer {
             "loanNo" to nextNo, "customerId" to custId, "custName" to custName, "custMobile" to custMobile,
             "description" to desc, "weight" to LoanEngine.jn(weight), "purity" to purity, "itemPhoto" to "", "photo" to "",
             "amount" to LoanEngine.jn(amount), "ratePercent" to LoanEngine.jn(rate), "durationVal" to months.toLong(), "durationUnit" to "Months",
-            "date" to startIso, "dueDate" to LoanEngine.iso(due), "status" to "active",
+            "date" to LoanPay.dayIso(start.toLocalDate()), "dueDate" to LoanEngine.iso(due), "status" to "active", // v135: Girvi page jaisa, bina samay
             "ledger" to listOf(linkedMapOf("month" to mStr, "openPrincipal" to LoanEngine.jn(amount), "interestCharged" to LoanEngine.jn(Math.round(amount * rate / 100).toDouble()),
                 "paidInterest" to 0L, "paidPrincipal" to 0L, "closingPrincipal" to LoanEngine.jn(amount), "status" to "active")),
             "topUps" to emptyList<Any>(), "payments" to emptyList<Any>(), "createdFrom" to "quick", "id" to id,
