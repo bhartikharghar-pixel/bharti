@@ -483,8 +483,6 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
         try {
             // Sirf YAHI item taaza padho (poora stock nahi), taaki dusre ka bhara HUID / photo bhi dikhe.
             // Net dheema ho to 3 second baad phone ka data (pehle server ka intezaar me button atka rehta tha)
-            // HUID ki duplicate jaanch bhi saath-saath shuru (dono ka intezaar ek saath, alag-alag nahi)
-            const dupP = v ? Promise.all([...new Set([v, v.toLowerCase()])].map(hv => qGetFast(db.collection('inventory').where('huid', '==', hv), 2500))) : null;
             const fresh = await freshItem(String(CUR.id), 2500);
             if (!fresh) throw new Error('Ye item stock me nahi mila');
             if (fresh.id == null) fresh.id = CUR.id;
@@ -500,14 +498,7 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
                 if (e2) e2.textContent = (v && String(fresh.huid || '').toUpperCase() === v) ? 'Yahi HUID pehle se bhara hai' : 'Ye item kisi ne abhi bhar diya hai. Badalna ho to malik se kaho.';
                 return;
             }
-            if (wantHuid) {
-                const myBc = cleanBc(fresh.barcode).toUpperCase();
-                // Same HUID kisi aur tag pe? Sirf us HUID wale item Firebase se (poora stock nahi)
-                const hs = [];
-                (await dupP).forEach(r => r.docs.forEach(d => hs.push(d.data() || {})));
-                const dup = hs.find(x => String(x.id) !== String(fresh.id) && String(x.huid || '').trim().toUpperCase() === v && cleanBc(x.barcode).toUpperCase() !== myBc);
-                if (dup) { err.textContent = `Ye HUID pehle se tag ${cleanBc(dup.barcode)} par laga hai (${dup.status === 'sold' ? 'bik chuka' : 'stock'}). Dobara check karo.`; return; }
-            }
+            // Dusre tag par same HUID ki jaanch malik ke kehne par band (22 Dec): jo HUID daala wahi lagega
             const by = window.BJ_SALESMAN ? (window.BJ_SALESMAN.name || 'Salesman') : 'Malik';
             const now = new Date().toISOString();
             const id = String(fresh.id), bc = cleanBc(fresh.barcode);
