@@ -28,7 +28,7 @@ object LoanEngine {
     private fun mStr(t: LocalDateTime) = t.format(monFmt)
 
     /** JS: new Date(x).setMonth(getMonth()+n) - din overflow ke saath */
-    private fun jsAddMonths(t: LocalDateTime, n: Int): LocalDateTime {
+    fun jsAddMonths(t: LocalDateTime, n: Int): LocalDateTime {
         val base = t.toLocalDate().withDayOfMonth(1).plusMonths(n.toLong())
         return LocalDateTime.of(base.plusDays((t.dayOfMonth - 1).toLong()), t.toLocalTime())
     }
@@ -174,6 +174,17 @@ object LoanEngine {
             }
         }
         return false
+    }
+
+    /** Girvi detail me jama kaise aaya: Cash / Bank / dono (loans.html openLedger jaisa). Jama me "mode" nahi hota, cashAmount + bankAmount hote hain. */
+    fun payMode(p: Doc): String {
+        val c = n(p["cashAmount"]); val b = n(p["bankAmount"])
+        return when {
+            c > 0 && b > 0 -> "Cash ${Fmt.rs(c)} + Bank ${Fmt.rs(b)}"
+            b > 0 -> "Bank"
+            c > 0 -> "Cash"
+            else -> p.str("mode").ifBlank { "Cash" }
+        }
     }
 
     data class Net(val net: Double, val interest: Double)

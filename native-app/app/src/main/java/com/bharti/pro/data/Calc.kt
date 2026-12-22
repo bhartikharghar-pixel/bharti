@@ -149,8 +149,8 @@ object Calc {
         data class Ev(val type: Int, val at: LocalDateTime, val idx: Int, val p: Doc? = null)
         val evs = ArrayList<Ev>()
         val mainMonths = monthsBetween(start, now) + 1
-        for (i in 1 until mainMonths) evs.add(Ev(1, start.plusMonths(i.toLong()), i))
-        tops.forEachIndexed { ti, t -> val n = monthsBetween(t.date, now) + 1; for (i in 0 until n) evs.add(Ev(2, t.date.plusMonths(i.toLong()), ti)) }
+        for (i in 1 until mainMonths) evs.add(Ev(1, LoanEngine.jsAddMonths(start, i), i))
+        tops.forEachIndexed { ti, t -> val n = monthsBetween(t.date, now) + 1; for (i in 0 until n) evs.add(Ev(2, LoanEngine.jsAddMonths(t.date, i), ti)) }
         payments.forEach { (p, at) -> evs.add(Ev(3, at, 0, p)) }
         evs.sortWith(compareBy<Ev>({ it.at.k() }, { it.type }))
 

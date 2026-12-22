@@ -323,7 +323,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
                     item { SectionTitle("Jama (${pays.size})") }
                     item {
                         Glass(Modifier.fillMaxWidth()) {
-                            pays.sortedBy { it.str("date") }.forEach { p -> KV("${Fmt.date(p["date"])} • ${p.str("mode").ifBlank { "Cash" }}", Fmt.rs(p.num("totalAmount")), C.Green) }
+                            pays.sortedBy { it.str("date") }.forEach { p -> KV("${Fmt.date(p["date"])} • ${com.bharti.pro.data.LoanEngine.payMode(p)}", Fmt.rs(p.num("totalAmount")), C.Green) }
                         }
                     }
                 }
