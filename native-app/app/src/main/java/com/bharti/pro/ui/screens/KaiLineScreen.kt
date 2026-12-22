@@ -128,6 +128,7 @@ fun KaiLineScreen(nav: Nav) {
     val filled = lines.filter { it.w > 0 }
     val plan = KaiLine.plan(filled.map { KaiLine.In(it.w, touchOf(it), it.wast.toDoubleOrNull() ?: 0.0, it.mpg.toDoubleOrNull() ?: 0.0, silver) },
         !fixed, r, gstOn, gstPct.toDoubleOrNull() ?: 0.0, cash.toDoubleOrNull() ?: 0.0, bank.toDoubleOrNull() ?: 0.0)
+    var mkSaved by remember { mutableStateOf<String?>(null) } // v124: Bhav fix nahi ka making line
     var frozen by remember { mutableStateOf<Pair<String, List<KaiLine.Out>>?>(null) } // pehli baar dabane par: parchiId + baanta hua hisaab
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -159,6 +160,15 @@ fun KaiLineScreen(nav: Nav) {
                         o.cash, o.bank, 0.0, mode), rates, lk)
                     LooseKey.last?.let { wheres += it }
                     if (silver && l.prod.isNotBlank() && stock) SilverPick.remember(l.prod, cat)
+                }
+                // v124: Bhav fix nahi: making ka paisa ek alag line (Fixed, bina wazan / stock) se vyapari ke paise khaate me
+                val mk = Math.round(outs.sumOf { it.making }).toDouble()
+                if (!fixed && mk > 0 && mkSaved == null) {
+                    LooseKey.last = null; LooseKey.product = ""
+                    ParchiTag.next = ParchiTag.Tag(pid, pid.takeLast(6), true, null, makingOnly = true)
+                    mkSaved = PurchaseWriter.save(PurchaseWriter.In(m, metal, "Fixed", date.toString(), billNo.trim(), "Making (Bhav fix nahi)",
+                        "", todo.firstOrNull()?.purity ?: "", "", "", 1, 0.0, 0.0, listOf(0.0), listOf(0.0), 0.0, "pct",
+                        0.0, false, mk, 0.0, false, 0.0, 0.0, mk, 0.0, 0.0, 0.0, "bulk"), rates, lk)
                 }
                 android.widget.Toast.makeText(ctx, "✅ Parchi save: ${todo.size} line (${todo.joinToString { it.saved ?: "" }})", android.widget.Toast.LENGTH_LONG).show()
                 if (stock && wheres.isNotEmpty()) showWhere = true else nav.back()
@@ -264,6 +274,8 @@ fun KaiLineScreen(nav: Nav) {
                     Line2("Kul wazan", g3(plan.sumOf { it.net }) + " g")
                     Line2("Kul fine", g3(plan.sumOf { it.fine }) + " g")
                     Line2("Kul making", Fmt.rs(plan.sumOf { it.making }))
+                    if (!fixed && plan.sumOf { it.making } > 0) Text("Making ka paisa vyapari ke paise khaate me alag line se judega (sona fine me).",
+                        color = C.Text2, style = MaterialTheme.typography.labelSmall)
                     if (fixed) {
                         Spacer(Modifier.height(4.dp))
                         FChips(listOf("GST nahi", "GST"), if (gstOn) "GST" else "GST nahi") { gstOn = it == "GST" }

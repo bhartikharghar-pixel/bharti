@@ -6,7 +6,8 @@ package com.bharti.pro.data
  * aur GST poori parchi par gin kar line me baanta hua (gst) likhta hai.
  */
 object ParchiTag {
-    class Tag(val id: String, val no: String, val noStock: Boolean, val gst: Double?)
+    /** makingOnly (v124): "Bhav fix nahi" parchi ka making - Fixed line, bina wazan / bina stock, sirf vyapari ke paise khaate me */
+    class Tag(val id: String, val no: String, val noStock: Boolean, val gst: Double?, val makingOnly: Boolean = false)
     @Volatile var next: Tag? = null
     fun take(): Tag? { val t = next; next = null; return t }
     fun newId(): String = "PCH" + System.currentTimeMillis()

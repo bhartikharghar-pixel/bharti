@@ -26,7 +26,8 @@ object ParchiGroup {
         return out.values.map { g -> g.sortedBy { anyNum(it["purchaseNo"]) } }
     }
 
-    fun merge(list: List<Doc>): List<Doc> = groups(list).map { g -> if (g.size == 1) g[0] else merged(g) }
+    /** Hisaab (khaata, Quick Book, Day Book) ke liye: ek parchi me bhi Fixed (making line) aur Unfixed alag jod, taaki paisa aur sona dono sahi gine (v124) */
+    fun merge(list: List<Doc>): List<Doc> = groups(list).flatMap { g -> g.groupBy { it.str("type") }.values.map { t -> if (t.size == 1) t[0] else merged(t) } }
 
     /** Sirf us din bani parchi jodo (Day Book); baaki waise hi */
     fun mergeWhere(list: List<Doc>, pick: (Doc) -> Boolean): List<Doc> = list.filter { !pick(it) } + merge(list.filter(pick))

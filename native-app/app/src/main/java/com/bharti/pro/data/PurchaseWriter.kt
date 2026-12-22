@@ -108,7 +108,8 @@ object PurchaseWriter {
     suspend fun save(x: In, rates: Map<String, Any?>, locks: Locks, edit: Doc? = null): String {
         val prod = LooseKey.takeProduct() // v103: chaandi product (sirf loose maal me lagta hai)
         val ptag = ParchiTag.take() // v112: kai line ki parchi
-        val noStock = ptag?.noStock == true || edit?.get("sirfParchi") == true // v112: sirf parchi = stock nahi
+        val mkOnly = ptag?.makingOnly == true || edit?.get("makingOnly") == true // v124: sirf making ki line
+        val noStock = mkOnly || ptag?.noStock == true || edit?.get("sirfParchi") == true // v112: sirf parchi = stock nahi
         val sb = SafeBatch() // v115: pakka save, sab ek saath
         val m = x.merchant
         val mId = m["id"]
@@ -116,7 +117,7 @@ object PurchaseWriter {
         if ((mcat == "Gold" && x.metal != "Gold") || (mcat == "Silver" && x.metal != "Silver"))
             throw IllegalStateException("${m.str("name")} sirf $mcat ka vyapari hai. ${x.metal} ki purchase iske naam nahi ho sakti.")
         val pieces = if (x.pieces == 0) 1 else x.pieces
-        if (x.gross <= 0) throw IllegalStateException("Sahi wazan bhariye")
+        if (x.gross <= 0 && !mkOnly) throw IllegalStateException("Sahi wazan bhariye")
         val unfixed = x.type == "Unfixed"
         val fullDate = x.dateYmd + "T" + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
         val touch = x.touchText.toDoubleOrNull()?.takeIf { it != 0.0 && !it.isNaN() } ?: defaultTouch(x.purity, rates)
@@ -124,7 +125,7 @@ object PurchaseWriter {
         val silv = isSilver(x.purity, rates)
         val rateVal = t2(if (!silv && x.base995) x.rateEntered / 0.995 else x.rateEntered)
         val finalName = x.subCat.ifEmpty { x.cat }
-        if (!unfixed && rateVal <= 0) throw IllegalStateException("Fixed purchase ke liye sahi bhav bhariye")
+        if (!unfixed && rateVal <= 0 && !mkOnly) throw IllegalStateException("Fixed purchase ke liye sahi bhav bhariye")
         val c = calc(x.gross, x.stone, touch, x.wast, x.wastMode == "pct", x.slipFine, unfixed, x.rateEntered, x.base995, silv, x.making, x.other, x.gstOn, x.gstPct, x.slipAmt)
         val totalBill = if (unfixed) 0.0 else c.bill
         val gstAmt = if (unfixed) 0.0 else c.gst
@@ -245,7 +246,7 @@ object PurchaseWriter {
             "discountAmount" to j(disc), "merchantSlipAmount" to j(if (slipAmtVal > 0) slipAmtVal else 0.0), "systemAmount" to j(systemAmt),
             "purchaseNo" to pno, "id" to pid))
         if (edit != null) { pRec.remove("purchaseNo"); if (keepPurchaseNo != null) pRec["purchaseNo"] = keepPurchaseNo; pRec["image"] = edit.str("image") }
-        ptag?.let { t -> pRec["parchiId"] = t.id; pRec["parchiNo"] = t.no; if (t.noStock) pRec["sirfParchi"] = true; t.gst?.let { g -> pRec["gstAmount"] = j(g) } } // v112
+        ptag?.let { t -> pRec["parchiId"] = t.id; pRec["parchiNo"] = t.no; if (t.noStock && !t.makingOnly) pRec["sirfParchi"] = true; if (t.makingOnly) pRec["makingOnly"] = true; t.gst?.let { g -> pRec["gstAmount"] = j(g) } } // v112
         sb.set(db.collection("purchases").document(pdoc), pRec, merge = true)
         val pnoTxt = pRec["purchaseNo"]?.takeIf { truthy(it) }?.let { if (it is Number) RepairFlow.js(it.toDouble()) else it.toString() } ?: pid
         val mr = db.collection("merchants").document(mId.toString())
