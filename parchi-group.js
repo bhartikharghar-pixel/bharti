@@ -30,7 +30,8 @@
         m._members = g;
         return m;
     }
-    const merge = list => groups(list).map(x => x.items.length === 1 ? x.items[0] : merged(x.items));
+    // Hisaab ke liye: ek parchi me bhi Fixed (making line) aur Unfixed alag jod, taaki paisa aur sona dono sahi gine (app v124 jaisa)
+    const merge = list => groups(list).flatMap(x => { const by = new Map(); x.items.forEach(p => { const t = p.type || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(p); }); return [...by.values()].map(t => t.length === 1 ? t[0] : merged(t)); });
     const ids = p => p._ids || [String(p.id)];
     function owns(p, c) {
         if (c.purchaseId) return ids(p).includes(String(c.purchaseId));
