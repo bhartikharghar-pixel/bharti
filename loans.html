@@ -2390,6 +2390,16 @@
             const e = new Date(d); e.setMonth(d.getMonth() + 1);
             return e.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
         }
+        // Jama ka samay: Dashboard / Quick / app se bani girvi (ya top-up) ki date me asli samay hota hai. Jama 05:30 ka ho to mahina poora
+        // hone wale din naya mahina jama ke BAAD ginta tha (1 mahine ka byaaj kam). Isliye jama us din girvi ke samay ke theek baad (app: LoanPay.payIso).
+        function payIsoFor(l, dayStr) {
+            const day = new Date(dayStr);
+            const sec = d => d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+            const late = Math.max(-1, ...[l.date, ...(l.topUps || []).map(t => t.date)].map(x => new Date(x)).filter(d => !isNaN(d)).map(sec));
+            if (late <= sec(day)) return day.toISOString();
+            const t = late + 1, end = t >= 86399;
+            return new Date(day.getFullYear(), day.getMonth(), day.getDate(), end ? 23 : Math.floor(t / 3600), end ? 59 : Math.floor(t / 60) % 60, end ? 59 : t % 60, end ? 999 : 0).toISOString();
+        }
         // Chhoot ke din daalte hi: kitni chhoot aur poora chukane ki rakam
         async function payDiscSettle() {
             const days = parseInt(document.getElementById('payDiscDays').value) || 0;
@@ -2397,9 +2407,9 @@
             if (!l) return null;
             const c = JSON.parse(JSON.stringify(l));
             const pdv = document.getElementById('payDate').value;
-            const pd = pdv ? new Date(pdv + 'T12:00:00') : new Date();
+            const pdIso = payIsoFor(l, pdv || getTodayISTDateStr());
             c.payments = c.payments || [];
-            c.payments.push({ date: pd.toISOString(), totalAmount: 1e12, cashAmount: 1e12, bankAmount: 0, interestPaid: 0, principalPaid: 0, discountDays: days });
+            c.payments.push({ date: pdIso, totalAmount: 1e12, cashAmount: 1e12, bankAmount: 0, interestPaid: 0, principalPaid: 0, discountDays: days });
             recalculateLoanLedger(c);
             const p = c.payments.find(x => x.totalAmount === 1e12);
             return p ? { settle: Math.round((p.interestPaid || 0) + (p.principalPaid || 0)), disc: p.discountAmt || 0, days } : null;
@@ -2657,10 +2667,11 @@
                     return alert("Jama Date loan shuru hone ki date (" + loanStartObj.toLocaleDateString('en-IN') + ") se pehle ki nahi ho sakti!");
                 }
 
+                const payIso = payIsoFor(l, payDateVal); // sirf girvi ke hisaab ke liye; cashbook ki date wahi
                 if (!l.payments) l.payments = [];
                 if (SM()) { // poora hisaab (loan band / girvi wapas) sirf malik
                     const test = JSON.parse(JSON.stringify(l));
-                    test.payments.push({ date: payDateObj.toISOString(), totalAmount: payAmt, cashAmount: cashAmt, bankAmount: 0, interestPaid: 0, principalPaid: 0 });
+                    test.payments.push({ date: payIso, totalAmount: payAmt, cashAmount: cashAmt, bankAmount: 0, interestPaid: 0, principalPaid: 0 });
                     recalculateLoanLedger(test);
                     if (test.status === 'closed') return alert('Itne paise se loan poora band ho jayega.\n\nLoan band karna (girvi wapas dena) sirf malik kar sakte hain. Thoda kam jama karo ya malik ko bulao.');
                 }
@@ -2669,7 +2680,7 @@
                 let willClose = false;
                 if (!SM()) {
                     const test2 = JSON.parse(JSON.stringify(l));
-                    test2.payments.push({ date: payDateObj.toISOString(), totalAmount: payAmt, cashAmount: cashAmt, bankAmount: bankAmt, interestPaid: 0, principalPaid: 0, ...(discDaysIn > 0 ? { discountDays: discDaysIn } : {}) });
+                    test2.payments.push({ date: payIso, totalAmount: payAmt, cashAmount: cashAmt, bankAmount: bankAmt, interestPaid: 0, principalPaid: 0, ...(discDaysIn > 0 ? { discountDays: discDaysIn } : {}) });
                     test2.payments[test2.payments.length - 1]._probe = true;
                     recalculateLoanLedger(test2);
                     // Kul baaki (mool + byaaj, isi hisaab se) se zyada jama: zyada wala ledger me nahi lagta, to galla me bhi na gine
@@ -2690,7 +2701,7 @@
                     if (willClose && relWtIn <= 0 && !confirm('Is jama se loan poora band ho jayega (girvi wapas).\n\nGirvi wapas dete waqt ka wajan nahi liya. Kante par tolkar "Girvi wapas dete waqt wajan" me bharna achha rahega.\n\nBina wajan ke hi band karein? (Wajan baad me bhi daal sakte ho)')) return;
                 }
                 l.payments.push({ 
-                    date: payDateObj.toISOString(), 
+                    date: payIso, 
                     totalAmount: payAmt, 
                     cashAmount: cashAmt, 
                     bankAmount: bankAmt,
