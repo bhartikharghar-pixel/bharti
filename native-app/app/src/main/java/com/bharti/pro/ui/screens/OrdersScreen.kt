@@ -43,6 +43,7 @@ import com.bharti.pro.data.Fmt
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.list
 import com.bharti.pro.data.num
+import com.bharti.pro.data.map
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.Empty
 import com.bharti.pro.ui.components.Glass
@@ -79,6 +80,11 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     val cmap = remember(custs.docs) { custs.docs.associateBy { it.str("id") } }
     fun cname(o: Doc) = cmap[o.str("customerId")]?.str("name")?.ifBlank { null } ?: o.str("custName") // v95: website jaisa pehle list
     fun cmob(o: Doc) = o.str("custMobile").ifBlank { cmap[o.str("customerId")]?.str("mobile") ?: "" }
+    // Karigar ka naam (website badge jaisa); repair me merchantId repairMeta me hota hai
+    val merch by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
+    val kmap = remember(merch.docs) { merch.docs.associate { it.str("id") to it.str("name") } }
+    fun kname(o: Doc): String = kmap[o.str("merchantId").ifBlank { o.map("repairMeta")?.str("merchantId") ?: "" }].orEmpty().trim()
+    fun label(o: Doc) = stLabel(o).let { (l, c) -> (if (l == "Karigar") kname(o).let { k -> if (k.isEmpty()) l else if (k.length > 14) k.take(13).trim() + "…" else k } else l) to c }
     var payFor by remember { mutableStateOf<Doc?>(null) }
     var assignFor by remember { mutableStateOf<Doc?>(null) }
     var recvFor by remember { mutableStateOf<Doc?>(null) }
@@ -101,7 +107,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     }
     if (diary) KarigarDiarySheet(orders.docs.filter { it.str("jobType") == "Repair" }, { o -> diary = false; open = o }) { diary = false }
     val today = LocalDate.now()
-    val shown = remember(orders.docs, cmap, tab, q, repairOnly) {
+    val shown = remember(orders.docs, cmap, kmap, tab, q, repairOnly) {
         val t = q.trim().lowercase()
         orders.docs.filter { o -> !repairOnly || o.str("jobType") == "Repair" }.filter { o ->
             val st = o.str("status"); val del = o["isDeleted"] == true
@@ -113,7 +119,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 "Cancel" -> st == "cancelled" || st == "deleted" || del
                 else -> (st in ACTIVE && !del) || (t.isNotEmpty() && st != "deleted" && !del)
             }
-            okTab && (t.isEmpty() || cname(o).lowercase().contains(t) || cmob(o).contains(t) ||
+            okTab && (t.isEmpty() || cname(o).lowercase().contains(t) || cmob(o).contains(t) || kname(o).lowercase().contains(t) ||
                 o.str("description").lowercase().contains(t) || o.str("invoiceNo").lowercase().contains(t) || o.str("bookNo").lowercase().contains(t))
         }.sortedWith(compareByDescending<Doc> { Fmt.day(it["orderDate"]) ?: LocalDate.MIN }.thenByDescending { it.str("id") }) // v91: naye order upar
     }
@@ -123,7 +129,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(cname(o).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    stLabel(o).let { (l, c) -> Pill(l, c) }
+                    label(o).let { (l, c) -> Pill(l, c) }
                 }
                 Text(listOf(o.str("invoiceNo"), cmob(o)).filter { it.isNotBlank() }.joinToString(" • "), color = C.Text2, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
@@ -135,6 +141,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 if (o.num("grossWt") > 0) KV("Wazan", Fmt.wt(o.num("grossWt")))
                 if (o.str("bookNo").isNotBlank()) KV("Kitaab OD No", o.str("bookNo"))
                 KV("Order date", Fmt.date(o["orderDate"]))
+                if (kname(o).isNotEmpty()) KV("Karigar", kname(o), C.Purple, bold = true)
                 if (o["dueDate"] != null) KV("Dene ki date", Fmt.date(o["dueDate"]), if ((Fmt.day(o["dueDate"]) ?: today) < today && o.str("status") in ACTIVE) C.Red else C.Text)
                 if (o.num("estAmount") > 0) KV("Andaaz raqam", Fmt.rs(o.num("estAmount")))
                 if (o.num("advancePaid") > 0) KV("Advance mila", Fmt.rs(o.num("advancePaid")), C.Green, bold = true)
@@ -161,7 +168,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     }
                     if (st == "in_progress" || st == "with_karigar") {
                         Spacer(Modifier.height(8.dp))
-                        if (o.str("merchantId").isNotEmpty()) KV("Karigar ko diya", "${Fmt.date(o["assignedDate"])} • ${Fmt.wt(o.num("issuedGrossWt"))} (${o.str("issuedPurity")})")
+                        if (o.str("merchantId").isNotEmpty()) KV("Karigar ko diya", Fmt.date(o["assignedDate"]) + " • " + if (o.num("issuedGrossWt") > 0) "${Fmt.wt(o.num("issuedGrossWt"))} (${o.str("issuedPurity")})" else "sona nahi diya")
                         FButton("Maal aaya (Ready)") { recvFor = o; open = null }
                         Text("Karigar badlo / aur ${if (com.bharti.pro.data.KarigarWriter.isSilverOrder(o)) "chandi" else "sona"} do", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.fillMaxWidth().press { assignFor = o; open = null }.padding(vertical = 10.dp))
@@ -218,7 +225,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
             }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (repairOnly) Seg(ORDER_TABS, tab, { tab = it }, scroll = true)
-                SearchBox(q, { q = it }, "Naam, mobile, OD no ya kaam...")
+                SearchBox(q, { q = it }, "Naam, mobile, OD no, kaam ya karigar...")
                 Text("${shown.size} order", color = C.Text2, style = MaterialTheme.typography.labelMedium)
             }
             if (!orders.loading && (orders.fromCache || orders.error != null)) OfflineBanner(orders.fromCache, orders.error)
@@ -236,11 +243,15 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                             OrderListPhoto(o, orders.docs); androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp)) // v91
                             Column(Modifier.weight(1f)) {
                                 Text(cname(o).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(o.str("description").ifBlank { o.str("category") }, o.str("invoiceNo")).filter { it.isNotBlank() }.joinToString(" • "),
-                                    color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                // Order number hamesha poora; jagah kam ho to item ka naam kate
+                                Row {
+                                    val what = o.str("description").ifBlank { o.str("category") }.trim(); val inv = o.str("invoiceNo")
+                                    if (what.isNotEmpty()) Text(what, color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    if (inv.isNotEmpty()) Text((if (what.isNotEmpty()) " • " else "") + inv, color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
+                                }
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                stLabel(o).let { (l, c) -> Pill(l, c) }
+                                label(o).let { (l, c) -> Pill(l, c) }
                                 if (due != null) Text(if (late) "Late: ${Fmt.dateNoYear(o["dueDate"])}" else Fmt.dateNoYear(o["dueDate"]),
                                     color = if (late) C.Red else C.Text2, style = MaterialTheme.typography.bodySmall, fontWeight = if (late) FontWeight.Bold else FontWeight.Normal)
                             }
