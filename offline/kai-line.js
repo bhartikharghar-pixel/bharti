@@ -93,6 +93,7 @@
         const S = k => p.reduce((a, o) => a + o[k], 0);
         h += `<div style="border-top:2px solid #e2e8f0;margin-top:10px;padding-top:8px;">
             <div>Line: <b>${p.length}</b> • Kul wazan <b>${S('net').toFixed(3)} g</b> • Kul fine <b>${S('fine').toFixed(3)} g</b> • Making <b>${rs(S('making'))}</b></div>
+            ${!st.fixed && S('making') > 0 ? `<div style="color:#475569;font-size:.8rem;">Making ka paisa vyapari ke paise khaate me alag line se judega (sona fine me).</div>` : ''}
             ${st.fixed ? `<div style="margin-top:6px;"><label><input type="checkbox" data-k="gstOn" ${st.gstOn ? 'checked' : ''}> GST</label> ${st.gstOn ? inp('gstPct', -1, '%', '60px', st.gstPct) + ' = ' + rs(S('gst')) : ''} • <b>Kul paisa ${rs(S('bill'))}</b></div>` : ''}
             <div style="margin-top:6px;">${st.fixed ? 'Paisa diya' : 'Advance (zaroori nahi)'}: ${inp('cash', -1, 'Cash ₹', '110px', st.cash)} ${inp('bank', -1, 'Bank ₹', '110px', st.bank)}
               ${st.fixed ? ` • Udhari <b style="color:#dc2626;">${rs(S('bill') - num(st.cash) - num(st.bank))}</b>` : ''}</div>
@@ -195,6 +196,22 @@
             const id = await saveLine(l, o, { id: st.pid, no: st.pid.slice(-6), noStock: !st.stock, gst: st.fixed && st.gstOn ? o.gst : null });
             if (!id) { st.err = `Line ${i + 1} save nahi hui. Jo ✓ hain wo save hain; dobara dabane par sirf bachi line isi parchi me save hongi.`; break; }
             l.saved = 'ho gaya';
+        }
+        // Bhav fix nahi: making ka paisa ek alag line (Fixed, bina wazan / stock) se vyapari ke paise khaate me (app v124 jaisa)
+        const mk = Math.round(outs.reduce((a, o) => a + (o ? num(o.making) : 0), 0));
+        if (!st.err && !st.fixed && mk > 0 && !st.mkSaved) {
+            try {
+                const now = new Date(); const pad = x => String(x).padStart(2, '0');
+                const d = `${st.date}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+                await addItem('purchases', { merchantId: st.mId, date: d, type: 'Fixed', billNo: st.bill || '', metal: silv ? 'Silver' : 'Gold', category: 'Making (Bhav fix nahi)',
+                    purity: (todo[0] && todo[0].purity) || '', touchPct: 0, totalPieces: 1, totalWeight: 0, totalNetWeight: 0, totalStoneWeight: 0, totalFineWeight: 0, merchantSlipFineWt: 0,
+                    isGstBill: false, gstPct: 0, gstAmount: 0, totalAmount: mk, paidAmount: 0, paidCash: 0, paidBank: 0, paymentMode: 'Cash', payments: [], dueAmount: mk,
+                    totalMaking: mk, totalOther: 0, wastageVal: 0, wastageMode: 'pct', image: '', itemDetails: [], rateBase: silv ? '100' : '100', rateEntered: 0,
+                    discountAmount: 0, merchantSlipAmount: mk, systemAmount: mk, parchiId: st.pid, parchiNo: st.pid.slice(-6), makingOnly: true });
+                const m = await getItem('merchants', st.mId);
+                if (m) { m.balance = Math.round(((parseFloat(m.balance) || 0) + mk) * 100) / 100; await updateItem('merchants', m); }
+                st.mkSaved = true;
+            } catch (e) { console.warn('making line', e); st.err = 'Making ki line save nahi hui. Dobara dabao (sirf making line save hogi).'; }
         }
         st.busy = false;
         if (!st.err) { if (typeof showToast === 'function') showToast(`Parchi save: ${todo.length} line`, 'success'); close(); if (typeof loadHistory === 'function') loadHistory(); }
