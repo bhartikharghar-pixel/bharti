@@ -88,7 +88,8 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
         else if (showPick && picked.isNotEmpty()) KarigarWriter.itemIsSilver(its[picked[0]])
         else o.list("orderItems").firstOrNull { KarigarWriter.isCustom(it) }?.let { KarigarWriter.itemIsSilver(it) } ?: false
     val dh = if (silver) "chandi" else "sona"
-    val st0 = remember { KarigarWriter.defaultStones(o) }
+    fun stonesNow() = KarigarWriter.defaultStones(o, if (showPick) picked.toList().sorted() else null)
+    val st0 = remember { stonesNow() }
 
     val isChange = o.str("status") == "in_progress" || o.str("status") == "with_karigar"
     var k by remember { mutableStateOf<Doc?>(null) }
@@ -101,6 +102,16 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
     var sPcs by remember { mutableStateOf(st0?.get("pcs")?.toString()?.takeIf { it != "0" } ?: "") }
     var sWt by remember { mutableStateOf(st0?.get("wt")?.let { anyNum(it) }?.takeIf { it > 0 }?.let { OrderWriter.jsNum(it).toString() } ?: "") }
     var sUnit by remember { mutableStateOf(st0?.get("unit")?.toString() ?: "g") }
+    // v125: item ka chunaav badle to stone bhi badle (haath se badla ho to nahi)
+    fun stoneBox() = listOf(sGiven, sDesc, sPcs, sWt, sUnit)
+    var stAuto by remember { mutableStateOf(stoneBox()) }
+    fun refillStones() {
+        if (stoneBox() != stAuto) return
+        val st = stonesNow()
+        sGiven = st?.get("given") == true; sDesc = st?.get("desc")?.toString() ?: ""; sPcs = st?.get("pcs")?.toString()?.takeIf { it != "0" } ?: ""
+        sWt = st?.get("wt")?.let { anyNum(it) }?.takeIf { it > 0 }?.let { OrderWriter.jsNum(it).toString() } ?: ""; sUnit = st?.get("unit")?.toString() ?: "g"
+        stAuto = stoneBox()
+    }
     var note by remember { mutableStateOf(o.str("karigarNote")) }
     var give by remember { mutableStateOf(false) }
     var src by remember { mutableStateOf("") }
@@ -192,6 +203,7 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
                         if (picked.contains(kx)) picked.remove(kx)
                         else if (picked.any { KarigarWriter.itemIsSilver(its[it]) != sv }) android.widget.Toast.makeText(ctx, "Ek karigar ko ek baar me ek hi dhatu ke item. Sona aur chandi alag-alag do.", android.widget.Toast.LENGTH_SHORT).show()
                         else picked.add(kx)
+                        refillStones()
                     }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(picked.contains(kx), null)
                         Text((if (sv) "⚪ " else "🟡 ") + it0.str("category") + " — " + it0.str("description") + "  (" + gram3(anyNum(it0["netWt"])) + ", " + it0.str("purity") + ")",

@@ -102,8 +102,8 @@ object OrderWriter {
         )
         if (i.stone > 0) {
             o["stoneOwner"] = i.stoneOwner
-            if (i.stoneOwner == "customer") { o["custStonePcs"] = i.custStonePcs.toLong(); o["custStoneDesc"] = i.custStoneDesc.trim() }
-            else o["stoneAmt"] = jsNum(i.stoneAmt)
+            o["custStonePcs"] = i.custStonePcs.toLong(); o["custStoneDesc"] = i.custStoneDesc.trim() // v125: dukan ke stone ke bhi
+            if (i.stoneOwner != "customer") o["stoneAmt"] = jsNum(i.stoneAmt)
         }
         return o
     }

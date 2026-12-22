@@ -453,10 +453,11 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
             FLabel("Stone kiska?")
             FChips(listOf("Customer ka", "Dukan ka"), if (owner == "customer") "Customer ka" else "Dukan ka") { owner = if (it == "Customer ka") "customer" else "shop" }
             Spacer(Modifier.height(6.dp))
-            if (owner == "customer") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FField(sPcs, { sPcs = it }, "Pcs", Modifier.weight(0.6f), digitsOnly = true)
                 FField(sDesc, { sDesc = it }, "Stone kaisa", Modifier.weight(1.4f))
-            } else FField(sAmt, { sAmt = it }, "Stone ka paisa", number = true, prefix = "₹")
+            }
+            if (owner != "customer") { Spacer(Modifier.height(6.dp)); FField(sAmt, { sAmt = it }, "Stone ka paisa", number = true, prefix = "₹") }
             Text("Sona (iska bill): ${gram3(net)} | Stone: ${gram3(s)} | Kul: ${gram3(g)}", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
         }
         Spacer(Modifier.height(8.dp))

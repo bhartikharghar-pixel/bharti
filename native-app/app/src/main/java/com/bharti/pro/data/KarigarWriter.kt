@@ -70,15 +70,22 @@ object KarigarWriter {
         bc.startsWith("BARGLD") || txt.contains("MIXED GOLD") || txt.contains("REFINED") || txt.contains("FINE") || p == "24K" || f >= 0.99
     }
 
-    /** openAssignModal: customer ke stone apne aap */
-    fun defaultStones(o: Doc): Map<String, Any?>? {
-        o.map("issuedStones")?.let { return it }
-        val cs = o.list("orderItems").filter { isCustom(it) && it["stoneOwner"] == "customer" && anyNum(it["stoneWt"]) > 0 }
+    /** website orderStonesOf (v125): order me likha stone (customer ka ya dukan ka) apne aap; picked = sirf chune hue item */
+    fun defaultStones(o: Doc, picked: List<Int>? = null): Map<String, Any?>? {
+        val isNew = !(o.str("status") == "in_progress" || o.str("status") == "with_karigar")
+        o.map("issuedStones")?.let { if (it["given"] == true || !isNew) return it }
+        val its = o.list("orderItems")
+        // Purana, pehle se karigar ke paas gaya order: dukan ka stone apne aap "diya" mat maano
+        val cs = (picked ?: customIdx(o)).mapNotNull { its.getOrNull(it) }.filter { pf(it["stoneWt"]) > 0 && (isNew || it["stoneOwner"] == "customer") }
         if (cs.isEmpty()) return null
-        val descs = cs.mapNotNull { it["custStoneDesc"]?.toString()?.takeIf { d -> d.isNotEmpty() } }
+        fun part(l: List<Map<String, Any?>>, label: String): String {
+            if (l.isEmpty()) return ""
+            val d = l.mapNotNull { it["custStoneDesc"]?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
+            return label + if (d.isNotEmpty()) ": " + d.joinToString(", ") else ""
+        }
         val pcs = cs.sumOf { anyNum(it["custStonePcs"]).toLong() }
         return mapOf("given" to true, "unit" to "g", "wt" to r3(cs.sumOf { pf(it["stoneWt"]) }), "pcs" to if (pcs > 0) pcs else "",
-            "desc" to "Customer ka stone" + if (descs.isNotEmpty()) ": " + descs.joinToString(", ") else "")
+            "desc" to listOf(part(cs.filter { it["stoneOwner"] == "customer" }, "Customer ka stone"), part(cs.filter { it["stoneOwner"] != "customer" }, "Dukan ka stone")).filter { it.isNotEmpty() }.joinToString(" + "))
     }
 
     /** Naye order ke saare custom item ek hi dhatu ke? (warna website: hissa banta hai) */
