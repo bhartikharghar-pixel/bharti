@@ -1925,6 +1925,16 @@
             btn.disabled = true;
 
             try {
+                // Stock se zyada sona mat do: kuch bhi likhne se pehle taaza stock dekho
+                let srcItem = null;
+                if (sGold > 0) {
+                    srcItem = await getItem('inventory', isNaN(stockId) ? stockId : parseInt(stockId));
+                    const have = srcItem && srcItem.status === 'stock' ? (parseFloat(srcItem.netWt) || 0) : 0;
+                    if (sGold > have + 0.0005) {
+                        showToast(`Is stock me sirf ${have.toFixed(3)}g hai, ${sGold}g nahi de sakte.`, "error");
+                        return resetButton(btn, origHTML);
+                    }
+                }
                 o.status = 'with_karigar';
                 if(!o.repairMeta) o.repairMeta = {};
                 o.repairMeta.issuedDate = new Date().toISOString(); 
@@ -1939,8 +1949,7 @@
                 const metalAddedToKarigar = custFineEquivalent + sGold;
 
                 if (sGold > 0) {
-                    const parsedStockId = isNaN(stockId) ? stockId : parseInt(stockId);
-                    const item = await getItem('inventory', parsedStockId);
+                    const item = srcItem;
                     if(item) {
                         item.netWt -= sGold;
                         item.grossWt -= sGold;
@@ -2308,7 +2317,8 @@
                     invoiceNo: invoiceNo, orderId: o.id,
                     items: [{ id: 'rep_'+o.id, category: 'Repair Service', purity: '-', weight: shopGoldUsed, rate: rate, makingAmount: lab, total: finalBill }],
                     subTotal: finalBill, discount: 0, gst: 0, oldGoldDeduction: 0, grandTotal: finalBill,
-                    paidAmount: finalBill, pendingAmount: Math.max(0, finalBill - totalReceived), status: 'completed'
+                    // Mila = jitna sach me mila (udhaar baaki hai to poora bill 'paid' nahi)
+                    paidAmount: Math.min(finalBill, totalReceived), pendingAmount: Math.max(0, finalBill - totalReceived), status: 'completed'
                 });
 
                 for (let p of billingPayments) {

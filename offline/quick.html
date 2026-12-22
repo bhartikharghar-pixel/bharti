@@ -5503,12 +5503,14 @@
                         let returnedRaw = parseNum(o.repairMeta?.rawReturned || o.repairMeta?.rawMetalReturned);
                         
                         if (shopIssued > 0) logMetal(o.repairMeta?.issuedDate || o.orderDate, shopIssued, false, 'NET');
-                        if (returnedRaw > 0) logMetal(o.repairMeta?.auditDate || o.orderDate, returnedRaw, true, 'NET');
+                        // Wapas aaya kachcha sona RAW-RET banke stock me judta hai (wahi IN hai). Yahan dobara mat gino, sirf purane record jinme stock item nahi bana.
+                        const rawInStock = inventory.some(iv => iv.category === 'Raw Metal Returned' && String(iv.source || '') === 'order_' + o.id);
+                        if (returnedRaw > 0 && !rawInStock) logMetal(o.repairMeta?.auditDate || o.orderDate, returnedRaw, true, 'NET');
 
                         let iDate = o.repairMeta?.issuedDate || o.orderDate;
                         if (isSameDay(iDate, today) && shopIssued > 0) pushMetalLog(shopIssued, 'Net', kName, 'Repair Issue', false);
                         let aDate = o.repairMeta?.auditDate || o.orderDate;
-                        if (isSameDay(aDate, today) && returnedRaw > 0) pushMetalLog(returnedRaw, 'Net', kName, 'Repair Recv', true);
+                        if (isSameDay(aDate, today) && returnedRaw > 0 && !rawInStock) pushMetalLog(returnedRaw, 'Net', kName, 'Repair Recv', true);
                     } else if (o.assignedDate || (o.metalIssues || []).length || inventory.some(iv => String(iv.source || '') === 'order_' + o.id)) {
                         // Naya tarika: maal aaya = inventory me 'order_' item jud ke (wahi IN hai). Purana sona diya = Old Gold me.
                         // Yahan sirf dukaan ke STOCK se karigar ko diya sona Net OUT hai, jis din diya.
