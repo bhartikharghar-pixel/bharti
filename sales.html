@@ -902,8 +902,17 @@
         }
 
         // metal pata ho (inventory ka 'Gold' / 'Silver') to wahi maano; warna purity se andaaza
-        function checkIsSilver(purity, metal) {
-            const m = String(metal || '').toLowerCase();
+        // Category ki Sona / Chaandi list (settings gold_categories / silver_categories): item me metal na likha ho tab kaam aati hai
+        let bjGoldCats = [], bjSilverCats = [];
+        function bjCatMetal(cat) {
+            const c = String(cat || '').trim().toLowerCase();
+            if (!c || c === 'mix' || c === 'other') return ''; // MIX / Other dono list me - purity se
+            const inG = bjGoldCats.some(x => String(x).trim().toLowerCase() === c);
+            const inS = bjSilverCats.some(x => String(x).trim().toLowerCase() === c);
+            return inS && !inG ? 'silver' : (inG && !inS ? 'gold' : '');
+        }
+        function checkIsSilver(purity, metal, category) {
+            const m = String(metal || '').toLowerCase() || bjCatMetal(category); // pehle metal, phir category ki list, phir purity
             if (m === 'silver') return true;
             if (m === 'gold') return false;
             if(!purity) return false;
@@ -966,7 +975,9 @@
         window.onload = async () => {
             // Stock (photo wala, bhaari) page khulte hi nahi - pehli khoj par hi. Customer + bill peeche se.
             if (window.bjPrefetch) bjPrefetch(['customers', 'sales']);
-            const [defaults, r, savedModes] = await Promise.all([getSetting('billing_defaults'), getSetting('gold_rates'), getSetting('category_modes')]);
+            const [defaults, r, savedModes, gCats, sCats] = await Promise.all([getSetting('billing_defaults'), getSetting('gold_rates'), getSetting('category_modes'), getSetting('gold_categories'), getSetting('silver_categories')]);
+            if (Array.isArray(gCats)) bjGoldCats = gCats;
+            if (Array.isArray(sCats)) bjSilverCats = sCats;
             if(defaults && defaults.gst) globalGstDefault = defaults.gst;
             document.getElementById('itemGst').value = globalGstDefault;
             document.getElementById('mItemGst').value = globalGstDefault;
@@ -1173,7 +1184,7 @@
             document.getElementById('lblLotStone').innerText = '';
             document.getElementById('itemHuid').value = i.huid || i.mark || '';
 
-            const isSilv = checkIsSilver(i.purity, i.metal);
+            const isSilv = checkIsSilver(i.purity, i.metal, i.category);
             const isBulk = getCategoryMode(i.category) === 'bulk' || (i.barcode && i.barcode.startsWith('LOOSE'));
             const availPcs = parseInt(i.pieces) || 1;
             const availWt = getSafeNum(i.grossWt || i.netWt || i.weight);
@@ -1229,7 +1240,7 @@
 
         // Lot / khula maal ka hissa: stone khud na likha ho to 0, poora lot bik raha ho to lot ka pura stone
         function isLotSale(it) {
-            return !!it && ((parseInt(it.pieces) || 1) > 1 || checkIsSilver(it.purity, it.metal) || getCategoryMode(it.category) === 'bulk' || String(it.barcode || '').startsWith('LOOSE'));
+            return !!it && ((parseInt(it.pieces) || 1) > 1 || checkIsSilver(it.purity, it.metal, it.category) || getCategoryMode(it.category) === 'bulk' || String(it.barcode || '').startsWith('LOOSE'));
         }
         function calcItemLive() {
             const grossWt = getSafeNum(document.getElementById('itemWt').value);
@@ -1267,7 +1278,7 @@
                 const availPcs = parseInt(currentSelectedItem.pieces) || 1;
                 const isBulk = getCategoryMode(currentSelectedItem.category) === 'bulk';
                 
-                if(availPcs > 1 || checkIsSilver(currentSelectedItem.purity, currentSelectedItem.metal) || isBulk || currentSelectedItem.barcode?.startsWith('LOOSE')) {
+                if(availPcs > 1 || checkIsSilver(currentSelectedItem.purity, currentSelectedItem.metal, currentSelectedItem.category) || isBulk || currentSelectedItem.barcode?.startsWith('LOOSE')) {
                     const availWt = getSafeNum(currentSelectedItem.grossWt || currentSelectedItem.netWt || currentSelectedItem.weight);
                     const sellQty = parseInt(document.getElementById('itemSellQty').value) || 0;
 
@@ -2283,7 +2294,7 @@
                         await addItem('old_gold', {
                             saleId: sid,
                             type: 'BUY',
-                            metal: i.metal || (checkIsSilver(i.purity, i.metal) ? 'Silver' : 'Gold'),
+                            metal: i.metal || (checkIsSilver(i.purity, i.metal, i.category) ? 'Silver' : 'Gold'),
                             customerId: cid,
                             date: originalDate,
                             description: i.category,
@@ -2379,7 +2390,7 @@
                     const sellStone = parseFloat(i.stoneWt) || 0;
                     const sellNet = parseFloat(i.netWt !== undefined ? i.netWt : sellGross);
                     
-                    const isSilver = checkIsSilver(item.purity, item.metal);
+                    const isSilver = checkIsSilver(item.purity, item.metal, item.category);
                     const isBulkCat = getCategoryMode(item.category) === 'bulk' || item.category === 'MIX';
                     const isLooseStock = isSilver || isBulkCat || (item.barcode && item.barcode.startsWith('LOOSE')) || parseInt(item.pieces) > 1;
 
@@ -2651,7 +2662,7 @@
                 const isOrdBill = ordIds.length > 0;
 
                 // Purana sona galaane ja chuka ho to chetawani
-                const exchWt = (sale.items || []).filter(i => i.isOldGold && !checkIsSilver(i.purity, i.metal)).reduce((a, i) => a + (parseFloat(i.weight || i.netWt) || 0), 0);
+                const exchWt = (sale.items || []).filter(i => i.isOldGold && !checkIsSilver(i.purity, i.metal, i.category)).reduce((a, i) => a + (parseFloat(i.weight || i.netWt) || 0), 0);
                 if (exchWt > 0.0005 && !isOrdBill) {
                     try {
                         const box = await oldGoldBoxRaw();
@@ -2722,7 +2733,7 @@
                     const inv = await getItem('inventory', pid);
                     if (!inv) continue;
                     const b = String(inv.barcode || '').toUpperCase();
-                    if (b.startsWith('LOOSE') || b.includes('MIX') || inv.category === 'MIX' || checkIsSilver(inv.purity, inv.metal) || (parseInt(inv.pieces) || 1) > 1) continue;
+                    if (b.startsWith('LOOSE') || b.includes('MIX') || inv.category === 'MIX' || checkIsSilver(inv.purity, inv.metal, inv.category) || (parseInt(inv.pieces) || 1) > 1) continue;
                     tagIds.push(String(inv.id));
                 }
                 const msg = isOrdBill ? "Bill cancel ho gaya. Order wapas Ready hai aur maal Order tab me aa gaya." : "Bill cancel ho gaya aur maal stock me wapas aa gaya.";
