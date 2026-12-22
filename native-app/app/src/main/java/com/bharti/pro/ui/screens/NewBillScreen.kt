@@ -236,6 +236,7 @@ fun NewBillScreen(nav: Nav) {
         }
     }
 
+    LaunchedEffect(Unit) { Repo.setting("gold_categories"); Repo.setting("silver_categories") } // sona / chaandi pehchaan category se (SaleRules.catMetal)
     LaunchedEffect(saveAgain) { if (saveAgain) { saveAgain = false; save() } }
     huidAsk?.let { miss ->
         HuidAskDialog(miss.map { cart[it] }, onDone = { vals ->

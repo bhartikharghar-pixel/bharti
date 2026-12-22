@@ -8,8 +8,18 @@ import kotlinx.coroutines.tasks.await
  * (pure app ki jaanch me mile farak yahan theek kiye).
  */
 object SaleRules {
-    /** sales.html checkIsSilver(purity, metal) */
-    fun silver(item: Doc, rates: Map<*, *>?): Boolean = SaleCancel.silver(item["purity"], item["metal"], rates)
+    /** sales.html checkIsSilver(purity, metal, category): pehle metal, phir category ki Sona / Chaandi list, phir purity (22 Dec, malik) */
+    fun silver(item: Doc, rates: Map<*, *>?): Boolean =
+        SaleCancel.silver(item["purity"], item.str("metal").ifBlank { catMetal(item.str("category")) }, rates)
+
+    /** bjCatMetal: settings gold_categories / silver_categories; MIX / Other dono me, isliye "" */
+    fun catMetal(cat: String): String {
+        val c = cat.trim().lowercase()
+        if (c.isEmpty() || c == "mix" || c == "other") return ""
+        fun has(key: String) = try { (Repo.setting(key).value as? List<*>)?.any { it?.toString()?.trim()?.lowercase() == c } == true } catch (_: Exception) { false }
+        val g = has("gold_categories"); val sv = has("silver_categories")
+        return if (sv && !g) "silver" else if (g && !sv) "gold" else ""
+    }
 
     /** getCategoryMode(cat) === 'bulk' */
     fun bulkCat(cat: String, modes: Map<*, *>?): Boolean {

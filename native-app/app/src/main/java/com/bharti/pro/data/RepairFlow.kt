@@ -179,7 +179,7 @@ object RepairFlow {
         }
         if (retW > 0) {
             val bc = nextBarcode("RAW-RET"); val iid = newId()
-            db.collection("inventory").document(iid).bSet(linkedMapOf("barcode" to bc, "category" to "Raw Metal Returned", "name" to "From Repair ${o.str("invoiceNo").ifEmpty { "#" + o.str("id") }}",
+            db.collection("inventory").document(iid).bSet(linkedMapOf("barcode" to bc, "metal" to (if (silver) "Silver" else "Gold"), "category" to "Raw Metal Returned", "name" to "From Repair ${o.str("invoiceNo").ifEmpty { "#" + o.str("id") }}",
                 "purity" to "${js(wb)}$s", "grossWt" to j(retW), "stoneWt" to 0L, "netWt" to j(retW), "weight" to j(retW), "pieces" to 1L, "status" to "stock",
                 "source" to "order_${o.str("id")}", "addedDate" to Instant.now().toString(), "id" to iid))
         }

@@ -184,13 +184,14 @@ object PurchaseWriter {
                     "grossWt" to j(t3(pf(ex["grossWt"]) + x.gross)), "stoneWt" to j(t3(pf(ex["stoneWt"]) + x.stone)),
                     "netWt" to j(t3(pf(ex["netWt"]) + totalNet)), "fineWt" to j(t3(pf(ex["fineWt"]) + fineWt)),
                     "pieces" to (pf(ex["pieces"]).toLong() + pieces), "product" to (ex.str("product").ifBlank { prod }),
+                    "metal" to ex.str("metal").ifBlank { if (x.metal == "Silver") "Silver" else "Gold" }, // chuna dhatu (website purchases.html jaisa, 22 Dec)
                     "addLog" to com.google.firebase.firestore.FieldValue.arrayUnion(LooseKey.logEntry(logKey, recDate, x.gross, totalNet, fineWt, pieces.toLong()))), merge = true)
                 invId = ex["id"] ?: ex.str("_docId")
                 LooseKey.last = LooseKey.Where(catOut, loose, ex.str("name"), totalNet, true)
             } else {
                 val id = newId()
                 sb.set(db.collection("inventory").document(id), linkedMapOf(
-                    "barcode" to loose, "merchantId" to mId, "purchaseDate" to x.dateYmd, "category" to catOut, "product" to prod,
+                    "barcode" to loose, "merchantId" to mId, "purchaseDate" to x.dateYmd, "metal" to (if (x.metal == "Silver") "Silver" else "Gold"), "category" to catOut, "product" to prod,
                     "name" to (if (pieces > 1) "Loose / Bulk ${prod.ifBlank { finalName }} (${x.purity})" else "Loose ${prod.ifBlank { finalName }} (${x.purity})"),
                     "purity" to x.purity, "touchPct" to j(touch), "mark" to x.mark, "pieces" to pieces.toLong(),
                     "grossWt" to j(x.gross), "stoneWt" to j(x.stone), "netWt" to j(totalNet), "fineWt" to j(fineWt),
