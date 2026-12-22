@@ -143,6 +143,27 @@
     }
     // Firebase se sirf likhe hue tag ka maal (poora stock nahi). Naya token wala dobara-try db.js se.
     const qGet = q => (typeof _bjAuthRetry === 'function' ? _bjAuthRetry(() => q.get()) : q.get());
+    // Net dheema ho to server ka intezaar nahi: itne ms me jawab na aaye to phone me pada (cache) data
+    const SLOW = {};
+    const raceMs = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(SLOW), ms))]);
+    async function qGetFast(q, ms = 3000) {
+        const r = await raceMs(qGet(q).catch(() => SLOW), ms);
+        if (r !== SLOW) return r;
+        try { return await q.get({ source: 'cache' }); } catch (e) { return { docs: [] }; }
+    }
+    async function freshItem(id, ms = 3000) {
+        const r = await raceMs(getItem('inventory', id).then(x => ({ x }), () => SLOW), ms);
+        if (r !== SLOW) return r.x;   // server ne jawab diya (null = sach me nahi hai)
+        try { const d = await db.collection('inventory').doc(String(id)).get({ source: 'cache' }); if (d.exists) return d.data(); } catch (e) {}
+        return CUR ? Object.assign({}, CUR) : null;
+    }
+    // Peeche (background) chal rahi entry fail ho to batao
+    function bgFail(what, bc, e) {
+        const m = `⚠️ Tag ${bc}: ${what} save nahi hui (${(e && e.message) || e}). Item dobara khol kar lagao.`;
+        console.warn('[huid-box]', m, e);
+        if (typeof _bjPendPill === 'function') _bjPendPill(m, 'bad');
+        setTimeout(() => alert(m), 50);   // patti baad me "pahunch gayi" se badal sakti hai, isliye alert bhi
+    }
     const qVal = () => String((document.getElementById('hbQ') || {}).value || '').trim();
     async function searchTag(t) {
         const out = new Map();
@@ -460,8 +481,11 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
         if (!v && !NEW_PHOTO) { err.textContent = hasHuid(CUR) ? 'Kuch naya nahi bhara' : 'HUID bharo ya photo lagao'; return; }
         if (btn) { btn.disabled = true; btn.textContent = 'Save ho raha hai...'; }
         try {
-            // Sirf YAHI item taaza padho (poora stock nahi), taaki dusre ka bhara HUID / photo bhi dikhe
-            const fresh = await getItem('inventory', String(CUR.id));
+            // Sirf YAHI item taaza padho (poora stock nahi), taaki dusre ka bhara HUID / photo bhi dikhe.
+            // Net dheema ho to 3 second baad phone ka data (pehle server ka intezaar me button atka rehta tha)
+            // HUID ki duplicate jaanch bhi saath-saath shuru (dono ka intezaar ek saath, alag-alag nahi)
+            const dupP = v ? Promise.all([...new Set([v, v.toLowerCase()])].map(hv => qGetFast(db.collection('inventory').where('huid', '==', hv), 2500))) : null;
+            const fresh = await freshItem(String(CUR.id), 2500);
             if (!fresh) throw new Error('Ye item stock me nahi mila');
             if (fresh.id == null) fresh.id = CUR.id;
             FOUND.set(String(fresh.id), fresh);
@@ -480,25 +504,33 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
                 const myBc = cleanBc(fresh.barcode).toUpperCase();
                 // Same HUID kisi aur tag pe? Sirf us HUID wale item Firebase se (poora stock nahi)
                 const hs = [];
-                for (const hv of [...new Set([v, v.toLowerCase()])]) (await qGet(db.collection('inventory').where('huid', '==', hv))).docs.forEach(d => hs.push(d.data() || {}));
+                (await dupP).forEach(r => r.docs.forEach(d => hs.push(d.data() || {})));
                 const dup = hs.find(x => String(x.id) !== String(fresh.id) && String(x.huid || '').trim().toUpperCase() === v && cleanBc(x.barcode).toUpperCase() !== myBc);
                 if (dup) { err.textContent = `Ye HUID pehle se tag ${cleanBc(dup.barcode)} par laga hai (${dup.status === 'sold' ? 'bik chuka' : 'stock'}). Dobara check karo.`; return; }
             }
             const by = window.BJ_SALESMAN ? (window.BJ_SALESMAN.name || 'Salesman') : 'Malik';
             const now = new Date().toISOString();
-            const patch = {};
+            const id = String(fresh.id), bc = cleanBc(fresh.barcode);
+            const shown = {};
+            // 1) HUID: chhota record. Firebase phone me turant likh deta hai; server tak peeche jaata hai (upar patti batati hai)
             if (wantHuid) {
-                Object.assign(patch, { huid: v, huidBy: by, huidAt: now });
-                if (hasHuid(fresh)) patch.huidOld = fresh.huid;
+                const hp = { huid: v, huidBy: by, huidAt: now };
+                if (hasHuid(fresh)) hp.huidOld = fresh.huid;
+                Object.assign(shown, hp);
+                updateItem('inventory', id, hp).catch(e => bgFail('HUID ' + v, bc, e));
             }
+            // 2) Photo: bhaari (100-200 KB). Button iska intezaar nahi karta, peeche upload hoti hai
             if (wantPhoto) {
-                Object.assign(patch, { image: NEW_PHOTO, imageUrl: NEW_PHOTO, photoBy: by, photoAt: now });
+                const photo = NEW_PHOTO, raw = NEW_RAW;
                 const enh = !!(NEW_ENH && USE_ENH && NEW_PHOTO === NEW_ENH);
-                patch.photoEnhanced = enh;
-                if (enh && window.bjPhotoOrig) Object.assign(patch, await window.bjPhotoOrig.save(fresh.id, NEW_RAW));
+                Object.assign(shown, { image: photo, imageUrl: photo, photoBy: by, photoAt: now });
+                (async () => {
+                    const pp = { image: photo, imageUrl: photo, photoBy: by, photoAt: now, photoEnhanced: enh };
+                    if (enh && window.bjPhotoOrig) Object.assign(pp, await window.bjPhotoOrig.save(id, raw));
+                    await updateItem('inventory', id, pp);
+                })().catch(e => bgFail('photo', bc, e));
             }
-            await updateItem('inventory', String(fresh.id), patch);
-            Object.assign(fresh, patch);
+            Object.assign(fresh, shown);
             NEW_PHOTO = ''; ORIG_PHOTO = null; NEW_RAW = ''; NEW_ENH = ''; USE_ENH = true;
             if (wantHuid) {
                 // kaunse item ko sale form me khola hai, usme bhi dikhe
@@ -506,7 +538,8 @@ ${huidLocked ? (okMsg ? '' : '<div class="hb-err" style="font-size:0.88rem;">Is 
                 if (hf && idf && String(idf.value) === String(fresh.id)) hf.value = v;
                 if (window.currentSelectedItem && String(window.currentSelectedItem.id) === String(fresh.id)) window.currentSelectedItem.huid = v;
             }
-            const msg = wantHuid && wantPhoto ? `HUID ${v} aur photo save ho gaye` : (wantHuid ? 'HUID save ho gaya: ' + v : 'Photo save ho gayi');
+            const msg = (wantHuid && wantPhoto ? `HUID ${v} aur photo save ho gaye` : (wantHuid ? 'HUID save ho gaya: ' + v : 'Photo save ho gayi')) +
+                (wantPhoto ? ' (photo peeche se Firebase par ja rahi hai, agla item bhar sakte ho)' : '');
             renderItem(fresh, msg);
         } catch (e) {
             if (window.bjFsFatal && window.bjFsFatal(e)) return;
