@@ -145,7 +145,7 @@ private fun AppShell() {
     // v114: patti ka pehla page hi app ka asli pehla page (Back usi par laata hai, usse Back = app band). Pehle Home hamesha neeche rehta tha,
     // isliye Back se nikalne ke baad app dobara kholne par Dashboard dikhta tha.
     var start by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.bharti.pro.ui.screens.BarPrefs.startRoute()) }
-    val showBar = route == "home" || route == "quick" || tabs.any { it.route == route } // v100: Home par patti hamesha (Home chuna ho ya nahi)
+    val showBar = route == "home" || route == "quick" || route == "newbill" && !com.bharti.pro.ui.screens.BarHide.off || tabs.any { it.route == route } // v100: Home par patti hamesha (Home chuna ho ya nahi)
     val barPad = PaddingValues(bottom = com.bharti.pro.ui.screens.barHeight() + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -157,7 +157,10 @@ private fun AppShell() {
     }
     // v90: Sales dabate hi pehle Naya Bill; History swipe se (SwipeTabs.kt)
     val goTab: (String) -> Unit = { r ->
-        if (r == "menu") menuOpen = true
+        // v122: bill me maal bhara ho to patti se bhi bahar na jaye (swipe jaisa hi), warna bhara hua bill kho jata
+        if (route == "newbill" && com.bharti.pro.ui.screens.SwipeTabs.block)
+            android.widget.Toast.makeText(ctx, "Bill me maal bhara hai. Pehle bill save karo ya maal hatao.", android.widget.Toast.LENGTH_SHORT).show()
+        else if (r == "menu") menuOpen = true
         else toTab(if (r == "sales") "newbill" else r)
     }
     val swipeOk = !menuOpen && route in com.bharti.pro.ui.screens.SwipeTabs.order
@@ -230,7 +233,7 @@ private fun AppShell() {
         // v121: do chhote tab + patli patti. pointerInput = patti ki khaali jagah ka tap peeche na jaye
         androidx.compose.runtime.LaunchedEffect(route) { com.bharti.pro.ui.screens.BarHide.show() }
         if (showBar) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            if (!Repo.isSalesman) MoneyBar(nav) { toTab("loans") }
+            if (!Repo.isSalesman && route != "newbill") MoneyBar(nav) { toTab("loans") }
             Column(Modifier.fillMaxWidth().background(C.Card).pointerInput(Unit) {}) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(C.Stroke))
                 BottomBar(if (menuOpen) "menu" else route, goTab)
@@ -273,7 +276,7 @@ private fun AppShell() {
 private fun BottomBar(route: String?, onTab: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
         tabs.forEach { t ->
-            val on = route == t.route
+            val on = route == t.route || t.route == "sales" && route == "newbill"
             Column(
                 Modifier.weight(1f).height(50.dp).press { if (!on) onTab(t.route) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,

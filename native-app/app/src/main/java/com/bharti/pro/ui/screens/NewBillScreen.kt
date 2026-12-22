@@ -258,17 +258,20 @@ fun NewBillScreen(nav: Nav) {
     if (oldSheet) OldGoldSheet(rates, onAdd = { olds.add(it); oldSheet = false }, onClose = { oldSheet = false })
     picking?.let { item -> ItemSheet(item, rates, modes, gstDefault, sm, onAdd = { cart.add(it); picking = null; itemQ = "" }, onClose = { picking = null }) }
 
+    // v122: neeche ki patti yahan bhi (bill edit me nahi)
+    val barOn = edit == null
+    androidx.compose.runtime.DisposableEffect(barOn) { BarHide.off = !barOn; onDispose { BarHide.off = false } }
+    val barH = if (barOn) barHeight() else 0.dp
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             // v93: website jaisa upar ka hissa (BillTopTabs.kt); bill edit me purana header
             if (edit != null) TopBar("Bill edit #${edit?.invNo}", cust?.str("name"), onBack = nav::back)
             else {
                 val goTab = billTabGo(nav)
-                com.bharti.pro.ui.components.BrandHeader()
-                Seg(listOf("Bill", "History · Baaki"), "Bill", { if (it != "Bill") goTab("sales") }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
+                com.bharti.pro.ui.components.SlimBar { Seg(listOf("Bill", "History · Baaki"), "Bill", { if (it != "Bill") goTab("sales") }, dark = true) }
             }
             LazyColumn(
-                Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 160.dp),
+                Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 146.dp + barH),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 slipWarns?.let { w -> item { SaleSlipBanner(w) } }
@@ -443,9 +446,9 @@ fun NewBillScreen(nav: Nav) {
             }
         }
         // Save patti neeche
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(C.Card).navigationBarsPadding().padding(12.dp)) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(C.Card).navigationBarsPadding().padding(bottom = barH).padding(horizontal = 12.dp, vertical = 7.dp)) {
             Row(
-                Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(C.Ink).press { if (!busy) save() },
+                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Ink).press { if (!busy) save() },
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (busy) CircularProgressIndicator(color = C.Gold, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))

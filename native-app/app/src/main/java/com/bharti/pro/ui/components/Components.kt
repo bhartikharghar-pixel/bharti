@@ -109,23 +109,11 @@ fun ScreenBg(content: @Composable BoxScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(C.Bg), content = content)
 }
 
-/** Aapki website jaisa kaala header, sunehre naam ke saath */
+/** v122: naam wali patti ki jagah patli kaali line: isme seedha tab aur button */
 @Composable
-fun BrandHeader(actions: @Composable RowScope.() -> Unit = {}) {
-    Column(Modifier.fillMaxWidth().background(C.Ink)) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "BHARTI JEWELLERS", modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall.copy(brush = C.goldBrush, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
-                maxLines = 1,
-            )
-            actions()
-        }
-        Box(Modifier.fillMaxWidth().height(1.5.dp).background(C.goldBrush))
-    }
+fun SlimBar(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
 /** Andar ke page ka header: kaala, peeche ka teer aur naam */
@@ -194,23 +182,23 @@ fun SearchBox(value: String, onChange: (String) -> Unit, hint: String, modifier:
 
 /** Website jaisa segmented tab: grey patti me safed chuna hua */
 @Composable
-fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, scroll: Boolean = false) {
+fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, scroll: Boolean = false, dark: Boolean = false) {
     val inner: @Composable RowScope.() -> Unit = {
         options.forEach { o ->
             val on = o == selected
-            val bg by animateColorAsState(if (on) C.Card else Color.Transparent, tween(180), label = "seg")
+            val bg by animateColorAsState(if (on) (if (dark) C.GoldLight else C.Card) else Color.Transparent, tween(180), label = "seg")
             Box(
-                (if (scroll) Modifier else Modifier.weight(1f)).height(34.dp)
-                    .then(if (on) Modifier.shadow(2.dp, RoundedCornerShape(10.dp)) else Modifier)
+                (if (scroll) Modifier else Modifier.weight(1f)).height(if (dark) 30.dp else 34.dp)
+                    .then(if (on && !dark) Modifier.shadow(2.dp, RoundedCornerShape(10.dp)) else Modifier)
                     .clip(RoundedCornerShape(10.dp)).background(bg).press { onSelect(o) }.padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(tr(o), color = if (on) C.GoldDeep else C.Text2, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
+                Text(tr(o), color = if (dark) (if (on) C.Ink else Color(0xFFD0D3DA)) else if (on) C.GoldDeep else C.Text2, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFFE9EBF0)).padding(3.dp)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (dark) Color(0xFF222329) else Color(0xFFE9EBF0)).padding(3.dp)
             .then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         content = inner,

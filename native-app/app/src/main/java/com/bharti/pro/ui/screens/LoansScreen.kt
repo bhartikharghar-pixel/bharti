@@ -51,7 +51,6 @@ import com.bharti.pro.data.list
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.Avatar
-import com.bharti.pro.ui.components.BrandHeader
 import com.bharti.pro.ui.components.Divider
 import com.bharti.pro.ui.components.Empty
 import com.bharti.pro.ui.components.Glass
@@ -113,7 +112,10 @@ fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            BrandHeader { if (!Repo.isSalesman) { HeaderBtn(label = "📒 Purani") { oldLoans = true }; Spacer(Modifier.width(6.dp)); HeaderBtn(Icons.Rounded.Add, "Naya Girvi") { newLoan = true } } }
+            com.bharti.pro.ui.components.SlimBar {
+                Seg(listOf("Chalu", "Band"), tab, { tab = it; all = false }, Modifier.weight(1f), dark = true)
+                if (!Repo.isSalesman) { HeaderBtn(label = "📒 Purani") { oldLoans = true }; HeaderBtn(Icons.Rounded.Add, "Naya Girvi") { newLoan = true } }
+            }
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = bottomPad.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -135,12 +137,10 @@ fun LoansScreen(nav: Nav, bottomPad: PaddingValues) {
                 item { SearchBox(q, { q = it }, "Customer ka naam ya mobile...") }
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Seg(listOf("Chalu", "Band"), tab, { tab = it; all = false }, Modifier.width(170.dp))
-                        Spacer(Modifier.weight(1f))
-                        Text("${tabGroups.size} customer", color = C.Text3, style = MaterialTheme.typography.labelMedium)
+                        Text("${tabGroups.size} customer", color = C.Text3, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        ClearAuditLink(loans.docs)
                     }
                 }
-                item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { ClearAuditLink(loans.docs) } }
                 if (!loans.loading && (loans.fromCache || loans.error != null)) item { OfflineBanner(loans.fromCache, loans.error) }
                 if (loans.loading) item { ShimmerList(5) }
                 else {

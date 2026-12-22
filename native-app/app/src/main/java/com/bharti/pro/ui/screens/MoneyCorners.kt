@@ -76,6 +76,8 @@ private val MONEY_OUT = listOf(
 /** v121: website (bottom-nav.js) jaisa: neeche scroll = Jama / Naame chhupe, upar scroll = wapas */
 object BarHide {
     var hidden by mutableStateOf(false)
+    /** Bill edit: poori patti band */
+    var off by mutableStateOf(false)
     private var run = 0f
     fun show() { hidden = false; run = 0f }
     val scroll = object : NestedScrollConnection {

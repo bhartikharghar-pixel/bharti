@@ -40,7 +40,6 @@ import com.bharti.pro.data.Repo
 import com.bharti.pro.data.list
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
-import com.bharti.pro.ui.components.BrandHeader
 import com.bharti.pro.ui.components.Divider
 import com.bharti.pro.ui.components.Empty
 import com.bharti.pro.ui.components.FilterChips
@@ -90,9 +89,8 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             val goTab = billTabGo(nav) // v93
-            BrandHeader()
+            com.bharti.pro.ui.components.SlimBar { Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") goTab("newbill") }, dark = true) }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Seg(listOf("Bill", "History · Baaki"), "History · Baaki", { if (it == "Bill") goTab("newbill") })
                 SearchBox(q, { q = it }, "Bill number ya grahak")
             }
             Spacer(Modifier.height(8.dp))

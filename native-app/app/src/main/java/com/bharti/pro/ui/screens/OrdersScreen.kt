@@ -44,7 +44,6 @@ import com.bharti.pro.data.Repo
 import com.bharti.pro.data.list
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
-import com.bharti.pro.ui.components.BrandHeader
 import com.bharti.pro.ui.components.Empty
 import com.bharti.pro.ui.components.Glass
 import com.bharti.pro.ui.components.HeaderBtn
@@ -68,6 +67,8 @@ private fun stLabel(o: Doc): Pair<String, androidx.compose.ui.graphics.Color> = 
     "billed", "delivered" -> "Billed" to C.Blue
     else -> "Cancel" to C.Text3
 }
+
+private val ORDER_TABS = listOf("Sab", "Pending", "Karigar", "Ready", "Billed", "Cancel")
 
 /** Order: website jaisa - tab (Sab, Pending, Karigar, Ready, Billed, Cancel) aur list */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -210,9 +211,12 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { HeaderBtn(label = "📒 Diary") { diary = true }; if (!Repo.isSalesman) { androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp)); HeaderBtn(Icons.Rounded.Add, "Naya Repair") { newRep = true } } }
-            else BrandHeader { if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.go("neworder") } }
+            else com.bharti.pro.ui.components.SlimBar {
+                Seg(ORDER_TABS, tab, { tab = it }, Modifier.weight(1f), scroll = true, dark = true)
+                if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.go("neworder") }
+            }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Seg(listOf("Sab", "Pending", "Karigar", "Ready", "Billed", "Cancel"), tab, { tab = it }, scroll = true)
+                if (repairOnly) Seg(ORDER_TABS, tab, { tab = it }, scroll = true)
                 SearchBox(q, { q = it }, "Naam, mobile, OD no ya kaam...")
                 Text("${shown.size} order", color = C.Text2, style = MaterialTheme.typography.labelMedium)
             }
