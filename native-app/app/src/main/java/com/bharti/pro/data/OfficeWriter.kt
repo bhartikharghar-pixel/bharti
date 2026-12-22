@@ -167,14 +167,7 @@ object OfficeWriter {
         val owner = !Repo.isSalesman
         if (fresh.str("huid").uppercase() == v) throw IllegalStateException("Yahi HUID pehle se bhara hai")
         if (!owner && Huid.hasHuid(fresh)) throw IllegalStateException("Ye item kisi ne abhi bhar diya hai. Badalna ho to malik se kaho.")
-        val myBc = Huid.cleanBc(fresh.str("barcode")).uppercase()
-        for (hv in listOf(v, v.lowercase()).distinct()) {
-            val q = db.collection("inventory").whereEqualTo("huid", hv).bGet()
-            val dup = q.documents.mapNotNull { it.data }.firstOrNull {
-                it.str("id") != fresh.str("id") && it.str("huid").trim().uppercase() == v && Huid.cleanBc(it.str("barcode")).uppercase() != myBc
-            }
-            if (dup != null) throw IllegalStateException("Ye HUID pehle se tag ${Huid.cleanBc(dup.str("barcode"))} par laga hai (${if (dup.str("status") == "sold") "bik chuka" else "stock"}). Dobara check karo.")
-        }
+        // Dusre tag par same HUID ki jaanch band (malik, 22 Dec — website huid-box.js jaisa): jo HUID daala wahi lagega
         val patch = hashMapOf<String, Any?>("huid" to v, "huidBy" to myName(), "huidAt" to Instant.now().toString())
         if (Huid.hasHuid(fresh)) patch["huidOld"] = fresh["huid"]
         ref.bSet(patch, SetOptions.merge())
