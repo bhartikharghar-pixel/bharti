@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -95,7 +95,7 @@ fun SwapSheet(o: Doc, custName: String, onClose: () -> Unit) {
     val withK = o.str("status") == "in_progress" || o.str("status") == "with_karigar"
     val recvd = old?.str("barcode")?.isNotEmpty() == true && (o.str("status") == "completed" || o.str("status") == "ready")
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Stock se badlo • ${o.str("invoiceNo")}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Banwane wale item ki jagah dukaan ka ready item, order ke bhav par", color = C.Text2, style = MaterialTheme.typography.bodySmall)

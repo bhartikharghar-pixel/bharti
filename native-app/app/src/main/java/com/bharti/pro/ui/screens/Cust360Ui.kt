@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -18,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -85,7 +85,7 @@ fun CustToolsRow(custs: List<Doc>) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Sheet(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, color = C.Text, style = MaterialTheme.typography.titleMedium)
             content()

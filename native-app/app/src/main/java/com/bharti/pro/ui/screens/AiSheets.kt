@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -23,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -214,7 +214,7 @@ fun PhotoSlipSheet(nav: Nav, onClose: () -> Unit) {
     val cam = rememberSafeCamera(camUri) { ok -> if (ok) read(camUri) }
     val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) read(u) }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("📷 Slip ki photo", color = C.Text, style = MaterialTheme.typography.titleMedium)
             Text("Kharcha yahin save hota hai, order ya sale ki parchi Naya Order / Naya Bill me bharti hai. Save aap khud dabate ho.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
@@ -315,7 +315,7 @@ fun VoiceSheet(nav: Nav, onClose: () -> Unit) {
         } catch (_: Exception) { err = "Is phone me bolne wala system nahi mila. Neeche likh do." }
     }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("🎤 Bolo, main samajh lunga", color = C.Text, style = MaterialTheme.typography.titleMedium)
             Text("\"500 ka kharch chai\" · \"kal Hallmark centre se payal lani hai\" · \"सुनील की girvi\"", color = C.Text3, style = MaterialTheme.typography.bodySmall)

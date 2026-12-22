@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -69,7 +69,7 @@ fun NewSchemeSheet(onClose: () -> Unit) {
     val months = (1..pr.coerceIn(1, 60)).map { it to SchemeOps.monthDate(start, it - 1) }
     fun on(n: Int, d: LocalDate) = ticks.value[n] ?: !d.isAfter(LocalDate.now())
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text(if (legacy) "Purani BC chadhao (diary se)" else "Nayi BC scheme", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -180,7 +180,7 @@ fun SchemeManageSheet(s: Doc, onKist: () -> Unit, onClose: () -> Unit) {
             title = { Text("Pakka?") }, text = { Text(cf.text) }, containerColor = C.Card)
     }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("${SchemeOps.bcNo(s)} • $cName", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${Fmt.rs(s.num("amount"))}/mahina • Jama ${r.jamaM}/${SchemeOps.paidReq(s)} • " + when (st) { "active" -> "Chalu"; "completed" -> "Matured"; else -> "Band" } +

@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -121,7 +121,7 @@ fun ContraSheet(onClose: () -> Unit) {
             confirmButton = { TextButton({ lockAsk = null; go(lk) }) { Text("Haan, agle din", color = C.Ink) } },
             dismissButton = { TextButton({ lockAsk = null }) { Text("Entry mat karo", color = C.Red) } })
     }
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("🔁 Contra (Cash ↔ Bank)", color = C.Text, style = MaterialTheme.typography.titleMedium)
             FChips(listOf("Galla → Bank (jama)", "Bank → Galla (nikala)"), if (deposit) "Galla → Bank (jama)" else "Bank → Galla (nikala)") { deposit = it.startsWith("Galla") }

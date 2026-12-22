@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -128,7 +128,7 @@ fun CustomItemSheet(rates: Map<*, *>?, gstDefault: Double, sm: Boolean, onAdd: (
     val pur = if (purity == CustomItem.CUSTOM_PCT) (customPct.toDoubleOrNull()?.let { (if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()) + "%" } ?: "") else purity
     val line = CustomItem.line(metal.ifEmpty { "Gold" }, name.trim(), pur, g, st, rt, mkType, mv, gp)
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Custom item", color = C.Text, style = MaterialTheme.typography.titleMedium)
             Text("Jo maal stock me chadha nahi hai, seedha bill me", color = C.Text3, style = MaterialTheme.typography.bodySmall)

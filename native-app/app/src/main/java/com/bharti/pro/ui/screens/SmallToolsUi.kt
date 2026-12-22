@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -143,7 +143,7 @@ fun KarigarDiarySheet(orders: List<Doc>, onOpen: (Doc) -> Unit, onClose: () -> U
     val shown = calcs.filter { (o, c) -> when (filt) { "Pending" -> !c.returned; "Wapas" -> c.returned; "Zyada ghaat" -> c.returned && c.excess > 0.0005; else -> true } }
         .sortedByDescending { (o, _) -> Fmt.parse((o["repairMeta"] as? Map<*, *>)?.get("issuedDate") ?: o["orderDate"]) }
     fun g(v: Double) = String.format(Locale.US, "%.3fg", v)
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("📒 Karigar Diary (Repair)", color = C.Text, style = MaterialTheme.typography.titleMedium)
             FChips(list.map { it.str("name") }, list.firstOrNull { it.str("id") == kid }?.str("name") ?: "", scroll = true) { nm -> list.firstOrNull { it.str("name") == nm }?.let { kid = it.str("id") } }

@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -408,7 +409,7 @@ private fun GirviJamaSheet(l: Doc, onClose: () -> Unit) {
             title = { Text("Pakka?") }, text = { Text(q) }, containerColor = C.Card,
         )
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Card,
+    AppSheet(onDismissRequest = onClose, containerColor = C.Card,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding()) {
             Text("Girvi #${loanNo(l)} • ${loanName(l, jamaCm)}", color = C.Text, style = MaterialTheme.typography.titleMedium)
@@ -498,7 +499,7 @@ private fun NewGirviSheet(nav: Nav, onClose: () -> Unit) {
             title = { Text("Din lock hai") }, text = { Text(lk.why) }, containerColor = C.Card,
         )
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = C.Card,
+    AppSheet(onDismissRequest = onClose, containerColor = C.Card,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             Text("Naya Girvi", color = C.Text, style = MaterialTheme.typography.titleLarge)

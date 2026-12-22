@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -55,7 +55,7 @@ fun NewSalesmanSheet(onClose: () -> Unit) {
         title = { Text("Login pehle se bana hai") },
         text = { Text("Is mobile ka login pehle se bana hua hai (shayad pehle hataya tha).\n\nIse dobara CHALU kar dein? Password wahi purana rahega, naya password nahi lagega.") }, containerColor = C.Card)
     done?.let { m -> AlertDialog(onDismissRequest = { done = null; onClose() }, confirmButton = { TextButton({ done = null; onClose() }) { Text("Theek hai", color = C.Ink) } }, text = { Text(m) }, containerColor = C.Card) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
             Text("Naya salesman", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Salesman sirf Bill aur Girvi kar sakta hai", color = C.Text2, style = MaterialTheme.typography.bodySmall)

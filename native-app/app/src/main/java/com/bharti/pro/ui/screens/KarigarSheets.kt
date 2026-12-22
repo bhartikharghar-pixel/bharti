@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -178,7 +178,7 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
             title = { Text("Din lock hai") }, text = { Text("${l.rec?.why}\nKhaata / purane sone ki entry agle khule din par darj hogi.") }, containerColor = C.Card)
     }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text(if (isChange) "Karigar badlo / aur $dh do" else "Karigar ko do", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (isChange && anyNum(o["issuedGrossWt"]) > 0) Text("Abhi diya: ${gram3(anyNum(o["issuedGrossWt"]))} (${o.str("issuedPurity")})", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -375,7 +375,7 @@ fun ReceiveSheet(o: Doc, onClose: () -> Unit) {
             title = { Text("Maal aaya") }, text = { Text(t) }, containerColor = C.Card)
     }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Maal aaya (Ready)", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${o.str("invoiceNo")} • Diya: ${f3(anyNum(o["issuedGrossWt"]))} g (${o.str("issuedPurity").ifBlank { "-" }}) = ${f3(c.issuedFine)} g fine", color = C.Text2, style = MaterialTheme.typography.bodySmall)

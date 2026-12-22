@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -15,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -106,7 +106,7 @@ fun StockHistorySheet(inv: List<Doc>, onClose: () -> Unit) {
             }) { Text("Haan", color = C.Red) } },
             dismissButton = { androidx.compose.material3.TextButton({ askCancel = null }) { Text("Nahi", color = C.Text2) } })
     }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 18.dp).navigationBarsPadding()) {
             Text("Stock History (parchi)", color = C.Ink, style = MaterialTheme.typography.titleLarge)
             Text("Har aane (STOCK IN) aur hatane (STOCK REMOVED) ki parchi. Dabao = us parchi ka maal.", color = C.Text3, style = MaterialTheme.typography.bodySmall)

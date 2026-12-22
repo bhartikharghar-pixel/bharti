@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +18,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.RoomService
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.imePadding
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.verticalScroll
@@ -119,7 +119,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     }
 
     open?.let { o ->
-        ModalBottomSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        AppSheet(onDismissRequest = { open = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(cname(o).ifBlank { "Grahak" }, color = C.Text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -289,7 +289,7 @@ private fun OrderPaySheet(o: Doc, onClose: () -> Unit) {
         dismissButton = { androidx.compose.material3.TextButton({ ask = null }) { Text("Entry mat karo", color = C.Red) } },
         title = { Text("Din lock hai") }, text = { Text("${l.why}\n\nCashbook entry ${l.target.dayOfMonth}/${l.target.monthValue}/${l.target.year} ki date par darj hogi.") }, containerColor = C.Card,
     ) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
             Text("Advance / payment jama", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(o.str("invoiceNo") + " • abhi tak ${Fmt.rs(o.num("advancePaid"))}", color = C.Text2, style = MaterialTheme.typography.bodySmall)

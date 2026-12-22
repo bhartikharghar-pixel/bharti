@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +33,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -479,7 +479,7 @@ private fun ItemSheet(item: Doc, rates: Map<*, *>?, modes: Map<*, *>?, gstDefaul
     val st = stone.toDoubleOrNull() ?: 0.0
     val line = CartLine.make(item, g, st, qty.toIntOrNull() ?: 1, rate.toDoubleOrNull() ?: 0.0, mkType, mkVal.toDoubleOrNull() ?: 0.0, gst.toDoubleOrNull() ?: 0.0)
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("${item.str("barcode")}  |  ${item.str("category")}", color = C.Text, style = MaterialTheme.typography.titleMedium)
             Text("${item.str("purity")} • Stock: $availPcs pcs, ${fmt3(availWt)} g" + if (item.str("huid").isNotBlank()) " • HUID ${item.str("huid")}" else "", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -595,7 +595,7 @@ private fun OldGoldSheet(rates: Map<*, *>?, onAdd: (com.bharti.pro.data.OldLine)
     val (pE, rE) = com.bharti.pro.data.OldLine.adjust(mv, net, pur.toDoubleOrNull() ?: 0.0, rate.toDoubleOrNull() ?: 0.0, byPur)
     val fine = com.bharti.pro.data.jsFixed(net * (pE / 100), 3)
     val v = com.bharti.pro.data.OldLine.value(net, pE, rE)
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
             Text("Purana maal (Exchange)", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))

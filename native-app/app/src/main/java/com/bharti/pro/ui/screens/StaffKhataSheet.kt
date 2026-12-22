@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -69,7 +69,7 @@ fun StaffKhataSheet(e0: Doc, onClose: () -> Unit) {
     fun calc() { val d = days.toDoubleOrNull(); amt = if (d != null && d > 0) Math.round(salary / 30 * d).toString() else com.bharti.pro.data.OrderWriter.jsNum(salary).toString(); note = StaffKhata.salaryNote(month, d) }
     fun open(d: String) { dir = d; cat = if (d == "JAMA") StaffKhata.JAMA[0] else StaffKhata.NAMA[0]; amt = ""; note = ""; day = LocalDate.now(); days = ""; month = YearMonth.now(); err = null; if (cat.id == "Salary Accrued") note = StaffKhata.salaryNote(month, null) }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text(e.str("name"), color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${e.str("role").ifEmpty { "Staff" }} • ${e.str("phone").ifEmpty { "No Contact" }} • Joined: ${dShow(e["joinDate"])} • Salary ${Fmt.rs(salary)}", color = C.Text2, style = MaterialTheme.typography.bodySmall)

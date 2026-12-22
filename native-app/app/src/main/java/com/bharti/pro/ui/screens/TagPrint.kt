@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,7 +73,7 @@ fun TagPrintSheet(ids: List<String>, nav: Nav, onClose: () -> Unit) {
     var shift by remember { mutableStateOf(prefs.getInt("shift", 0)) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 22.dp).navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Text("Tag print (${items.size})", color = C.Ink, style = MaterialTheme.typography.titleLarge)
             if (items.isEmpty()) Text(if (inv.loading) "Stock aa raha hai…" else "In me koi tag chhapne layak item nahi (MIX / loose / bika hua).", color = C.Text2, style = MaterialTheme.typography.bodyMedium)
@@ -125,7 +125,7 @@ fun TagPickSheet(nav: Nav, onClose: () -> Unit) {
     val t = q.trim().uppercase()
     val list = if (t.isEmpty()) all else all.filter { it.str("barcode").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("purity").uppercase().contains(t) }
     fun key(i: Doc) = i.str("id").ifBlank { i.str("_docId") }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 18.dp).navigationBarsPadding()) {
             Text("Tag print: item chuno", color = C.Ink, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))

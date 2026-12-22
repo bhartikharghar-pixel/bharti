@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -108,7 +108,7 @@ fun StockScreen(nav: Nav) {
     if (catOpen) CategorySheet(inv.docs, silverTab) { catOpen = false }
 
     openCat?.let { c ->
-        ModalBottomSheet(onDismissRequest = { openCat = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Bg) {
+        AppSheet(onDismissRequest = { openCat = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Bg) {
             Column(Modifier.padding(horizontal = 12.dp).navigationBarsPadding()) {
                 Text(c.cat, color = C.Text, style = MaterialTheme.typography.titleLarge)
                 Text("${c.close} pcs • Net ${g3(c.net)} g • Fine ${g3(c.fine)} g", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -124,7 +124,7 @@ fun StockScreen(nav: Nav) {
     var srcFor by remember { mutableStateOf<Doc?>(null) } // v101
     srcFor?.let { e -> LooseSourcesSheet(e) { srcFor = null } }
     openItem?.let { item ->
-        ModalBottomSheet(onDismissRequest = { openItem = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+        AppSheet(onDismissRequest = { openItem = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
                 Text(item.str("name").ifBlank { item.str("category") }, color = C.Text, style = MaterialTheme.typography.titleLarge)
                 Text(item.str("barcode"), color = C.GoldDeep, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)

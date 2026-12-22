@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -111,7 +111,7 @@ fun JangadSellSheet(j: Doc, k: Int, onClose: () -> Unit) {
                 listOfNotNull(rl?.let { "\n\n${it.why}\nKhaata entry ${Fmt.date(it.target.toString())} par." }, cl?.let { "\n${it.why}\nCashbook entry ${Fmt.date(it.target.toString())} par." }).joinToString("")) },
             containerColor = C.Card)
     }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Unhone rakh liya → khaate me", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${it0.str("name")} ${it0.str("barcode")} • ${it0.str("purity")} • ${String.format(java.util.Locale.US, "%.3f", wt)} g (${if (silver) "Chaandi" else "Sona"}) • ${j.str("no")}", color = C.Text2, style = MaterialTheme.typography.bodySmall)

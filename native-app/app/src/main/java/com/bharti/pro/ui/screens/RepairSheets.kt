@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -100,7 +100,7 @@ fun RepAssignSheet(o: Doc, onClose: () -> Unit) {
         }
     }
     LockAsk(ask, { ask = null }) { val l = ask!!; ask = null; save(l) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Repair karigar ko do • ${o.str("invoiceNo")}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Grahak ka maal: ${g3(QuickDay.pf(meta["custOldWt"]))} (${if (QuickDay.pf(meta["custOldPurity"]) != 0.0) RepairFlow.js(QuickDay.pf(meta["custOldPurity"])) + RepairFlow.sym(o) else if (silver) "92.5%" else "22K"})", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -177,7 +177,7 @@ fun RepReceiveSheet(o: Doc, onClose: () -> Unit) {
         }
     }
     LockAsk(ask, { ask = null }) { val l = ask!!; ask = null; save(l) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Maal aaya • ${o.str("invoiceNo")}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Karigar ko diya: ${g3(iw)} (${RepairFlow.js(wb)}$s)", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -265,7 +265,7 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
         dismissButton = { TextButton({ askWt = false }) { Text("Wazan bharunga", color = C.Text2) } },
         title = { Text("Dete waqt ka wazan nahi liya") }, text = { Text("Kaante par tolkar \"dete waqt wazan\" bharna achha rahega, taaki fark record me rahe.") }, containerColor = C.Card)
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Repair bill • ${o.str("invoiceNo").ifEmpty { "ORD-INVR" + o.str("id").padStart(3, '0') }}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(custName, color = C.Text2, style = MaterialTheme.typography.bodySmall)

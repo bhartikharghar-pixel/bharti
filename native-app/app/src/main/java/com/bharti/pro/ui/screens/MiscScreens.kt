@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -338,7 +339,7 @@ private fun JangadSheet(j: Doc, nav: Nav, onClose: () -> Unit) {
             text = { Column { Text("${it0.str("name")} ${it0.str("barcode")} (${com.bharti.pro.data.JangadWriter.f3(it0.num("wt"))} g)", color = C.Text2); Spacer(Modifier.height(10.dp)); DateBtn("Tareekh", d, { x -> d = if (x < minD) minD else x }) } },
             containerColor = C.Card)
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             Text((if (isL) "← LIYA " else "DIYA → ") + j.str("no") + "  " + j.str("party"), color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${Fmt.date(j["date"])}${if (j.str("mobile").isNotBlank()) " • " + j.str("mobile") else ""} • Kul ${com.bharti.pro.data.JangadWriter.wtTxt(j.list("items"))}${if (j.str("note").isNotBlank()) " • " + j.str("note") else ""}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -442,7 +443,7 @@ private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) 
         }) { Text("Haan, hatao", color = C.Red) } },
         dismissButton = { androidx.compose.material3.TextButton({ ask = false }) { Text("Nahi", color = C.Text2) } },
         title = { Text("Purchase hatayein?") }, text = { Text("Is purchase ka stock, cashbook entry aur vyapari ka khaata ulta ho jayega. Ye wapas nahi hoga.") }, containerColor = C.Card)
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             Text("PUR-${p.str("purchaseNo").ifEmpty { p.str("id") }} • $mName", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${Fmt.date(p["date"])} • ${p.str("type")} • ${p.str("metal")} • ${p.str("category")} ${p.str("purity")}" + if (p.str("billNo").isNotBlank()) " • Bill ${p.str("billNo")}" else "", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -516,7 +517,7 @@ private fun KistSheet(s: Doc, onClose: () -> Unit) {
             dismissButton = { androidx.compose.material3.TextButton({ ask = null }) { Text("Nahi", color = C.Red) } },
             title = { Text("Kist jama karein?") }, text = { Text(t) }, containerColor = C.Card)
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
             Text("Kist jama • BC-${s.str("schemeNo").ifBlank { s.str("id").takeLast(4) }}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${rememberNames().cust(s.str("customerId")).ifBlank { s.str("custName") }} • ${Fmt.rs(base)}/mahina • $pending kist baaki", color = C.Text2, style = MaterialTheme.typography.bodySmall)

@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,7 +61,7 @@ fun MismatchSheet(m: Doc, onClose: () -> Unit) {
     var cash by remember { mutableStateOf("") }; var gold by remember { mutableStateOf("") }; var silver by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
             Text("Mismatch • ${m.str("name")}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Abhi: Cash ${Fmt.rs(QuickDay.pf(m["balance"]))} | Sona ${f3k(QuickDay.pf(m["goldBalance"]))} g | Chaandi ${f3k(QuickDay.pf(m["silverBalance"]))} g", color = C.Text2, style = MaterialTheme.typography.bodySmall)
@@ -135,7 +135,7 @@ fun OldEntrySheet(m: Doc, onClose: () -> Unit) {
             confirmButton = { TextButton({ delId = null; scope.launch { try { KhataWriter.deleteOld(m, id); android.widget.Toast.makeText(ctx, "Purani entry hata di", android.widget.Toast.LENGTH_SHORT).show() } catch (e: Exception) { err = Repo.friendly(e) } } }) { Text("Haan, hatao", color = C.Red) } },
             dismissButton = { TextButton({ delId = null }) { Text("Nahi", color = C.Text2) } }, text = { Text("Ye purani entry hata dein?") }, containerColor = C.Card)
     }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Purani entry • ${m.str("name")}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Kaagaz ke khaate ki purani len-den (sirf khaate me, cashbook / stock me nahi)", color = C.Text2, style = MaterialTheme.typography.bodySmall)

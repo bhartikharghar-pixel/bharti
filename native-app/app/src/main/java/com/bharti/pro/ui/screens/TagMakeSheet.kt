@@ -1,5 +1,6 @@
 package com.bharti.pro.ui.screens
 
+import com.bharti.pro.ui.components.AppSheet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -10,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -87,7 +87,7 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
             dismissButton = { if (ids.isNotEmpty()) TextButton({ made = null; onClose() }) { Text("Baad me", color = C.Text2) } })
     }
 
-    ModalBottomSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+    AppSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 22.dp).navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Text("🏷 Tag banao", color = C.Ink, style = MaterialTheme.typography.titleLarge)
             Text((item.str("name").ifBlank { item.str("category") }) + " • " + item.str("purity") + " • bacha " + String.format(java.util.Locale.US, "%.3f", available) + " g",
