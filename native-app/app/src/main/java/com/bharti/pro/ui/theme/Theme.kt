@@ -77,20 +77,20 @@ private val scheme = lightColorScheme(
 private fun t(size: Float, w: FontWeight, ls: Float = 0f) =
     TextStyle(fontFamily = Poppins, fontSize = size.sp, fontWeight = w, letterSpacing = ls.sp, lineHeight = (size * 1.35f).sp)
 
-// v120: sabse chhota 12 (pehle 10), aam text 13-14
+// Compact hi rakho: user ko bada text nahi chahiye (v120 me bada kiya tha, v121 me wapas)
 private val type = Typography(
-    displaySmall = t(26f, FontWeight.Bold, -0.3f),
-    headlineMedium = t(21f, FontWeight.Bold, -0.2f),
-    headlineSmall = t(18f, FontWeight.SemiBold),
-    titleLarge = t(17f, FontWeight.SemiBold),
-    titleMedium = t(15.5f, FontWeight.SemiBold),
-    titleSmall = t(14.5f, FontWeight.SemiBold),
-    bodyLarge = t(15f, FontWeight.Normal),
-    bodyMedium = t(14f, FontWeight.Normal),
-    bodySmall = t(13f, FontWeight.Normal),
-    labelLarge = t(13.5f, FontWeight.SemiBold),
-    labelMedium = t(12.5f, FontWeight.Medium),
-    labelSmall = t(12f, FontWeight.SemiBold, 0.2f),
+    displaySmall = t(24f, FontWeight.Bold, -0.3f),
+    headlineMedium = t(20f, FontWeight.Bold, -0.2f),
+    headlineSmall = t(17f, FontWeight.SemiBold),
+    titleLarge = t(16f, FontWeight.SemiBold),
+    titleMedium = t(14.5f, FontWeight.SemiBold),
+    titleSmall = t(13.5f, FontWeight.SemiBold),
+    bodyLarge = t(14f, FontWeight.Normal),
+    bodyMedium = t(13f, FontWeight.Normal),
+    bodySmall = t(11.5f, FontWeight.Normal),
+    labelLarge = t(12.5f, FontWeight.SemiBold),
+    labelMedium = t(11f, FontWeight.Medium),
+    labelSmall = t(10f, FontWeight.SemiBold, 0.2f),
 )
 
 @Composable

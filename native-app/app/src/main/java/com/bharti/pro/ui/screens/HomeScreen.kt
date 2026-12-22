@@ -113,7 +113,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
         if (slipOpen) PhotoSlipSheet(nav) { slipOpen = false }
         if (voiceOpen) VoiceSheet(nav) { voiceOpen = false }
         // v120: naam aur button hamesha upar; kul paisa wala hissa scroll hota hai. Logout Menu me hai.
-        Row(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().height(58.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().height(50.dp).padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Bharti Jewellers", color = C.GoldLight, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!sm) {
                 TopIcon(Icons.Rounded.PhotoCamera, "Parchi ki photo") { slipOpen = true }
@@ -122,8 +122,8 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
             }
         }
         LazyColumn(
-            contentPadding = PaddingValues(bottom = bottomPad.calculateBottomPadding() + 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = bottomPad.calculateBottomPadding() + 40.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!sm) item { Balance(book, show, cf.loading, { m(it) }) { nav.go("passbook") } }
             if (!sm && !cf.loading && (cf.fromCache || cf.error != null)) item { Box(side) { OfflineBanner(cf.fromCache, cf.error) } }
@@ -208,8 +208,8 @@ private val side = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
 
 @Composable
 private fun TopIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Box(Modifier.padding(start = 6.dp).size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0xFF3A3B42), RoundedCornerShape(12.dp)).press(onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = C.GoldLight, modifier = Modifier.size(21.dp))
+    Box(Modifier.padding(start = 6.dp).size(34.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF3A3B42), RoundedCornerShape(10.dp)).press(onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = C.GoldLight, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -217,22 +217,22 @@ private fun TopIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 @Composable
 private fun Balance(book: Cashbook, show: Boolean, loading: Boolean, m: (Double) -> String, onClick: () -> Unit) {
     val dim = Color(0xFFC9CCD4)
-    Column(Modifier.fillMaxWidth().background(C.Ink).press(onClick).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 18.dp)) {
+    Column(Modifier.fillMaxWidth().background(C.Ink).press(onClick).padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp)) {
         Text(tr("Kul paisa"), color = dim, style = MaterialTheme.typography.bodyMedium)
         if (loading) Shimmer(Modifier.padding(vertical = 8.dp).width(180.dp).height(30.dp))
         else AnimatedContent(m(book.total), transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "bal") { v ->
-            Text(v, color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 44.sp), maxLines = 1, softWrap = false)
+            Text(v, color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontSize = 25.sp, lineHeight = 32.sp), maxLines = 1, softWrap = false)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(5.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Galla (rokad)" to book.cash, "Bank / UPI" to book.bank).forEach { (l, v) ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1D1E23)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(Color(0xFF1D1E23)).padding(horizontal = 11.dp, vertical = 5.dp)) {
                     Text(tr(l), color = dim, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     Text(if (loading) "…" else m(v), color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(7.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Aaj aaya") + " " + (if (show) Fmt.rs(book.todayIn) else "₹ •••"), color = Color(0xFF7FD6A4), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             Text(tr("Aaj gaya") + " " + (if (show) Fmt.rs(book.todayOut) else "₹ •••"), color = Color(0xFFFF9C94), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -243,9 +243,9 @@ private fun Balance(book: Cashbook, show: Boolean, loading: Boolean, m: (Double)
 @Composable
 private fun RatesBar(r: Calc.Rates) {
     val sh = RoundedCornerShape(16.dp)
-    Row(side.padding(top = if (Repo.isSalesman) 12.dp else 0.dp).clip(sh).background(C.Card).border(1.dp, C.Stroke, sh).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(side.padding(top = if (Repo.isSalesman) 12.dp else 0.dp).clip(sh).background(C.Card).border(1.dp, C.Stroke, sh).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf("24K 10g" to r.r24, "22K 10g" to r.r22, "18K 10g" to r.r18, "Chandi 1kg" to r.silver).forEachIndexed { i, (k, v) ->
-            if (i > 0) Box(Modifier.width(1.dp).height(34.dp).background(C.Stroke))
+            if (i > 0) Box(Modifier.width(1.dp).height(26.dp).background(C.Stroke))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(tr(k), color = C.Text2, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 Text(if (v > 0) Fmt.rs(v) else "₹0", color = if (i == 3) C.Text else C.GoldDeep, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
@@ -259,10 +259,10 @@ private fun RatesBar(r: Calc.Rates) {
 private fun Work(m: Modifier, icon: ImageVector, label: String, dark: Boolean = false, onClick: () -> Unit) {
     val sh = RoundedCornerShape(16.dp)
     Column(m.press(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).clip(sh).background(if (dark) C.Ink else C.Card).border(1.dp, if (dark) C.Ink else C.Stroke, sh), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if (dark) C.GoldLight else C.GoldDeep, modifier = Modifier.size(26.dp))
+        Box(Modifier.size(44.dp).clip(sh).background(if (dark) C.Ink else C.Card).border(1.dp, if (dark) C.Ink else C.Stroke, sh), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (dark) C.GoldLight else C.GoldDeep, modifier = Modifier.size(21.dp))
         }
-        Text(tr(label), color = C.Text, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 5.dp))
+        Text(tr(label), color = C.Text, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
@@ -289,7 +289,7 @@ fun TxRow(t: Tx, showBal: Boolean = false, hide: Boolean = false) {
         Spacer(Modifier.width(6.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(if (hide) "₹ •••" else (if (t.isIn) "+" else "−") + Fmt.rs(t.amount), color = if (t.isIn) C.Green else C.Red, style = MaterialTheme.typography.titleSmall)
-            if (showBal) Text("Galla ${Fmt.short(t.cashBal)} • Bank ${Fmt.short(t.bankBal)}", color = C.Text3, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp))
+            if (showBal) Text("Galla ${Fmt.short(t.cashBal)} • Bank ${Fmt.short(t.bankBal)}", color = C.Text3, style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp))
         }
     }
 }

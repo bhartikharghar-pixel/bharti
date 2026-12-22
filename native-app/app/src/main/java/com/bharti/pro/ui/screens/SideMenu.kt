@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -100,43 +101,55 @@ private val GROUPS: List<Pair<String, List<MenuItem>>> = listOf(
 )
 private val SALESMAN = setOf("sales.html", "loans.html", "huid.html", "customers.html")
 
-/** Side se khulne wala menu (sidebar) */
+/** v121: website ke menu-colors.css wale rang (kaale par) */
+private val TINT = mapOf(
+    "home" to 0xFFF26868, "quick" to 0xFF68F28F, "purchases" to 0xFFB768F2, "stock" to 0xFFF2DE68, "stockledger" to 0xFF68DEF2, "sales" to 0xFFF268B7, "order" to 0xFF8FF268,
+    "jangad" to 0xFF8C8CFF, "repairs" to 0xFFF28F68, "schemes" to 0xFF68F2B7, "customers" to 0xFFDE68F2, "kaam" to 0xFFFF9F43, "loans" to 0xFFDEF268, "dues" to 0xFF68B7F2,
+    "oldmetal" to 0xFFF2688F, "daybook" to 0xFF68F268, "cashbook" to 0xFFA68CFF, "reports" to 0xFFF2B768, "merchants" to 0xFF68F2DE, "ratecut" to 0xFFF268DE, "staff" to 0xFFB7F268,
+    "settings" to 0xFF688FF2, "huid" to 0xFF68F2A0, "atki" to 0xFFFF6B6B, "passbook" to 0xFF68C8F2,
+)
+
+/** Side se khulne wala menu: website jaisa kaala, rangeen icon, khula page laal patti me */
 @Composable
 fun SideMenu(current: String?, onPick: (MenuItem) -> Unit, onLogout: () -> Unit) {
     val sm = Repo.isSalesman
-    Column(Modifier.fillMaxHeight().width(290.dp).background(C.Card)) {
-        Column(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().padding(horizontal = 18.dp, vertical = 16.dp)) {
-            Text("BHARTI JEWELLERS", style = MaterialTheme.typography.titleLarge.copy(brush = C.goldBrush, letterSpacing = 1.sp), fontWeight = FontWeight.Bold)
-            Text(Repo.user.value ?: "", color = Color(0xFFB7BCC8), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    val line = Color(0xFF26262A)
+    Column(Modifier.fillMaxHeight().width(262.dp).background(Color(0xFF111111))) {
+        Column(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding().padding(horizontal = 16.dp, vertical = 11.dp)) {
+            Text("BHARTI JEWELLERS", style = MaterialTheme.typography.titleMedium.copy(brush = C.goldBrush, letterSpacing = 1.sp), fontWeight = FontWeight.Bold)
+            Text(Repo.user.value ?: "", color = Color(0xFF9DA1AC), style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
-        Box(Modifier.fillMaxWidth().height(1.5.dp).background(C.goldBrush))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.goldBrush))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             GROUPS.forEach { (title, items) ->
                 val list = if (sm) items.filter { it.page in SALESMAN } else items
                 if (list.isNotEmpty()) {
-                    Text(tr(title), color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
+                    Text(tr(title), color = C.Gold, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp), modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 3.dp))
                     list.forEach { m ->
                         val on = m.route != null && m.route == current
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(42.dp).clip(RoundedCornerShape(10.dp))
-                                .background(if (on) C.GoldSoft else Color.Transparent).press { onPick(m) }.padding(horizontal = 10.dp),
+                            Modifier.fillMaxWidth().height(39.dp)
+                                .then(if (on) Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF9E1B1B), Color(0x00111111)))) else Modifier)
+                                .press { onPick(m) },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(m.icon, null, tint = m.tint, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(14.dp))
-                            Text(tr(m.label), color = if (on) C.GoldDeep else C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                            Box(Modifier.width(4.dp).fillMaxHeight().background(if (on) Color.White else Color.Transparent))
+                            Icon(m.icon, null, tint = TINT[m.route]?.let { Color(it) } ?: m.tint, modifier = Modifier.padding(start = 13.dp).size(18.dp))
+                            Text(tr(m.label), color = if (on) Color.White else Color(0xFFD6D8DE), style = MaterialTheme.typography.bodyMedium, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1, modifier = Modifier.padding(start = 13.dp))
                         }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
                     }
                 }
             }
         }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().press(onLogout).padding(horizontal = 20.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().background(Color(0xFF0A0A0A)).navigationBarsPadding().press(onLogout).padding(horizontal = 17.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = C.Red, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(14.dp))
-            Text("Logout", color = C.Red, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = Color(0xFFFF7B74), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(13.dp))
+            Text(tr("Logout"), color = Color(0xFFFF7B74), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }

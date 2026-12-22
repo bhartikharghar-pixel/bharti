@@ -1,5 +1,11 @@
 package com.bharti.pro.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +73,24 @@ private val MONEY_OUT = listOf(
     MItem("others_out", "✏️", "Kuch aur", "Amanat wapas, narration", "Others"),
 )
 
-/** v120: neeche ki patti ke theek upar do bade button (pehle kono se nikalte chhote tab the) */
+/** v121: website (bottom-nav.js) jaisa: neeche scroll = Jama / Naame chhupe, upar scroll = wapas */
+object BarHide {
+    var hidden by mutableStateOf(false)
+    private var run = 0f
+    fun show() { hidden = false; run = 0f }
+    val scroll = object : NestedScrollConnection {
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            val y = consumed.y
+            if (y != 0f) {
+                run = if (y * run < 0) y else run + y
+                if (run < -40f) hidden = true else if (run > 24f) hidden = false
+            }
+            return Offset.Zero
+        }
+    }
+}
+
+/** Patti ke peeche se nikalte do chhote tab: baayein Jama, daayein Naame */
 @Composable
 fun MoneyBar(nav: Nav, onGirvi: () -> Unit) {
     var sheetDir by remember { mutableStateOf<Boolean?>(null) }
@@ -73,9 +99,12 @@ fun MoneyBar(nav: Nav, onGirvi: () -> Unit) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    if (!typing) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BigBtn(Modifier.weight(1f), "+ " + tr("Jama"), C.Jama) { sheetDir = true }
-        BigBtn(Modifier.weight(1f), "− " + tr("Naame"), C.Naame) { sheetDir = false }
+    AnimatedVisibility(!typing && !BarHide.hidden, enter = slideInVertically(tween(180)) { it } + fadeIn(tween(120)), exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(160))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            Tab("↓ " + tr("Jama"), C.Jama) { sheetDir = true }
+            Spacer(Modifier.weight(1f))
+            Tab(tr("Naame") + " ↑", C.Naame) { sheetDir = false }
+        }
     }
     if (quickSale) QuickSaleSheet(java.time.LocalDate.now().toString(), nav) { quickSale = false }
     sheetDir?.let { d ->
@@ -94,9 +123,9 @@ fun MoneyBar(nav: Nav, onGirvi: () -> Unit) {
 }
 
 @Composable
-private fun BigBtn(m: Modifier, label: String, bg: Color, onClick: () -> Unit) {
-    Box(m.height(48.dp).clip(RoundedCornerShape(14.dp)).background(bg).press(onClick), contentAlignment = Alignment.Center) {
-        Text(label, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+private fun Tab(label: String, bg: Color, onClick: () -> Unit) {
+    Box(Modifier.height(32.dp).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(bg).press(onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

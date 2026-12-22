@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import com.bharti.pro.ui.screens.swipeTabs
 import com.bharti.pro.ui.screens.MoneyBar
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -166,7 +167,7 @@ private fun AppShell() {
         if (want != start && (route == "home" || route == "settings" || tabs.any { it.route == route })) start = want
     }
 
-    Box(Modifier.fillMaxSize().background(C.Bg).swipeTabs(swipeOk, route) { dir ->
+    Box(Modifier.fillMaxSize().background(C.Bg).nestedScroll(com.bharti.pro.ui.screens.BarHide.scroll).swipeTabs(swipeOk, route) { dir ->
         if (route == "newbill" && com.bharti.pro.ui.screens.SwipeTabs.block)
             android.widget.Toast.makeText(ctx, "Bill me maal bhara hai. Pehle bill save karo ya maal hatao.", android.widget.Toast.LENGTH_SHORT).show()
         else com.bharti.pro.ui.screens.SwipeTabs.target(route, dir)?.let(toTab)
@@ -226,11 +227,14 @@ private fun AppShell() {
             composable("girvi/{key}") { CustomerLoansScreen(nav, Uri.decode(it.arguments?.getString("key") ?: "")) }
         }
 
-        // v120: Jama / Naame ke bade button + patti, ek hi safed hisse me. pointerInput = khaali jagah ka tap peeche na jaye
-        if (showBar) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(C.Card).pointerInput(Unit) {}) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Stroke))
+        // v121: do chhote tab + patli patti. pointerInput = patti ki khaali jagah ka tap peeche na jaye
+        androidx.compose.runtime.LaunchedEffect(route) { com.bharti.pro.ui.screens.BarHide.show() }
+        if (showBar) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             if (!Repo.isSalesman) MoneyBar(nav) { toTab("loans") }
-            BottomBar(if (menuOpen) "menu" else route, goTab)
+            Column(Modifier.fillMaxWidth().background(C.Card).pointerInput(Unit) {}) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(C.Stroke))
+                BottomBar(if (menuOpen) "menu" else route, goTab)
+            }
         }
 
         // Sidebar: website jaisa daayein (right) se khulta hai
@@ -264,20 +268,20 @@ private fun AppShell() {
     }
 }
 
-/** v120: seedhi safed patti, bade icon aur naam */
+/** v121: patli safed patti, chhota naam */
 @Composable
 private fun BottomBar(route: String?, onTab: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp).height(61.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
         tabs.forEach { t ->
             val on = route == t.route
             Column(
-                Modifier.weight(1f).height(56.dp).press { if (!on) onTab(t.route) },
+                Modifier.weight(1f).height(50.dp).press { if (!on) onTab(t.route) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) C.GoldLight.copy(alpha = 0.55f) else Color.Transparent).padding(horizontal = 12.dp, vertical = 3.dp)) {
-                    Icon(t.icon, t.label, tint = if (on) C.Ink else C.Text2, modifier = Modifier.size(22.dp))
+                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) C.GoldLight.copy(alpha = 0.55f) else Color.Transparent).padding(horizontal = 12.dp, vertical = 2.dp)) {
+                    Icon(t.icon, t.label, tint = if (on) C.Ink else C.Text2, modifier = Modifier.size(20.dp))
                 }
-                Text(tr(if (t.route == "quick") "Quick" else t.label), color = if (on) C.Ink else C.Text2, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                Text(tr(if (t.route == "quick") "Quick" else t.label), color = if (on) C.Ink else C.Text2, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.sp),
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
             }
         }

@@ -57,7 +57,7 @@ import com.bharti.pro.ui.theme.C
 import com.bharti.pro.ui.theme.Poppins
 
 /**
- * v120: naya look (bada text, gehre rang, kaala header). Kram website jaisa hi: closing, Jama | Naame aamne-samne, sona.
+ * v121: compact naya look (chhota text, gehre rang, ek line ka kaala header). Kram website jaisa hi: closing, Jama | Naame aamne-samne, sona.
  * v114: Quick Book bilkul website (quick.html) jaisa dikhna: Closing ka dabba + Opening / Jama / Naame,
  * phir baayein CASH IN (Jama) aur daayein CASH OUT (Nama) aamne-samne, neeche Metal Daybook aur Grand Tally.
  * Sirf dikhawa; hisaab QuickCash / QuickDay / QuickKhaane ka.
@@ -75,7 +75,7 @@ private val Dim = C.Text2
 
 @Composable
 private fun T(s: String, size: Float, color: Color = Color(0xFF222222), w: FontWeight = FontWeight.SemiBold, m: Modifier = Modifier, max: Int = Int.MAX_VALUE, align: TextAlign? = null) =
-    Text(com.bharti.pro.data.tr(s), modifier = m, color = color, fontSize = maxOf(size, 13f).sp, lineHeight = (maxOf(size, 13f) * 1.35f).sp, // v120: 13 se chhota kuch nahi
+    Text(com.bharti.pro.data.tr(s), modifier = m, color = color, fontSize = size.sp, lineHeight = (size * 1.28f).sp,
         fontWeight = w, fontFamily = Poppins, maxLines = max, overflow = TextOverflow.Ellipsis, textAlign = align)
 
 private fun n(v: Double) = QuickDay.fmtNum(v)
@@ -94,70 +94,63 @@ private fun secName(k: String, d: String): String = when (com.bharti.pro.data.La
 private val JAMA = listOf("Sale", "Girvi Chhudaya", "Order In", "SaleDueRecv", "Repair In", "BC In", "Vyapari Aaya", "Other In", "PurchaseDue", "MeltIn", "KarigarIn", "JangadIn")
 private val NAMA = listOf("Purchase", "SaleDueGiven", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "OldGold", "KarigarOut", "JangadOut", "MeltOut")
 
-/** v120: kaala header — naam, Cash Milan (lock), print; neeche din badalne ke teer aur tareekh */
+/** v121: kaala header ek hi line me: din ke teer + tareekh, Cash Milan (lock), print */
 @Composable
 fun QwHead(day: LocalDate, locked: Boolean, onDay: (LocalDate) -> Unit, onMilan: () -> Unit, onPrint: () -> Unit) {
     val today = LocalDate.now()
     var pick by remember { mutableStateOf(false) }
     if (pick) DayPick(day, onDay) { pick = false }
-    Column(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T("Quick Book", 20f, Color.White, m = Modifier.weight(1f), max = 1)
-            Row(Modifier.height(42.dp).clip(RoundedCornerShape(12.dp)).background(C.GoldLight).press(onMilan).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (locked) { Icon(Icons.Rounded.Lock, null, tint = C.Ink, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)) }
-                T(if (locked) "Lock hai" else "Cash Milan", 14f, C.Ink, max = 1)
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0xFF3A3B42), RoundedCornerShape(12.dp)).press(onPrint), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Print, "Print", tint = C.GoldLight, modifier = Modifier.size(21.dp))
-            }
+    Row(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Arrow(Icons.Rounded.ChevronLeft, "Pichhla din", true) { onDay(day.minusDays(1)) }
+        Box(Modifier.weight(1f).height(36.dp).press { pick = true }, contentAlignment = Alignment.Center) {
+            T((if (day == today) com.bharti.pro.data.tr("Aaj") + ", " else if (day == today.minusDays(1)) com.bharti.pro.data.tr("Kal") + ", " else "") + Fmt.dateNoYear(day), 14f, Color.White, max = 1)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Arrow(Icons.Rounded.ChevronLeft, "Pichhla din", true) { onDay(day.minusDays(1)) }
-            Box(Modifier.weight(1f).height(42.dp).press { pick = true }, contentAlignment = Alignment.Center) {
-                T((if (day == today) com.bharti.pro.data.tr("Aaj") + ", " else if (day == today.minusDays(1)) com.bharti.pro.data.tr("Kal") + ", " else "") + Fmt.date(day), 16f, Color.White, max = 1)
-            }
-            Arrow(Icons.Rounded.ChevronRight, "Agla din", day.isBefore(today)) { onDay(day.plusDays(1)) }
+        Arrow(Icons.Rounded.ChevronRight, "Agla din", day.isBefore(today)) { onDay(day.plusDays(1)) }
+        Spacer(Modifier.width(10.dp))
+        Row(Modifier.height(34.dp).clip(RoundedCornerShape(10.dp)).background(C.GoldLight).press(onMilan).padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (locked) { Icon(Icons.Rounded.Lock, null, tint = C.Ink, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
+            T(if (locked) "Lock hai" else "Cash Milan", 12f, C.Ink, max = 1)
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF3A3B42), RoundedCornerShape(10.dp)).press(onPrint), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Print, "Print", tint = C.GoldLight, modifier = Modifier.size(18.dp))
         }
     }
 }
 
 @Composable
 private fun Arrow(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) =
-    Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF222329)).press(if (on) onClick else null), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = if (on) Color.White else Color(0xFF6B6D76), modifier = Modifier.size(26.dp))
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF222329)).press(if (on) onClick else null), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = if (on) Color.White else Color(0xFF6B6D76), modifier = Modifier.size(22.dp))
     }
 
 @Composable
-private fun Tile(m: Modifier, label: String, cash: Double, bank: Double, col: Color, sign: String = "") {
-    Column(m.padding(start = 12.dp, end = 4.dp, top = 9.dp, bottom = 10.dp)) {
-        T(label, 13f, if (sign.isEmpty()) Dim else col, FontWeight.Medium)
-        T(sign + n(cash + bank), 15f, col, max = 1)
-        T("Rokad " + n(cash), 13f, Dim, FontWeight.Normal, max = 1)
-        T("Bank " + n(bank), 13f, Dim, FontWeight.Normal, max = 1)
+private fun Tile(m: Modifier, label: String, cash: Double, bank: Double, col: Color) {
+    Column(m.padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 6.dp)) {
+        T(label, 10.5f, col, W)
+        T("Rokad " + n(cash), 11f, C.Text, max = 1)
+        T("Bank " + n(bank), 11f, Dim, FontWeight.Medium, max = 1)
     }
 }
 
-/** Closing ki rokad bade number me, neeche Opening / Jama / Naame */
+/** Closing ek line me, neeche Opening / Jama / Naame */
 @Composable
 fun QwTop(r: QuickCash.Out, fd: QuickDay.Out?) {
-    val sh = RoundedCornerShape(18.dp)
+    val sh = RoundedCornerShape(12.dp)
     Column(Modifier.fillMaxWidth().clip(sh).background(Color.White).border(1.dp, C.Stroke, sh)) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
-            T("Rokad (closing)", 14f, Dim, FontWeight.Medium)
-            T("₹" + n(fd?.closingCash ?: r.closeCash), 32f, C.Text, W, max = 1)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                T("Bank", 15f, Dim, FontWeight.Medium, Modifier.weight(1f))
-                T("₹" + n(fd?.closingBank ?: r.closeBank), 16f, C.Text, max = 1)
-            }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("Closing", 11f, C.GoldDeep, W)
+            T("₹" + n(fd?.closingCash ?: r.closeCash), 19f, C.Text, W, Modifier.padding(start = 8.dp).weight(1f), max = 1)
+            T("Bank ", 11f, Dim, FontWeight.Medium)
+            T("₹" + n(fd?.closingBank ?: r.closeBank), 13.5f, C.Text, W, max = 1)
         }
         Line(C.Stroke)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            Tile(Modifier.weight(1f), "Opening", fd?.openCash ?: r.openCash, fd?.openBank ?: r.openBank, C.Text)
+            Tile(Modifier.weight(1f), "Opening", fd?.openCash ?: r.openCash, fd?.openBank ?: r.openBank, Dim)
             Spacer(Modifier.width(1.dp).fillMaxHeight().background(C.Stroke))
-            Tile(Modifier.weight(1f), "Jama", fd?.cashIn ?: r.inCash, fd?.bankIn ?: r.inBank, InC, "+")
+            Tile(Modifier.weight(1f), "↓ Jama", fd?.cashIn ?: r.inCash, fd?.bankIn ?: r.inBank, InC)
             Spacer(Modifier.width(1.dp).fillMaxHeight().background(C.Stroke))
-            Tile(Modifier.weight(1f), "Naame", fd?.cashOut ?: r.outCash, fd?.bankOut ?: r.outBank, OutC, "−")
+            Tile(Modifier.weight(1f), "↑ Naame", fd?.cashOut ?: r.outCash, fd?.bankOut ?: r.outBank, OutC)
         }
     }
 }
@@ -178,7 +171,7 @@ fun QwColumns(
     o: QuickKhaane.Out?, fd: QuickDay.Out?, jangads: List<Doc>, day: String, owner: Boolean,
     onHead: (String) -> Unit, onLine: (String) -> Unit, onUchina: () -> Unit, onJangad: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Col(Modifier.weight(1f), "Jama", InC, fd?.let { it.cashIn + it.bankIn }) { Sections(o, JAMA, true, onHead, onLine) }
         Col(Modifier.weight(1f), "Naame", OutC, fd?.let { it.cashOut + it.bankOut }) {
             Sections(o, NAMA, false, onHead, onLine)
@@ -193,13 +186,13 @@ fun QwColumns(
 
 @Composable
 private fun Col(m: Modifier, title: String, col: Color, total: Double?, content: @Composable ColumnScope.() -> Unit) {
-    val sh = RoundedCornerShape(16.dp)
+    val sh = RoundedCornerShape(10.dp)
     Column(m.clip(sh).background(Color.White).border(1.dp, C.Stroke, sh)) {
-        Row(Modifier.fillMaxWidth().background(col).padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(title, 15f, Color.White, m = Modifier.weight(1f), max = 1)
-            if (total != null) T(n(total), 15f, Color.White, max = 1)
+        Row(Modifier.fillMaxWidth().background(col).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(title, 12.5f, Color.White, m = Modifier.weight(1f), max = 1)
+            if (total != null) T(n(total), 12.5f, Color.White, max = 1)
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), content = content)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 3.dp), content = content)
     }
 }
 
@@ -213,12 +206,12 @@ private fun Sections(o: QuickKhaane.Out?, keys: List<String>, isIn: Boolean, onH
     if (filled.isEmpty()) T("Aaj koi entry nahi", 11f, Color(0xFF5F6675), m = Modifier.fillMaxWidth().padding(vertical = 10.dp), align = TextAlign.Center)
     filled.forEach { k ->
         val s = SEC.getValue(k); val lines = o.logs.getValue(k); val tot = o.totals[k] ?: 0.0
-        Row(Modifier.fillMaxWidth().press { onHead(k) }.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(secName(k, s), 13f, C.GoldDeep, m = Modifier.weight(1f), max = 1)
-            T(if (tot > 0) n(tot) else "${lines.size}", 13f, C.GoldDeep, m = Modifier.padding(start = 4.dp), max = 1)
+        Row(Modifier.fillMaxWidth().press { onHead(k) }.padding(top = 5.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(secName(k, s), 11.5f, C.GoldDeep, m = Modifier.weight(1f), max = 1)
+            T(if (tot > 0) n(tot) else "${lines.size}", 11.5f, C.GoldDeep, m = Modifier.padding(start = 4.dp), max = 1)
         }
         Line(Color(0xFFECDFC0))
-        Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) { lines.forEach { l -> Entry(l, isIn, onLine) } }
+        Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) { lines.forEach { l -> Entry(l, isIn, onLine) } }
     }
 }
 
@@ -226,17 +219,17 @@ private val ID = Regex("\\[([A-Z]{1,3}-\\d+)\\]")
 
 @Composable
 private fun Entry(l: QuickKhaane.Line, isIn: Boolean, onLine: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().then(if (l.open.isNotEmpty()) Modifier.press { onLine(l.open) } else Modifier).padding(vertical = 6.dp)) {
-        T(l.amtText, 15.5f, if (isIn) InC else OutC)
-        if (l.split.isNotEmpty()) T(l.split, 13f, Dim, FontWeight.Normal)
+    Column(Modifier.fillMaxWidth().then(if (l.open.isNotEmpty()) Modifier.press { onLine(l.open) } else Modifier).padding(vertical = 3.dp)) {
+        T(l.amtText, 12.5f, if (isIn) InC else OutC)
+        if (l.split.isNotEmpty()) T(l.split, 10f, Dim, FontWeight.Normal)
         val id = ID.find(l.mid)
-        if (id == null) T(l.mid, 14f, C.Text, FontWeight.Medium)
+        if (id == null) T(l.mid, 11.5f, C.Text, FontWeight.Medium)
         else Text(buildAnnotatedString {
             append(l.mid.substring(0, id.range.first))
-            withStyle(SpanStyle(color = Color(0xFF5F6675), fontSize = 12.sp, fontWeight = FontWeight.Medium)) { append(id.value) }
+            withStyle(SpanStyle(color = Color(0xFF5F6675), fontSize = 9.5.sp, fontWeight = FontWeight.Medium)) { append(id.value) }
             append(l.mid.substring(id.range.last + 1))
-        }, color = C.Text, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, fontFamily = Poppins)
-        if (l.right.isNotEmpty()) T(l.right, 13f, Dim, FontWeight.Normal)
+        }, color = C.Text, fontSize = 11.5.sp, lineHeight = 14.5.sp, fontWeight = FontWeight.Medium, fontFamily = Poppins)
+        if (l.right.isNotEmpty()) T(l.right, 10.5f, Dim, FontWeight.Normal)
         l.metal.forEach { m ->
             val p = m.v > 0; val sh = RoundedCornerShape(4.dp)
             T(m.text, 10f, if (p) InC else OutC, W, Modifier.padding(top = 2.dp).clip(sh).background(if (p) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)).border(1.dp, if (p) Color(0xFFC8E6C9) else Color(0xFFFFCDD2), sh).padding(horizontal = 4.dp, vertical = 1.dp))
@@ -258,7 +251,7 @@ private fun ClosingBox(fd: QuickDay.Out) = Panel(Color(0xFFFFFDE7), Color(0xFFF5
         withStyle(SpanStyle(color = Cash)) { append(n(fd.closingCash) + "*") }
         append(" + ")
         withStyle(SpanStyle(color = BankC)) { append(n(fd.closingBank) + "#") }
-    }, color = Color(0xFFE65100), fontSize = 13.5.sp, lineHeight = 19.sp, fontWeight = W, fontFamily = Poppins)
+    }, color = Color(0xFFE65100), fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = W, fontFamily = Poppins)
 }
 
 @Composable
@@ -300,9 +293,9 @@ fun QwTotals(o: QuickKhaane.Out, sm: List<QuickWarn.Sm>) {
     if (sm.isNotEmpty()) QwNote("Salesman ne aaj liya (bill + loan jama)\n" + sm.joinToString("\n") { "${it.name} (${it.n} entry) — Cash: ₹${n(it.cash)}" + if (it.other > 0) " · UPI/Bank: ₹${n(it.other)}" else "" } +
         "\nYe cash salesman ke haath me hai - shaam ko usse lekar galle me milao.", Color(0xFFF1F8E9), Color(0xFF7CB342), Color(0xFF33691E))
     val sh = RoundedCornerShape(12.dp)
-    Column(Modifier.fillMaxWidth().padding(top = 15.dp).clip(sh).background(Color(0xFF111111)).border(2.dp, Color(0xFFC5A059), sh).padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        T("Kul Jama: ₹${n(o.sumJama)}", 16f, Color(0xFF7FD6A4), W, align = TextAlign.Center)
-        T("Kul Naame: ₹${n(o.sumNama)}", 16f, Color(0xFFFF9C94), W, align = TextAlign.Center)
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(sh).background(Color(0xFF111111)).border(1.dp, Color(0xFFC5A059), sh).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        T("Kul Jama: ₹${n(o.sumJama)}", 13f, Color(0xFF7FD6A4), W, align = TextAlign.Center)
+        T("Kul Naame: ₹${n(o.sumNama)}", 13f, Color(0xFFFF9C94), W, align = TextAlign.Center)
     }
 }
 
@@ -321,18 +314,18 @@ fun QwMetal(fd: QuickDay.Out, merchants: List<Doc>, realToday: Boolean) {
     // v120: pehle saar; farak ho to poori list apne aap khuli
     var open by remember(fd.day) { mutableStateOf(false) }
     val show = open || !ok
-    val box = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(box).background(Color.White).border(1.dp, C.Stroke, box).padding(horizontal = 16.dp, vertical = 13.dp)) {
+    val box = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(box).background(Color.White).border(1.dp, C.Stroke, box).padding(horizontal = 10.dp, vertical = 7.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T("Sona stock", 16f, C.Text, m = Modifier.weight(1f))
-            T(if (ok) "Hisab barabar" else "Farak hai, neeche dekho", 13f, if (ok) InC else OutC)
+            T("Sona stock", 12.5f, C.Text, m = Modifier.weight(1f))
+            T(if (ok) "Hisab barabar" else "Farak hai, neeche dekho", 11f, if (ok) InC else OutC)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Net" to fd.closingNet, "Old gold" to fd.closingOld, "Fine / langadi" to fd.closingMix).forEach { (l, v) ->
-                Column(Modifier.weight(1f)) { T(l, 13f, Dim, FontWeight.Medium, max = 1); T(g(v), 15.5f, C.Text, max = 1) }
+                Column(Modifier.weight(1f)) { T(l, 10.5f, Dim, FontWeight.Medium, max = 1); T(g(v), 12.5f, C.Text, max = 1) }
             }
         }
-        if (ok) T(if (open) "Poori list band karo" else "Aaya-gaya ki poori list dekho", 14f, C.GoldDeep, m = Modifier.fillMaxWidth().press { open = !open }.padding(top = 12.dp, bottom = 2.dp))
+        if (ok) T(if (open) "Poori list band karo" else "Aaya-gaya ki poori list dekho", 11.5f, C.GoldDeep, m = Modifier.fillMaxWidth().press { open = !open }.padding(top = 6.dp, bottom = 3.dp))
     }
     if (fd.custom.isNotEmpty()) QwNote("Computer stock ke bahar ka maal (custom bika / bahar se diya-liya), stock / tally me nahi joda\n" +
         fd.custom.joinToString("\n") { "${if (it.isIn) "+" else "-"}${g(it.wt)}  ${it.desc} • ${who(it)}" } +

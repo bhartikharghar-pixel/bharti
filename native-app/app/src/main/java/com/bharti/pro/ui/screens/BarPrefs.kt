@@ -92,8 +92,8 @@ object BarPrefs {
     val needsPad = setOf("quick", "stock", "customers", "cashbook", "repairs")
 }
 
-/** v120: neeche ki patti ki unchai (Jama / Naame button sahit; salesman ko sirf patti) */
-fun barHeight(): androidx.compose.ui.unit.Dp = if (com.bharti.pro.data.Repo.isSalesman) 62.dp else 118.dp
+/** Neeche ki patti ki unchai (Jama / Naame tab upar tairte hain, scroll par chhupte hain: jagah nahi lete) */
+fun barHeight(): androidx.compose.ui.unit.Dp = 51.dp
 
 /** Patti par aaye naye page ke neeche jagah (taaki aakhri line patti ke peeche na chhupe) */
 @Composable

@@ -139,7 +139,7 @@ fun QuickScreen(nav: Nav) {
             if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
             val r = q
             if (cf.loading || r == null) { ShimmerList(); return@Column }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 16.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 40.dp)) {
                 QwTop(r, fd)
                 if (fd != null && !fd.locked && fd.adjSigned != 0.0) {
                     val short = fd.adjSigned < 0
