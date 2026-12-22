@@ -96,6 +96,8 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lockAsk by remember { mutableStateOf<OrderWriter.Locks?>(null) }
+    var design by remember { mutableStateOf("") } // data:image... (order ke saath hi save)
+    var savedMsg by remember { mutableStateOf<Pair<String, String>?>(null) }
     // ✏️ Order badlo (orders.html openEditOrder / saveOrderEdit)
     var editOrig by remember { mutableStateOf<Doc?>(null) }
     var ogEditable by remember { mutableStateOf(true) }
@@ -154,15 +156,18 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
 
     fun doSave(l: OrderWriter.Locks) {
         busy = true; err = null
+        val cats = items.map { it["category"]?.toString() ?: "" }; val gt = tot.grand; val adv = allPays.sumOf { it.first }
         scope.launch {
             try {
                 val cid = cust?.str("id") ?: OrderWriter.newCustomer(ncName, ncMob)
                 val sp = slip
                 val inv = OrderWriter.saveOrder(cid, items.toList(), ogs.toList(), rates, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0,
                     allPays, oDay, dueDay, rateLock, l,
-                    extra = if (sp != null) linkedMapOf("bookNo" to sp.bookNo, "viaPhoto" to true) else emptyMap(), photo = sp?.photo ?: "")
+                    extra = if (sp != null) linkedMapOf("bookNo" to sp.bookNo, "viaPhoto" to true) else emptyMap(), photo = design.substringAfter(",", "").ifEmpty { sp?.photo ?: "" })
                 android.widget.Toast.makeText(ctx, "Order save ho gaya: $inv", android.widget.Toast.LENGTH_LONG).show()
-                nav.back()
+                // v129: website jaisa "customer ko WhatsApp?" (number na ho to seedha peeche)
+                val mob = (cust?.str("mobile") ?: ncMob).filter { it.isDigit() }
+                if (mob.length >= 10) savedMsg = mob to com.bharti.pro.data.OrderMsg.intake(cust?.str("name") ?: ncName, inv, cats, gt, adv) else nav.back()
             } catch (e: Exception) {
                 err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e)
             } finally { busy = false }
@@ -205,6 +210,12 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
         }
     }
 
+    savedMsg?.let { (mob, msg) ->
+        AlertDialog(onDismissRequest = { savedMsg = null; nav.back() }, containerColor = C.Card,
+            title = { Text("Order save ho gaya ✅") }, text = { Text("Customer ko WhatsApp par order ki jaankari bhejni hai? Send aap dabayenge.") },
+            confirmButton = { TextButton({ savedMsg = null; openWhatsApp(ctx, mob, msg); nav.back() }) { Text("Haan, WhatsApp kholo", color = C.Jama) } },
+            dismissButton = { TextButton({ savedMsg = null; nav.back() }) { Text("Abhi nahi", color = C.Text2) } })
+    }
     if (metalAsk) AlertDialog(onDismissRequest = { metalAsk = false }, containerColor = C.Card,
         text = { Text("⚠️ Ye order karigar ke paas hai aur item ka purity / wazan badal raha hai.\n\nKarigar ko bhi batana hoga (karigar khate me jo sona diya wo nahi badlega).\n\nSave karein?") },
         confirmButton = { TextButton({ metalAsk = false; doEdit() }) { Text("Haan, save", color = C.Ink) } },
@@ -366,10 +377,10 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
                     Text("🔒 Order save hone ke baad payment badli ya hatayi nahi ja sakti. Har mode ki alag cashbook entry banegi.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                 }
 
+                if (!editing) NewDesignPhoto(design) { design = it }
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodyMedium) }
                 FButton(if (editing) "Save Changes" else "Order save karo", busy = busy) { save() }
-                Text("Design photo: order save karke order kholo, wahin lagao. Stock wale item ki photo apne aap design ban jaati hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                if (editing) Text("Design photo badalni ho to order kholkar wahin badlein.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                 Spacer(Modifier.height(20.dp).navigationBarsPadding())
             }
         }

@@ -182,7 +182,7 @@ fun SearchBox(value: String, onChange: (String) -> Unit, hint: String, modifier:
 
 /** Website jaisa segmented tab: grey patti me safed chuna hua */
 @Composable
-fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, scroll: Boolean = false, dark: Boolean = false) {
+fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, scroll: Boolean = false, dark: Boolean = false, counts: Map<String, Int> = emptyMap()) {
     val inner: @Composable RowScope.() -> Unit = {
         options.forEach { o ->
             val on = o == selected
@@ -193,7 +193,7 @@ fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit, mod
                     .clip(RoundedCornerShape(10.dp)).background(bg).press { onSelect(o) }.padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(tr(o), color = if (dark) (if (on) C.Ink else Color(0xFFD0D3DA)) else if (on) C.GoldDeep else C.Text2, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
+                Text(tr(o) + (counts[o]?.let { " $it" } ?: ""), color = if (dark) (if (on) C.Ink else Color(0xFFD0D3DA)) else if (on) C.GoldDeep else C.Text2, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
             }
         }
     }

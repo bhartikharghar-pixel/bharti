@@ -155,3 +155,41 @@ fun OrderDesignBox(o: Doc, all: List<Doc>, canEdit: Boolean) {
         }
     }
 }
+
+/** v129: naya order lete waqt hi design photo (order ke saath save hoti hai) */
+@Composable
+fun NewDesignPhoto(value: String, onChange: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val img = remember(value) { if (value.isNotEmpty()) OrderDesignStore.decode(value) else null }
+    val camFile = remember { File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "new_design.jpg") }
+    val camUri = remember { FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", camFile) }
+    fun put(uri: Uri) {
+        busy = true
+        scope.launch {
+            try {
+                val d = withContext(Dispatchers.IO) { OrderDesignStore.compress(ctx, uri) }
+                if (d.length > 940_000) throw IllegalStateException("Photo bahut badi hai")
+                onChange(d)
+            } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Photo nahi lagi: " + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() } finally { busy = false }
+        }
+    }
+    val cam = rememberSafeCamera(camUri) { ok -> if (ok) put(camUri) }
+    val gal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) put(u) }
+    com.bharti.pro.ui.components.Glass(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(C.Field), contentAlignment = Alignment.Center) {
+                if (img != null) Image(img, null, Modifier.size(52.dp), contentScale = ContentScale.Crop) else Text("—", color = C.Text3)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(if (busy) "Photo taiyaar ho rahi hai…" else "Design photo", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("📷 Camera", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { cam() }.padding(vertical = 4.dp))
+                    Text("🖼 Gallery", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { gal.launch("image/*") }.padding(vertical = 4.dp))
+                    if (value.isNotEmpty()) Text("Hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { onChange("") }.padding(vertical = 4.dp))
+                }
+            }
+        }
+    }
+}

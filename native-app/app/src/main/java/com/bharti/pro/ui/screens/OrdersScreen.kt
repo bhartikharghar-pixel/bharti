@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Fmt
+import com.bharti.pro.data.OrderView
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.list
 import com.bharti.pro.data.num
@@ -69,6 +70,18 @@ private fun stLabel(o: Doc): Pair<String, androidx.compose.ui.graphics.Color> = 
     else -> "Cancel" to C.Text3
 }
 
+private fun inTab(o: Doc, tab: String): Boolean {
+    val st = o.str("status"); val del = o["isDeleted"] == true
+    return when (tab) {
+        "Pending" -> st == "pending" && !del
+        "Karigar" -> (st == "in_progress" || st == "with_karigar") && !del
+        "Ready" -> (st == "completed" || st == "ready") && !del
+        "Billed" -> (st == "billed" || st == "delivered") && !del
+        "Cancel" -> st == "cancelled" || st == "deleted" || del
+        else -> st in ACTIVE && !del
+    }
+}
+
 private val ORDER_TABS = listOf("Sab", "Pending", "Karigar", "Ready", "Billed", "Cancel")
 
 /** Order: website jaisa - tab (Sab, Pending, Karigar, Ready, Billed, Cancel) aur list */
@@ -80,6 +93,9 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     val cmap = remember(custs.docs) { custs.docs.associateBy { it.str("id") } }
     fun cname(o: Doc) = cmap[o.str("customerId")]?.str("name")?.ifBlank { null } ?: o.str("custName") // v95: website jaisa pehle list
     fun cmob(o: Doc) = o.str("custMobile").ifBlank { cmap[o.str("customerId")]?.str("mobile") ?: "" }
+    val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
+    @Suppress("UNCHECKED_CAST")
+    val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
     // Karigar ka naam (website badge jaisa); repair me merchantId repairMeta me hota hai
     val merch by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
     val kmap = remember(merch.docs) { merch.docs.associate { it.str("id") to it.str("name") } }
@@ -107,18 +123,16 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     }
     if (diary) KarigarDiarySheet(orders.docs.filter { it.str("jobType") == "Repair" }, { o -> diary = false; open = o }) { diary = false }
     val today = LocalDate.now()
-    val shown = remember(orders.docs, cmap, kmap, tab, q, repairOnly) {
+    // v129: Order page par sirf order, Repair page par sirf repair (website jaisa; dono ek hi collection me hain)
+    val mine = remember(orders.docs, repairOnly) { orders.docs.filter { OrderView.isRepair(it) == repairOnly } }
+    var metal by rememberSaveable { mutableStateOf("Sab") }
+    val byMetal = remember(mine, metal) { if (metal == "Sab") mine else mine.filter { OrderView.metal(it).let { m -> m == "Mix" || (m == "Silver") == (metal == "Chandi") } } }
+    val hasSilver = remember(mine) { mine.any { !OrderView.gone(it) && OrderView.metal(it) != "Gold" } }
+    val counts = remember(byMetal) { ORDER_TABS.associateWith { t -> byMetal.count { inTab(it, t) } } }
+    val shown = remember(byMetal, cmap, kmap, tab, q) {
         val t = q.trim().lowercase()
-        orders.docs.filter { o -> !repairOnly || o.str("jobType") == "Repair" }.filter { o ->
-            val st = o.str("status"); val del = o["isDeleted"] == true
-            val okTab = when (tab) {
-                "Pending" -> st == "pending" && !del
-                "Karigar" -> (st == "in_progress" || st == "with_karigar") && !del
-                "Ready" -> (st == "completed" || st == "ready") && !del
-                "Billed" -> (st == "billed" || st == "delivered") && !del
-                "Cancel" -> st == "cancelled" || st == "deleted" || del
-                else -> (st in ACTIVE && !del) || (t.isNotEmpty() && st != "deleted" && !del)
-            }
+        byMetal.filter { o ->
+            val okTab = inTab(o, tab) || (tab == "Sab" && t.isNotEmpty() && o.str("status") != "deleted" && o["isDeleted"] != true)
             okTab && (t.isEmpty() || cname(o).lowercase().contains(t) || cmob(o).contains(t) || kname(o).lowercase().contains(t) ||
                 o.str("description").lowercase().contains(t) || o.str("invoiceNo").lowercase().contains(t) || o.str("bookNo").lowercase().contains(t))
         }.sortedWith(compareByDescending<Doc> { Fmt.day(it["orderDate"]) ?: LocalDate.MIN }.thenByDescending { it.str("id") }) // v91: naye order upar
@@ -136,19 +150,25 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 if (o.str("jobType") == "Repair") RepairPhotoBox(o)
                 if (o.str("jobType") != "Repair") OrderDesignBox(orders.docs.firstOrNull { it.str("_docId") == o.str("_docId") } ?: o, orders.docs, !Repo.isSalesman && o["isDeleted"] != true)
                 KV("Kaam", o.str("description").ifBlank { o.str("category") }.ifBlank { "—" })
-                o.list("orderItems").forEach { i -> KV("• " + i.str("category").ifBlank { i.str("name") } + (if (i.str("description").isNotBlank()) " – " + i.str("description") else ""),
-                    listOf(i.str("purity"), (i.num("netWt").takeIf { it > 0 } ?: i.num("weight")).let { w -> if (w > 0) Fmt.wt(w) else "" }).filter { it.isNotBlank() }.joinToString(" ")) }
+                OrderStatusInfo(o, orders.docs) { p -> label(p).first }
                 if (o.num("grossWt") > 0) KV("Wazan", Fmt.wt(o.num("grossWt")))
                 if (o.str("bookNo").isNotBlank()) KV("Kitaab OD No", o.str("bookNo"))
                 KV("Order date", Fmt.date(o["orderDate"]))
-                if (kname(o).isNotEmpty()) KV("Karigar", kname(o), C.Purple, bold = true)
+                if (OrderView.isRepair(o) && kname(o).isNotEmpty()) KV("Karigar", kname(o), C.Purple, bold = true)
                 if (o["dueDate"] != null) KV("Dene ki date", Fmt.date(o["dueDate"]), if ((Fmt.day(o["dueDate"]) ?: today) < today && o.str("status") in ACTIVE) C.Red else C.Text)
+                if (!OrderView.isRepair(o)) {
+                    OrderItemsBox(o)
+                    OrderKarigarBox(o) { kmap[it].orEmpty() }
+                    OrderOldGoldBox(o, rates)
+                    Spacer(Modifier.height(6.dp))
+                }
                 if (o.num("estAmount") > 0) KV("Andaaz raqam", Fmt.rs(o.num("estAmount")))
                 if (o.num("advancePaid") > 0) KV("Advance mila", Fmt.rs(o.num("advancePaid")), C.Green, bold = true)
                 if (o.num("grandTotal") > 0) KV("Bill", Fmt.rs(o.num("grandTotal")), C.GoldDeep, bold = true)
                 o.list("payments").forEach { p -> KV("   ${Fmt.date(p["date"])} ${p.str("mode")}", Fmt.rs(p.num("amount")), C.Green) }
-                if (o.num("grandTotal") > 0 && o.str("status") !in setOf("billed", "delivered")) KV("Baaki (andaaz)", Fmt.rs(o.num("grandTotal") - o.num("oldGoldValue") - o.num("advancePaid")), C.Red, bold = true)
-                if (o["isDeleted"] != true) OrderPrintButtons(o, orders.docs, cname(o), cmob(o))
+                if (o.num("oldGoldValue") > 0) KV("Purana sona", "−" + Fmt.rs(o.num("oldGoldValue")), C.Purple)
+                if (o.num("grandTotal") > 0 && !OrderView.done(o) && !OrderView.gone(o)) KV("Baaki (andaaz)", Fmt.rs(o.num("grandTotal") - o.num("oldGoldValue") - o.num("advancePaid")), C.Red, bold = true)
+                if (o["isDeleted"] != true) OrderPrintButtons(o, orders.docs, cname(o), cmob(o)) { nav.go("billprint/$it") }
                 if (!Repo.isSalesman && o.str("jobType") != "Repair") OrderEditHooks(orders.docs.firstOrNull { it.str("_docId") == o.str("_docId") } ?: o, nav, { histFor = it }, { delFor = it; open = null })
                 val canPay = !Repo.isSalesman && o.str("status") !in setOf("billed", "delivered", "cancelled", "deleted") && o["isDeleted"] != true
                 if (canPay) {
@@ -168,7 +188,6 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     }
                     if (st == "in_progress" || st == "with_karigar") {
                         Spacer(Modifier.height(8.dp))
-                        if (o.str("merchantId").isNotEmpty()) KV("Karigar ko diya", Fmt.date(o["assignedDate"]) + " • " + if (o.num("issuedGrossWt") > 0) "${Fmt.wt(o.num("issuedGrossWt"))} (${o.str("issuedPurity")})" else "sona nahi diya")
                         FButton("Maal aaya (Ready)") { recvFor = o; open = null }
                         Text("Karigar badlo / aur ${if (com.bharti.pro.data.KarigarWriter.isSilverOrder(o)) "chandi" else "sona"} do", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.fillMaxWidth().press { assignFor = o; open = null }.padding(vertical = 10.dp))
@@ -220,13 +239,19 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
         Column(Modifier.fillMaxSize()) {
             if (repairOnly) com.bharti.pro.ui.components.TopBar("Repair", "Grahak ka repair kaam", onBack = nav::back) { HeaderBtn(label = "📒 Diary") { diary = true }; if (!Repo.isSalesman) { androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 6.dp)); HeaderBtn(Icons.Rounded.Add, "Naya Repair") { newRep = true } } }
             else com.bharti.pro.ui.components.SlimBar {
-                Seg(ORDER_TABS, tab, { tab = it }, Modifier.weight(1f), scroll = true, dark = true)
+                Seg(ORDER_TABS, tab, { tab = it }, Modifier.weight(1f), scroll = true, dark = true, counts = counts)
                 if (!Repo.isSalesman) HeaderBtn(Icons.Rounded.Add, "Naya Order") { nav.go("neworder") }
             }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (repairOnly) Seg(ORDER_TABS, tab, { tab = it }, scroll = true)
+                if (repairOnly) Seg(ORDER_TABS, tab, { tab = it }, scroll = true, counts = counts)
                 SearchBox(q, { q = it }, "Naam, mobile, OD no, kaam ya karigar...")
-                Text("${shown.size} order", color = C.Text2, style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${shown.size} ${if (repairOnly) "repair" else "order"}", color = C.Text2, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    if (hasSilver || metal != "Sab") listOf("Sab", "Sona", "Chandi").forEach { m ->
+                        Text(com.bharti.pro.data.tr(m), color = if (metal == m) C.Ink else C.Text2, style = MaterialTheme.typography.labelMedium, fontWeight = if (metal == m) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(if (metal == m) C.GoldLight else androidx.compose.ui.graphics.Color.Transparent).press { metal = m }.padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                }
             }
             if (!orders.loading && (orders.fromCache || orders.error != null)) OfflineBanner(orders.fromCache, orders.error)
             if (orders.loading) { ShimmerList(); return@Column }
@@ -238,7 +263,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 items(shown, key = { it.str("_docId") }) { o ->
                     val due = Fmt.day(o["dueDate"])
                     val late = due != null && due < today && o.str("status") in ACTIVE
-                    Glass(Modifier.fillMaxWidth().animateItem(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { open = o }) {
+                    Glass(Modifier.fillMaxWidth().animateItem(), padding = PaddingValues(horizontal = 10.dp, vertical = 7.dp), onClick = { open = o }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OrderListPhoto(o, orders.docs); androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp)) // v91
                             Column(Modifier.weight(1f)) {
@@ -249,11 +274,18 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                                     if (what.isNotEmpty()) Text(what, color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                     if (inv.isNotEmpty()) Text((if (what.isNotEmpty()) " • " else "") + inv, color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
                                 }
+                                // v129: wazan, advance / refund, chandi
+                                val adv = o.num("advancePaid"); val mt = OrderView.metal(o); val w = OrderView.weight(o)
+                                val info = listOf(if (w > 0) Fmt.wt(w) else "", if (o.str("status") == "cancelled") "Refund: ${refundText(o)}" else if (adv > 0 && !OrderView.done(o) && !OrderView.gone(o)) "Adv ${Fmt.rs(adv)}" else "",
+                                    if (mt == "Silver") "Chandi" else if (mt == "Mix") "Sona + Chandi" else "").filter { it.isNotEmpty() }.joinToString(" • ")
+                                if (info.isNotEmpty()) Text(info, color = C.Text2, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                OrderView.lastNote(o).takeIf { it.isNotEmpty() }?.let { Text("📝 $it", color = C.Amber, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             }
-                            Column(horizontalAlignment = Alignment.End) {
+                            Column(Modifier.padding(start = 6.dp), horizontalAlignment = Alignment.End) {
                                 label(o).let { (l, c) -> Pill(l, c) }
+                                OrderView.due(o)?.let { d -> Text(if (d < 0) "−" + Fmt.rs(-d) else Fmt.rs(d), color = if (d < 0) C.Green else C.Text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                                 if (due != null) Text(if (late) "Late: ${Fmt.dateNoYear(o["dueDate"])}" else Fmt.dateNoYear(o["dueDate"]),
-                                    color = if (late) C.Red else C.Text2, style = MaterialTheme.typography.bodySmall, fontWeight = if (late) FontWeight.Bold else FontWeight.Normal)
+                                    color = if (late) C.Red else C.Text2, style = MaterialTheme.typography.labelMedium, fontWeight = if (late) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
                     }

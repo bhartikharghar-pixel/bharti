@@ -25,6 +25,7 @@ import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -34,7 +35,7 @@ import kotlin.math.roundToLong
  * Thermal parchi ka JS website se hubahu; chhapna ThermalPrintSheet (thermal-print.js) se.
  */
 @Composable
-fun OrderPrintButtons(o0: Doc, all: List<Doc>, name: String, mobile: String) {
+fun OrderPrintButtons(o0: Doc, all: List<Doc>, name: String, mobile: String, onBill: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val merchants by remember { Repo.live("merchants") }.collectAsStateWithLifecycle()
@@ -47,6 +48,22 @@ fun OrderPrintButtons(o0: Doc, all: List<Doc>, name: String, mobile: String) {
 
     val links = mutableListOf<Pair<String, () -> Unit>>()
     if (!repair) {
+        // v129: customer ki receipt; bill ho chuka ho to asli bill (website printReceiptEngine jaisa)
+        if (com.bharti.pro.data.OrderView.done(o)) links += "🖨 Bill" to {
+            scope.launch {
+                val sid = o.str("billedSaleId").ifBlank { try { saleOf(o) } catch (_: Exception) { "" } }
+                if (sid.isNotBlank()) onBill(sid) else android.widget.Toast.makeText(ctx, "Is order ka bill nahi mila. Sales History me dekhein.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        } else if (!com.bharti.pro.data.OrderView.gone(o)) links += "🖨 Order receipt" to {
+            scope.launch {
+                val zone = java.time.ZoneId.systemDefault()
+                fun f(v: Any?, pat: String) = com.bharti.pro.data.Fmt.parse(v)?.atZone(zone)?.format(java.time.format.DateTimeFormatter.ofPattern(pat, java.util.Locale.ENGLISH))
+                val rates = try { (Repo.setting("gold_rates").value as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap() } catch (_: Exception) { emptyMap<String, Any?>() }
+                val html = com.bharti.pro.data.OrderView.receipt(o, all, o.str("custName"), o.str("custMobile"), OrderDesignStore.full(o0, all), { com.bharti.pro.data.OrderWriter.purityFactor(it, rates) },
+                    { f(it, "dd/MM/yyyy") ?: "-" }, { f(it, "dd MMM yyyy, hh:mm a") ?: "" }, java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+                com.bharti.pro.web.HtmlPrinter.print(ctx, "Receipt_" + o.str("invoiceNo"), html)
+            }
+        }
         if (o.str("merchantId").isNotBlank()) links += "🖨 Karigar parchi" to {
             scope.launch {
                 val design = OrderDesignStore.full(o0, all)
@@ -72,6 +89,12 @@ fun OrderPrintButtons(o0: Doc, all: List<Doc>, name: String, mobile: String) {
         }
     }
     job?.let { (t, js) -> ThermalPrintSheet(t, js) { job = null } }
+}
+
+/** findSaleIdForOrder: purane bill me billedSaleId nahi hota */
+private suspend fun saleOf(o: Doc): String {
+    val id = o.str("id"); val ids = listOfNotNull<Any>(id, id.toLongOrNull())
+    return Repo.db.collection("sales").whereIn("orderId", ids).get().await().documents.firstOrNull()?.id ?: ""
 }
 
 /** repairs.html sendWhatsApp ka sandesh (rating link chhod kar) */

@@ -41,6 +41,13 @@ object OrderMsg {
             "Delivery Due: *${date(o["dueDate"]).ifBlank { "N/A" }}*\n\n*Items to Make:*\n$items\n$metal\n\nPlease confirm receipt."
     }
 
+    /** Naya order save hote hi (autoWhatsApp 'intake') */
+    fun intake(name: String, inv: String, cats: List<String>, total: Double, adv: Double): String {
+        fun rs(v: Double) = "Rs. " + java.text.NumberFormat.getIntegerInstance(Locale("en", "IN")).format(Math.round(v))
+        val desc = if (cats.size > 1) "Multiple Items (${cats.size})" else cats.firstOrNull().orEmpty().ifBlank { "Jewelry" }
+        return "*Bharti Jewellers - Order Confirmation*\n\nHello $name ji,\nWe have received your custom order for *$desc* (Ref: $inv).\n\nEstimated Total: ${rs(total)}\nAdvance Paid: ${rs(adv)}\n\nYour order is now moving into processing. Thank you for choosing us."
+    }
+
     /** Grahak ke liye: ban raha hai / taiyar hai / de diya */
     fun customer(o: Doc, name: String, date: (Any?) -> String): String {
         fun rs(v: Double) = "Rs. " + java.text.NumberFormat.getIntegerInstance(Locale("en", "IN")).format(Math.round(v))
