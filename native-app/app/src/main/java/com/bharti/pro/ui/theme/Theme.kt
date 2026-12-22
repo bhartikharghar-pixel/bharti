@@ -15,38 +15,42 @@ import com.bharti.pro.R
 
 /** Aapke website wale rang: kaala, sunehra, safed. Bas aur saaf aur mehenga. */
 object C {
-    val Bg = Color(0xFFF3F4F7)
+    val Bg = Color(0xFFF4F4F2)
     val Card = Color.White
     val Surface = Color.White
     val Field = Color(0xFFF6F7F9)
-    val Stroke = Color(0xFFE6E8EE)
-    val StrokeSoft = Color(0xFFEFF0F4)
+    val Stroke = Color(0xFFE2E2DD)
+    val StrokeSoft = Color(0xFFECECE8)
 
     val Ink = Color(0xFF0B0B0D)       // header / kaala
     val Ink2 = Color(0xFF1B1C21)
     val Gold = Color(0xFFC9A24B)
     val GoldLight = Color(0xFFEBD49A)
-    val GoldDeep = Color(0xFF9C7A2E)
+    val GoldDeep = Color(0xFF7A5A14)
     val GoldSoft = Color(0xFFFBF4E2)
 
     val Text = Color(0xFF14151A)
-    val Text2 = Color(0xFF5B6070)
-    val Text3 = Color(0xFF9AA0AE)
+    val Text2 = Color(0xFF4B5162)
+    val Text3 = Color(0xFF5F6675) // v120: halka grey padha nahi jaata tha
 
-    val Green = Color(0xFF0F9F55)
+    val Green = Color(0xFF0A7A41)
     val GreenSoft = Color(0xFFE8F7EF)
-    val Red = Color(0xFFDC2F36)
+    val Red = Color(0xFFC1272D)
     val RedSoft = Color(0xFFFDECEC)
     val Blue = Color(0xFF2563EB)
-    val Amber = Color(0xFFD97706)
+    val Amber = Color(0xFFA85200)
     val Orange = Color(0xFFC2410C)
     val Purple = Color(0xFF7C3AED)
-    val Silver = Color(0xFF64748B)
+    val Silver = Color(0xFF566176)
 
-    val goldBrush = Brush.linearGradient(listOf(GoldLight, Gold, GoldDeep))
+    /** v120: neeche ke bade button aur Quick Book ke do khaane */
+    val Jama = Color(0xFF0A6B39)
+    val Naame = Color(0xFFB3261E)
+
+    val goldBrush = Brush.linearGradient(listOf(GoldLight, Gold, Color(0xFFC09A45)))
     val inkBrush = Brush.linearGradient(listOf(Color(0xFF1E1F25), Ink))
-    val greenBrush = Brush.linearGradient(listOf(Color(0xFF19B868), Color(0xFF0B8A48)))
-    val redBrush = Brush.linearGradient(listOf(Color(0xFFF0474D), Color(0xFFC4222A)))
+    val greenBrush = Brush.linearGradient(listOf(Jama, Jama))
+    val redBrush = Brush.linearGradient(listOf(Naame, Naame))
 }
 
 val Poppins = FontFamily(
@@ -73,20 +77,20 @@ private val scheme = lightColorScheme(
 private fun t(size: Float, w: FontWeight, ls: Float = 0f) =
     TextStyle(fontFamily = Poppins, fontSize = size.sp, fontWeight = w, letterSpacing = ls.sp, lineHeight = (size * 1.35f).sp)
 
-// Chhota aur compact: ek screen me zyada jaankari
+// v120: sabse chhota 12 (pehle 10), aam text 13-14
 private val type = Typography(
-    displaySmall = t(24f, FontWeight.Bold, -0.3f),
-    headlineMedium = t(20f, FontWeight.Bold, -0.2f),
-    headlineSmall = t(17f, FontWeight.SemiBold),
-    titleLarge = t(16f, FontWeight.SemiBold),
-    titleMedium = t(14.5f, FontWeight.SemiBold),
-    titleSmall = t(13.5f, FontWeight.SemiBold),
-    bodyLarge = t(14f, FontWeight.Normal),
-    bodyMedium = t(13f, FontWeight.Normal),
-    bodySmall = t(11.5f, FontWeight.Normal),
-    labelLarge = t(12.5f, FontWeight.SemiBold),
-    labelMedium = t(11f, FontWeight.Medium),
-    labelSmall = t(10f, FontWeight.SemiBold, 0.5f),
+    displaySmall = t(26f, FontWeight.Bold, -0.3f),
+    headlineMedium = t(21f, FontWeight.Bold, -0.2f),
+    headlineSmall = t(18f, FontWeight.SemiBold),
+    titleLarge = t(17f, FontWeight.SemiBold),
+    titleMedium = t(15.5f, FontWeight.SemiBold),
+    titleSmall = t(14.5f, FontWeight.SemiBold),
+    bodyLarge = t(15f, FontWeight.Normal),
+    bodyMedium = t(14f, FontWeight.Normal),
+    bodySmall = t(13f, FontWeight.Normal),
+    labelLarge = t(13.5f, FontWeight.SemiBold),
+    labelMedium = t(12.5f, FontWeight.Medium),
+    labelSmall = t(12f, FontWeight.SemiBold, 0.2f),
 )
 
 @Composable

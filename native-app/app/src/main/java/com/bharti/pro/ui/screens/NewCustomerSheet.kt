@@ -62,7 +62,7 @@ fun NewCustomerSheet(forLoan: Boolean, onClose: () -> Unit, onCreated: (docId: S
                 Column(Modifier.weight(1f)) { FLabel("PAN"); FField(pan, { pan = it.uppercase().take(10) }, "ABCDE1234F") }
             }
             if (!forLoan) { Spacer(Modifier.height(6.dp)); FLabel("GSTIN"); FField(gstin, { gstin = it.uppercase() }, "27ABCDE1234F1Z5") }
-            Text("Photo / KYC photo baad me website ke Customers page se laga sakte ho.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            Text("Photo aur KYC baad me grahak ko kholkar lagayein.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(12.dp))
             FButton("Grahak save karo", busy = busy) {

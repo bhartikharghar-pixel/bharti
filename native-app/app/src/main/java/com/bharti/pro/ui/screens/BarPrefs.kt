@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -91,11 +92,14 @@ object BarPrefs {
     val needsPad = setOf("quick", "stock", "customers", "cashbook", "repairs")
 }
 
+/** v120: neeche ki patti ki unchai (Jama / Naame button sahit; salesman ko sirf patti) */
+fun barHeight(): androidx.compose.ui.unit.Dp = if (com.bharti.pro.data.Repo.isSalesman) 62.dp else 118.dp
+
 /** Patti par aaye naye page ke neeche jagah (taaki aakhri line patti ke peeche na chhupe) */
 @Composable
 fun BarPad(route: String, content: @Composable () -> Unit) {
     val on = route == "quick" || route in BarPrefs.pages.value && route in BarPrefs.needsPad // v114: Quick Book par patti hamesha
-    Box(Modifier.fillMaxSize().padding(bottom = if (on) 84.dp else 0.dp)) { content() }
+    Box(Modifier.fillMaxSize().then(if (on) Modifier.navigationBarsPadding().padding(bottom = barHeight()) else Modifier)) { content() }
 }
 
 /** Settings: Mic chalu / band + neeche ki patti ke pages */

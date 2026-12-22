@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,11 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.bharti.pro.data.tr
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
+import kotlinx.coroutines.launch
 
 /**
  * v97: website ke bottom-nav.js jaisa "Jama | Naame: har page par".
@@ -49,6 +49,7 @@ private data class MItem(val id: String, val icon: String, val t: String, val s:
 private val MONEY_IN = listOf(
     MItem("customer_in", "👤", "Customer", "Udhari, advance", "Customer Udhari"),
     MItem("merchant_in", "🚚", "Vyapari", "Vyapari se aaya", "Vyapari se"),
+    MItem("quick_sale", "⚡", "Quick Sale", "Bina bill ki bikri", null),
     MItem("girvi_jama", "💍", "Girvi jama", "Byaaj / muddal", null),
     MItem("bank_withdraw", "🏦", "Bank se nikala", "Galle me aaya", "Bank se nikala"),
     MItem("other_in", "🪙", "Other aamdani", "Dukaan ki kamai", "Others"),
@@ -63,22 +64,27 @@ private val MONEY_OUT = listOf(
     MItem("others_out", "✏️", "Kuch aur", "Amanat wapas, narration", "Others"),
 )
 
-/** MainActivity me neeche ki patti ke saath (patti ke peeche se nikalte tab) */
+/** v120: neeche ki patti ke theek upar do bade button (pehle kono se nikalte chhote tab the) */
 @Composable
-fun BoxScope.MoneyCorners(nav: Nav, onGirvi: () -> Unit) {
+fun MoneyBar(nav: Nav, onGirvi: () -> Unit) {
     var sheetDir by remember { mutableStateOf<Boolean?>(null) }
     var form by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var quickSale by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    if (!typing) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 30.dp, end = 30.dp, bottom = 60.dp)) {
-        Tab("↓ " + tr("Jama"), Color(0xFF15803D)) { sheetDir = true }
-        Spacer(Modifier.weight(1f))
-        Tab(tr("Naame") + " ↑", Color(0xFFB91C1C)) { sheetDir = false }
+    if (!typing) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BigBtn(Modifier.weight(1f), "+ " + tr("Jama"), C.Jama) { sheetDir = true }
+        BigBtn(Modifier.weight(1f), "− " + tr("Naame"), C.Naame) { sheetDir = false }
     }
+    if (quickSale) QuickSaleSheet(java.time.LocalDate.now().toString(), nav) { quickSale = false }
     sheetDir?.let { d ->
         MoneyChooser(d, onDir = { sheetDir = it }, onClose = { sheetDir = null }) { item ->
             sheetDir = null
-            if (item.reason == null) {
+            if (item.id == "quick_sale") scope.launch {
+                val lk = try { com.bharti.pro.data.Writer.checkLock(java.time.LocalDate.now()) } catch (_: Exception) { null }
+                if (lk != null) android.widget.Toast.makeText(ctx, "Aaj ka din lock hai. Quick Book me Unlock karke Quick Sale karein.", android.widget.Toast.LENGTH_LONG).show() else quickSale = true
+            } else if (item.reason == null) {
                 android.widget.Toast.makeText(ctx, tr("Girvi me grahak ki girvi kholo, phir Jama dabao"), android.widget.Toast.LENGTH_LONG).show()
                 onGirvi()
             } else form = d to item.reason
@@ -88,12 +94,10 @@ fun BoxScope.MoneyCorners(nav: Nav, onGirvi: () -> Unit) {
 }
 
 @Composable
-private fun Tab(label: String, bg: Color, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-    Box(
-        Modifier.height(40.dp).shadow(6.dp, shape).clip(shape).background(bg).press(onClick).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
+private fun BigBtn(m: Modifier, label: String, bg: Color, onClick: () -> Unit) {
+    Box(m.height(48.dp).clip(RoundedCornerShape(14.dp)).background(bg).press(onClick), contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

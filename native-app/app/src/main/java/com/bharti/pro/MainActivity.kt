@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.bharti.pro.ui.screens.swipeTabs
-import com.bharti.pro.ui.screens.MoneyCorners
+import com.bharti.pro.ui.screens.MoneyBar
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -141,7 +145,7 @@ private fun AppShell() {
     // isliye Back se nikalne ke baad app dobara kholne par Dashboard dikhta tha.
     var start by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.bharti.pro.ui.screens.BarPrefs.startRoute()) }
     val showBar = route == "home" || route == "quick" || tabs.any { it.route == route } // v100: Home par patti hamesha (Home chuna ho ya nahi)
-    val barPad = PaddingValues(bottom = 84.dp)
+    val barPad = PaddingValues(bottom = com.bharti.pro.ui.screens.barHeight() + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val toTab: (String) -> Unit = { r ->
@@ -222,8 +226,12 @@ private fun AppShell() {
             composable("girvi/{key}") { CustomerLoansScreen(nav, Uri.decode(it.arguments?.getString("key") ?: "")) }
         }
 
-        if (showBar && !menuOpen && !Repo.isSalesman) MoneyCorners(nav) { toTab("loans") } // v97: Jama | Naame har page par (patti ke peeche se)
-        if (showBar) BottomBar(if (menuOpen) "menu" else route, Modifier.align(Alignment.BottomCenter), goTab)
+        // v120: Jama / Naame ke bade button + patti, ek hi safed hisse me. pointerInput = khaali jagah ka tap peeche na jaye
+        if (showBar) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(C.Card).pointerInput(Unit) {}) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Stroke))
+            if (!Repo.isSalesman) MoneyBar(nav) { toTab("loans") }
+            BottomBar(if (menuOpen) "menu" else route, goTab)
+        }
 
         // Sidebar: website jaisa daayein (right) se khulta hai
         androidx.activity.compose.BackHandler(menuOpen) { menuOpen = false }
@@ -256,30 +264,21 @@ private fun AppShell() {
     }
 }
 
-/** Website jaisi safed tairti patti */
+/** v120: seedhi safed patti, bade icon aur naam */
 @Composable
-private fun BottomBar(route: String?, modifier: Modifier, onTab: (String) -> Unit) {
-    Box(
-        modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg.copy(alpha = 0.9f), C.Bg)))
-            .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp, top = 14.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().height(60.dp).shadow(10.dp, RoundedCornerShape(30.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-                .clip(RoundedCornerShape(30.dp)).background(C.Card)
-                .border(1.dp, C.Stroke, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEach { t ->
-                val on = route == t.route
-                Column(
-                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
-                        .background(if (on) C.Field else Color.Transparent).press { if (!on) onTab(t.route) },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(t.icon, t.label, tint = if (on) C.Ink else C.Text3, modifier = Modifier.size(20.dp))
-                    Text(tr(t.label), color = if (on) C.Ink else C.Text2, style = MaterialTheme.typography.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+private fun BottomBar(route: String?, onTab: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp).height(61.dp), verticalAlignment = Alignment.CenterVertically) {
+        tabs.forEach { t ->
+            val on = route == t.route
+            Column(
+                Modifier.weight(1f).height(56.dp).press { if (!on) onTab(t.route) },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) C.GoldLight.copy(alpha = 0.55f) else Color.Transparent).padding(horizontal = 12.dp, vertical = 3.dp)) {
+                    Icon(t.icon, t.label, tint = if (on) C.Ink else C.Text2, modifier = Modifier.size(22.dp))
                 }
+                Text(tr(if (t.route == "quick") "Quick" else t.label), color = if (on) C.Ink else C.Text2, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
             }
         }
     }

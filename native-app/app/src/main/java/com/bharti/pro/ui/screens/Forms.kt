@@ -197,19 +197,19 @@ fun DateBtn(label: String, day: LocalDate, onDay: (LocalDate) -> Unit, modifier:
         Text(label, color = C.Text3, style = MaterialTheme.typography.labelSmall)
         Text(Fmt.date(day), color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
     }
-    if (pick) {
-        val st = rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pick = false },
-            confirmButton = {
-                TextButton({
-                    st.selectedDateMillis?.let { onDay(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                    pick = false
-                }) { Text("Theek", color = C.Ink) }
-            },
-            dismissButton = { TextButton({ pick = false }) { Text("Nahi", color = C.Text2) } },
-        ) { DatePicker(st) }
-    }
+    if (pick) DayPick(day, onDay) { pick = false }
+}
+
+/** v120: sirf tareekh chunne ka dabba (Quick Book ke header se bhi) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DayPick(day: LocalDate, onDay: (LocalDate) -> Unit, onClose: () -> Unit) {
+    val st = rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton({ st.selectedDateMillis?.let { onDay(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }; onClose() }) { Text("Theek", color = C.Ink) } },
+        dismissButton = { TextButton(onClose) { Text("Nahi", color = C.Text2) } },
+    ) { DatePicker(st) }
 }
 
 /** Samay ke preset (Reports / Stock Ledger) */

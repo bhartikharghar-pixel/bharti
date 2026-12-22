@@ -317,7 +317,7 @@ fun NewRepairSheet(onClose: () -> Unit) {
                     if (ol != null || cl != null) ask = ol to cl else doSave(null, null)
                 }
             }
-            Text("Photo / receipt print → website ka Repair page", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Photo aur receipt: save ke baad is repair ko kholkar.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(18.dp))
         }
     }

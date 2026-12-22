@@ -173,7 +173,7 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text("Net ${String.format(Locale.US, "%.3f", net)} g  •  Fine ${String.format(Locale.US, "%.3f", net * StockWriter.purityFactor(purity))} g",
                 color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
-            Text("Photo website ke HUID & Photo page par lagti hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            Text("Photo baad me Stock me item kholkar lagayein.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(12.dp))
             FButton("Stock me jodo", busy = busy) { save() }

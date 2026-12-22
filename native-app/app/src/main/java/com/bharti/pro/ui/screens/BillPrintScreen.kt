@@ -189,7 +189,7 @@ fun BillPrintScreen(nav: Nav, saleDocId: String) {
                 if (a4 != null) FButton(if (busy == "a4") "Bhej rahe…" else "A4 printer", Modifier.weight(1f), busy = busy == "a4") { if (ready) directA4() }
                 FButton("WhatsApp PDF", Modifier.weight(1f), brush = C.greenBrush, textColor = Color.White, busy = busy == "pdf") { if (ready) sharePdf() }
             }
-            if (ready) Text("Format: Settings > Bill Print Format (website) se", color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 12.dp, bottom = 4.dp))
+            if (ready) Text("Format badalna: Settings > Bill Print Format", color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 12.dp, bottom = 4.dp))
         }
     }
 }

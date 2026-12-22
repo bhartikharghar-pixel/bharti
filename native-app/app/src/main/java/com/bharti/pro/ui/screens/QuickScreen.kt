@@ -1,18 +1,11 @@
 package com.bharti.pro.ui.screens
 
 import com.bharti.pro.data.QuickWarn
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material.icons.rounded.Print
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +13,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -141,19 +133,13 @@ fun QuickScreen(nav: Nav) {
     // v114: poora page website (quick.html) jaisa — QuickWebLook.kt
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            com.bharti.pro.ui.components.BrandHeader()
+            QwHead(day, q?.locked == true, { dayS = it.toString() }, {
+                if (fd != null) milanOpen = true else android.widget.Toast.makeText(ctx, "Hisaab khul raha hai, ek pal rukiye", android.widget.Toast.LENGTH_SHORT).show()
+            }) { onPrint() }
             if (!cf.loading && (cf.fromCache || cf.error != null)) OfflineBanner(cf.fromCache, cf.error)
             val r = q
             if (cf.loading || r == null) { ShimmerList(); return@Column }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 48.dp)) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (r.locked) QwIcon(Icons.Rounded.Lock, "Din lock hai: dekho / unlock", Color(0xFF1E293B), Color(0xFFFBBF24), Color(0xFFF59E0B)) { milanOpen = true }
-                    DateBtn(if (isToday) "Aaj" else "Tareekh", day, { dayS = it.toString() }, Modifier.weight(1f))
-                    QwIcon(Icons.Rounded.Print, "Print", Color(0xFF1976D2), Color.White) { onPrint() }
-                    QwIcon(Icons.Rounded.WbSunny, "Day-End Cash Milan", if (r.locked) Color(0xFF1E293B) else Color(0xFF047857), if (r.locked) Color(0xFFFBBF24) else Color.White, if (r.locked) Color(0xFFF59E0B) else null) {
-                        if (fd != null) milanOpen = true else android.widget.Toast.makeText(ctx, "Hisaab khul raha hai, ek pal rukiye", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 16.dp)) {
                 QwTop(r, fd)
                 if (fd != null && !fd.locked && fd.adjSigned != 0.0) {
                     val short = fd.adjSigned < 0

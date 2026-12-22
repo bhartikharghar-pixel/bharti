@@ -362,7 +362,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                         if (l.rec != null || l.cash != null) ask = l else save(l)
                     }
                 }
-                Text("Photo / purchase badalna / tag print → website ka Purchase page", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                Text("Photo, badlav aur tag print: save ke baad Purchase me parchi kholkar.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(20.dp))
             }
         }

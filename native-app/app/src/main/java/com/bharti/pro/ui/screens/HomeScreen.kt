@@ -18,22 +18,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.RoomService
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,8 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -54,17 +57,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.Calc
+import com.bharti.pro.data.Cashbook
 import com.bharti.pro.data.Fmt
 import com.bharti.pro.data.Live
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.Tx
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
-import com.bharti.pro.ui.components.BrandHeader
+import com.bharti.pro.data.tr
 import com.bharti.pro.ui.components.CardTitle
 import com.bharti.pro.ui.components.Divider
 import com.bharti.pro.ui.components.Glass
-import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.OfflineBanner
 import com.bharti.pro.ui.components.Shimmer
 import com.bharti.pro.ui.components.press
@@ -86,9 +89,6 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
 
     var show by rememberSaveable { mutableStateOf(false) }
     var monthOff by rememberSaveable { mutableIntStateOf(0) }
-    var askLogout by remember { mutableStateOf(false) }
-    var money by remember { mutableStateOf<Boolean?>(null) }
-    money?.let { d -> MoneySheet(d, nav) { money = null } }
     RateAskDialog()
     var collect by remember { mutableStateOf<com.bharti.pro.data.Doc?>(null) }
     collect?.let { s ->
@@ -107,78 +107,63 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
     val todayTx = remember(book) { book.dayOf(LocalDate.now()).txs.reversed() }
     fun m(v: Double) = if (show) Fmt.rs(v) else "₹ •••••"
 
-    if (askLogout) AlertDialog(
-        onDismissRequest = { askLogout = false },
-        confirmButton = { TextButton({ askLogout = false; Repo.logout() }) { Text("Logout", color = C.Red) } },
-        dismissButton = { TextButton({ askLogout = false }) { Text("Nahi", color = C.Text2) } },
-        title = { Text("Logout karein?") }, text = { Text("Dobara kholne par password daalna hoga.") },
-        containerColor = C.Card,
-    )
-
     var slipOpen by remember { mutableStateOf(false) }
     var voiceOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         if (slipOpen) PhotoSlipSheet(nav) { slipOpen = false }
         if (voiceOpen) VoiceSheet(nav) { voiceOpen = false }
-        BrandHeader {
-            if (!sm) { HeaderBtn(label = "📷") { slipOpen = true }; if (!BarPrefs.micOff.value) { Spacer(Modifier.width(6.dp)); HeaderBtn(label = "🎤") { voiceOpen = true } }; Spacer(Modifier.width(6.dp)) } // v99 mic band
-            if (!sm) HeaderBtn(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide" else "Show") { show = !show }
-            Spacer(Modifier.width(8.dp))
-            HeaderBtn(Icons.AutoMirrored.Rounded.Logout) { askLogout = true }
+        // v120: naam aur button hamesha upar; kul paisa wala hissa scroll hota hai. Logout Menu me hai.
+        Row(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().height(58.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Bharti Jewellers", color = C.GoldLight, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (!sm) {
+                TopIcon(Icons.Rounded.PhotoCamera, "Parchi ki photo") { slipOpen = true }
+                if (!BarPrefs.micOff.value) TopIcon(Icons.Rounded.Mic, "Bol kar entry") { voiceOpen = true }
+                TopIcon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Rakam chhupao" else "Rakam dikhao") { show = !show }
+            }
         }
         LazyColumn(
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = bottomPad.calculateBottomPadding() + 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = bottomPad.calculateBottomPadding() + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!sm && !cf.loading && (cf.fromCache || cf.error != null)) item { OfflineBanner(cf.fromCache, cf.error) }
+            if (!sm) item { Balance(book, show, cf.loading, { m(it) }) { nav.go("passbook") } }
+            if (!sm && !cf.loading && (cf.fromCache || cf.error != null)) item { Box(side) { OfflineBanner(cf.fromCache, cf.error) } }
 
             item { RatesBar(rates) }
 
-            if (!sm) item {
-                Glass(Modifier.fillMaxWidth(), padding = PaddingValues(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BalTile(Modifier.weight(1f), "Total Bal", m(book.total), dark = true, loading = cf.loading) { nav.go("passbook") }
-                        BalTile(Modifier.weight(1f), "Galla (Cash)", m(book.cash), C.Green, loading = cf.loading) { nav.go("passbook") }
-                        BalTile(Modifier.weight(1f), "Bank / UPI", m(book.bank), C.Blue, loading = cf.loading) { nav.go("passbook") }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    DashedLine()
-                    Spacer(Modifier.height(6.dp))
-                    Row {
-                        Text("Today IN: ${if (show) Fmt.rs(book.todayIn) else "₹ •••"}", color = C.Green, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                        Text("Today OUT: ${if (show) Fmt.rs(book.todayOut) else "₹ •••"}", color = C.Red, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-
-            if (!sm) item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MoneyBtn(Modifier.weight(1f), "+ MONEY IN (जमा)", "Customer, Quick Sale, Vyapari, Bank", C.greenBrush) { money = true }
-                    MoneyBtn(Modifier.weight(1f), "− MONEY OUT (नामे)", "Expense, Vyapari, Staff, Customer, Bank", C.redBrush) { money = false }
+            item {
+                Row(side, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Work(Modifier.weight(1f), Icons.AutoMirrored.Rounded.ReceiptLong, "Naya bill", true) { nav.go("newbill") }
+                    Work(Modifier.weight(1f), Icons.Rounded.Savings, "Girvi") { nav.go("loans") }
+                    Work(Modifier.weight(1f), Icons.Rounded.RoomService, "Order") { nav.go("order") }
+                    Work(Modifier.weight(1f), Icons.Rounded.People, "Grahak") { nav.go("customers") }
+                    Work(Modifier.weight(1f), Icons.Rounded.Diamond, "Stock") { nav.go("stock") }
                 }
             }
 
             item {
-                val chips: List<Pair<String, () -> Unit>> = listOf(
-                    "New Bill" to { nav.go("newbill") },
-                    "Loans" to { nav.go("loans") },
-                    "Orders" to { nav.go("order") },
-                    "Customers" to { nav.go("customers") },
-                    "Stock" to { nav.go("stock") },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    chips.forEach { (l, go) ->
-                        Box(
-                            Modifier.weight(1f).height(36.dp).shadow(1.dp, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp))
-                                .background(C.Card).border(1.dp, C.Stroke, RoundedCornerShape(10.dp)).press(go),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(l, color = C.Text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Clip) }
+                Glass(side) {
+                    CardTitle("Udhari baaki") { Text(if (sm) "" else "Naam dabao, paisa lo", color = C.Text3, style = MaterialTheme.typography.labelMedium) }
+                    if (sales.loading) Shimmer(Modifier.fillMaxWidth().height(40.dp))
+                    else if (udhari.isEmpty()) Text("Koi udhari baaki nahi", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp))
+                    else {
+                        udhari.take(8).forEachIndexed { i, s ->
+                            if (i > 0) Divider()
+                            Row(Modifier.fillMaxWidth().press { if (sm) nav.go("sale/${s.str("_docId")}") else collect = s }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(names[s.str("customerId")]?.ifBlank { null } ?: s.str("customerName").ifBlank { "Walk-in" }, color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${Fmt.dateNoYear(s["date"])} • ${invNo(s)}", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(Fmt.rs(s.num("pendingAmount")), color = C.Amber, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        if (udhari.size > 8) Text("Aur ${udhari.size - 8} • Sab dekhein", color = C.GoldDeep, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.fillMaxWidth().press { nav.go("sales") }.padding(top = 6.dp))
                     }
                 }
             }
 
             if (!sm) item {
-                Glass(Modifier.fillMaxWidth()) {
+                Glass(side) {
                     CardTitle("Mahine ka Kharcha") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SmallArrow(Icons.Rounded.ChevronLeft) { monthOff -= 1 }
@@ -199,32 +184,10 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
                 }
             }
 
-            item {
-                Glass(Modifier.fillMaxWidth()) {
-                    CardTitle("Pending Udhari") { Text("Tap to Collect", color = C.Text3, style = MaterialTheme.typography.labelMedium) }
-                    if (sales.loading) Shimmer(Modifier.fillMaxWidth().height(40.dp))
-                    else if (udhari.isEmpty()) Text("Koi udhari baaki nahi", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(6.dp))
-                    else {
-                        udhari.take(8).forEachIndexed { i, s ->
-                            if (i > 0) Divider()
-                            Row(Modifier.fillMaxWidth().press { if (sm) nav.go("sale/${s.str("_docId")}") else collect = s }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(names[s.str("customerId")]?.ifBlank { null } ?: s.str("customerName").ifBlank { "Walk-in" }, color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${Fmt.dateNoYear(s["date"])} • ${invNo(s)}", color = C.Text3, style = MaterialTheme.typography.bodySmall)
-                                }
-                                Text(Fmt.rs(s.num("pendingAmount")), color = C.Amber, style = MaterialTheme.typography.titleSmall)
-                            }
-                        }
-                        if (udhari.size > 8) Text("Aur ${udhari.size - 8} • Sab dekhein", color = C.GoldDeep, style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.fillMaxWidth().press { nav.go("sales") }.padding(top = 6.dp))
-                    }
-                }
-            }
-
             if (!sm) item {
-                Glass(Modifier.fillMaxWidth(), padding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 0.dp)) {
-                    CardTitle("Today's Passbook") {
-                        Text("Today", color = C.Gold, style = MaterialTheme.typography.labelLarge,
+                Glass(side, padding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 0.dp)) {
+                    CardTitle("Aaj ka passbook") {
+                        Text("Kholo", color = C.Gold, style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Ink).press { nav.go("passbook") }.padding(horizontal = 10.dp, vertical = 4.dp))
                     }
                     if (cf.loading) Shimmer(Modifier.fillMaxWidth().height(50.dp))
@@ -232,7 +195,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
                     else todayTx.take(12).forEachIndexed { i, t -> if (i > 0) Divider(); TxRow(t, hide = !show) }
                     Spacer(Modifier.height(6.dp))
                     Box(Modifier.fillMaxWidth().background(C.Field).press { nav.go("passbook") }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                        Text("Pichhle Dino Ka Statement Dekhein", color = C.Blue, style = MaterialTheme.typography.labelLarge)
+                        Text("Pichhle dino ka hisaab dekho", color = C.Blue, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -240,59 +203,66 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
     }
 }
 
+/** Card ke dono taraf ki jagah */
+private val side = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+
+@Composable
+private fun TopIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(Modifier.padding(start = 6.dp).size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0xFF3A3B42), RoundedCornerShape(12.dp)).press(onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = C.GoldLight, modifier = Modifier.size(21.dp))
+    }
+}
+
+/** v120: kaale hisse me kul paisa bada, neeche galla aur bank */
+@Composable
+private fun Balance(book: Cashbook, show: Boolean, loading: Boolean, m: (Double) -> String, onClick: () -> Unit) {
+    val dim = Color(0xFFC9CCD4)
+    Column(Modifier.fillMaxWidth().background(C.Ink).press(onClick).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 18.dp)) {
+        Text(tr("Kul paisa"), color = dim, style = MaterialTheme.typography.bodyMedium)
+        if (loading) Shimmer(Modifier.padding(vertical = 8.dp).width(180.dp).height(30.dp))
+        else AnimatedContent(m(book.total), transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "bal") { v ->
+            Text(v, color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 44.sp), maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Galla (rokad)" to book.cash, "Bank / UPI" to book.bank).forEach { (l, v) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1D1E23)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                    Text(tr(l), color = dim, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text(if (loading) "…" else m(v), color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("Aaj aaya") + " " + (if (show) Fmt.rs(book.todayIn) else "₹ •••"), color = Color(0xFF7FD6A4), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(tr("Aaj gaya") + " " + (if (show) Fmt.rs(book.todayOut) else "₹ •••"), color = Color(0xFFFF9C94), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
 @Composable
 private fun RatesBar(r: Calc.Rates) {
-    Row(
-        Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(C.inkBrush)
-            .border(1.dp, C.Gold.copy(alpha = 0.35f), RoundedCornerShape(14.dp)).padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        listOf("24K (10g)" to r.r24, "22K (10g)" to r.r22, "18K (10g)" to r.r18, "Silver (1kg)" to r.silver).forEachIndexed { i, (k, v) ->
-            if (i > 0) Box(Modifier.width(1.dp).height(30.dp).background(Color.White.copy(alpha = 0.1f)))
+    val sh = RoundedCornerShape(16.dp)
+    Row(side.padding(top = if (Repo.isSalesman) 12.dp else 0.dp).clip(sh).background(C.Card).border(1.dp, C.Stroke, sh).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf("24K 10g" to r.r24, "22K 10g" to r.r22, "18K 10g" to r.r18, "Chandi 1kg" to r.silver).forEachIndexed { i, (k, v) ->
+            if (i > 0) Box(Modifier.width(1.dp).height(34.dp).background(C.Stroke))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(k.uppercase(), color = Color(0xFFB7BCC8), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                Text(
-                    if (v > 0) Fmt.rs(v) else "₹0",
-                    style = MaterialTheme.typography.titleSmall.copy(brush = if (i == 3) Brush.linearGradient(listOf(Color.White, Color(0xFFCBD2DC))) else C.goldBrush),
-                    fontWeight = FontWeight.Bold, maxLines = 1,
-                )
+                Text(tr(k), color = C.Text2, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                Text(if (v > 0) Fmt.rs(v) else "₹0", color = if (i == 3) C.Text else C.GoldDeep, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
             }
         }
     }
 }
 
+/** Kaam ke 5 bade icon */
 @Composable
-private fun BalTile(m: Modifier, label: String, value: String, tint: Color = C.Gold, dark: Boolean = false, loading: Boolean, onClick: () -> Unit) {
-    Column(
-        m.clip(RoundedCornerShape(11.dp)).background(if (dark) C.Ink else C.Field)
-            .border(1.dp, if (dark) C.Gold.copy(alpha = 0.7f) else C.Stroke, RoundedCornerShape(11.dp))
-            .press(onClick).padding(vertical = 9.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(label, color = if (dark) Color(0xFFD5D8E0) else C.Text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Spacer(Modifier.height(2.dp))
-        if (loading) Shimmer(Modifier.width(60.dp).height(16.dp))
-        else AnimatedContent(value, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "bal") { v ->
-            Text(v, color = if (dark) C.Gold else tint, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp)
+private fun Work(m: Modifier, icon: ImageVector, label: String, dark: Boolean = false, onClick: () -> Unit) {
+    val sh = RoundedCornerShape(16.dp)
+    Column(m.press(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(56.dp).clip(sh).background(if (dark) C.Ink else C.Card).border(1.dp, if (dark) C.Ink else C.Stroke, sh), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (dark) C.GoldLight else C.GoldDeep, modifier = Modifier.size(26.dp))
         }
-    }
-}
-
-@Composable
-private fun DashedLine() {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        repeat(50) { Box(Modifier.weight(1f).height(1.dp).background(C.Stroke)) }
-    }
-}
-
-@Composable
-private fun MoneyBtn(m: Modifier, title: String, sub: String, brush: Brush, onClick: () -> Unit) {
-    Column(
-        m.shadow(4.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(brush).press(onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-    ) {
-        Text(title, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(sub, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 13.sp), maxLines = 2)
+        Text(tr(label), color = C.Text, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 5.dp))
     }
 }
 
@@ -319,7 +289,7 @@ fun TxRow(t: Tx, showBal: Boolean = false, hide: Boolean = false) {
         Spacer(Modifier.width(6.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(if (hide) "₹ •••" else (if (t.isIn) "+" else "−") + Fmt.rs(t.amount), color = if (t.isIn) C.Green else C.Red, style = MaterialTheme.typography.titleSmall)
-            if (showBal) Text("Galla ${Fmt.short(t.cashBal)} • Bank ${Fmt.short(t.bankBal)}", color = C.Text3, style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp))
+            if (showBal) Text("Galla ${Fmt.short(t.cashBal)} • Bank ${Fmt.short(t.bankBal)}", color = C.Text3, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp))
         }
     }
 }

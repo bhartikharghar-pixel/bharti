@@ -134,7 +134,7 @@ private fun SchemeCard(s: Doc, onClick: (() -> Unit)? = null) {
                     Modifier.weight(1f).height(18.dp).clip(RoundedCornerShape(4.dp))
                         .background(if (paid) (if (bonus) C.Purple else C.Green) else C.Field),
                     contentAlignment = Alignment.Center,
-                ) { Text(if (bonus) "B" else "$i", color = if (paid) Color.White else C.Text3, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(if (bonus) "B" else "$i", color = if (paid) Color.White else C.Text3, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
         }
         Text("Maturity: ${Fmt.rs(s.num("amount") * total)}", color = C.GoldDeep, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))

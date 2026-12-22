@@ -315,7 +315,7 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
                 if ((pAmt.toDoubleOrNull() ?: 0.0) > 0) { err = "Likha hua paisa pehle \"+ Jodo\" karein"; return@FButton }
                 if ((outWt.toDoubleOrNull() ?: 0.0) <= 0) askWt = true else go()
             }
-            Text("Receipt print → website ka Repair page", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Receipt print: bill ke baad is repair ko kholkar.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(18.dp))
         }
     }
