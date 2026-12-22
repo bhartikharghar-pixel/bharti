@@ -164,7 +164,8 @@ object BillWriter {
         for (l in cart) {
             if (l.invId.startsWith("manual_")) continue
             val ref = db.collection("inventory").document(l.invId)
-            val item = sb.read(ref) ?: continue
+            val item = sb.read(ref) ?: throw IllegalStateException(StockCheck.missing(l.barcode)) // v125: stock check
+            StockCheck.check(item, l, isLot(item, modes))?.let { throw IllegalStateException(it) }
             val up = HashMap<String, Any?>()
             if (isLot(item, modes)) {
                 val pcs = max(0, (item.num("pieces").toInt().let { if (it == 0) 1 else it }) - l.sellQty)
@@ -189,7 +190,7 @@ object BillWriter {
             "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to bcApplied, "roundOff" to 0.0,
             "grandTotal" to grand, "paidAmount" to if (overPaid > 0) grand else paid, "pendingAmount" to if (overPaid > 0) 0.0 else grand - paid,
             "payments" to payments.map { mapOf<String, Any?>("mode" to it.mode, "amount" to it.amount, "date" to dateIso) } +
-                (if (overPaid > 0) listOf(mapOf<String, Any?>("mode" to if (adv) "Advance" else "Cash", "amount" to -overPaid, "date" to nowIso,
+                (if (overPaid > 0) listOf(mapOf<String, Any?>("mode" to if (adv) "Advance" else "Cash", "amount" to -overPaid, "date" to dateIso, // v125: lock din
                     "note" to if (adv) "Bill: Advance me" else "Bill Extra Refund")) else emptyList()),
             "isGstBill" to applyGst, "status" to "completed", "id" to saleId, "madeIn" to "BhartiPro",
         )
@@ -217,10 +218,10 @@ object BillWriter {
             val amt: Any = if (overPaid % 1.0 == 0.0) overPaid.toLong() else overPaid
             if (adv) {
                 val cn = try { db.collection("customers").document(customerId).get().await().data?.str("name") ?: "" } catch (_: Exception) { "" }
-                sb.set(db.collection("deposits").document(id), linkedMapOf("date" to nowIso, "customerId" to customerId, "custName" to cn, "type" to "IN", "amount" to amt,
+                sb.set(db.collection("deposits").document(id), linkedMapOf("date" to dateIso, "customerId" to customerId, "custName" to cn, "type" to "IN", "amount" to amt,
                     "mode" to "POS Bill", "saleId" to saleId, "note" to "Bill #$invNo: zyada diya paisa advance me", "id" to id))
             } else {
-                sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to nowIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Extra Refund", "amount" to amt,
+                sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to dateIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Extra Refund", "amount" to amt,
                     "customerId" to customerId, "refId" to saleId, "note" to "Bill #$invNo: zyada diya paisa wapas", "id" to id))
             }
         }

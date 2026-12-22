@@ -99,13 +99,14 @@ object BillEdit {
     }
 
     /** updateStockStatusInternal(cart, 'sold') (BillWriter jaisa) */
-    private suspend fun sell(cart: List<CartLine>, modes: Map<*, *>?, rates: Map<*, *>?, sb: SafeBatch) {
+    private suspend fun sell(cart: List<CartLine>, modes: Map<*, *>?, rates: Map<*, *>?, sb: SafeBatch, origIds: Set<String> = emptySet()) {
         val db = Repo.db
         val now = Instant.now().toString()
         for (l in cart) {
-            if (l.invId.isBlank() || l.invId.startsWith("manual_")) continue
+            if (l.invId.isBlank() || l.invId.startsWith("manual_") || l.invId.startsWith("qs_item_")) continue
             val ref = db.collection("inventory").document(l.invId)
-            val item = sb.read(ref) ?: continue
+            val item = sb.read(ref) ?: if (l.invId in origIds) continue else throw IllegalStateException(StockCheck.missing(l.barcode)) // v125: stock check (purana bill ka item hat gaya ho to pehle jaisa chhod do)
+            StockCheck.check(item, l, BillWriter.isLot(item, modes))?.let { throw IllegalStateException(it) }
             val up = HashMap<String, Any?>()
             if (BillWriter.isLot(item, modes)) {
                 val pcs = max(0, (item.num("pieces").toInt().let { if (it == 0) 1 else it }) - l.sellQty)
@@ -146,7 +147,7 @@ object BillEdit {
         val adv = e.overAdv
         val payments = ArrayList<Any?>(kept)
         newPays.forEach { payments.add(linkedMapOf("mode" to it.mode, "amount" to j(it.amount), "date" to payIso)) }
-        if (overPaid > 0) payments.add(linkedMapOf("mode" to if (adv) "Advance" else "Cash", "amount" to j(-overPaid), "date" to nowIso,
+        if (overPaid > 0) payments.add(linkedMapOf("mode" to if (adv) "Advance" else "Cash", "amount" to j(-overPaid), "date" to payIso, // v125: lock din
             "note" to if (adv) "Bill Edit: Advance me" else "Bill Edit Refund"))
 
         val sb = SafeBatch() // v115: pakka save
@@ -165,7 +166,7 @@ object BillEdit {
 
         // 3) purana maal stock me wapas, phir naya cart bika
         restore(e.origItems, modes, rates, sb)
-        sell(cart, modes, rates, sb)
+        sell(cart, modes, rates, sb, e.origItems.map { it.str("id") }.toSet())
 
         // 4) bill (number aur tareekh wahi)
         val sale = linkedMapOf<String, Any?>(
@@ -196,17 +197,17 @@ object BillEdit {
             val id = (t++).toString()
             if (adv) {
                 val cn = sb.read(db.collection("customers").document(cid))?.str("name") ?: ""
-                sb.set(db.collection("deposits").document(id), linkedMapOf("date" to nowIso, "customerId" to cid, "custName" to cn, "type" to "IN", "amount" to j(overPaid),
+                sb.set(db.collection("deposits").document(id), linkedMapOf("date" to payIso, "customerId" to cid, "custName" to cn, "type" to "IN", "amount" to j(overPaid),
                     "mode" to "Bill Edit", "saleId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa advance me", "id" to id))
             } else {
-                sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to nowIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Edit Refund", "amount" to j(overPaid),
+                sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to payIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Edit Refund", "amount" to j(overPaid),
                     "customerId" to cid, "refId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa wapas", "id" to id))
             }
         }
         // 7) hatayi payment ki ulti entry
         for (p in e.deleted) {
             val id = (t++).toString(); val a = p.num("amount")
-            sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to nowIso, "type" to if (a < 0) "IN" else "OUT", "mode" to p.str("mode").ifEmpty { "Cash" },
+            sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to payIso, "type" to if (a < 0) "IN" else "OUT", "mode" to p.str("mode").ifEmpty { "Cash" },
                 "category" to "POS Payment Reversal", "amount" to j(abs(a)), "note" to "Reversed payment for Bill #$invNo (Edit)", "id" to id))
         }
         // 8) nayi payment

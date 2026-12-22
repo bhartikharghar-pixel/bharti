@@ -296,6 +296,19 @@ object PurchaseWriter {
         return null
     }
 
+    /** v125: delete se pehle chetawani: is purchase ka loose maal box me poora nahi bacha (kuch bik chuka), to stock 0 tak hi ghatega */
+    fun deleteWarn(p: Doc, inv: List<Doc>): String? {
+        val lines = ArrayList<String>()
+        for (i in p.list("itemDetails")) {
+            if (!isBulkBc(i.str("barcode"))) continue
+            val it = inv.firstOrNull { x -> x.str("id") == i.str("id") || x.str("_docId") == i.str("id") } ?: continue
+            val had = pf(i["netWt"]); val left = pf(it["netWt"])
+            if (left + 0.0005 < had) lines += "${i.str("barcode").ifBlank { i.str("name") }}: is purchase ka ${String.format(java.util.Locale.US, "%.3f", had)} g tha, box me abhi sirf ${String.format(java.util.Locale.US, "%.3f", Math.max(0.0, left))} g bacha hai"
+        }
+        if (lines.isEmpty()) return null
+        return "⚠️ Is purchase ka kuch maal bik chuka hai.\n" + lines.joinToString("\n") + "\n\nDelete karoge to box ka stock 0 ho jayega aur stock ka hisaab galat ho sakta hai."
+    }
+
     suspend fun delete(p: Doc, rates: Map<String, Any?>, keepRecord: Boolean = false, batch: SafeBatch? = null) {
         val sb = batch ?: SafeBatch() // v115: pakka save
         val oldDue = pf(p["dueAmount"]); val oldFine = pf(p["totalFineWeight"]); val oldPaid = pf(p["paidAmount"])

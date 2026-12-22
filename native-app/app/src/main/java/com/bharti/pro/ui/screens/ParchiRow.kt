@@ -53,7 +53,8 @@ fun ParchiRow(g: List<Doc>, names: Map<String, String>, onOpen: (String) -> Unit
     val sirf = g.all { it["sirfParchi"] == true }
     if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Card,
         title = { Text("Poori parchi hatayein?") },
-        text = { Text("Is parchi ki ${g.size} purchase ek-ek karke hategi. Unka stock, cashbook entry aur vyapari ka khaata ulta ho jayega. Ye wapas nahi hoga.") },
+        text = { val w = g.mapNotNull { PurchaseWriter.deleteWarn(it, inv.docs) } // v125
+            Text((if (w.isNotEmpty()) w.joinToString("\n\n") + "\n\n" else "") + "Is parchi ki ${g.size} purchase ek-ek karke hategi. Unka stock, cashbook entry aur vyapari ka khaata ulta ho jayega. Ye wapas nahi hoga.") },
         confirmButton = { TextButton({
             ask = false; busy = true; msg = null
             scope.launch {

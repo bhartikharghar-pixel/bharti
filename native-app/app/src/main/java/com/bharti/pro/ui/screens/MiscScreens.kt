@@ -431,6 +431,7 @@ private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) 
     val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     @Suppress("UNCHECKED_CAST") val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
     var ask by remember { mutableStateOf(false) }
+    var delWarn by remember { mutableStateOf<String?>(null) } // v125: maal bik chuka ho to chetawani
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     if (ask) androidx.compose.material3.AlertDialog(onDismissRequest = { ask = false },
@@ -440,9 +441,9 @@ private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) 
                 try { com.bharti.pro.data.PurchaseWriter.delete(p, rates); android.widget.Toast.makeText(ctx, "Purchase hata di, stock aur khaata ulta ho gaya", android.widget.Toast.LENGTH_LONG).show(); onClose() }
                 catch (e: Exception) { err = "Delete nahi hua: " + Repo.friendly(e) } finally { busy = false }
             }
-        }) { Text("Haan, hatao", color = C.Red) } },
-        dismissButton = { androidx.compose.material3.TextButton({ ask = false }) { Text("Nahi", color = C.Text2) } },
-        title = { Text("Purchase hatayein?") }, text = { Text("Is purchase ka stock, cashbook entry aur vyapari ka khaata ulta ho jayega. Ye wapas nahi hoga.") }, containerColor = C.Card)
+        }) { Text(if (delWarn != null) "Phir bhi delete karo" else "Haan, hatao", color = C.Red) } },
+        dismissButton = { androidx.compose.material3.TextButton({ ask = false }) { Text(if (delWarn != null) "Ruko" else "Nahi", color = C.Text2) } },
+        title = { Text("Purchase hatayein?") }, text = { Text((delWarn?.let { it + "\n\n" } ?: "") + "Is purchase ka stock, cashbook entry aur vyapari ka khaata ulta ho jayega. Ye wapas nahi hoga.") }, containerColor = C.Card)
     AppSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             Text("PUR-${p.str("purchaseNo").ifEmpty { p.str("id") }} • $mName", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -466,7 +467,7 @@ private fun PurchaseSheet(p: Doc, mName: String, nav: Nav, onClose: () -> Unit) 
                     scope.launch {
                         val why = try { com.bharti.pro.data.PurchaseWriter.deleteBlock(p, inv.docs) } catch (e: Exception) { "Jaanch nahi ho payi: " + Repo.friendly(e) }
                         busy = false
-                        if (why != null) err = why else ask = true
+                        if (why != null) err = why else { delWarn = com.bharti.pro.data.PurchaseWriter.deleteWarn(p, inv.docs); ask = true } // v125
                     }
                 }
                 Text("✏️ Purchase badlo", color = C.Ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
