@@ -223,11 +223,16 @@ fun CustomerLoansScreen(nav: Nav, custKey: String) {
         loans.docs.filter { it.str("customerId").ifBlank { it.str("custName") } == custKey }.sortedByDescending { it.num("loanNo") }
     }
     val name = mine.firstOrNull()?.let { loanName(it, cmap) } ?: "Girvi"
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var look by remember { mutableStateOf(GirviLook.get(ctx)) }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(name, mine.firstOrNull()?.let { loanMobile(it, cmap) }, onBack = nav::back)
             if (loans.loading) { ShimmerList(); return@Column }
-            LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
+            // v136: do layout, Card ya Jama-Nama Khata
+            Seg(listOf("Card", "Khata"), look, { look = it; GirviLook.set(ctx, it) }, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
+            if (look == "Khata") LoanKhataView(mine, name, mine.firstOrNull()?.let { loanMobile(it, cmap) } ?: "") { nav.go("loan/$it") }
+            else LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
                 items(mine, key = { it.str("_docId") }) { l -> LoanCard(l, inset = false) { nav.go("loan/${l.str("_docId")}") } }
             }
         }
