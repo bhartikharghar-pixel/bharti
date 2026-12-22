@@ -136,6 +136,11 @@ fun NewBillScreen(nav: Nav) {
     // Bill edit (BillEdit.kt): Sales ke bill se purana bill bhara khulta hai
     val edit = remember { com.bharti.pro.data.BillEdit.pending.also { com.bharti.pro.data.BillEdit.pending = null }?.let { com.bharti.pro.data.BillEdit.Session(it) } }
     var askOver by remember { mutableStateOf(false) }
+    var roundOff by remember { mutableStateOf(0.0) } // v131: website round-off (likha total)
+    var roundTarget by remember { mutableStateOf("") }
+    var askRound by remember { mutableStateOf<Double?>(null) }
+    var saveAgain by remember { mutableStateOf(false) } // v131: likha paisa judne ke baad taaza hisaab se save
+    var huidAsk by remember { mutableStateOf<List<Int>?>(null) } // v131: bina HUID wale sone ke item (askMissingHuid)
     var askNewOver by remember { mutableStateOf(false) }
     var smOver by remember { mutableStateOf(false) }
     var newOverAdv by remember { mutableStateOf(false) }
@@ -146,6 +151,7 @@ fun NewBillScreen(nav: Nav) {
         cust = custs.docs.firstOrNull { it.str("id") == e.custId }
         cart.addAll(e.lines); olds.addAll(e.olds); applyGst = e.applyGst
         if (e.discount > 0) disc = com.bharti.pro.data.OrderWriter.jsNum(e.discount).toString()
+        roundOff = e.roundOff // v131: editSale billRoundOff = sale.roundOff
     }
 
     val sub = cart.sumOf { it.baseAmount }
@@ -157,14 +163,15 @@ fun NewBillScreen(nav: Nav) {
     var useBc by remember { mutableStateOf(false) }
     LaunchedEffect(cust?.str("id")) { bc = null; useBc = false; cust?.str("id")?.let { id -> bc = runCatching { com.bharti.pro.data.BcWallet.load(id) }.getOrNull()?.let { edit?.bcFor(it) ?: it }; useBc = edit?.bcOnFor(id) ?: false } }
     val bcAmt = com.bharti.pro.data.BcWallet.applied(bc, useBc, sub + gst - oldTot - discount, edit?.lockedFor(cust?.str("id")) ?: 0.0)
-    val grand = sub + gst - oldTot - discount - bcAmt
+    val preRound = sub + gst - oldTot - discount - bcAmt
+    val grand = com.bharti.pro.data.SaleRules.grand(preRound, roundOff)
     val paid = pays.sumOf { it.amount } + (edit?.oldPaid() ?: 0.0)
     val due = grand - paid
 
     val inCart = cart.map { it.invId }.toSet()
     val itemResults = remember(inv.docs, itemQ, inCart) {
         val t = itemQ.trim().uppercase()
-        if (t.length < 2) emptyList() else inv.docs.filter { it.str("status").ifEmpty { "stock" } == "stock" && it.str("id") !in inCart }.filter {
+        if (t.length < 2) emptyList() else inv.docs.filter { it.str("status") == "stock" && it.str("id") !in inCart }.filter {
             it.str("barcode").uppercase().contains(t) || it.str("huid").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("name").uppercase().contains(t)
         }.take(12)
     }
@@ -184,17 +191,27 @@ fun NewBillScreen(nav: Nav) {
         busy = true; err = null
         scope.launch {
             try {
-                done = if (edit != null) com.bharti.pro.data.BillEdit.save(edit, cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt)
-                    else BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt, newOverAdv)
+                done = if (edit != null) com.bharti.pro.data.BillEdit.save(edit, cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt, roundOff)
+                    else BillWriter.save(cust!!.str("id"), cart.toList(), applyGst, discount, pays.toList(), modes, rates, lock?.target, olds.toList(), bc, bcAmt, newOverAdv, roundOff)
             } catch (e: Exception) { err = "Bill save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
-    fun afterDue() {
+    fun lockThenSave() {
         busy = true
         scope.launch { val l = BillWriter.lockFor(); busy = false; if (l != null) askLock = l else doSave(null) }
     }
+    fun afterDue() { // v131: website saveSale me askMissingHuid pehle (Settings me HUID column chalu ho tab)
+        busy = true
+        scope.launch {
+            val miss = if (com.bharti.pro.data.SaleRules.huidColOn()) cart.indices.filter { com.bharti.pro.data.SaleRules.huidNeeded(cart[it]) } else emptyList()
+            busy = false
+            if (miss.isNotEmpty()) huidAsk = miss else lockThenSave()
+        }
+    }
     fun save() {
         err = null
+        // v131: website saveSale — payment khaane me likha paisa (+ Jodo na dabaya ho) bhi jud jaye
+        payAmt.toDoubleOrNull()?.takeIf { it != 0.0 && cust != null }?.let { a -> pays.add(Payment(payMode, if (grand < 0) -Math.abs(a) else Math.abs(a))); payAmt = ""; saveAgain = true; return }
         when {
             cust == null && cnName.isNotBlank() -> { // v93: Naam / Mobile khaane se naya grahak (same mobile ho to wahi grahak)
                 busy = true
@@ -219,6 +236,20 @@ fun NewBillScreen(nav: Nav) {
         }
     }
 
+    LaunchedEffect(saveAgain) { if (saveAgain) { saveAgain = false; save() } }
+    huidAsk?.let { miss ->
+        HuidAskDialog(miss.map { cart[it] }, onDone = { vals ->
+            huidAsk = null
+            if (vals != null) miss.forEachIndexed { k, i -> val h = vals[k]; if (h.isNotEmpty()) { val l = cart[i]; cart[i] = l.copy(huid = h); scope.launch { com.bharti.pro.data.SaleRules.saveHuidToStock(l, h) } } }
+            lockThenSave()
+        }, onClose = { huidAsk = null })
+    }
+    askRound?.let { t ->
+        AlertDialog(onDismissRequest = { askRound = null }, containerColor = C.Card,
+            confirmButton = { TextButton({ roundOff = com.bharti.pro.data.SaleRules.roundOffFor(t, preRound); askRound = null; roundTarget = "" }) { Text("Haan", color = C.Ink) } },
+            dismissButton = { TextButton({ askRound = null; roundTarget = "" }) { Text("Nahi", color = C.Text2) } },
+            text = { val d = com.bharti.pro.data.SaleRules.roundOffFor(t, preRound); Text("${Fmt.rs(Math.abs(d))} ka round-off (${if (d < 0) "kam" else "zyada"}) karna hai?\n\nBill ${Fmt.rs(Math.round(preRound).toDouble())} se ${Fmt.rs(Math.round(t).toDouble())} ho jayega.") })
+    }
     if (askNewOver) BillEditOverDialog(paid - grand, onPick = { a -> askNewOver = false; newOverAdv = a; afterDue() }, onClose = { askNewOver = false })
     if (smOver) AlertDialog(onDismissRequest = { smOver = false }, containerColor = C.Card,
         confirmButton = { TextButton({ smOver = false; newOverAdv = false; afterDue() }) { Text("Theek hai, save karo", color = C.Ink) } },
@@ -396,7 +427,7 @@ fun NewBillScreen(nav: Nav) {
                     Glass(Modifier.fillMaxWidth(), highlight = true) {
                         KV("Items Value (Inc. Making)", Fmt.rs(sub))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(applyGst, { applyGst = it }, colors = CheckboxDefaults.colors(checkedColor = C.GoldDeep), modifier = Modifier.size(32.dp))
+                            Checkbox(applyGst, { if (!sm) applyGst = it }, enabled = !sm, colors = CheckboxDefaults.colors(checkedColor = C.GoldDeep), modifier = Modifier.size(32.dp))
                             Text("Apply GST", color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Text(Fmt.rs(cart.sumOf { it.gstAmount }), color = if (applyGst) C.Text else C.Text3, style = MaterialTheme.typography.bodyMedium)
                         }
@@ -406,6 +437,27 @@ fun NewBillScreen(nav: Nav) {
                         }
                         if (olds.isNotEmpty()) KV("Less: Purana maal (exchange)", "-" + Fmt.rs(oldTot), Color(0xFF8E24AA))
                         if (bcAmt > 0) KV("Less: BC wallet", "-" + Fmt.rs(bcAmt), Color(0xFF8E24AA))
+                        // v131: Round-off (applyAutoRoundOff): likha total laane ke liye sirf alag roundOff, salesman nahi
+                        if (!sm) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                            Text("Total kitna karein (round)", color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            SmallNum(roundTarget, { roundTarget = it }, Modifier.width(96.dp), hint = "₹")
+                            Spacer(Modifier.width(6.dp))
+                            Text("Lagao", color = C.Gold, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(C.Ink).press {
+                                val t = roundTarget.toDoubleOrNull() ?: 0.0
+                                when {
+                                    t <= 0 -> { roundTarget = ""; roundOff = 0.0 }
+                                    cart.isEmpty() && olds.isEmpty() -> err = "Cart khaali hai"
+                                    preRound <= 0 -> { roundTarget = ""; err = "Bill minus / zero hai - round-off nahi lagega." }
+                                    Math.abs(com.bharti.pro.data.SaleRules.roundOffFor(t, preRound)) > 2000 -> askRound = t
+                                    else -> { roundOff = com.bharti.pro.data.SaleRules.roundOffFor(t, preRound); roundTarget = "" }
+                                }
+                            }.padding(horizontal = 12.dp, vertical = 10.dp))
+                        }
+                        if (roundOff != 0.0) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Round-Off", color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text((if (roundOff < 0) "-" else "+") + Fmt.rs(Math.abs(roundOff)), color = C.Text, style = MaterialTheme.typography.bodyMedium)
+                            if (!sm) Icon(Icons.Rounded.Close, "Hatao", tint = C.Red, modifier = Modifier.padding(start = 6.dp).size(18.dp).press { roundOff = 0.0 })
+                        }
                         Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.GoldSoft).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Grand Total", color = C.GoldDeep, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -462,12 +514,13 @@ fun NewBillScreen(nav: Nav) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ItemSheet(item: Doc, rates: Map<*, *>?, modes: Map<*, *>?, gstDefault: Double, sm: Boolean, onAdd: (CartLine) -> Unit, onClose: () -> Unit) {
-    val lot = BillWriter.isLot(item, modes)
-    val sil = Calc.isSilver(item)
+    val lot = BillWriter.isLot(item, modes, rates) // v131: website checkIsSilver
+    val sil = com.bharti.pro.data.SaleRules.silver(item, rates)
     val availPcs = item.num("pieces").toInt().let { if (it <= 0) 1 else it }
     val availWt = item.num("grossWt").let { if (it > 0) it else item.num("netWt").let { n -> if (n > 0) n else item.num("weight") } }
     var qty by remember { mutableStateOf(if (lot) "1" else availPcs.toString()) }
-    var wt by remember { mutableStateOf(if (!lot || (availPcs == 1 && !sil && !item.str("barcode").startsWith("LOOSE"))) fmt3(availWt) else "") }
+    var wt by remember { mutableStateOf(if (!lot || (availPcs == 1 && !sil && !(com.bharti.pro.data.SaleRules.bulkCat(item.str("category"), modes) || item.str("barcode").startsWith("LOOSE")))) fmt3(availWt) else "") }
+    var stoneTouched by remember { mutableStateOf(false) } // v131: lot ka stone apne aap (calcItemLive)
     var stone by remember { mutableStateOf(if (lot) "0" else fmt3(item.num("stoneWt"))) }
     var rate by remember { mutableStateOf(BillWriter.rateFor(item, rates).toString()) }
     var mkType by remember { mutableStateOf("pct") }
@@ -476,7 +529,8 @@ private fun ItemSheet(item: Doc, rates: Map<*, *>?, modes: Map<*, *>?, gstDefaul
     var err by remember { mutableStateOf<String?>(null) }
 
     val g = wt.toDoubleOrNull() ?: 0.0
-    val st = stone.toDoubleOrNull() ?: 0.0
+    val stoneShown = if (lot && !stoneTouched) fmt3(com.bharti.pro.data.SaleRules.autoStone(item, g)).let { if (it == "0.000") "0" else it } else stone
+    val st = stoneShown.toDoubleOrNull() ?: 0.0
     val line = CartLine.make(item, g, st, qty.toIntOrNull() ?: 1, rate.toDoubleOrNull() ?: 0.0, mkType, mkVal.toDoubleOrNull() ?: 0.0, gst.toDoubleOrNull() ?: 0.0)
 
     AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
@@ -487,7 +541,7 @@ private fun ItemSheet(item: Doc, rates: Map<*, *>?, modes: Map<*, *>?, gstDefaul
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LabeledNum("Qty", qty, { qty = it }, Modifier.weight(1f), enabled = lot)
                 LabeledNum("Gross Wt (g)", wt, { wt = it }, Modifier.weight(1.4f), enabled = lot)
-                LabeledNum("Stone (g)", stone, { stone = it }, Modifier.weight(1.2f))
+                LabeledNum("Stone (g)" + if (lot && item.num("stoneWt") > 0) " lot ${fmt3(item.num("stoneWt"))}" else "", stoneShown, { stone = it; stoneTouched = true }, Modifier.weight(1.2f))
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -501,9 +555,9 @@ private fun ItemSheet(item: Doc, rates: Map<*, *>?, modes: Map<*, *>?, gstDefaul
                 listOf("pct" to "%", "gm" to "₹/g", "flat" to "₹ Kul").forEach { (k, l) ->
                     val on = k == mkType
                     Text(l, color = if (on) C.Gold else C.Text, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) C.Ink else C.Field).press { if (!sm) mkType = k }.padding(horizontal = 12.dp, vertical = 9.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) C.Ink else C.Field).press { mkType = k }.padding(horizontal = 12.dp, vertical = 9.dp))
                 }
-                SmallNum(mkVal, { if (!sm) mkVal = it }, Modifier.weight(1f))
+                SmallNum(mkVal, { mkVal = it }, Modifier.weight(1f)) // v131: salesman bhi badal sakta (kam se kam 12% / 25%, website smMakingOk)
             }
             Spacer(Modifier.height(12.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Field).padding(12.dp)) {
@@ -528,6 +582,9 @@ private fun ItemSheet(item: Doc, rates: Map<*, *>?, modes: Map<*, *>?, gstDefaul
                         q > availPcs -> "Stock me sirf $availPcs pcs hain"
                         g > availWt + 0.0005 -> "Wajan stock (${fmt3(availWt)} g) se zyada hai"
                         st > 0 && st >= g -> "Stone wajan Gross se kam hona chahiye"
+                        lot && st > item.num("stoneWt") + 0.0005 -> "Is lot me sirf ${fmt3(item.num("stoneWt"))} g stone hai. Is hisse ka stone sahi daalein."
+                        sm && CustomItem.salesmanMakingMsg(line.netWt, rate.toDoubleOrNull() ?: 0.0, mkVal.toDoubleOrNull() ?: 0.0, mkType, item.str("purity"), com.bharti.pro.data.SaleRules.smSilver(item)) != null ->
+                            CustomItem.salesmanMakingMsg(line.netWt, rate.toDoubleOrNull() ?: 0.0, mkVal.toDoubleOrNull() ?: 0.0, mkType, item.str("purity"), com.bharti.pro.data.SaleRules.smSilver(item))
                         (rate.toDoubleOrNull() ?: 0.0) <= 0 -> "Rate daaliye (Settings me bhav check karein)"
                         else -> null
                     }
@@ -634,4 +691,29 @@ private fun OldGoldSheet(rates: Map<*, *>?, onAdd: (com.bharti.pro.data.OldLine)
             }
         }
     }
+}
+
+
+/** v131: bill-print.js askMissingHuid — sone ke item (2 g+) me HUID nahi to bill se pehle yahin bharo */
+@Composable
+private fun HuidAskDialog(lines: List<CartLine>, onDone: (List<String>?) -> Unit, onClose: () -> Unit) {
+    val vals = remember { mutableStateListOf<String>().apply { repeat(lines.size) { add("") } } }
+    var bad by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = C.Card,
+        title = { Text("🏷️ HUID bhar do", color = C.Ink) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("In sone ke item me HUID nahi hai. Yahin bhar do (6 akshar/ank, jaise A1B2C3). Khali chhodoge to bina HUID ke jayega.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                lines.forEachIndexed { k, l ->
+                    Spacer(Modifier.height(8.dp))
+                    Text("${l.category}" + (if (l.barcode.isNotBlank() && l.barcode != "CUSTOM") " (${l.barcode})" else "") + "  ${fmt3(l.netWt)} g", color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    FField(vals[k], { v -> vals[k] = v.uppercase().filter { it in 'A'..'Z' || it.isDigit() }.take(6); bad = false }, "HUID")
+                }
+                if (bad) Text("HUID 6 akshar/ank ka hota hai", color = C.Red, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton({ if (vals.all { com.bharti.pro.data.SaleRules.huidOk(it) }) onDone(vals.toList()) else bad = true }) { Text("HUID ke saath save karo", color = C.Ink) } },
+        dismissButton = { TextButton({ onDone(null) }) { Text("Bina HUID ke save karo", color = C.Text2) } },
+    )
 }

@@ -73,6 +73,7 @@ fun SalesScreen(nav: Nav, bottomPad: PaddingValues) {
     val shown = remember(sorted, q, f, names) {
         val qq = q.trim().lowercase()
         sorted.filter { (s, at) ->
+            if (Repo.isSalesman && !com.bharti.pro.data.SaleRules.salesmanSees(s, today)) return@filter false // v131: website renderHistory — salesman sirf apni aaj ki sale
             val d = at?.toLocalDate()
             val okF = when (f) {
                 "Aaj" -> d == today

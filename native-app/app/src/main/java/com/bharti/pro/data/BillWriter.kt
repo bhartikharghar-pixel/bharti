@@ -13,8 +13,10 @@ data class CartLine(
     val huid: String, val grossWt: Double, val stoneWt: Double, val netWt: Double, val sellQty: Int,
     val rate: Double, val goldValue: Double, val makingType: String, val makingRate: Double,
     val makingAmount: Double, val baseAmount: Double, val gstPct: Double, val gstAmount: Double, val total: Double,
+    val extra: Map<String, Any?> = emptyMap(), // v131: bill edit me purane item ke baaki khaane (website cart = sale.items jaisa hi)
 ) {
-    fun toMap(): Map<String, Any?> = linkedMapOf<String, Any?>(
+    fun toMap(): Map<String, Any?> = LinkedHashMap<String, Any?>(extra.filterKeys { it != "_docId" }).also { it.putAll(core()) }
+    private fun core(): Map<String, Any?> = linkedMapOf<String, Any?>(
         "id" to invId, "isOldGold" to false, "barcode" to barcode, "category" to category, "purity" to purity,
     ).apply {
         if (metal.isNotBlank()) put("metal", metal)
@@ -89,25 +91,11 @@ object BillWriter {
         return 1.0
     }
 
-    /** sales.html: item chunne par rate */
-    fun rateFor(item: Doc, rates: Map<*, *>?): Double {
-        val r24 = anyNum(rates?.get("rate24k")); val r22 = anyNum(rates?.get("rate22k"))
-        val r18 = anyNum(rates?.get("rate18k")); val rs = anyNum(rates?.get("rateSilver"))
-        val sil = Calc.isSilver(item)
-        val p = item.str("purity")
-        val r = when {
-            p == "22K" -> r22 / 10
-            p == "18K" -> (if (r18 > 0) r18 else r22 * 0.82) / 10
-            else -> (if (sil) rs / 1000 else r24 / 10) * purityFactor(p, rates)
-        }
-        return Math.round(r * 100) / 100.0
-    }
+    /** sales.html loadItem: item chunne par rate (v131: checkIsSilver + toFixed(2) hubahu, SaleRules) */
+    fun rateFor(item: Doc, rates: Map<*, *>?): Double = SaleRules.rateFor(item, rates)
 
-    fun isLot(item: Doc, modes: Map<*, *>?): Boolean {
-        val c = item.str("category"); val u = c.uppercase()
-        val bulk = u == "MIX" || u.contains("LOOSE") || u.contains("BULK") || modes?.get(c) == "bulk"
-        return Calc.isSilver(item) || bulk || item.str("barcode").startsWith("LOOSE") || (item.num("pieces").toInt() > 1)
-    }
+    /** v131: updateStockStatusInternal isLooseStock hubahu (checkIsSilver, SaleRules) */
+    fun isLot(item: Doc, modes: Map<*, *>?, rates: Map<*, *>? = null): Boolean = SaleRules.isLot(item, modes, rates)
 
     private fun nextInvSeq(list: List<Doc>, prefix: String): Int {
         var mx = 0
@@ -138,6 +126,7 @@ object BillWriter {
         olds: List<OldLine> = emptyList(),
         bcInfo: BcWallet.Info? = null, bcApplied: Double = 0.0,
         overAdv: Boolean = false,
+        roundOff: Double = 0.0, // v131: website jaisa round-off (likha total)
     ): Result {
         val db = Repo.db
         val now = Instant.now()
@@ -148,7 +137,7 @@ object BillWriter {
         val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
         val oldTot = olds.sumOf { it.value }
         val exchWt = olds.sumOf { it.netWt }
-        val grand = sub + gst - oldTot - discount - bcApplied
+        val grand = SaleRules.grand(sub + gst - oldTot - discount - bcApplied, roundOff)
         val paid = payments.sumOf { it.amount }
         // Zyada paisa (saveBill): total se zyada jama -> advance (grahak ke khaate me) ya Cash wapas. Salesman advance nahi likh sakta.
         val overPaid = if (grand >= 0 && grand - paid < -0.5) Math.round((paid - grand) * 100) / 100.0 else 0.0
@@ -165,9 +154,9 @@ object BillWriter {
             if (l.invId.startsWith("manual_")) continue
             val ref = db.collection("inventory").document(l.invId)
             val item = sb.read(ref) ?: throw IllegalStateException(StockCheck.missing(l.barcode)) // v125: stock check
-            StockCheck.check(item, l, isLot(item, modes))?.let { throw IllegalStateException(it) }
+            StockCheck.check(item, l, isLot(item, modes, rates))?.let { throw IllegalStateException(it) }
             val up = HashMap<String, Any?>()
-            if (isLot(item, modes)) {
+            if (isLot(item, modes, rates)) {
                 val pcs = max(0, (item.num("pieces").toInt().let { if (it == 0) 1 else it }) - l.sellQty)
                 val g = max(0.0, item.num("grossWt") - l.grossWt)
                 val st = max(0.0, item.num("stoneWt") - l.stoneWt)
@@ -187,7 +176,7 @@ object BillWriter {
         val sale = linkedMapOf<String, Any?>(
             "invoiceNo" to invNo, "date" to dateIso, "customerId" to customerId, "items" to cart.map { it.toMap() } + olds.map { it.toMap() },
             "subTotal" to sub, "gst" to gst, "oldGoldDeduction" to oldTot, "totalExchWt" to exchWt,
-            "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to bcApplied, "roundOff" to 0.0,
+            "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to bcApplied, "roundOff" to roundOff,
             "grandTotal" to grand, "paidAmount" to if (overPaid > 0) grand else paid, "pendingAmount" to if (overPaid > 0) 0.0 else grand - paid,
             "payments" to payments.map { mapOf<String, Any?>("mode" to it.mode, "amount" to it.amount, "date" to dateIso) } +
                 (if (overPaid > 0) listOf(mapOf<String, Any?>("mode" to if (adv) "Advance" else "Cash", "amount" to -overPaid, "date" to dateIso, // v125: lock din

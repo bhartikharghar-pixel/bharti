@@ -34,7 +34,7 @@ object BillEdit {
         m.str("id"), m.str("barcode"), m.str("category"), m.str("purity"), m.str("metal"), m.str("huid"),
         m.num("grossWt").takeIf { it != 0.0 } ?: m.num("weight"), m.num("stoneWt"), if (m["netWt"] != null) m.num("netWt") else m.num("grossWt"),
         m.num("sellQty").toInt().let { if (it <= 0) 1 else it }, m.num("rate"), m.num("goldValue"), m.str("makingType").ifEmpty { "flat" },
-        m.num("makingRate"), m.num("makingAmount"), m.num("baseAmount"), m.num("gstPct"), m.num("gstAmount"), m.num("total"),
+        m.num("makingRate"), m.num("makingAmount"), m.num("baseAmount"), m.num("gstPct"), m.num("gstAmount"), m.num("total"), m,
     )
     private fun oldOf(m: Doc): OldLine {
         val pct = m.num("purityPct").takeIf { it != 0.0 } ?: m.str("purity").removeSuffix("%").trim().toDoubleOrNull() ?: 0.0
@@ -51,6 +51,7 @@ object BillEdit {
         val lines = origItems.filter { it["isOldGold"] != true }.map { lineOf(it) }
         val olds = origItems.filter { it["isOldGold"] == true }.map { oldOf(it) }
         val discount = sale.num("discount")
+        val roundOff = sale.num("roundOff") // v131
         val applyGst = sale["isGstBill"] != false
         val oldBc = sale.num("bcWalletDeduction")
         val oldPays = mutableStateListOf<Doc>().apply { addAll(sale.list("payments")) }
@@ -82,7 +83,7 @@ object BillEdit {
             val sellGross = if (m["grossWt"] != null) m.num("grossWt") else m.num("weight")
             val sellStone = m.num("stoneWt")
             val sellNet = if (m["netWt"] != null) m.num("netWt") else sellGross
-            val loose = BillWriter.isLot(item, modes)
+            val loose = BillWriter.isLot(item, modes, rates)
             val wtNotCut = item.str("status") == "sold" && item.num("netWt") > 0.01
             val up = hashMapOf<String, Any?>("status" to "stock", "soldDate" to null)
             if (!loose || wtNotCut) {
@@ -106,9 +107,9 @@ object BillEdit {
             if (l.invId.isBlank() || l.invId.startsWith("manual_") || l.invId.startsWith("qs_item_")) continue
             val ref = db.collection("inventory").document(l.invId)
             val item = sb.read(ref) ?: if (l.invId in origIds) continue else throw IllegalStateException(StockCheck.missing(l.barcode)) // v125: stock check (purana bill ka item hat gaya ho to pehle jaisa chhod do)
-            StockCheck.check(item, l, BillWriter.isLot(item, modes))?.let { throw IllegalStateException(it) }
+            StockCheck.check(item, l, BillWriter.isLot(item, modes, rates))?.let { throw IllegalStateException(it) }
             val up = HashMap<String, Any?>()
-            if (BillWriter.isLot(item, modes)) {
+            if (BillWriter.isLot(item, modes, rates)) {
                 val pcs = max(0, (item.num("pieces").toInt().let { if (it == 0) 1 else it }) - l.sellQty)
                 val g = max(0.0, item.num("grossWt") - l.grossWt)
                 val st = max(0.0, item.num("stoneWt") - l.stoneWt)
@@ -125,6 +126,7 @@ object BillEdit {
     suspend fun save(
         e: Session, cid: String, cart: List<CartLine>, applyGst: Boolean, discount: Double, newPays: List<Payment>,
         modes: Map<*, *>?, rates: Map<*, *>?, lockTarget: LocalDate?, olds: List<OldLine>, bcInfo: BcWallet.Info?, bcApplied: Double,
+        roundOff: Double = 0.0, // v131: editSale billRoundOff = sale.roundOff
     ): BillWriter.Result {
         val db = Repo.db
         val ref = db.collection("sales").document(e.docId)
@@ -139,7 +141,7 @@ object BillEdit {
         val sub = cart.sumOf { it.baseAmount }
         val gst = if (applyGst) cart.sumOf { it.gstAmount } else 0.0
         val oldTot = olds.sumOf { it.value }
-        val grand = sub + gst - oldTot - discount - bcApplied
+        val grand = SaleRules.grand(sub + gst - oldTot - discount - bcApplied, roundOff)
         val kept = e.oldPays.toList()
         val paid = kept.sumOf { it.num("amount") } + newPays.sumOf { it.amount }
         val pendingDue = grand - paid
@@ -172,7 +174,7 @@ object BillEdit {
         val sale = linkedMapOf<String, Any?>(
             "invoiceNo" to invNo, "date" to originalDate, "customerId" to cid, "items" to cart.map { it.toMap() } + olds.map { it.toMap() },
             "subTotal" to sub, "gst" to gst, "oldGoldDeduction" to oldTot, "totalExchWt" to olds.sumOf { it.netWt },
-            "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to bcApplied, "roundOff" to 0.0,
+            "discountMode" to "flat", "discount" to discount, "bcWalletDeduction" to bcApplied, "roundOff" to roundOff,
             "grandTotal" to grand, "paidAmount" to if (overPaid > 0) grand else paid, "pendingAmount" to if (overPaid > 0) 0.0 else pendingDue,
             "payments" to payments, "isGstBill" to applyGst, "status" to "completed", "id" to sid,
         )
