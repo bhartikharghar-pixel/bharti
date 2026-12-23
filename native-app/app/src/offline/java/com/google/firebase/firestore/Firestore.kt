@@ -150,6 +150,8 @@ class FirebaseFirestore internal constructor(store: LocalDb.Store, private val m
     private fun safe(ops: List<LocalDb.Op>) = ops.map { o -> if (o.data == null) o else LocalDb.Op(o.col, o.id, o.kind, freeze(o.data)) }
     internal fun <T> write(ops: List<LocalDb.Op>, r: () -> T): Task<T> { val s = safe(ops); return call { apply(s); r() } }
 
+    /** Poore data par ek saath kaam (backup): beech me koi save nahi chalta */
+    fun <T> exclusive(f: () -> T): Task<T> = call(f)
     fun <T> runTransaction(f: (Transaction) -> T): Task<T> = call { val t = Transaction(); val r = f(t); apply(safe(t.ops)); r }
 
     internal fun <T> listen(col: String, l: EventListener<T>, make: () -> T): ListenerRegistration {

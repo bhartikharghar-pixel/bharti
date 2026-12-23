@@ -128,8 +128,10 @@ fun BackupCard() {
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<String?>(null) }
+    var pendUri by remember { mutableStateOf<android.net.Uri?>(null) } // offline: badi file memory me poori nahi khulti
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        if (com.bharti.pro.data.Cloud.OFFLINE) { pendUri = uri; pending = ""; return@rememberLauncherForActivityResult }
         scope.launch {
             pending = try { withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } } catch (e: Exception) { msg = "File nahi padh paaye: ${e.message}"; null }
         }
@@ -140,11 +142,16 @@ fun BackupCard() {
             confirmButton = { TextButton({
                 pending = null; busy = true; msg = "Data chadha rahe hain..."
                 scope.launch {
-                    try { val (d, s) = BackupWriter.restore(text) { n -> msg = "Data chadha rahe hain... $n" }; msg = "✅ Restore ho gaya ($d record" + (if (s > 0) ", $s bina ID ke chhode" else "") + ")" }
+                    try { val (d, s) = pendUri?.let { u -> withContext(Dispatchers.IO) {
+                        // pehle abhi ka data Downloads me, taaki galat file chadh jaye to wapas aa sakein
+                        val f0 = File(ctx.cacheDir, "restore_se_pehle.json")
+                        try { if ((com.bharti.pro.data.Cloud.exportFile(f0) ?: 0) > 0) com.bharti.pro.data.Cloud.saveLocal(ctx, f0) } finally { f0.delete() }
+                        com.bharti.pro.data.Cloud.restore({ ctx.contentResolver.openInputStream(u) ?: throw IllegalStateException("File nahi khuli") }) { n -> msg = "Data chadha rahe hain... $n" }
+                    } } ?: BackupWriter.restore(text) { n -> msg = "Data chadha rahe hain... $n" }; pendUri = null; msg = "✅ Restore ho gaya ($d record" + (if (s > 0) ", $s bina ID ke chhode" else "") + ")" }
                     catch (e: Exception) { msg = "Restore Error: ${e.message}" } finally { busy = false }
                 }
             }) { Text("Haan, restore", color = C.Red) } },
-            dismissButton = { TextButton({ pending = null }) { Text("Nahi", color = C.Text2) } })
+            dismissButton = { TextButton({ pending = null; pendUri = null }) { Text("Nahi", color = C.Text2) } })
     }
     Glass(Modifier.fillMaxWidth()) {
         Text("💾 Backup & Restore", color = C.Text, style = MaterialTheme.typography.titleSmall)
@@ -154,10 +161,12 @@ fun BackupCard() {
             busy = true; msg = "Backup ban raha hai..."
             scope.launch {
                 try {
-                    val o = BackupWriter.build { s -> msg = "Backup ban raha hai... $s" }
+                    val f0 = File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "Offline_Backup_${LocalDate.now()}.json")
+                    val n0 = withContext(Dispatchers.IO) { com.bharti.pro.data.Cloud.exportFile(f0) }
+                    val o = if (n0 != null) BackupWriter.Out("", n0, emptyList()) else BackupWriter.build { s -> msg = "Backup ban raha hai... $s" }
                     if (o.total == 0) { msg = "Backup nahi bana! Koi data nahi mila."; return@launch }
-                    val f = File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "BhartiJewellers_${if (com.bharti.pro.data.Cloud.OFFLINE) "Offline" else "Cloud"}Backup_${LocalDate.now()}.json")
-                    withContext(Dispatchers.IO) { f.writeText(o.json) }
+                    val f = if (n0 != null) f0 else File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "BhartiJewellers_${if (com.bharti.pro.data.Cloud.OFFLINE) "Offline" else "Cloud"}Backup_${LocalDate.now()}.json")
+                    if (n0 == null) withContext(Dispatchers.IO) { f.writeText(o.json) }
                     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
                     val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     ctx.startActivity(Intent.createChooser(send, "Backup file kahan rakhein").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

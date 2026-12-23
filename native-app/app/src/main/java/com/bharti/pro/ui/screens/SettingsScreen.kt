@@ -235,7 +235,8 @@ fun SettingsScreen(nav: Nav) {
                         }
                     }
                 }
-                if (!Repo.isSalesman && !com.bharti.pro.data.Cloud.OFFLINE) item { DriveCard() }
+                if (!Repo.isSalesman && com.bharti.pro.data.Cloud.OFFLINE) item { com.bharti.pro.data.Cloud.LocalBackupCard() }
+                if (!Repo.isSalesman) item { DriveCard() }
                 if (!Repo.isSalesman && !com.bharti.pro.data.Cloud.OFFLINE) item { ShopPageCard() }
                 if (!Repo.isSalesman) item { BackupCard() }
                 item { LangCard() }

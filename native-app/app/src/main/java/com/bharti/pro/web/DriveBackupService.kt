@@ -61,6 +61,7 @@ class DriveBackupService : Service() {
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bharti:drivebackup").apply { acquire(TIMEOUT_MS + 60_000L) }
         } catch (_: Exception) { }
 
+        if (com.bharti.pro.data.Cloud.OFFLINE) { offlineBackup(); return START_NOT_STICKY }
         if (!DriveBackup.connected(this)) {
             end(false, "Google Drive jura nahi hai")
             return START_NOT_STICKY
@@ -78,12 +79,40 @@ class DriveBackupService : Service() {
         }
         val n: Notification = NotificationCompat.Builder(this, CH_PROGRESS)
             .setSmallIcon(com.bharti.pro.R.drawable.ic_logo)
-            .setContentTitle("Drive backup ho raha hai...")
+            .setContentTitle(if (com.bharti.pro.data.Cloud.OFFLINE) "Backup ho raha hai..." else "Drive backup ho raha hai...")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NOTIF_PROGRESS, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else startForeground(NOTIF_PROGRESS, n)
+    }
+
+    /** v144 offline app: data seedha phone se. Pehle Downloads me copy, phir Drive juda ho to wahan */
+    private fun offlineBackup() {
+        val f = File(cacheDir, "offline_backup.json"); tmp = f
+        handler.postDelayed({ end(false, "Backup poora nahi ho paya, dobara try karo.") }, TIMEOUT_MS)
+        Thread {
+            val n: Int; val local: String
+            try {
+                n = com.bharti.pro.data.Cloud.exportFile(f) ?: 0
+                if (n == 0) { quiet(if (manual) "Abhi koi data nahi hai" else null); return@Thread } // khaali app ka backup purane backup ko na dhakele
+                DriveBackup.attempted(this)
+                com.bharti.pro.data.Cloud.saveLocal(this, f); DriveBackup.recordLocal(this, n); local = "Phone ke Downloads me gaya: $n record"
+            } catch (e: Throwable) { end(false, "Phone me backup nahi bana: ${e.message}"); return@Thread }
+            if (!DriveBackup.enabled(this)) { quiet(if (manual) "✅ $local" else null); return@Thread }
+            try {
+                val size = DriveBackup.upload(this, f)
+                end(true, "Drive aur phone dono me gaya: $n record, " + String.format(java.util.Locale.US, "%.1f", size / 1048576.0) + " MB")
+            } catch (e: DriveBackup.DriveException) { end(false, (e.message ?: "Drive me nahi gaya") + " ($local)") }
+            catch (e: Exception) { end(false, "Drive me nahi gaya, internet check karo. ($local)") }
+        }.start()
+    }
+    /** Bina notification band karo; msg ho to toast */
+    @Synchronized
+    private fun quiet(msg: String?) {
+        if (finished) return
+        finished = true
+        handler.post { if (msg != null) android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_LONG).show(); stopNow() }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -172,16 +201,19 @@ class DriveBackupService : Service() {
         finished = true
         DriveBackup.record(this, ok, msg)
         showResult(ok, msg, partial)
-        handler.post {
-            try { webView?.stopLoading(); webView?.destroy() } catch (_: Exception) { }
-            webView = null
-            try { out?.close() } catch (_: Exception) { }
-            try { tmp?.delete() } catch (_: Exception) { }
-            try { if (wake?.isHeld == true) wake?.release() } catch (_: Exception) { }
-            running = false
-            stopForeground(true)
-            stopSelf()
-        }
+        handler.post { stopNow() }
+    }
+
+    private fun stopNow() {
+        handler.removeCallbacksAndMessages(null)
+        try { webView?.stopLoading(); webView?.destroy() } catch (_: Exception) { }
+        webView = null
+        try { out?.close() } catch (_: Exception) { }
+        try { tmp?.delete() } catch (_: Exception) { }
+        try { if (wake?.isHeld == true) wake?.release() } catch (_: Exception) { }
+        running = false
+        stopForeground(true)
+        stopSelf()
     }
 
     private fun showResult(ok: Boolean, msg: String, partial: Boolean) {
@@ -189,7 +221,7 @@ class DriveBackupService : Service() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(this, 7303, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val title = if (ok && !partial) "✅ Drive backup ho gaya" else if (ok) "⚠️ Backup gaya, par adhura" else "❌ Drive backup nahi hua"
+        val title = if (ok && !partial) "✅ Drive backup ho gaya" else if (ok) "⚠️ Backup gaya, par adhura" else if (com.bharti.pro.data.Cloud.OFFLINE) "❌ Backup poora nahi hua" else "❌ Drive backup nahi hua"
         val n = NotificationCompat.Builder(this, CH_RESULT)
             .setSmallIcon(com.bharti.pro.R.drawable.ic_logo)
             .setContentTitle(title)

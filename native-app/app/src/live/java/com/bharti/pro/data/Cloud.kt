@@ -35,5 +35,13 @@ object Cloud {
     /** Stock photo ka kaam: live me website ke page se hota hai (StockPhotoScreen) */
     suspend fun invPhotoJob(cmd: String): String? = null
 
+    /** Offline app ke apne backup ke kaam; live me website / BackupWriter wala purana tareeka */
+    const val BACKUP_FOLDER = "Bharti Backup"
+    const val BACKUP_PREFIX = "BhartiJewellers_Backup_"
+    fun exportFile(f: java.io.File): Int? = null
+    fun saveLocal(ctx: Context, f: java.io.File) {}
+    fun restore(open: () -> java.io.InputStream, onStep: (Int) -> Unit): Pair<Int, Int>? = null
+    @Composable fun LocalBackupCard() {}
+
     @Composable fun Login() = com.bharti.pro.ui.screens.LoginScreen()
 }

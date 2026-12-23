@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.google.android.gms.auth.GoogleAuthException
 import com.google.android.gms.auth.GoogleAuthUtil
+import com.bharti.pro.data.Cloud
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -30,8 +31,8 @@ import java.util.Locale
 object DriveBackup {
     private const val PREFS = "drive_backup"
     const val SCOPE = "https://www.googleapis.com/auth/drive.file"
-    const val FOLDER_NAME = "Bharti Backup"
-    const val FILE_PREFIX = "BhartiJewellers_Backup_"
+    const val FOLDER_NAME = Cloud.BACKUP_FOLDER // v144: offline app ka folder alag, taaki live ke backup se na mile
+    const val FILE_PREFIX = Cloud.BACKUP_PREFIX
     const val HOUR = 2 // raat ke 2 baje
     private const val KEEP = 30 // aakhri 30 backup rakho
     private const val ACTION = "com.bharti.jewellers.pro.DRIVE_BACKUP"
@@ -46,6 +47,14 @@ object DriveBackup {
     fun connected(ctx: Context): Boolean = email(ctx).isNotBlank()
     fun enabled(ctx: Context): Boolean = connected(ctx) && prefs(ctx).getBoolean("enabled", false)
 
+    /** Raat ka alarm: live me Drive juda ho to; offline me hamesha (phone ke Downloads me copy, Drive juda ho to wahan bhi) */
+    fun auto(ctx: Context): Boolean = Cloud.OFFLINE || enabled(ctx)
+
+    fun recordLocal(ctx: Context, n: Int) { prefs(ctx).edit().putLong("localAt", System.currentTimeMillis()).putInt("localN", n).apply() }
+    fun localAt(ctx: Context): Long = prefs(ctx).getLong("localAt", 0L)
+    fun localN(ctx: Context): Int = prefs(ctx).getInt("localN", 0)
+    fun attempted(ctx: Context) { prefs(ctx).edit().putLong("lastAttempt", System.currentTimeMillis()).apply() }
+
     fun setAccount(ctx: Context, email: String) {
         prefs(ctx).edit().putString("email", email).putBoolean("enabled", true).apply()
     }
@@ -56,7 +65,8 @@ object DriveBackup {
     }
 
     fun disconnect(ctx: Context) {
-        prefs(ctx).edit().clear().apply()
+        val la = localAt(ctx); val ln = localN(ctx)
+        prefs(ctx).edit().clear().putLong("localAt", la).putInt("localN", ln).apply()
         schedule(ctx)
     }
 
@@ -83,10 +93,11 @@ object DriveBackup {
 
     /** Auto backup chalu hai par pichhle ~25 ghante me nahi hua (phone band tha etc.) -> app khulte hi kar lo */
     fun isOverdue(ctx: Context): Boolean {
-        if (!enabled(ctx) || DriveBackupService.running) return false
+        if (!auto(ctx) || DriveBackupService.running) return false
         val p = prefs(ctx)
         val now = System.currentTimeMillis()
-        val okAgo = now - p.getLong("lastOkAt", 0L)
+        val okAgo = if (!Cloud.OFFLINE) now - p.getLong("lastOkAt", 0L)
+            else Math.max(now - localAt(ctx), if (enabled(ctx)) now - p.getLong("lastOkAt", 0L) else 0L)
         val tryAgo = now - p.getLong("lastAttempt", 0L)
         return okAgo > 25L * 3600_000L && tryAgo > 3L * 3600_000L
     }
@@ -100,7 +111,7 @@ object DriveBackup {
     fun schedule(ctx: Context) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = pending(ctx)
-        if (!enabled(ctx)) { am.cancel(pi); return }
+        if (!auto(ctx)) { am.cancel(pi); return }
         val c = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, HOUR); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis() + 30_000) add(Calendar.DAY_OF_YEAR, 1)
@@ -244,7 +255,7 @@ class DriveBackupReceiver : BroadcastReceiver() {
                 DriveBackup.schedule(ctx)
             else -> {
                 DriveBackup.schedule(ctx) // agli raat ke liye pehle hi lagao
-                if (DriveBackup.enabled(ctx)) DriveBackup.start(ctx, false)
+                if (DriveBackup.auto(ctx)) DriveBackup.start(ctx, false)
             }
         }
     }

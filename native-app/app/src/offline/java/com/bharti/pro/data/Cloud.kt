@@ -49,5 +49,12 @@ object Cloud {
         } catch (e: Exception) { e.message ?: "Save nahi hua" }
     }
 
+    const val BACKUP_FOLDER = com.bharti.pro.offline.OfflineBackup.FOLDER
+    const val BACKUP_PREFIX = com.bharti.pro.offline.OfflineBackup.PREFIX
+    fun exportFile(f: java.io.File): Int? = com.bharti.pro.offline.OfflineBackup.export(f)
+    fun saveLocal(ctx: Context, f: java.io.File) = com.bharti.pro.offline.OfflineBackup.saveToDownloads(ctx, f)
+    fun restore(open: () -> java.io.InputStream, onStep: (Int) -> Unit): Pair<Int, Int>? = com.bharti.pro.offline.OfflineBackup.restore(open, onStep)
+    @Composable fun LocalBackupCard() = com.bharti.pro.offline.LocalBackupCard()
+
     @Composable fun Login() = OfflineLogin()
 }

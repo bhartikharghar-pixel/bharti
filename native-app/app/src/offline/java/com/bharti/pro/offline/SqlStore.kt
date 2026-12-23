@@ -36,6 +36,12 @@ object SqlStore : LocalDb.Store {
         big.forEach { id -> read(col, id)?.let { out.add(id to it) } }
         return out
     }
+    fun cols(): List<String> = h.readableDatabase.rawQuery("SELECT DISTINCT col FROM docs ORDER BY col", null).use { c -> ArrayList<String>().also { while (c.moveToNext()) it.add(c.getString(0)) } }
+    /** Ek-ek record (backup ke liye) */
+    fun each(col: String, f: (String, String) -> Unit) {
+        val ids = h.readableDatabase.rawQuery("SELECT id FROM docs WHERE col=? ORDER BY id", arrayOf(col)).use { c -> ArrayList<String>().also { while (c.moveToNext()) it.add(c.getString(0)) } }
+        ids.forEach { id -> read(col, id)?.let { f(id, it) } }
+    }
     override fun read(col: String, id: String): String? {
         val db = h.readableDatabase
         val n = db.rawQuery("SELECT length(json) FROM docs WHERE col=? AND id=?", arrayOf(col, id)).use { c -> if (c.moveToFirst()) c.getInt(0) else return null }
@@ -64,5 +70,7 @@ object SqlStore : LocalDb.Store {
     // ---------- login (isi phone ke) ----------
     fun user(email: String): Pair<String, String>? = h.readableDatabase.rawQuery("SELECT salt, hash FROM users WHERE email=?", arrayOf(email)).use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else null }
     fun addUser(email: String, salt: String, hash: String) { h.writableDatabase.execSQL("INSERT INTO users(email, salt, hash) VALUES(?,?,?)", arrayOf(email, salt, hash)) }
+    fun setPass(email: String, salt: String, hash: String) { h.writableDatabase.execSQL("UPDATE users SET salt=?, hash=? WHERE email=?", arrayOf(salt, hash, email)) }
+    fun owner(): String? = h.readableDatabase.rawQuery("SELECT email FROM users WHERE email NOT LIKE '%@bhartisales.in' LIMIT 1", null).use { c -> if (c.moveToFirst()) c.getString(0) else null }
     fun hasOwner(): Boolean = h.readableDatabase.rawQuery("SELECT 1 FROM users WHERE email NOT LIKE '%@bhartisales.in' LIMIT 1", null).use { it.moveToFirst() }
 }

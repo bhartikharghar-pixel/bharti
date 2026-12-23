@@ -43,12 +43,20 @@ class FirebaseAuth private constructor(private val main: Boolean) {
         val e = norm(email)
         if (pass.length < 6) throw FirebaseAuthWeakPasswordException("Password kam se kam 6 akshar")
         if (SqlStore.user(e) != null) throw FirebaseAuthUserCollisionException("Ye login pehle se hai")
-        val salt = Base64.encodeToString(ByteArray(16).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
+        val salt = newSalt()
         SqlStore.addUser(e, salt, hash(pass, salt))
         setUser(e); AuthResult(FirebaseUser(e))
     }
 
+    /** Phone ka apna lock khulne ke baad (OfflineLogin): malik ka naya password */
+    fun resetOwner(pass: String): Task<AuthResult> = Tasks.call(io) {
+        if (pass.length < 6) throw FirebaseAuthWeakPasswordException("Password kam se kam 6 akshar")
+        val e = SqlStore.owner() ?: throw FirebaseAuthException("Malik ka login nahi mila")
+        val salt = newSalt(); SqlStore.setPass(e, salt, hash(pass, salt)); setUser(e); AuthResult(FirebaseUser(e))
+    }
+
     companion object {
+        private fun newSalt() = Base64.encodeToString(ByteArray(16).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
         private val io = Executors.newSingleThreadExecutor()
         private val def by lazy { FirebaseAuth(true) }
         private val other = HashMap<String, FirebaseAuth>()

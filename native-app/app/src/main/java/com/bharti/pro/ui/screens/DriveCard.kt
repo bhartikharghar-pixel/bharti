@@ -72,7 +72,7 @@ fun DriveCard() {
     Glass(Modifier.fillMaxWidth()) {
         CardTitle("Google Drive backup (raat 2 baje)")
         if (!connected) {
-            Text("Roz raat 2 baje poora data Drive ke \"Bharti Backup\" folder me jayega. Aakhri 30 backup rakhe jaate hain.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            Text("Roz raat 2 baje poora data Drive ke \"${DriveBackup.FOLDER_NAME}\" folder me jayega. Aakhri 30 backup rakhe jaate hain.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
             FButton("Google se jodo") { connect() }
         } else {

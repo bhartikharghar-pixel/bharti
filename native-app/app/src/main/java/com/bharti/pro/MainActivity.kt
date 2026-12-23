@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
         )
         Repo.init(applicationContext)
         // Google Drive backup: roz raat 2 baje ka alarm lagao; chhoot gaya ho (phone band tha) to ab kar lo
-        if (!com.bharti.pro.data.Cloud.OFFLINE) try { com.bharti.pro.web.DriveBackup.schedule(this); if (com.bharti.pro.web.DriveBackup.isOverdue(this)) com.bharti.pro.web.DriveBackup.start(this, false) } catch (_: Exception) {}
+        try { com.bharti.pro.web.DriveBackup.schedule(this); if (com.bharti.pro.web.DriveBackup.isOverdue(this)) com.bharti.pro.web.DriveBackup.start(this, false) } catch (_: Exception) {}
         maxRefreshRate()
         setContent { BhartiTheme { Root() } }
     }
