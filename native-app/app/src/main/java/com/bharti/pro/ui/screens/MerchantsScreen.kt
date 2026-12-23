@@ -180,18 +180,22 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
                     Row2(it.str("date"), "Purchase #${it.str("purchaseNo").ifBlank { it.str("id").takeLast(4) }}", listOf(it.str("metal"), it.str("paymentMode")).filter { s -> s.isNotBlank() }.joinToString(" • "), it.num("totalAmount"), false)
                 }).sortedByDescending { Fmt.parse(it.at)?.toString() ?: "" }.take(80)
             }
-            LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
-                item { Glass(Modifier.fillMaxWidth(), highlight = true) { Row(verticalAlignment = Alignment.CenterVertically) { Text("Abhi ka hisaab", color = C.Text2, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f)); BalCol(m) } } }
-                item {
+            // v142: isi page par Card / Khata; jo chuna wahi agli baar (sab vyapari, Poora khaata bhi)
+            var look by remember { mutableStateOf(GirviLook.get(ctxK, "bj_vyapari_look")) }
+            var showOld by rememberSaveable { mutableStateOf(false) }
+            val bahi = if (look == "Khata") rememberBahi(m) else null
+            LazyColumn(contentPadding = PaddingValues(12.dp), modifier = Modifier.navigationBarsPadding()) {
+                gapItem { Glass(Modifier.fillMaxWidth(), highlight = true) { Row(verticalAlignment = Alignment.CenterVertically) { Text("Abhi ka hisaab", color = C.Text2, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f)); BalCol(m) } } }
+                gapItem {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActBtn(Modifier.weight(1f), Icons.Rounded.LocalShipping, "Paisa Diya", C.Red) { money = false }
                         ActBtn(Modifier.weight(1f), Icons.Rounded.LocalShipping, "Paisa Mila", C.Green) { money = true }
                     }
                 }
-                if (!Repo.isSalesman) item {
+                if (!Repo.isSalesman) gapItem {
                     ActBtn(Modifier.fillMaxWidth(), Icons.Rounded.LocalShipping, "Sona / Chaandi hisaab (aaya / gaya)", C.GoldDeep) { settle = true }
                 }
-                if (!Repo.isSalesman) item {
+                if (!Repo.isSalesman) gapItem {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("edit" to "✏️ Badlo", "old" to "📜 Purani", "mm" to "⚖️ Mismatch", "clear" to "🧹 Clear").forEach { (k, l) ->
                             Text(l, color = if (k == "clear") C.Red else C.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
@@ -199,8 +203,18 @@ fun MerchantDetailScreen(nav: Nav, docId: String) {
                         }
                     }
                 }
-                if (!Repo.isSalesman) item { MerchantDeleteLink(m, ordersL.docs) { nav.back() } }
-                item { SectionTitle("Len-den (${rows.size})", Modifier.padding(top = 2.dp)) }
+                if (!Repo.isSalesman) gapItem { MerchantDeleteLink(m, ordersL.docs) { nav.back() } }
+                gapItem { com.bharti.pro.ui.components.Seg(listOf("Card", "Khata"), look, { look = it; GirviLook.set(ctxK, it, "bj_vyapari_look") }) }
+                if (bahi != null) {
+                    val k = bahi.k
+                    if (k == null) item { Text("Khaata ban raha hai…", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp)) }
+                    else {
+                        if (k.oldCount > 0) gapItem { OffGirviBtn(k.oldCount, showOld, what = "purana hisaab") { showOld = !showOld } }
+                        merchantBahi(k, m.str("name"), m.str("mobile").takeIf { it != "0" } ?: "", showOld, bahi.foot, bahi.onOpen)
+                    }
+                    return@LazyColumn
+                }
+                gapItem { SectionTitle("Len-den (${rows.size})", Modifier.padding(top = 2.dp)) }
                 item {
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                         if (rows.isEmpty()) Text("Koi len-den nahi", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))

@@ -145,6 +145,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v139: **Vyapari Poora khaata: Card / Khata** (sirf app). Khata = `MerchantKhataBahi.kt` + `data/MerchantKhata.kt`: Jama | Nama do khaane date wise (purani upar), hisaab MerchantStatement.build ka hi. Hisab Clear se pehle ki entry "Show purana hisaab (n)" se kati hui, total me nahi. Entry dabao = detail + PIN se delete. Bahi ke tukde (BahiRow / BahiBold ...) `LoanKhataUi.kt` me. Pasand `bj_vyapari_look`.
 - v140 (Claude B): Purchase ke 5 sudhaar: edit par baad me khaate se diya paisa paidAmount me rehta hai (website jaisa); kai line parchi pehle Save ke baad tareekh/bhav/GST/wazan band (sirf box badal sakte), nayi line nahi; tag wale box me har piece ka wazan aur alag tag; edit par loose chetawani; kai line ki line edit me hisaab badle to parchi ₹ hat jata hai (PurchaseEditGuard.kt).
 - v141 (Claude B): Kai line parchi: "Sirf parchi" me tag wale box ke piece ka wazan nahi maanga jata (stock nahi judta). Website kai-line.js me bhi v140 jaisa lock + har piece ka tag (website commit 308e8d8).
+- v142: **Vyapari page par hi Card / Khata switch** (Len-den ke upar): `rememberBahi` + `merchantBahi` (MerchantKhataBahi.kt). Pasand wahi `bj_vyapari_look` (Poora khaata ke saath ek hi). List me spacing ki jagah `gapItem`.
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.
