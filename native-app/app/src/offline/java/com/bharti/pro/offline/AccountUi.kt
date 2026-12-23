@@ -138,7 +138,7 @@ private fun VerifyForm(p: License.P) {
     var name by rememberSaveable(p.uid) { mutableStateOf(p.name) }; var shop by rememberSaveable(p.uid) { mutableStateOf(p.shop) }
     var phone by rememberSaveable(p.uid) { mutableStateOf(p.phone) }; var city by rememberSaveable(p.uid) { mutableStateOf(p.city) }
     val need = remember(p.uid) { p.shop.isBlank() }
-    var busy by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }; var msg by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }; var err by remember { mutableStateOf(License.mailErr) }; var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun run(f: suspend () -> Unit) { if (busy) return; busy = true; err = null; msg = null; scope.launch { try { f() } catch (e: Exception) { err = e.message ?: "Nahi hua" } finally { busy = false } } }
     Head("Email pakka karo", "${p.email} par ek link bheja hai. Use kholo, phir yahan wapas aakar neeche dabao. Mail na dikhe to Spam me dekho.")

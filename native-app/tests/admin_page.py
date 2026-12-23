@@ -15,7 +15,8 @@ html = html.replace(a, a + "auth.useEmulator('http://127.0.0.1:9099'); creator.a
 with sync_playwright() as p:
     b = p.chromium.launch(); g = b.new_page(viewport={"width": 390, "height": 844}); errs = []; g.on("pageerror", lambda e: errs.append(str(e))); g.on("dialog", lambda d: d.accept())
     g.route("**/offline-admin/", lambda r: r.fulfill(body=html, content_type="text/html")); g.route("**/license-config.js", lambda r: r.fulfill(body="window.BJ_LICENSE_CONFIG={apiKey:'x',projectId:'demo-lic',idDomain:'bj-offline.app',checkDays:7}", content_type="text/javascript"))
-    g.goto("http://127.0.0.1:8123/offline-admin/"); g.fill("#aEmail", "admin@test.in"); g.fill("#aPass", "test1234"); g.click("text=Login >> nth=-1"); g.wait_for_selector(".cust", timeout=20000); t = g.inner_text("#list"); print(t)
+    g.goto("http://127.0.0.1:8123/offline-admin/"); g.fill("#aEmail", "admin@test.in"); g.fill("#aPass", "test1234"); g.click("#loginCard button"); g.wait_for_timeout(6000); print("TOAST", g.inner_text("#toast"), errs)
+    g.wait_for_selector(".cust", timeout=20000); t = g.inner_text("#list"); print(t)
     ok("client ki detail", all(x in t for x in ("Ramesh Jewellers", "Ramesh Soni", "Jaipur", "9811111111", "ramesh@test.in", "khud account banaya")), t); ok("dobara free wala nishan", "free plan pehle" in t)
     ok("koi sideways scroll nahi", g.evaluate("document.documentElement.scrollWidth <= innerWidth")); g.screenshot(path=OUT + "/admin.png", full_page=True)
     c = g.locator(".cust", has_text="dusra@test.in"); c.get_by_text("Plan badhao").click(); g.click("text=+3 Mahine"); g.fill("#eAmt", "1500"); g.click("#extModal >> text=Save"); g.wait_for_timeout(2500)

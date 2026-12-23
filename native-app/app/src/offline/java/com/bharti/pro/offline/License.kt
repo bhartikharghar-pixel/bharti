@@ -163,14 +163,15 @@ object License {
     }
 
     // ---------- sign up ----------
-    suspend fun signUp(name: String, shop: String, phone: String, city: String, mail: String, pass: String) = withContext(Dispatchers.IO) {
+    var mailErr: String? = null; private set
+    suspend fun signUp(name: String, shop: String, phone: String, city: String, mail: String, pass: String) = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
         foreign(null)
         val e = mail.trim().lowercase()
         val r = auth("signUp", JSONObject().put("email", e).put("password", pass).put("returnSecureToken", true)).j
-        withContext(Dispatchers.Main) { putP(P(r.getString("localId"), e, r.getString("refreshToken"), name, shop, phone, city)) }
         Repo.auth.adoptOwner(e, pass).await()
-        auth("sendOobCode", JSONObject().put("requestType", "VERIFY_EMAIL").put("idToken", r.getString("idToken")))
-        Unit
+        mailErr = try { auth("sendOobCode", JSONObject().put("requestType", "VERIFY_EMAIL").put("idToken", r.getString("idToken"))); null } catch (x: LicError) { "Link nahi gaya: ${x.message} Neeche Link dobara bhejo dabao." }
+        // sabse aakhir me: isse page badalta hai aur purane page ka kaam wahin ruk jata hai
+        withContext(Dispatchers.Main) { putP(P(r.getString("localId"), e, r.getString("refreshToken"), name, shop, phone, city)) }
     }
     suspend fun resend() = withContext(Dispatchers.IO) {
         val p = pending ?: return@withContext
@@ -182,7 +183,7 @@ object License {
     }
 
     /** "Maine link daba diya": email pakka ho to account chalu. true = is phone par free plan pehle hi liya ja chuka tha */
-    suspend fun confirm(name: String, shop: String, phone: String, city: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun confirm(name: String, shop: String, phone: String, city: String): Boolean = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
         val p = pending ?: throw LicError("P", "Pehle account banao")
         val t = refresh(p.token); val tok = t.j.getString("id_token")
         val u = auth("lookup", JSONObject().put("idToken", tok)).j.optJSONArray("users")?.optJSONObject(0)
@@ -208,7 +209,7 @@ object License {
         return S(uid, d.s("lid").ifEmpty { uid }, user, d.s("name"), d.s("shop").ifEmpty { d.s("name") }, d.s("phone"), d.s("city"), d.s("plan"), d.n("expiry"), d.b("active", true), tok, device(), at, at - n, n, n) }
 
     /** false = account doosre phone par chalu hai (poochho, phir move = true) */
-    suspend fun login(id: String, pass: String, move: Boolean): Boolean = withContext(Dispatchers.IO) {
+    suspend fun login(id: String, pass: String, move: Boolean): Boolean = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
         val e = email(id)
         val r = auth("signInWithPassword", JSONObject().put("email", e).put("password", pass).put("returnSecureToken", true))
         val uid = r.j.getString("localId"); val tok = r.j.getString("idToken"); val dev = device()
@@ -216,8 +217,9 @@ object License {
         if (d == null) {
             if (e.endsWith("@$ID_DOMAIN")) throw LicError("404", "Is ID ka plan nahi mila. App wale se baat karo.")
             foreign(null); val o = pending?.takeIf { it.email == e }
+            Repo.auth.adoptOwner(e, pass).await(); mailErr = null
             withContext(Dispatchers.Main) { putP(P(uid, e, r.j.getString("refreshToken"), o?.name ?: "", o?.shop ?: "", o?.phone ?: "", o?.city ?: "")) }
-            Repo.auth.adoptOwner(e, pass).await(); return@withContext true
+            return@withContext true
         }
         foreign(d.s("lid").ifEmpty { uid })
         val on = d.s("deviceId"); if (on.isNotEmpty() && on != dev && !move) return@withContext false

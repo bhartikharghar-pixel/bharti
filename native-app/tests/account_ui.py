@@ -49,7 +49,7 @@ low(); tap("Account banao", wait=1.5, scroll=2); ok("khali form ruka", has("Apna
 fill(SG); shot("form_bhara"); tap("Account banao", wait=6, scroll=2); shot("email_pakka"); ok("email wala page", wait("Email pakka karo"), texts())
 ok("link gaya", len(oob(MAIL, "VERIFY_EMAIL")) == 1); tap("Maine link khol diya", wait=4); ok("bina link ruka", has("abhi pakka nahi"), texts()); ok("abhi list me nahi", not lics(), lics())
 adb("shell", "am", "force-stop", PKG); start(); ok("band karke kholne par wahi page", has("Email pakka karo"), texts()[:6])
-tap("Link dobara bhejo", wait=4); L = oob(MAIL, "VERIFY_EMAIL"); ok("link dobara", len(L) == 2, len(L)); rq("GET", L[-1]["oobLink"])
+C1 = (oob(MAIL, "VERIFY_EMAIL") or [{"oobCode": ""}])[-1]["oobCode"]; tap("Link dobara bhejo", wait=4); L = oob(MAIL, "VERIFY_EMAIL"); ok("link dobara", len(L) >= 1 and L[-1]["oobCode"] != C1, len(L)); rq("GET", L[-1]["oobLink"])
 tap("Maine link khol diya", wait=7); shot("dukaan"); ok("account chalu, dukaan page", wait("App shuru karne se pehle"), texts()[:10]); ok("dukaan ka naam pehle se", "Ramesh Jewellers" in texts() and "Jaipur" in texts(), texts())
 l = lics(); print(l); uid = next(iter(l), ""); d = l.get(uid, {}); dev = d.get("deviceId")
 ok("malik ko detail mili", len(l) == 1 and (d["name"], d["shop"], d["phone"], d["city"], d["email"], d["source"]) == ("Ramesh Soni", "Ramesh Jewellers", "9811111111", "Jaipur", MAIL, "signup"), d)
@@ -80,7 +80,7 @@ tap("Theek hai", wait=1); adb("shell", "date", f"@{now + 11 * 86400}"); adb("she
 adb("shell", "svc", "wifi", "enable"); adb("shell", "svc", "data", "enable"); time.sleep(12); tap("Jaanch karo", wait=8); ok("net aate hi chalu", not has("surakshit"), texts()[:8])
 adb("shell", "input", "keyevent", "3"); adb("shell", "date", f"@{now}"); start(); time.sleep(7); ok("ghadi peeche: net se apne aap theek", not has("tareekh"), texts()[:8])
 # ---- app hata kar naye email se free plan dobara
-fresh(); SG[4] = ("Email", "dusra@test.in"); fill(SG); tap("Account banao", wait=6, scroll=2); wait("Email pakka karo"); L = oob("dusra@test.in", "VERIFY_EMAIL"); L and rq("GET", L[-1]["oobLink"]); tap("Maine link khol diya", wait=7); shot("dobara_free"); z = [x for x in lics().values() if x["email"] == "dusra@test.in"]
+fresh(); SG[4] = ("Email", "dusra@test.in"); fill(SG); tap("Account banao", wait=6, scroll=2); wait("Email pakka karo"); L = oob("dusra@test.in", "VERIFY_EMAIL"); print("DUSRA", texts(), len(L)); L and rq("GET", L[-1]["oobLink"]); tap("Maine link khol diya", wait=7); shot("dobara_free"); z = [x for x in lics().values() if x["email"] == "dusra@test.in"]
 ok("dobara free nahi mila, list me dikha", len(z) == 1 and z[0]["trialUsed"] is True and z[0]["expiry"] < time.time() * 1000 + 600000, z)
 ok("crash nahi", not crash(), adb("logcat", "-d", "-b", "crash").decode("utf8", "ignore")[-1500:])
 print("GALAT:", uihelp.bad); print("KUL FAIL", len(uihelp.bad)); sys.exit(bool(uihelp.bad))
