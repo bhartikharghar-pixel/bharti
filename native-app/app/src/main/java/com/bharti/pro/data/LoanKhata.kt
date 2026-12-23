@@ -14,13 +14,17 @@ object LoanKhata {
     class Row(
         val docId: String, val no: String, val item: String, val weight: Double, val rate: String, val overdue: Boolean,
         val main: Diya, val tops: List<Diya>, val jama: List<Jama>,
+        /** off (band) girvi: band hone ki date; date na mile to "" ; chalu girvi: null */
+        val offDate: String? = null,
     ) {
         val mool = main.amount + tops.sumOf { it.amount }
         val byaaj = (listOf(main) + tops).sumOf { d -> d.byaaj.sumOf { it.total } }
         val jamaTotal = jama.sumOf { it.amount }
         val baaki = Math.max(0.0, Math.round(mool + byaaj - jamaTotal).toDouble())
     }
-    class Out(val rows: List<Row>, val closed: Int) {
+    /** [rows] chalu, [off] band. Neeche ke saare total sirf chalu ke. */
+    class Out(val rows: List<Row>, val off: List<Row>) {
+        val offIds = off.map { it.docId }.toSet()
         val weight = rows.sumOf { it.weight }; val mool = rows.sumOf { it.mool }; val byaaj = rows.sumOf { it.byaaj }
         val jama = rows.sumOf { it.jamaTotal }; val baaki = rows.sumOf { it.baaki }
     }
@@ -39,22 +43,22 @@ object LoanKhata {
     }
 
     fun build(loans: List<Doc>, now: LocalDateTime = LocalDateTime.now()): Out {
-        var closed = 0
-        val rows = ArrayList<Row>()
+        val rows = ArrayList<Row>(); val off = ArrayList<Row>()
         for (l in loans) {
-            if (l["status"] != "active") { closed++; continue }
-            val c = LoanEngine.copy(l); LoanEngine.recalc(c, now)
-            if (c["status"] == "closed") { closed++; continue }
+            // Band girvi: jaisi band hui thi waisi hi (dobara hisaab nahi)
+            val c: Doc = if (l["status"] != "active") l else LoanEngine.copy(l).also { LoanEngine.recalc(it, now) }
+            val isOff = c["status"] != "active"
             val rt = l.num("ratePercent")
-            rows.add(Row(
+            (if (isOff) off else rows).add(Row(
                 l.str("_docId"), l.str("loanNo").ifBlank { l.str("id").takeLast(4) }, l.str("description").ifBlank { "Gahna" }, l.num("weight"),
                 if (rt % 1.0 == 0.0) rt.toLong().toString() else rt.toString(),
-                Fmt.parse(l["dueDate"])?.isBefore(now) == true,
+                !isOff && Fmt.parse(l["dueDate"])?.isBefore(now) == true,
                 Diya(c.num("amount"), Fmt.date(c["date"]), byaaj(c.list("ledger"))),
                 c.list("topUps").map { Diya(it.num("amount"), Fmt.date(it["date"]), byaaj(it.list("ledger"))) },
                 c.list("payments").map { Jama(it.num("totalAmount"), Fmt.date(it["date"]), LoanEngine.payMode(it), it.num("interestPaid"), it.num("principalPaid")) },
+                if (!isOff) null else (Fmt.parse(c["closeDate"]) ?: c.list("payments").lastOrNull()?.let { Fmt.parse(it["date"]) })?.let { Fmt.date(it) } ?: "",
             ))
         }
-        return Out(rows, closed)
+        return Out(rows, off)
     }
 }

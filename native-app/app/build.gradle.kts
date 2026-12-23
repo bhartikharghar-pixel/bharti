@@ -12,8 +12,8 @@ android {
         applicationId = "com.bharti.jewellers.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 136
-        versionName = "1.136"
+        versionCode = 137
+        versionName = "1.137"
     }
 
     signingConfigs {

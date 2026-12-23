@@ -140,6 +140,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v134: **Girvi**: 29 / 30 / 31 tareekh wali girvi me screen ka baaki (Calc.loan) ab LoanEngine.jsAddMonths se, save wale hisaab ke barabar (pehle plusMonths se 4000 me 4 alag). Detail ki Jama list me Cash / Bank / dono sahi (`LoanEngine.payMode`: jama me "mode" nahi, cashAmount + bankAmount).
 - v135: **Girvi, mahina poora hone wala din** (malik ka niyam: 23 Nov ki girvi 23 Dec ko = 2 mahine; 1 din ki chhoot = 1 mahina). `LoanPay.payIso`: jama us din girvi / top-up ke samay ke baad ginta hai; nayi girvi ki date bina samay (`dayIso`), Girvi page jaisi.
 - v136: **Girvi > grahak: Card / Khata** (sirf app). Khata = chalu girvi ka Jama | Nama (`LoanKhataUi.kt` + `data/LoanKhata.kt`): hisaab LoanEngine.recalc se, ek jaise mahine ek line me, top-up, chhoot, Cash / Bank, har girvi ka baaki aur kul lena. Pasand SharedPreferences `bj_girvi_look`.
+- v137: **Off girvi** (Girvi > grahak, Card + Khata): button "Show off girvi (n)", dabane par band girvi chalu ke neeche kati hui likhai (LineThrough) + bina kata "OFF • date". Band girvi stored doc se (dobara hisaab nahi), total me nahi judti (`LoanKhata.Out.off`).
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.

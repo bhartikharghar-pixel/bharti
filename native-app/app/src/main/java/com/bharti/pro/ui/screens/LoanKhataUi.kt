@@ -17,17 +17,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Fmt
 import com.bharti.pro.data.LoanKhata
 import com.bharti.pro.ui.components.press
@@ -40,6 +43,20 @@ object GirviLook {
     fun set(ctx: Context, v: String) = p(ctx).edit().putString("bj_girvi_look", v).apply()
 }
 
+/** true = off girvi ki line: likhai kati hui aur halki */
+private val LocalKata = compositionLocalOf { false }
+
+/** v137: "Show off girvi (3)": dabao to off girvi dikhen, phir dabao to chhupen */
+@Composable
+fun OffGirviBtn(n: Int, on: Boolean, m: Modifier = Modifier, onClick: () -> Unit) {
+    val sh = RoundedCornerShape(10.dp)
+    Box(m.fillMaxWidth().clip(sh).background(if (on) C.GoldSoft else C.Card).border(1.dp, if (on) C.Gold else C.Stroke, sh).press(onClick).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(if (on) "Hide off girvi ($n)" else "Show off girvi ($n)", color = if (on) C.GoldDeep else C.Text2, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+fun offLabel(date: String?) = "OFF" + if (date.isNullOrBlank()) "" else " • $date"
+
 private val Navy = Color(0xFF14305C)
 private val Lal = Color(0xFFC1272D)
 private const val JW = 0.76f
@@ -49,8 +66,7 @@ private fun mahine(n: Int) = if (n == 1) "1 mahina" else "$n mahine"
 
 /** v136: grahak ki chalu girvi ka Jama | Nama khata (malik ke bheje namune jaisa) */
 @Composable
-fun LoanKhataView(loans: List<Doc>, name: String, mobile: String, onOpen: (String) -> Unit) {
-    val o = remember(loans) { LoanKhata.build(loans) }
+fun LoanKhataView(o: LoanKhata.Out, showOff: Boolean, name: String, mobile: String, onOpen: (String) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.navigationBarsPadding()) {
         item {
             Column(Modifier.fillMaxWidth().background(C.Card).border(1.dp, Navy).padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -80,11 +96,20 @@ fun LoanKhataView(loans: List<Doc>, name: String, mobile: String, onOpen: (Strin
                 }
             }
         }
-        if (o.closed > 0) item {
-            Text("${o.closed} band girvi yahan nahi hai, Card me dikhegi.", color = C.Text3, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        if (showOff && o.off.isNotEmpty()) {
+            item { Text("Off girvi (kul hisab me nahi judi)", color = C.Text2, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 2.dp, top = 14.dp, bottom = 4.dp)) }
+            items(o.off, key = { it.docId }) { r ->
+                Do(Modifier.press { onOpen(r.docId) }, { Kata { JamaSide(r) } }, {
+                    Text(offLabel(r.offDate), color = C.Green, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Kata { NamaSide(r) }
+                })
+            }
         }
     }
 }
+
+@Composable
+private fun Kata(c: @Composable () -> Unit) = CompositionLocalProvider(LocalKata provides true, content = c)
 
 @Composable
 private fun JamaSide(r: LoanKhata.Row) {
@@ -107,13 +132,13 @@ private fun NamaSide(r: LoanKhata.Row) {
     }
     ByaajLines(r.main.byaaj)
     r.tops.forEach { t -> Bold("+ ${Fmt.indian(Math.round(t.amount))} ) ${t.date} ( Top-up", C.Amber); ByaajLines(t.byaaj) }
-    Text("Baaki ${Fmt.rs(r.baaki)}", color = Lal, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    if (r.offDate == null) Text("Baaki ${Fmt.rs(r.baaki)}", color = Lal, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
 }
 
 @Composable
 private fun ByaajLines(b: List<LoanKhata.Byaaj>) = b.forEach { x ->
     Small("${mahine(x.months)} × ${Fmt.rs(x.each)} = ${Fmt.rs(x.total)}")
-    if (x.discAmt > 0) Text("Chhoot ${x.discDays} din (−${Fmt.rs(x.discAmt)})", color = C.Green, style = MaterialTheme.typography.bodySmall)
+    if (x.discAmt > 0) Small("Chhoot ${x.discDays} din (−${Fmt.rs(x.discAmt)})", C.Green)
 }
 
 /** Ek line: Jama | Nama, beech me do lakeer */
@@ -133,8 +158,8 @@ private fun Head(t: String, s: String) {
     Text(t, color = Navy, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Text(s, color = C.Text2, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
-@Composable private fun Bold(t: String, c: Color = C.Text) = Text(t, color = c, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-@Composable private fun Small(t: String) = Text(t, color = C.Text2, style = MaterialTheme.typography.bodySmall)
+@Composable private fun Bold(t: String, c: Color = C.Text) = Text(t, color = if (LocalKata.current) C.Text3 else c, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, textDecoration = if (LocalKata.current) TextDecoration.LineThrough else null)
+@Composable private fun Small(t: String, c: Color = C.Text2) = Text(t, color = if (LocalKata.current) C.Text3 else c, style = MaterialTheme.typography.bodySmall, textDecoration = if (LocalKata.current) TextDecoration.LineThrough else null)
 @Composable
 private fun Line(k: String, v: String, c: Color = C.Text, big: Boolean = false) = Row(Modifier.fillMaxWidth()) {
     val st = if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium

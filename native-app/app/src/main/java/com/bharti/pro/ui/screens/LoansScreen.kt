@@ -225,25 +225,35 @@ fun CustomerLoansScreen(nav: Nav, custKey: String) {
     val name = mine.firstOrNull()?.let { loanName(it, cmap) } ?: "Girvi"
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var look by remember { mutableStateOf(GirviLook.get(ctx)) }
+    var showOff by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) } // detail se wapas aane par bhi khula rahe
+    val kh = remember(mine) { com.bharti.pro.data.LoanKhata.build(mine) }
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(name, mine.firstOrNull()?.let { loanMobile(it, cmap) }, onBack = nav::back)
             if (loans.loading) { ShimmerList(); return@Column }
             // v136: do layout, Card ya Jama-Nama Khata
             Seg(listOf("Card", "Khata"), look, { look = it; GirviLook.set(ctx, it) }, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
-            if (look == "Khata") LoanKhataView(mine, name, mine.firstOrNull()?.let { loanMobile(it, cmap) } ?: "") { nav.go("loan/$it") }
+            if (kh.off.isNotEmpty()) OffGirviBtn(kh.off.size, showOff, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp)) { showOff = !showOff }
+            if (look == "Khata") LoanKhataView(kh, showOff, name, mine.firstOrNull()?.let { loanMobile(it, cmap) } ?: "") { nav.go("loan/$it") }
             else LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
-                items(mine, key = { it.str("_docId") }) { l -> LoanCard(l, inset = false) { nav.go("loan/${l.str("_docId")}") } }
+                val (off, chalu) = mine.partition { it.str("_docId") in kh.offIds }
+                if (chalu.isEmpty()) item { Text("Is grahak ki koi chalu girvi nahi hai.", color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(8.dp)) }
+                items(chalu, key = { it.str("_docId") }) { l -> LoanCard(l, inset = false) { nav.go("loan/${l.str("_docId")}") } }
+                if (showOff) items(off, key = { it.str("_docId") }) { l ->
+                    LoanCard(l, inset = false, kata = offLabel(kh.off.firstOrNull { it.docId == l.str("_docId") }?.offDate)) { nav.go("loan/${l.str("_docId")}") }
+                }
             }
         }
     }
 }
 
+/** [kata] = off girvi ka label ("OFF • date"); diya ho to likhai kati hui dikhti hai */
 @Composable
-fun LoanCard(l: Doc, st0: Calc.LoanState? = null, modifier: Modifier = Modifier, inset: Boolean = true, onClick: () -> Unit) {
+fun LoanCard(l: Doc, st0: Calc.LoanState? = null, modifier: Modifier = Modifier, inset: Boolean = true, kata: String? = null, onClick: () -> Unit) {
     val st = st0 ?: remember(l) { Calc.loan(l) }
     val closed = l["status"] != "active" || st.closed
     val overdue = !closed && Fmt.parse(l["dueDate"])?.isBefore(LocalDateTime.now()) == true
+    val cut = if (kata != null) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
     Glass(modifier.fillMaxWidth().padding(horizontal = if (inset) 12.dp else 0.dp, vertical = if (inset) 4.dp else 0.dp),
         padding = PaddingValues(10.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -252,14 +262,14 @@ fun LoanCard(l: Doc, st0: Calc.LoanState? = null, modifier: Modifier = Modifier,
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(l.str("description").ifBlank { "Gahna" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(l.str("description").ifBlank { "Gahna" }, color = if (kata != null) C.Text3 else C.Text, textDecoration = cut, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(if (l.num("weight") > 0) Fmt.wt(l.num("weight")) else "", l.str("purity"), Fmt.date(l["date"]))
-                    .filter { it.isNotBlank() }.joinToString(" • "), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    .filter { it.isNotBlank() }.joinToString(" • "), color = C.Text3, textDecoration = cut, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(Fmt.rs(if (closed) l.num("amount") else st.net), color = if (closed) C.Text3 else C.Text, style = MaterialTheme.typography.titleSmall)
+                Text(Fmt.rs(if (closed) l.num("amount") else st.net), color = if (closed) C.Text3 else C.Text, textDecoration = cut, style = MaterialTheme.typography.titleSmall)
                 when {
-                    closed -> Pill("Band", C.Green)
+                    closed -> Pill(kata ?: "Band", C.Green)
                     overdue -> Pill("Due nikla", C.Red)
                     else -> Pill("${l.num("ratePercent").let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }}% / mahina", C.GoldDeep)
                 }
