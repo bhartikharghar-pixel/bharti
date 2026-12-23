@@ -45,6 +45,7 @@ object SmallTools {
         v["rateSilver"] = s(sil)
         v["rateSilver925"] = s(Math.floor(sil * ratio(old["rateSilver925"], old["rateSilver"], 0.925) + 0.5))
         v["updatedAt"] = Instant.now().toString()
+        CatSetup.with20(v) // v148
         db.collection("settings").document("gold_rates").set(mapOf("key" to "gold_rates", "value" to v), SetOptions.merge()).await()
         try { OfficeWriter.pushCatalogInfo() } catch (_: Exception) {}
     }

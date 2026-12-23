@@ -62,6 +62,7 @@ object StockWriter {
     class Piece(val gross: Double, val stone: Double)
     class In(
         val metal: String, val category: String, val purity: String, val bulk: Boolean, val useFolder: Boolean, val subCat: String,
+        /** v148: 0 = sirf wazan wali category (piece nahi gine jate) */
         val pieces: Int, val gross: Double, val stone: Double, val perPiece: List<Piece>,
     )
 
@@ -107,7 +108,7 @@ object StockWriter {
                 db.collection("inventory").document(id).bSet(linkedMapOf<String, Any?>(
                     "barcode" to SilverBox.barcode(cat, prod, purity), "category" to cat, "product" to prod, "name" to "Loose $prod ($purity)",
                     "purity" to purity, "metal" to i.metal, "grossWt" to j(g), "stoneWt" to j(s), "netWt" to j(n), "fineWt" to j(f),
-                    "pieces" to i.pieces.toLong(), "status" to "stock", "source" to "manual", "addedDate" to now, "docNo" to docNo,
+                    "pieces" to maxOf(1, i.pieces).toLong(), "status" to "stock", "source" to "manual", "addedDate" to now, "docNo" to docNo,
                     "huid" to "", "image" to "", "imageUrl" to "", "id" to id,
                 ))
             }
@@ -131,7 +132,7 @@ object StockWriter {
                 db.collection("inventory").document(id).bSet(linkedMapOf<String, Any?>(
                     "barcode" to barcode, "category" to cat, "name" to if (i.useFolder) folder else "Loose $cat $purity", "subFolder" to folder,
                     "purity" to purity, "metal" to i.metal, "grossWt" to j(g), "stoneWt" to j(s), "netWt" to j(n), "fineWt" to j(f),
-                    "pieces" to i.pieces.toLong(), "status" to "stock", "source" to "manual", "addedDate" to now, "docNo" to docNo,
+                    "pieces" to maxOf(1, i.pieces).toLong(), "status" to "stock", "source" to "manual", "addedDate" to now, "docNo" to docNo,
                     "huid" to "", "image" to "", "imageUrl" to "", "id" to id,
                 ))
             }

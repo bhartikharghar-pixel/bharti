@@ -39,8 +39,8 @@ object PurchaseWriter {
     }
 
     fun purities(metal: String, rates: Map<String, Any?>): List<String> =
-        if (metal == "Gold") listOf("24K", "22K", "18K") + cps(rates, "customPurities").map { it.str("name") }
-        else listOf("Silver", "Silver 92.5%") + cps(rates, "customSilverPurities").map { it.str("name") }
+        if (metal == "Gold") listOf("24K", "22K", "18K") + cps(rates, "customPurities").filter { CatSetup.shown(it) }.map { it.str("name") }
+        else listOf("Silver", "Silver 92.5%") + cps(rates, "customSilverPurities").filter { CatSetup.shown(it) }.map { it.str("name") }
 
     /** populateCategoryDropdown: MIX pehle, phir settings ki category, phir Other */
     fun categories(metal: String, goldCats: List<String>?, silverCats: List<String>?): List<String> {

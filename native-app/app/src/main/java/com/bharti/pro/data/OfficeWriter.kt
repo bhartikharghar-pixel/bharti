@@ -192,6 +192,7 @@ object OfficeWriter {
         val v = HashMap<String, Any?>(old)
         v["rate24k"] = r24; v["rate22k"] = r22; v["rate18k"] = r18; v["rateSilver"] = rSil; v["rateSilver925"] = rSil925
         v["customPurities"] = gold; v["customSilverPurities"] = silver
+        CatSetup.with20(v) // v148
         v["updatedAt"] = Instant.now().toString()
         putSetting("gold_rates", v)
         try { pushCatalogInfo() } catch (_: Exception) {}

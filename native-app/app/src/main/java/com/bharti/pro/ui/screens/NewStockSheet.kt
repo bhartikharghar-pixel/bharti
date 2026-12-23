@@ -32,10 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bharti.pro.data.CatSetup
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.StockWriter
 import com.bharti.pro.data.str
+import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -56,6 +58,14 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
     val subsV by remember { Repo.setting("sub_categories") }.collectAsStateWithLifecycle()
     @Suppress("UNCHECKED_CAST") val rates = ratesV as? Map<String, Any?>
     val modes = modesV as? Map<*, *>
+    // v148: offline app me category dropdown, type ka lock aur category ki purity (CatSetup). Live app me pehle jaisa.
+    val cs = CatSetup.on
+    val typesV by remember { Repo.setting("category_types") }.collectAsStateWithLifecycle()
+    val cpurV by remember { Repo.setting("category_purity") }.collectAsStateWithLifecycle()
+    val types = typesV as? Map<*, *>
+    var pickCat by remember { mutableStateOf(false) }
+    var setCat by remember { mutableStateOf(false) }
+    var askFirst by remember { mutableStateOf(false) }
 
     var metal by remember { mutableStateOf("Gold") }
     val silver = metal == "Silver"
@@ -67,7 +77,8 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
     var cat by remember { mutableStateOf("") }
     var prod by remember { mutableStateOf("") } // v105: chaandi product
     val pbV by remember { Repo.setting("product_box") }.collectAsStateWithLifecycle()
-    val purs = StockWriter.purities(metal, rates)
+    val catPurs = if (cs) CatSetup.pursOf(metal, cat, rates, cpurV as? Map<*, *>) else null
+    val purs = catPurs?.first?.map { it.key to it.label } ?: StockWriter.purities(metal, rates)
     var purity by remember { mutableStateOf("22K") }
     var bulk by remember { mutableStateOf(false) }
     var useFolder by remember { mutableStateOf(false) }
@@ -83,7 +94,12 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
 
     LaunchedEffect(metal) { purity = if (silver) "Silver 92.5%" else "22K"; cat = ""; prod = "" }
     LaunchedEffect(cat) { bulk = cat.isNotEmpty() && StockWriter.isBulk(cat, modes); useFolder = false; sub = ""; newSub = "" }
-    val nPcs = (pieces.toIntOrNull() ?: 1).coerceIn(1, 50)
+    val catType = if (cs && cat.isNotEmpty() && cat != "Other") CatSetup.typeOf(cat, modes, types) else ""
+    LaunchedEffect(cat, catType) { if (catType.isNotEmpty()) bulk = catType != CatSetup.TAG }
+    LaunchedEffect(cat, metal, catPurs?.first?.joinToString { it.key }) { if (catPurs != null && (cat.isNotEmpty() || catPurs.first.none { it.key == purity })) purity = catPurs.second }
+    val wtOnly = catType == CatSetup.WT
+    val lotOff = cs && (bulk || wtOnly || (silver && prod.isNotBlank())) // loose me 50 se zyada piece bhi
+    val nPcs = (pieces.toIntOrNull() ?: 1).coerceIn(1, if (lotOff) 100000 else 50)
     val multi = !bulk && nPcs > 1
     LaunchedEffect(nPcs, multi) { if (multi) { while (pg.size < nPcs) { pg.add(""); ps.add("") }; while (pg.size > nPcs) { pg.removeAt(pg.size - 1); ps.removeAt(ps.size - 1) } } }
     val subs = remember(subsV, inv, cat) {
@@ -105,13 +121,20 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
             text = { Text("Tag abhi print karein? TSC printer phone se USB OTG cable par juda ho to seedha chhapega.") }, containerColor = C.Card)
     }
 
-    fun save() {
+    fun save(sure: Boolean = false) {
         err = null
         val useProd = silver && prod.isNotBlank()
         if (useProd && cat.isEmpty()) cat = SilverPick.boxFor(prod, inv, pbV as? Map<*, *>) ?: ""
         if (cat.isEmpty()) { err = if (useProd) "\"$prod\" naya product hai: ek baar box chuno" else "Category chuniye"; return }
         if (tG <= 0) { err = "Sahi wazan likhiye"; return }
-        val bulkNow = if (useProd) true else bulk
+        val bulkNow = if (useProd) true else if (catType.isNotEmpty()) catType != CatSetup.TAG else bulk
+        if (cs && !CatSetup.free(cat)) {
+            val old = CatSetup.itemsOf(cat, inv)
+            if (useProd && CatSetup.typeOf(cat, modes, types) == CatSetup.TAG && old.none { it.str("barcode").startsWith("LOOSE") }) {
+                err = "\"$cat\" me har piece ka alag tag banta hai. Product ke liye loose box chuno ya \"+ Naya box\" banao."; return
+            }
+            if (!sure && !CatSetup.fixedBulk(cat) && old.isEmpty()) { askFirst = true; return }
+        }
         val catNow = cat
         busy = true
         scope.launch {
@@ -119,7 +142,7 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
                 val subName = if (sub == "+") newSub.trim() else sub
                 if (sub == "+" && subName.isNotEmpty()) StockWriter.addSubCat(cat, subName)
                 com.bharti.pro.data.LooseKey.product = if (useProd) prod else ""
-                val ids = StockWriter.save(StockWriter.In(metal, catNow, purity, bulkNow, useFolder && !useProd, subName, nPcs, tG, tS,
+                val ids = StockWriter.save(StockWriter.In(metal, catNow, purity, bulkNow, useFolder && !useProd, subName, if (bulkNow && cs && CatSetup.typeOf(catNow, modes, types) == CatSetup.WT) 0 else nPcs, tG, tS,
                     if (multi) pg.indices.map { StockWriter.Piece(pg[it].toDoubleOrNull() ?: 0.0, ps[it].toDoubleOrNull() ?: 0.0) } else emptyList()))
                 if (useProd) SilverPick.remember(prod, catNow)
                 android.widget.Toast.makeText(ctx, if (useProd) "Stock me jud gaya: $prod → $catNow" else "Stock me jud gaya", android.widget.Toast.LENGTH_SHORT).show()
@@ -128,19 +151,40 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
         }
     }
 
+    if (pickCat) CatPickSheet(cats, cat, inv, modes, types, { cat = it; pickCat = false }) { pickCat = false }
+    if (setCat) CatSetupSheet(inv, metal, onMade = { cat = it; setCat = false }) { setCat = false }
+    if (askFirst) AlertDialog(onDismissRequest = { askFirst = false }, containerColor = C.Card,
+        title = { Text("$cat ka pehla item") },
+        text = { Text(when (CatSetup.typeOf(cat, modes, types)) {
+            CatSetup.TAG -> "$cat me har piece ka alag tag banega."
+            CatSetup.WT -> "$cat sirf wazan se chalegi, tag nahi banega."
+            else -> "$cat wazan aur piece se chalegi, tag nahi banega."
+        } + " Yeh baad me nahi badlega. Theek hai?") },
+        confirmButton = { TextButton({ askFirst = false; save(true) }) { Text("Haan, jodo", color = C.Ink) } },
+        dismissButton = { TextButton({ askFirst = false; setCat = true }) { Text("Type badlo", color = C.Text2) } })
+
     AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Stock me naya item", color = C.Text, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(10.dp))
             FChips(listOf("Sona", "Chaandi"), if (silver) "Chaandi" else "Sona") { metal = if (it == "Chaandi") "Silver" else "Gold" }
             if (silver) { Spacer(Modifier.height(10.dp)); SilverProductChips(prod, inv) { p, nb -> prod = p; if (nb != null && nb != SilverPick.boxFor(p, inv, pbV as? Map<*, *>)) cat = nb } } // v105
-            Spacer(Modifier.height(10.dp)); FLabel(if (silver && prod.isNotBlank()) "Box (chunna zaroori nahi)" else "Category")
+            Spacer(Modifier.height(10.dp))
+            if (cs) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FLabel(if (silver && prod.isNotBlank()) "Box (chunna zaroori nahi)" else "Category", Modifier.weight(1f))
+                    Text("⚙ Category set karo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { setCat = true }.padding(start = 10.dp, bottom = 6.dp, top = 2.dp))
+                }
+                CatDrop(cat, modes, types) { pickCat = true }
+            } else {
+            FLabel(if (silver && prod.isNotBlank()) "Box (chunna zaroori nahi)" else "Category")
             FChips(cats.map { if (it == "MIX") "Mixed / Untagged" else it }, if (cat == "MIX") "Mixed / Untagged" else cat, scroll = true) { cat = if (it == "Mixed / Untagged") "MIX" else it }
+            }
             Spacer(Modifier.height(10.dp)); FLabel("Purity")
             FChips(purs.map { it.second }, purs.firstOrNull { it.first == purity }?.second ?: "", scroll = true) { l -> purs.firstOrNull { it.second == l }?.let { purity = it.first } }
             if (cat.isNotEmpty() && !(silver && prod.isNotBlank())) {
-                Spacer(Modifier.height(10.dp)); FLabel("Stock kaisa")
-                FChips(listOf("Alag-alag tag", "Loose / Bulk"), if (bulk) "Loose / Bulk" else "Alag-alag tag") { bulk = it == "Loose / Bulk" || cat == "MIX" }
+                if (!cs || cat == "Other") { Spacer(Modifier.height(10.dp)); FLabel("Stock kaisa") }
+                if (!cs || cat == "Other") FChips(listOf("Alag-alag tag", "Loose / Bulk"), if (bulk) "Loose / Bulk" else "Alag-alag tag") { bulk = it == "Loose / Bulk" || cat == "MIX" }
                 if (bulk) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                     Text("Folder / sub-category chalu karo", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Switch(useFolder, { useFolder = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Ink, checkedThumbColor = C.Gold))
@@ -155,7 +199,7 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(0.7f)) { FLabel("Piece"); FField(pieces, { pieces = it }, "1", digitsOnly = true) }
+                if (!wtOnly) Column(Modifier.weight(0.7f)) { FLabel("Piece"); FField(pieces, { pieces = it }, "1", digitsOnly = true) }
                 if (!multi) {
                     Column(Modifier.weight(1f)) { FLabel("Gross (g)"); FField(gross, { gross = it }, "0.000", number = true) }
                     Column(Modifier.weight(1f)) { FLabel("Stone (g)"); FField(stone, { stone = it }, "0", number = true) }

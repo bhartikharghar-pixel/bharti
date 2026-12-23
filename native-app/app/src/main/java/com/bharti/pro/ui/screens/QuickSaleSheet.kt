@@ -147,9 +147,9 @@ fun QuickSaleSheet(day: String, nav: Nav, onClose: () -> Unit) {
             } else {
                 FChips(listOf("Sona", "Chaandi"), if (metal == "Gold") "Sona" else "Chaandi") { metal = if (it == "Sona") "Gold" else "Silver"; purity = if (metal == "Gold") "22K" else "Silver"; mkPct = "10"; rateTouched = false }
                 Spacer(Modifier.height(6.dp))
-                val pl = if (metal == "Gold") listOf("22K", "24K", "18K", "20K") + ((rates["customPurities"] as? List<*>) ?: emptyList<Any>()).mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() }
-                    else listOf("Silver", "Silver 92.5%") + ((rates["customSilverPurities"] as? List<*>) ?: emptyList<Any>()).mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() }
-                FChips(pl, purity, scroll = true) { purity = it; rateTouched = false }
+                val pl = if (metal == "Gold") listOf("22K", "24K", "18K", "20K") + ((rates["customPurities"] as? List<*>) ?: emptyList<Any>()).filter { com.bharti.pro.data.CatSetup.shown(it) }.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() }
+                    else listOf("Silver", "Silver 92.5%") + ((rates["customSilverPurities"] as? List<*>) ?: emptyList<Any>()).filter { com.bharti.pro.data.CatSetup.shown(it) }.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() }
+                FChips(pl.distinct(), purity, scroll = true) { purity = it; rateTouched = false }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FField(name, { name = it }, "Saaman (jaise Payal)", Modifier.weight(1.3f))
