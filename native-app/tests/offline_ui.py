@@ -154,7 +154,7 @@ if not tap("bk.json", exact=False, wait=3):
 tap("Haan, restore", wait=4); low(); shot("restore_ho_gaya"); ok("restore", docs("customers").get("555", {}).get("name") == "BACKUP WALA", " ".join(texts())[-300:])
 
 # ---- salesman login + galat password
-home(); tap("Menu", last=True, wait=1.2); tap("Logout", last=True, wait=1.5); tap("Logout", last=True, wait=3); shot("logout"); ok("logout", "Login karo" in texts(), texts()[:8]); ok("login page par naam", "SHREE GANESH JEWELLERS" in texts(), texts()[:5])
+home(); tap("Menu", last=True, wait=1.2); tap("Logout", last=True, wait=1.5); tap("Logout", last=True, wait=3); shot("logout"); ok("logout", "Login karo" in texts(), texts()[:8]); shot("login_brand"); ok("SunarSaathi", "SunarSaathi" in texts(), texts()[:5]); adb("shell", "input", "keyevent", "3"); time.sleep(1); adb("shell", "input", "swipe", "540", "1900", "540", "500", "300"); time.sleep(2.5); shot("icon"); ok("icon ka naam", "SunarSaathi" in texts(), texts()[:40]); start(); ok("login page par naam", "SHREE GANESH JEWELLERS" in texts(), texts()[:5])
 typ(0, "malik"); typ(1, "galat123"); hide(); tap("Login karo", wait=4); ok("galat password ruka", "ID ya password galat hai" in texts(), texts()[:10]); shot("galat_password")
 
 ok("crash nahi", not crash()); print("GALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:])

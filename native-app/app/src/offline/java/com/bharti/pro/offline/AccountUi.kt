@@ -50,7 +50,7 @@ import java.util.Locale
 
 private fun day(ms: Long) = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 private fun askSeller(ctx: Context) {
-    val x = License.s; val t = "Namaste, mujhe offline app ka plan badhwana hai.\nAccount: ${x?.user ?: ""}\nDukaan: ${x?.shop ?: ""}"
+    val x = License.s; val t = "Namaste, mujhe ${Brand.NAME} app ka plan badhwana hai.\nAccount: ${x?.user ?: ""}\nDukaan: ${x?.shop ?: ""}"
     try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${License.contact.let { if (it.length == 10) "91$it" else it }}?text=" + Uri.encode(t))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
 }
 
@@ -59,6 +59,7 @@ private fun askSeller(ctx: Context) {
 fun AccountGate() {
     val g = License.gate(); val p = License.pending; val old = License.s
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.Center) {
+        BrandHead()
         Glass(Modifier.fillMaxWidth(), highlight = true) {
             Column(Modifier.fillMaxWidth().padding(6.dp)) {
                 when {

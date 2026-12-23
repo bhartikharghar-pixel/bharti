@@ -43,7 +43,7 @@ def jaanch(): tap("Abhi jaanch karo", wait=5, scroll=14)
 def fresh(): adb("uninstall", PKG); adb("install", "-r", APK); start()
 
 adb("root"); time.sleep(3); adb("wait-for-device"); adb("logcat", "-b", "all", "-c"); adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); time.sleep(30); adb("shell", "input", "keyevent", "3")
-fresh(); shot("naya_account"); ok("pehle account page", "Naya account banao" in texts(), texts()[:12])
+fresh(); shot("naya_account"); ok("pehle account page", "Naya account banao" in texts(), texts()[:12]); ok("naam aur tagline", "SunarSaathi" in texts() and "Made by a Jeweller, for Jewellers." in texts(), texts()[:5])
 SG = [("Aapka naam", "Ramesh Soni"), ("Dukaan ka naam (English me)", "Ramesh Jewellers"), ("Mobile number", "9811111111"), ("Shehar", "Jaipur"), ("Email", MAIL), ("Password", "test1234"), ("Password dobara", "test1234")]
 low(); tap("Account banao", wait=1.5, scroll=2); ok("khali form ruka", has("Apna naam likho"), texts()[-8:]); adb("shell", "input", "swipe", "1000", "600", "1000", "2000", "300"); time.sleep(1)
 fill(SG); shot("form_bhara"); tap("Account banao", wait=6, scroll=2); shot("email_pakka"); ok("email wala page", wait("Email pakka karo"), texts())
