@@ -35,7 +35,20 @@
     }
     const purities = () => [...($('itemPurity') ? $('itemPurity').options : [])].map(o => o.value).filter(Boolean);
     const cats = () => { const m = st.metal; return ['MIX'].concat(((m === 'Silver' ? (typeof silverCategories !== 'undefined' ? silverCategories : []) : (typeof goldCategories !== 'undefined' ? goldCategories : [])) || []).filter(c => c !== 'MIX')); };
-    const blank = from => ({ prod: '', cat: '', purity: from ? from.purity : (purities()[0] || ''), touch: from ? from.touch : '', wast: from ? from.wast : '', wt: '', mpg: from ? from.mpg : '', pcs: '1', saved: '' });
+    const blank = from => ({ prod: '', cat: '', purity: from ? from.purity : (purities()[0] || ''), touch: from ? from.touch : '', wast: from ? from.wast : '', wt: '', mpg: from ? from.mpg : '', pcs: '1', pw: '', saved: '' });
+    // v140 (app jaisa): tag wale box me har piece ka wazan; pehle Save ke baad hisaab band
+    const boxOf = l => l.cat || (st.metal === 'Silver' && l.prod && window.BJSilverProd ? BJSilverProd.boxFor(l.prod, (typeof allInventoryData !== 'undefined' ? allInventoryData : [])) : '');
+    const pcsOf = l => Math.max(1, parseInt(l.pcs) || 1);
+    const tagged = l => { const b = boxOf(l); return !!b && typeof getCategoryMode === 'function' && getCategoryMode(b) !== 'bulk'; };
+    const needPw = l => st.stock && tagged(l) && pcsOf(l) > 1;
+    const pieceList = t => String(t || '').split(/[,;\s]+/).map(x => parseFloat(x)).filter(x => x > 0);
+    function pwErr(no, l) {
+        const a = pieceList(l.pw), n = pcsOf(l), w = num(l.wt);
+        if (a.length !== n) return `Line ${no}: is box me har piece ka alag tag banta hai. ${n} piece ka wazan alag-alag likho (abhi ${a.length} likhe).`;
+        const sum = Math.round(a.reduce((x, y) => x + y, 0) * 1000) / 1000;
+        if (Math.abs(sum - w) > 0.0015) return `Line ${no}: piece ka jod ${sum.toFixed(3)} g hai, line ka wazan ${w.toFixed(3)} g. Dono barabar karo.`;
+        return '';
+    }
 
     function syncMetal() {
         if ($('itemMetal')) { $('itemMetal').value = st.metal; if (typeof populatePurityDropdowns === 'function') populatePurityDropdowns(); }
@@ -62,30 +75,33 @@
         const p = plan(), silv = st.metal === 'Silver';
         const merch = [...($('merchantSelect') ? $('merchantSelect').options : [])].filter(o => o.value).map(o => `<option value="${esc(o.value)}" ${o.value === st.mId ? 'selected' : ''}>${esc(o.textContent)}</option>`).join('');
         const prods = (window.BJSilverProd && BJSilverProd.products) ? BJSilverProd.products() : [];
-        const inp = (k, i, ph, w, v) => `<input data-k="${k}" data-i="${i}" value="${esc(v)}" placeholder="${ph}" inputmode="decimal" ${st.pid ? (k === 'cash' || k === 'bank' ? 'disabled' : '') : ''} style="width:${w};padding:7px;border:1px solid #cbd5e1;border-radius:8px;font-size:.9rem;">`;
+        const inp = (k, i, ph, w, v) => `<input data-k="${k}" data-i="${i}" value="${esc(v)}" placeholder="${ph}" inputmode="decimal" ${st.pid ? 'disabled' : ''} style="width:${w};padding:7px;border:1px solid #cbd5e1;border-radius:8px;font-size:.9rem;">`;
         let h = `<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;padding:14px;font-size:.9rem;">
           <div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:1.1rem;">🧾 Nayi Parchi (kai line)</b><span id="bjKaiX" style="cursor:pointer;font-size:1.3rem;">✕</span></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
             <label>Vyapari<br><select data-k="mId" ${st.pid ? 'disabled' : ''} style="width:100%;padding:7px;"><option value="">Chuno</option>${merch}</select></label>
-            <label>Tareekh<br><input type="date" data-k="date" value="${esc(st.date)}" style="width:100%;padding:6px;"></label>
+            <label>Tareekh<br><input type="date" data-k="date" value="${esc(st.date)}" ${st.pid ? 'disabled' : ''} style="width:100%;padding:6px;"></label>
             <label>Bill no<br>${inp('bill', -1, '—', '100%', st.bill)}</label>
             <div>Dhaatu<br>${['Gold', 'Silver'].map(x => `<span class="bjk-metal" data-v="${x}" style="display:inline-block;padding:6px 12px;border-radius:999px;cursor:pointer;margin-right:4px;${st.metal === x ? 'background:#475569;color:#fff;' : 'background:#f1f5f9;'}">${x === 'Gold' ? 'Sona' : 'Chaandi'}</span>`).join('')}</div>
             <div>${['Bhav fix', 'Bhav fix nahi'].map((x, i) => `<span class="bjk-type" data-v="${i === 0}" style="display:inline-block;padding:6px 12px;border-radius:999px;cursor:pointer;margin-right:4px;${st.fixed === (i === 0) ? 'background:#475569;color:#fff;' : 'background:#f1f5f9;'}">${x}</span>`).join('')}</div>
             ${st.fixed ? `<label>Bhav ₹ / gram (fine)<br>${inp('rate', -1, '0', '100%', st.rate)}</label>` : '<div></div>'}
           </div>`;
+        if (st.pid && st.lines.some(x => num(x.wt) > 0 && !x.saved)) h += `<div style="color:#b45309;font-size:.82rem;margin-top:8px;">Hisaab pakka ho gaya hai: ab sirf bachi line ka product / box (aur piece ka wazan) badal sakte ho, phir dobara save dabao. Wazan ya bhav badalna ho to jo line ✓ ho gayi unhe Purchase list se hatao aur nayi parchi banao.</div>`;
         st.lines.forEach((l, i) => {
+            if (st.pid && !(num(l.wt) > 0)) return; // v140
             const last = i === st.lines.length - 1 && !l.wt;
             const k = st.lines.filter(x => num(x.wt) > 0).indexOf(l), o = p[k];
             const auto = silv && l.prod && window.BJSilverProd ? BJSilverProd.boxFor(l.prod, (typeof allInventoryData !== 'undefined' ? allInventoryData : [])) : '';
             h += `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:8px;margin-top:8px;${l.saved ? 'background:#f0fdf4;' : ''}">
-              <div style="display:flex;justify-content:space-between;"><b>${l.saved ? '✓ Line ' + (i + 1) + ' • ' + esc(l.saved) : (last ? 'Nayi line' : 'Line ' + (i + 1))}</b>${!l.saved && !last ? `<span class="bjk-del" data-i="${i}" style="color:#dc2626;cursor:pointer;">Hatao</span>` : ''}</div>`;
+              <div style="display:flex;justify-content:space-between;"><b>${l.saved ? '✓ Line ' + (i + 1) + ' • ' + esc(l.saved) : (last ? 'Nayi line' : 'Line ' + (i + 1))}</b>${!l.saved && !last && !st.pid ? `<span class="bjk-del" data-i="${i}" style="color:#dc2626;cursor:pointer;">Hatao</span>` : ''}</div>`;
             if (!l.saved) {
                 if (silv && prods.length) h += `<div style="margin-top:4px;">${['—'].concat(prods).map(x => `<span class="bjk-prod" data-i="${i}" data-v="${esc(x === '—' ? '' : x)}" style="display:inline-block;padding:4px 10px;border-radius:999px;cursor:pointer;margin:2px;font-size:.8rem;${(l.prod || '—') === x || (x === '—' && !l.prod) ? 'background:#475569;color:#fff;' : 'background:#f1f5f9;'}">${esc(x)}</span>`).join('')}</div>`;
                 h += `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
                   <select data-k="cat" data-i="${i}" style="padding:7px;"><option value="">${auto ? 'Apne aap: ' + esc(auto) : 'Box / category'}</option>${cats().map(c => `<option ${c === l.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-                  <select data-k="purity" data-i="${i}" style="padding:7px;">${purities().map(x => `<option ${x === l.purity ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+                  <select data-k="purity" data-i="${i}" ${st.pid ? 'disabled' : ''} style="padding:7px;">${purities().map(x => `<option ${x === l.purity ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
                   ${inp('wt', i, 'Wazan g', '90px', l.wt)} ${inp('touch', i, 'Touch ' + (typeof getDefaultTouchPct === 'function' ? getDefaultTouchPct(l.purity) : ''), '90px', l.touch)}
                   ${inp('wast', i, 'Wastage %', '90px', l.wast)} ${inp('mpg', i, 'Making ₹/g', '95px', l.mpg)} ${inp('pcs', i, 'Piece', '60px', l.pcs)}</div>`;
+                if (needPw(l)) { const sum = pieceList(l.pw).reduce((a, b) => a + b, 0); h += `<div style="margin-top:6px;"><input data-k="pw" data-i="${i}" value="${esc(l.pw)}" placeholder="Har piece ka wazan (jaise 4.1, 3.9)" inputmode="text" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px;"><div style="font-size:.78rem;color:${Math.abs(sum - num(l.wt)) > 0.0015 ? '#b45309' : '#64748b'};">Is box me har piece ka alag tag banega. Jod ${sum.toFixed(3)} g, line ${num(l.wt).toFixed(3)} g</div></div>`; }
             }
             if (o) h += `<div style="color:#475569;font-size:.8rem;margin-top:4px;">Fine ${o.fine.toFixed(3)} g • making ${rs(o.making)}${st.fixed ? ' • ' + rs(o.bill) : ''}</div>`;
             h += `</div>`;
@@ -94,7 +110,7 @@
         h += `<div style="border-top:2px solid #e2e8f0;margin-top:10px;padding-top:8px;">
             <div>Line: <b>${p.length}</b> • Kul wazan <b>${S('net').toFixed(3)} g</b> • Kul fine <b>${S('fine').toFixed(3)} g</b> • Making <b>${rs(S('making'))}</b></div>
             ${!st.fixed && S('making') > 0 ? `<div style="color:#475569;font-size:.8rem;">Making ka paisa vyapari ke paise khaate me alag line se judega (sona fine me).</div>` : ''}
-            ${st.fixed ? `<div style="margin-top:6px;"><label><input type="checkbox" data-k="gstOn" ${st.gstOn ? 'checked' : ''}> GST</label> ${st.gstOn ? inp('gstPct', -1, '%', '60px', st.gstPct) + ' = ' + rs(S('gst')) : ''} • <b>Kul paisa ${rs(S('bill'))}</b></div>` : ''}
+            ${st.fixed ? `<div style="margin-top:6px;"><label><input type="checkbox" data-k="gstOn" ${st.gstOn ? 'checked' : ''} ${st.pid ? 'disabled' : ''}> GST</label> ${st.gstOn ? inp('gstPct', -1, '%', '60px', st.gstPct) + ' = ' + rs(S('gst')) : ''} • <b>Kul paisa ${rs(S('bill'))}</b></div>` : ''}
             <div style="margin-top:6px;">${st.fixed ? 'Paisa diya' : 'Advance (zaroori nahi)'}: ${inp('cash', -1, 'Cash ₹', '110px', st.cash)} ${inp('bank', -1, 'Bank ₹', '110px', st.bank)}
               ${st.fixed ? ` • Udhari <b style="color:#dc2626;">${rs(S('bill') - num(st.cash) - num(st.bank))}</b>` : ''}</div>
             <div style="margin-top:6px;">${['📦 Stock me jama', '🧾 Sirf parchi'].map((x, i) => `<span class="bjk-stock" data-v="${i === 0}" style="display:inline-block;padding:6px 12px;border-radius:999px;cursor:pointer;margin-right:4px;${st.stock === (i === 0) ? 'background:#475569;color:#fff;' : 'background:#f1f5f9;'}">${x}</span>`).join('')}
@@ -116,15 +132,15 @@
                 const v = el.type === 'checkbox' ? el.checked : el.value;
                 if (i >= 0 && !isNaN(i)) { st.lines[i][k] = v; if (k === 'purity') st.lines[i].touch = ''; } else st[k] = v;
                 const lastL = st.lines[st.lines.length - 1];
-                if (lastL && num(lastL.wt) > 0) st.lines.push(blank(lastL));
+                if (!st.pid && lastL && num(lastL.wt) > 0) st.lines.push(blank(lastL)); // v140: pehle Save ke baad nayi line nahi
                 draw();
             });
         });
         m.querySelectorAll('.bjk-metal').forEach(el => el.onclick = () => { if (st.pid) return; st.metal = el.getAttribute('data-v'); syncMetal(); st.lines.forEach(l => { l.purity = purities()[0] || ''; l.cat = ''; l.prod = ''; }); draw(); });
-        m.querySelectorAll('.bjk-type').forEach(el => el.onclick = () => { st.fixed = el.getAttribute('data-v') === 'true'; draw(); });
+        m.querySelectorAll('.bjk-type').forEach(el => el.onclick = () => { if (st.pid) return; st.fixed = el.getAttribute('data-v') === 'true'; draw(); });
         m.querySelectorAll('.bjk-stock').forEach(el => el.onclick = () => { if (st.pid) return; st.stock = el.getAttribute('data-v') === 'true'; draw(); });
         m.querySelectorAll('.bjk-prod').forEach(el => el.onclick = () => { const l = st.lines[parseInt(el.getAttribute('data-i'))]; l.prod = el.getAttribute('data-v'); l.cat = ''; draw(); });
-        m.querySelectorAll('.bjk-del').forEach(el => el.onclick = () => { st.lines.splice(parseInt(el.getAttribute('data-i')), 1); draw(); });
+        m.querySelectorAll('.bjk-del').forEach(el => el.onclick = () => { if (st.pid) return; st.lines.splice(parseInt(el.getAttribute('data-i')), 1); draw(); });
         $('bjKaiSave').onclick = save;
     }
 
@@ -152,9 +168,11 @@
         $('purityTouchPct').value = String(o.touch);
         $('wastageMode').value = 'pct';
         $('wastageVal').value = String(num(l.wast));
-        $('itemPieces').value = bulk ? String(Math.max(1, parseInt(l.pcs) || 1)) : '1';
+        const pws = !bulk && needPw(l) ? pieceList(l.pw) : null; // v140: tag wale box me har piece alag
+        $('itemPieces').value = bulk ? String(Math.max(1, parseInt(l.pcs) || 1)) : (pws ? String(pws.length) : '1');
         if (typeof generatePieceInputs === 'function') generatePieceInputs();
         $('totalGrossWt').value = String(o.net);
+        if (pws) { document.querySelectorAll('.piece-gross').forEach((el, k) => { el.value = String(pws[k] || ''); }); document.querySelectorAll('.piece-stone').forEach(el => { el.value = '0'; }); if (typeof sumPieceWeights === 'function') sumPieceWeights(); $('totalGrossWt').value = String(o.net); }
         $('totalStoneWt').value = '0';
         $('totalMakingChg').value = String(o.making);
         $('totalOtherChg').value = '0';
@@ -186,6 +204,7 @@
         else if (st.fixed && num(st.rate) <= 0) st.err = 'Bhav daalo';
         else if (!todo.length) st.err = 'Kam se kam ek line ka wazan daalo';
         else if (todo.some(l => !l.saved && !l.cat && !(silv && l.prod && window.BJSilverProd && BJSilverProd.boxFor(l.prod, allInventoryData)))) st.err = 'Har line ka box (category) chuno';
+        else { const bad = todo.map(l => !l.saved && needPw(l) ? pwErr(st.lines.indexOf(l) + 1, l) : '').find(x => x); if (bad) st.err = bad; } // v140
         if (st.err) return draw();
         if (!st.pid) { st.pid = 'PCH' + Date.now(); st.frozen = plan(); }
         st.busy = true; draw();
