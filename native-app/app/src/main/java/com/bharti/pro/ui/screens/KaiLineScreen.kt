@@ -154,8 +154,8 @@ fun KaiLineScreen(nav: Nav) {
                     val cat = boxOf(l) ?: "MIX"
                     val mode = PurchaseWriter.categoryMode(cat, cm, gc, sc)
                     // v140: tag wale box me har piece ka alag tag (har piece ka wazan)
-                    val pws = if (mode != "bulk" && pcsOf(l) > 1) com.bharti.pro.data.PurchaseEditGuard.pieces(l.pw) else listOf(l.w)
-                    val n = if (mode == "bulk") pcsOf(l) else pws.size
+                    val pws = if (mode != "bulk" && pcsOf(l) > 1 && stock) com.bharti.pro.data.PurchaseEditGuard.pieces(l.pw) else listOf(l.w)
+                    val n = if (mode == "bulk" || !stock) pcsOf(l) else pws.size // v141: sirf parchi me stock nahi, piece ka wazan nahi chahiye
                     LooseKey.last = null
                     LooseKey.product = if (silver) l.prod else ""
                     ParchiTag.next = ParchiTag.Tag(pid, pid.takeLast(6), !stock, if (fixed && gstOn) o.gst else null)
@@ -271,7 +271,7 @@ fun KaiLineScreen(nav: Nav) {
                             }
                             } else Text("${l.purity} • ${g3(l.w)} g • touch ${QuickDay.js(touchOf(l))} • wastage ${l.wast.ifBlank { "0" }}% • making ₹${l.mpg.ifBlank { "0" }}/g • ${pcsOf(l)} piece",
                                 color = C.Text2, style = MaterialTheme.typography.bodySmall)
-                            if (tagged(l) && pcsOf(l) > 1) { // v140: har piece ka alag tag
+                            if (tagged(l) && pcsOf(l) > 1 && stock) { // v140: har piece ka alag tag (v141: sirf parchi me nahi)
                                 Spacer(Modifier.height(6.dp))
                                 FField(l.pw, { l.pw = it }, "Har piece ka wazan (jaise 4.1, 3.9)", number = false)
                                 val sum = com.bharti.pro.data.PurchaseEditGuard.pieces(l.pw).sum()
@@ -324,7 +324,7 @@ fun KaiLineScreen(nav: Nav) {
                         todo.isEmpty() && filled.isEmpty() -> err = "Kam se kam ek line ka wazan daalo"
                         todo.any { boxOf(it) == null } -> err = "Har line ka box (category) chuno"
                         todo.any { it.purity.isBlank() } -> err = "Har line ki purity chuno"
-                        todo.any { tagged(it) && pcsOf(it) > 1 && com.bharti.pro.data.PurchaseEditGuard.piecesErr(lines.indexOf(it) + 1, pcsOf(it), it.w, it.pw) != null } -> // v140
+                        stock && todo.any { tagged(it) && pcsOf(it) > 1 && com.bharti.pro.data.PurchaseEditGuard.piecesErr(lines.indexOf(it) + 1, pcsOf(it), it.w, it.pw) != null } -> // v140
                             err = todo.firstNotNullOf { if (tagged(it) && pcsOf(it) > 1) com.bharti.pro.data.PurchaseEditGuard.piecesErr(lines.indexOf(it) + 1, pcsOf(it), it.w, it.pw) else null }
                         else -> {
                             busy = true
