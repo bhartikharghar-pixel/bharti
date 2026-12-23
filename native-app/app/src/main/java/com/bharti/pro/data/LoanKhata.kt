@@ -42,9 +42,12 @@ object LoanKhata {
         return out
     }
 
+    private fun List<Doc>.dateWise() = sortedBy { Fmt.parse(it["date"]) ?: LocalDateTime.MAX }
+
+    /** v138: bahi jaisa order: purani girvi upar, nayi niche; same din ho to chhota number pehle */
     fun build(loans: List<Doc>, now: LocalDateTime = LocalDateTime.now()): Out {
         val rows = ArrayList<Row>(); val off = ArrayList<Row>()
-        for (l in loans) {
+        for (l in loans.sortedWith(compareBy({ Fmt.parse(it["date"])?.toLocalDate() ?: java.time.LocalDate.MAX }, { it.num("loanNo") }))) {
             // Band girvi: jaisi band hui thi waisi hi (dobara hisaab nahi)
             val c: Doc = if (l["status"] != "active") l else LoanEngine.copy(l).also { LoanEngine.recalc(it, now) }
             val isOff = c["status"] != "active"
@@ -54,8 +57,8 @@ object LoanKhata {
                 if (rt % 1.0 == 0.0) rt.toLong().toString() else rt.toString(),
                 !isOff && Fmt.parse(l["dueDate"])?.isBefore(now) == true,
                 Diya(c.num("amount"), Fmt.date(c["date"]), byaaj(c.list("ledger"))),
-                c.list("topUps").map { Diya(it.num("amount"), Fmt.date(it["date"]), byaaj(it.list("ledger"))) },
-                c.list("payments").map { Jama(it.num("totalAmount"), Fmt.date(it["date"]), LoanEngine.payMode(it), it.num("interestPaid"), it.num("principalPaid")) },
+                c.list("topUps").dateWise().map { Diya(it.num("amount"), Fmt.date(it["date"]), byaaj(it.list("ledger"))) },
+                c.list("payments").dateWise().map { Jama(it.num("totalAmount"), Fmt.date(it["date"]), LoanEngine.payMode(it), it.num("interestPaid"), it.num("principalPaid")) },
                 if (!isOff) null else (Fmt.parse(c["closeDate"]) ?: c.list("payments").lastOrNull()?.let { Fmt.parse(it["date"]) })?.let { Fmt.date(it) } ?: "",
             ))
         }
