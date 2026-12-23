@@ -12,8 +12,8 @@ android {
         applicationId = "com.bharti.jewellers.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 142
-        versionName = "1.142"
+        versionCode = 143
+        versionName = "1.143"
     }
 
     signingConfigs {
@@ -23,6 +23,13 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+    }
+
+    // v143: ek hi code (src/main) se do app. live = Firebase (src/live), offline = data isi phone me, bina Firebase (src/offline)
+    flavorDimensions += "data"
+    productFlavors {
+        create("live") { dimension = "data" }
+        create("offline") { dimension = "data"; applicationId = "com.bharti.pro.offline" }
     }
 
     buildTypes {
@@ -62,8 +69,9 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("com.google.android.gms:play-services-auth:21.2.0") // Google login (Drive backup)
 
-    implementation(platform("com.google.firebase:firebase-bom:33.4.0"))
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
+    "liveImplementation"(platform("com.google.firebase:firebase-bom:33.4.0"))
+    "liveImplementation"("com.google.firebase:firebase-auth")
+    "liveImplementation"("com.google.firebase:firebase-firestore")
+    "offlineImplementation"("com.google.android.gms:play-services-tasks:18.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 }

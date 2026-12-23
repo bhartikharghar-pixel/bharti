@@ -1,14 +1,10 @@
 package com.bharti.pro.data
 
 import android.content.Context
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
-import com.google.firebase.firestore.PersistentCacheSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,12 +30,11 @@ object Repo {
 
     val isSalesman: Boolean get() = (_user.value ?: "").lowercase().endsWith(SALES_DOMAIN)
 
-    /** Web app (db.js) wala hi Firebase project, isliye data bilkul wahi. */
     private var ready = false
     private lateinit var app: Context
 
     /** v116: phone par net hai ya nahi (Pakka.kt: net na ho to seedha phone me save, intezaar nahi) */
-    fun online(): Boolean = try {
+    fun online(): Boolean = Cloud.OFFLINE || try {
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     } catch (_: Exception) { true }
@@ -48,23 +43,9 @@ object Repo {
         if (ready) return
         ready = true
         app = ctx.applicationContext
-        if (FirebaseApp.getApps(ctx).isEmpty()) {
-            val opts = FirebaseOptions.Builder()
-                .setApiKey("AIzaSyBh0emDQ7xnRsOceWb6lqxJDAFV_AQ3G-k")
-                .setApplicationId("1:586826669323:web:61ebedb4806a7683db560e")
-                .setProjectId("thegoldflow-c0826")
-                .setStorageBucket("thegoldflow-c0826.firebasestorage.app")
-                .setGcmSenderId("586826669323")
-                .build()
-            FirebaseApp.initializeApp(ctx, opts)
-        }
+        Cloud.init(app) // v143: live = Firebase, offline = isi phone ka data (src/live, src/offline)
         auth = FirebaseAuth.getInstance()
         db = FirebaseFirestore.getInstance()
-        try {
-            db.firestoreSettings = FirebaseFirestoreSettings.Builder()
-                .setLocalCacheSettings(PersistentCacheSettings.newBuilder().setSizeBytes(200L * 1024 * 1024).build())
-                .build()
-        } catch (_: Exception) { /* pehle se set */ }
         _user.value = auth.currentUser?.email
         auth.addAuthStateListener { a ->
             val e = a.currentUser?.email
@@ -87,7 +68,7 @@ object Repo {
             if (!ok) { auth.signOut(); throw IllegalStateException("Ye salesman login band hai. Malik se baat karein.") }
         }
         // Website wale pages bhi bina dobara password ke khulein
-        com.bharti.pro.web.AutoLogin.save(app, email.trim(), password)
+        if (!Cloud.OFFLINE) com.bharti.pro.web.AutoLogin.save(app, email.trim(), password)
     }
 
     fun salesmanEmail(mobile: String): String = mobile.filter { it.isDigit() }.takeLast(10) + SALES_DOMAIN

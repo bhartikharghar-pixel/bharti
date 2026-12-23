@@ -133,7 +133,7 @@ fun SettingsScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Settings", "Bhav, billing, salesman, PIN", onBack = nav::back) { HeaderBtn(label = "Baaki settings") { nav.web("settings.html") } }
+            TopBar("Settings", "Bhav, billing, salesman, PIN", onBack = nav::back) { if (!com.bharti.pro.data.Cloud.OFFLINE) HeaderBtn(label = "Baaki settings") { nav.web("settings.html") } }
             if (Repo.isSalesman) {
                 Text("Settings sirf malik badal sakta hai.", color = C.Red, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
                 return@Column
@@ -235,13 +235,13 @@ fun SettingsScreen(nav: Nav) {
                         }
                     }
                 }
-                if (!Repo.isSalesman) item { DriveCard() }
-                if (!Repo.isSalesman) item { ShopPageCard() }
+                if (!Repo.isSalesman && !com.bharti.pro.data.Cloud.OFFLINE) item { DriveCard() }
+                if (!Repo.isSalesman && !com.bharti.pro.data.Cloud.OFFLINE) item { ShopPageCard() }
                 if (!Repo.isSalesman) item { BackupCard() }
                 item { LangCard() }
                 // v98: printer aur WhatsApp app me (PrinterCard.kt), website wali phone setting hi likhta hai
                 item { val st = rememberWebStore(); Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ThermalPrinterCard(st); A4PrinterCard(st); WhatsAppCard(st); BarMicCard(st) } }
-                item {
+                if (!com.bharti.pro.data.Cloud.OFFLINE) item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.web("settings.html") }) {
                         Text("Website wali baaki settings", color = C.Text, style = MaterialTheme.typography.titleSmall)
                         Text("Dukaan Camera aur Danger Zone (poora data mitana).", color = C.Text3, style = MaterialTheme.typography.bodySmall)

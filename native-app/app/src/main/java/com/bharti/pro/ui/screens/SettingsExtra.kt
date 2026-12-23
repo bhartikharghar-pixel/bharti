@@ -136,11 +136,11 @@ fun BackupCard() {
     }
     pending?.let { text ->
         AlertDialog(onDismissRequest = { pending = null }, containerColor = C.Card,
-            text = { Text("⚠️ Restore: file ka saara data Firebase me chadh jayega (same id wali record us file jaisi ho jayegi). Aage badhein?") },
+            text = { Text("⚠️ Restore: file ka saara data ${if (com.bharti.pro.data.Cloud.OFFLINE) "is phone" else "Firebase"} me chadh jayega (same id wali record us file jaisi ho jayegi). Aage badhein?") },
             confirmButton = { TextButton({
-                pending = null; busy = true; msg = "Cloud me chadha rahe hain..."
+                pending = null; busy = true; msg = "Data chadha rahe hain..."
                 scope.launch {
-                    try { val (d, s) = BackupWriter.restore(text) { n -> msg = "Cloud me chadha rahe hain... $n" }; msg = "✅ Restore ho gaya ($d record" + (if (s > 0) ", $s bina ID ke chhode" else "") + ")" }
+                    try { val (d, s) = BackupWriter.restore(text) { n -> msg = "Data chadha rahe hain... $n" }; msg = "✅ Restore ho gaya ($d record" + (if (s > 0) ", $s bina ID ke chhode" else "") + ")" }
                     catch (e: Exception) { msg = "Restore Error: ${e.message}" } finally { busy = false }
                 }
             }) { Text("Haan, restore", color = C.Red) } },
@@ -155,8 +155,8 @@ fun BackupCard() {
             scope.launch {
                 try {
                     val o = BackupWriter.build { s -> msg = "Backup ban raha hai... $s" }
-                    if (o.total == 0) { msg = "Backup nahi bana! Cloud me data nahi mila."; return@launch }
-                    val f = File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "BhartiJewellers_CloudBackup_${LocalDate.now()}.json")
+                    if (o.total == 0) { msg = "Backup nahi bana! Koi data nahi mila."; return@launch }
+                    val f = File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "BhartiJewellers_${if (com.bharti.pro.data.Cloud.OFFLINE) "Offline" else "Cloud"}Backup_${LocalDate.now()}.json")
                     withContext(Dispatchers.IO) { f.writeText(o.json) }
                     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
                     val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

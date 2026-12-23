@@ -122,7 +122,7 @@ fun SideMenu(current: String?, onPick: (MenuItem) -> Unit, onLogout: () -> Unit)
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.goldBrush))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             GROUPS.forEach { (title, items) ->
-                val list = if (sm) items.filter { it.page in SALESMAN } else items
+                val list = (if (sm) items.filter { it.page in SALESMAN } else items).filter { !com.bharti.pro.data.Cloud.OFFLINE || it.route != "atki" } // offline me kuch atakta nahi
                 if (list.isNotEmpty()) {
                     Text(tr(title), color = C.Gold, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp), modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 3.dp))
                     list.forEach { m ->

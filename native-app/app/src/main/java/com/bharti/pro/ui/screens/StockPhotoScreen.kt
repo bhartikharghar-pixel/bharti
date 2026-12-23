@@ -77,28 +77,31 @@ import java.io.File
 object StockPhotoJs {
     const val READY = "window.firebase && firebase.auth && firebase.auth().currentUser && typeof updateItem === 'function' && typeof getItem === 'function'"
     private fun q(s: String) = JSONObject.quote(s)
+    /** v143: offline app me website nahi: wahi kaam Cloud.invPhotoJob karta hai */
+    private const val OFF = com.bharti.pro.data.Cloud.OFFLINE
+    private fun cmd(vararg p: Pair<String, Any>) = JSONObject().also { o -> p.forEach { (k, v) -> o.put(k, v) } }.toString()
 
     /** Photo daalo / badlo. onlyIfEmpty = salesman (bina haq): pehle taaza record dekho, photo lag chuki ho to nahi */
-    fun setPhoto(id: String, d: String, by: String, onlyIfEmpty: Boolean) = """
+    fun setPhoto(id: String, d: String, by: String, onlyIfEmpty: Boolean) = if (OFF) cmd("do" to "set", "id" to id, "data" to d, "by" to by, "onlyIfEmpty" to onlyIfEmpty) else """
 var id = ${q(id)};
 if ($onlyIfEmpty) { var f = (await getItem('inventory', id)) || {}; var has = ['image','imageUrl','imageLink','photo','photoThumb'].some(function(k){ return String(f[k] || '').trim() !== ''; }) || !!f.photoRef;
   if (has) { BJN.fail('Is gehne me kisi ne abhi photo daal di. Badalni ho to malik se kaho.'); return; } }
 await updateItem('inventory', id, { image: ${q(d)}, imageUrl: ${q(d)}, photoEnhanced: false, photoBy: ${q(by)}, photoAt: new Date().toISOString() });
 BJN.done('');"""
 
-    fun delPhoto(id: String, by: String) = """
+    fun delPhoto(id: String, by: String) = if (OFF) cmd("do" to "del", "id" to id, "by" to by) else """
 await updateItem('inventory', ${q(id)}, { image: '', imageUrl: '', photoEnhanced: false, photoBy: ${q(by)}, photoAt: new Date().toISOString() });
 BJN.done('');"""
 
     /** bjAiPhoto.save: parts = [model, gehna] */
-    fun saveModel(id: String, p0: String, p1: String, by: String) = """
+    fun saveModel(id: String, p0: String, p1: String, by: String) = if (OFF) cmd("do" to "model", "id" to id, "p0" to p0, "p1" to p1, "by" to by) else """
 var id = ${q(id)}, key = 'inv_ai_' + id, now = new Date().toISOString();
 await db.collection('photos').doc(key).set({ id: key, kind: 'inv_ai', refId: id, data: ${q(p0)}, data2: ${q(p1)}, savedAt: now });
 await updateItem('inventory', id, { aiPhoto: true, aiSig: Date.now().toString(36), aiAt: now, aiBy: ${q(by)} });
 BJN.done('');"""
 
     /** bjAiPhoto.remove */
-    fun delModel(id: String) = """
+    fun delModel(id: String) = if (OFF) cmd("do" to "delmodel", "id" to id) else """
 var id = ${q(id)}, key = 'inv_ai_' + id, now = new Date().toISOString();
 await updateItem('inventory', id, { aiPhoto: false, aiSig: '', aiAt: now });
 try { await db.collection('photos').doc(key).set({ id: key, kind: 'inv_ai', refId: id, data: '', data2: '', savedAt: now }); } catch (e) {}
@@ -145,6 +148,10 @@ class InvJob {
 
 @Composable
 fun InvJobHost(j: InvJob) {
+    if (com.bharti.pro.data.Cloud.OFFLINE) {
+        j.cur?.let { (js, _, d) -> androidx.compose.runtime.LaunchedEffect(d) { d.complete(com.bharti.pro.data.Cloud.invPhotoJob(js)) } }
+        return
+    }
     j.cur?.let { (js, ready, d) -> key(d) { WebJob("inventory.html", ready, js) { d.complete(it) } } }
 }
 

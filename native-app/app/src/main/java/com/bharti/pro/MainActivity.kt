@@ -76,7 +76,6 @@ import com.bharti.pro.ui.screens.CustomersScreen
 import com.bharti.pro.ui.screens.HomeScreen
 import com.bharti.pro.ui.screens.LoanDetailScreen
 import com.bharti.pro.ui.screens.LoansScreen
-import com.bharti.pro.ui.screens.LoginScreen
 import com.bharti.pro.ui.screens.SideMenu
 import com.bharti.pro.ui.screens.OrdersScreen
 import com.bharti.pro.ui.screens.NewBillScreen
@@ -100,7 +99,7 @@ class MainActivity : ComponentActivity() {
         )
         Repo.init(applicationContext)
         // Google Drive backup: roz raat 2 baje ka alarm lagao; chhoot gaya ho (phone band tha) to ab kar lo
-        try { com.bharti.pro.web.DriveBackup.schedule(this); if (com.bharti.pro.web.DriveBackup.isOverdue(this)) com.bharti.pro.web.DriveBackup.start(this, false) } catch (_: Exception) {}
+        if (!com.bharti.pro.data.Cloud.OFFLINE) try { com.bharti.pro.web.DriveBackup.schedule(this); if (com.bharti.pro.web.DriveBackup.isOverdue(this)) com.bharti.pro.web.DriveBackup.start(this, false) } catch (_: Exception) {}
         maxRefreshRate()
         setContent { BhartiTheme { Root() } }
     }
@@ -123,7 +122,7 @@ class MainActivity : ComponentActivity() {
 private fun Root() {
     val user by Repo.user.collectAsStateWithLifecycle()
     AnimatedContent(user != null, transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(250)) }, label = "auth") { logged ->
-        if (logged) AppShell() else LoginScreen()
+        if (logged) AppShell() else com.bharti.pro.data.Cloud.Login()
     }
 }
 

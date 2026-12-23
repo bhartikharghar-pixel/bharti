@@ -1,0 +1,44 @@
+name: Offline APK ki jaanch (emulator)
+
+# Offline APK ko asli Android (emulator) par chala kar dekho. Test: native-app/tests/offline_ui.py (nakli data)
+on:
+  push:
+    branches: [native-offline]
+    paths: ['native-app/tests/**', '.github/workflows/offline-ui-test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  offline-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Aakhri bana hua APK lao
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          R=$(gh run list -w native-apk.yml -b "${{ github.event.workflow_run.head_branch || github.ref_name }}" -s success -L 1 --json databaseId -q '.[0].databaseId')
+          gh run download "$R" -n BhartiPro-apk
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: |
+            python3 native-app/tests/live_start.py BhartiPro.apk shots
+            python3 native-app/tests/offline_ui.py BhartiProOffline.apk shots
+      - name: Screenshot dekhne ke liye (nakli data)
+        if: always()
+        run: |
+          mkdir -p shots && cd shots && git init -q && git add -A
+          git -c user.name=bot -c user.email=bot@local commit -qm "offline test screenshots" --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/offline-test-shots

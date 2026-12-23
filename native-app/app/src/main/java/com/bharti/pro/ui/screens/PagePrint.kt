@@ -50,6 +50,10 @@ import org.json.JSONObject
 @Composable
 fun PagePrintSheet(job: String, page: String, ready: String, run: String, onClose: () -> Unit) {
     val ctx = LocalContext.current
+    if (com.bharti.pro.data.Cloud.OFFLINE) { // ye print website ke page se banta hai; offline me agle hisse me aayega
+        androidx.compose.runtime.LaunchedEffect(Unit) { android.widget.Toast.makeText(ctx, "Ye print offline app me abhi nahi bana hai, agle APK me aayega", android.widget.Toast.LENGTH_LONG).show(); onClose() }
+        return
+    }
     var msg by remember { mutableStateOf("Print taiyaar ho raha hai…") }
     var err by remember { mutableStateOf(false) }
     val url = SITE + page

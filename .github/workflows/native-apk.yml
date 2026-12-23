@@ -2,9 +2,10 @@ name: Native APK banao (Bharti Pro)
 
 on:
   push:
-    branches: [main, native-app]
+    branches: [main, native-app, native-offline]
     paths:
       - 'native-app/**'
+      - '!native-app/tests/**'
       - '.github/workflows/native-apk.yml'
   workflow_dispatch:
 
@@ -29,17 +30,28 @@ jobs:
         working-directory: native-app
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon assembleLiveRelease assembleOfflineRelease
+
+      - name: Offline APK me Firebase nahi hona chahiye
+        run: |
+          cd native-app/app/build/outputs/apk/offline/release
+          mkdir x && cd x && unzip -q ../app-offline-release.apk
+          if grep -rlaE 'AIzaSyBh0emDQ7|thegoldflow|firestore.googleapis.com' . ; then echo "Offline APK me Firebase mila"; exit 1; fi
 
       - name: APK ka naam
-        run: cp native-app/app/build/outputs/apk/release/app-release.apk BhartiPro.apk
+        run: |
+          cp native-app/app/build/outputs/apk/live/release/app-live-release.apk BhartiPro.apk
+          cp native-app/app/build/outputs/apk/offline/release/app-offline-release.apk BhartiProOffline.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: BhartiPro-apk
-          path: BhartiPro.apk
+          path: |
+            BhartiPro.apk
+            BhartiProOffline.apk
 
       - name: Download link (Release) update karo
+        if: github.ref != 'refs/heads/native-offline'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: native-latest
@@ -50,5 +62,20 @@ jobs:
             Purana Bharti Jewellers app bhi saath me chalta rahega.
             Build: ${{ github.sha }}
           files: BhartiPro.apk
+          prerelease: true
+          make_latest: false
+
+      - name: Offline app ka download link
+        if: github.ref != 'refs/heads/native-offline'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: native-offline-latest
+          target_commitish: ${{ github.sha }}
+          name: Bharti Pro Offline (bina Firebase)
+          body: |
+            Offline app: data sirf usi phone me. **BhartiProOffline.apk** download karke install karo.
+            Live app (Bharti Pro) ke saath ek hi phone me chal sakta hai.
+            Build: ${{ github.sha }}
+          files: BhartiProOffline.apk
           prerelease: true
           make_latest: false
