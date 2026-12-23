@@ -138,6 +138,7 @@ object PurchaseWriter {
         var due = if (unfixed) 0.0 else totalBill - paid - disc
         // Edit: baad me vyapari khaate se is purchase par jo paisa diya, wo bhi jama rahe
         var keepPurchaseNo: Any? = null
+        var laterKeep = 0.0 // v140: baad me khaate se diya paisa (website jaisa paidAmount me rahe)
         if (edit != null) {
             keepPurchaseNo = edit["purchaseNo"]?.takeIf { truthy(it) }
             var later = 0.0
@@ -145,7 +146,7 @@ object PurchaseWriter {
                 later = Math.round((pf(edit["paidAmount"]) - pf(edit["paidCash"]) - pf(edit["paidBank"])) * 100) / 100.0
                 if (Math.abs(later) < 0.01) later = 0.0
             }
-            due -= later
+            due -= later; laterKeep = later
         }
         val recDate = locks.rec?.let { lockIso(it.target) } ?: fullDate
         val payDate = if (locks.rec != null) recDate else fullDate
@@ -240,7 +241,7 @@ object PurchaseWriter {
             "merchantId" to mId, "date" to recDate, "type" to x.type, "billNo" to x.billNo, "metal" to if (silv) "Silver" else "Gold",
             "category" to x.cat, "purity" to x.purity, "touchPct" to j(touch), "totalPieces" to pieces.toLong(), "totalWeight" to j(x.gross),
             "totalNetWeight" to j(totalNet), "totalStoneWeight" to j(x.stone), "totalFineWeight" to j(fineWt), "merchantSlipFineWt" to j(x.slipFine),
-            "isGstBill" to applyGst, "gstPct" to j(gstPct), "gstAmount" to j(gstAmt), "totalAmount" to j(totalBill), "paidAmount" to j(paid),
+            "isGstBill" to applyGst, "gstPct" to j(gstPct), "gstAmount" to j(gstAmt), "totalAmount" to j(totalBill), "paidAmount" to j(paid + laterKeep),
             "paidCash" to j(paidCash), "paidBank" to j(paidBank), "paymentMode" to payMode, "payments" to payments, "dueAmount" to j(due),
             "totalMaking" to j(x.making), "totalOther" to j(x.other), "wastageVal" to j(x.wast), "wastageMode" to x.wastMode, "image" to "",
             "itemDetails" to details, "rateBase" to (if (silv) "100" else if (x.base995) "99.5" else "100"), "rateEntered" to j(if (unfixed) 0.0 else x.rateEntered),

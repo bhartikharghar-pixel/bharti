@@ -116,6 +116,10 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
     var busy by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<PurchaseWriter.Locks?>(null) }
     var rateInit by remember { mutableStateOf(false) }
+    var slipAuto by remember { mutableStateOf<String?>(null) } // v140: kai line ki line: parchi ₹ tabhi tak jab tak hisaab na badle
+    var slipNote by remember { mutableStateOf(false) }
+    var warnAsk by remember { mutableStateOf(false) } // v140: edit par loose chetawani
+    var warnOk by remember { mutableStateOf(false) }
 
     fun refillRate() { rate = jsNumStr(PurchaseWriter.autoRate(purity, base995, rates)) }
     LaunchedEffect(ratesV) { if (!rateInit && ratesV != null && editId == null) { rateInit = true; refillRate() } }
@@ -156,12 +160,21 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
             if (QuickDay.pf(p["merchantSlipFineWt"]) > 0) slipFine = jsNumStr(QuickDay.pf(p["merchantSlipFineWt"]))
             disc = if (QuickDay.pf(p["discountAmount"]) > 0) jsNumStr(QuickDay.pf(p["discountAmount"])) else ""
             slipAmt = if (QuickDay.pf(p["merchantSlipAmount"]) > 0) jsNumStr(QuickDay.pf(p["merchantSlipAmount"])) else ""
+            if (com.bharti.pro.data.PurchaseEditGuard.isParchiLine(p) && slipAmt.isNotEmpty()) slipAuto = "" // v140: neeche key bharegi
             val k = pieces.toInt(); pg.clear(); ps.clear()
             val det = p.list("itemDetails")
             for (i in 0 until k) { pg.add(if (k > 1 && det.size == k) jsNumStr(QuickDay.pf(det[i]["grossWt"])) else ""); ps.add(if (k > 1 && det.size == k) jsNumStr(QuickDay.pf(det[i]["stoneWt"])) else "0") }
         }
     }
 
+    // v140: kai line ki line: wazan / bhav / making / touch / wastage / GST badle to parchi ka purana ₹ hatao, naya hisaab bane
+    val sKey = com.bharti.pro.data.PurchaseEditGuard.slipKey(gross, stone, rate, making, other, touch, wast, wastPct, pieces, gstOn, gstPct, pg.joinToString(","), purity, type)
+    LaunchedEffect(sKey, filled) {
+        val a = slipAuto ?: return@LaunchedEffect
+        if (!filled) return@LaunchedEffect
+        if (a.isEmpty()) slipAuto = sKey else if (a != sKey) { slipAmt = ""; slipAuto = null; slipNote = true }
+    }
+    val editWarn = editDoc?.let { com.bharti.pro.data.PurchaseEditGuard.editWarn(it, inv.docs) }
     // vyapari ka metal (Gold / Silver / Both)
     val allowed = when (merch?.str("category")) { "Gold" -> listOf("Gold"); "Silver" -> listOf("Silver"); else -> listOf("Gold", "Silver") }
     fun setMetal(mt: String) {
@@ -207,10 +220,25 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
             containerColor = C.Card)
     }
 
+    fun goSave() {
+        busy = true
+        scope.launch {
+            val l = try { PurchaseWriter.locks(date, paidT > 0) } catch (_: Exception) { PurchaseWriter.Locks(null, null) }
+            busy = false
+            if (l.rec != null || l.cash != null) ask = l else save(l)
+        }
+    }
+    if (warnAsk) AlertDialog(onDismissRequest = { warnAsk = false }, containerColor = C.Card, title = { Text("Dhyan do") },
+        text = { Text(editWarn ?: "") },
+        confirmButton = { TextButton({ warnAsk = false; warnOk = true; goSave() }) { Text("Phir bhi save karo", color = C.Red) } },
+        dismissButton = { TextButton({ warnAsk = false }) { Text("Ruko", color = C.Ink) } })
+
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
             TopBar(if (editId != null) "Purchase badlo" else "Nayi Purchase", if (editId != null) "PUR-" + (editDoc?.str("purchaseNo")?.ifEmpty { null } ?: editDoc?.str("id") ?: "") else "Vyapari se maal", onBack = nav::back) { if (editId == null) HeaderBtn(label = "📋 Kai line") { nav.go("kailine") } } // v112
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(12.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                editWarn?.let { Text(it, color = C.Orange, style = MaterialTheme.typography.bodySmall) } // v140
+                if (slipNote) Text("Ye kai line parchi ki line hai. Hisaab badla, isliye parchi ka purana ₹ hata diya: kul naye wazan / bhav se bana hai.", color = C.Orange, style = MaterialTheme.typography.bodySmall)
                 Glass(Modifier.fillMaxWidth()) {
                     FLabel("Vyapari")
                     val m = merch
@@ -355,12 +383,8 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                     if (merch == null) { err = "Vyapari chuniye"; return@FButton }
                     if (gTot <= 0) { err = "Sahi wazan bhariye"; return@FButton }
                     if (!unfixed && (rate.toDoubleOrNull() ?: 0.0) <= 0) { err = "Fixed purchase ke liye sahi bhav bhariye"; return@FButton }
-                    busy = true
-                    scope.launch {
-                        val l = try { PurchaseWriter.locks(date, paidT > 0) } catch (_: Exception) { PurchaseWriter.Locks(null, null) }
-                        busy = false
-                        if (l.rec != null || l.cash != null) ask = l else save(l)
-                    }
+                    if (editWarn != null && !warnOk) { warnAsk = true; return@FButton } // v140
+                    goSave()
                 }
                 Text("Photo, badlav aur tag print: save ke baad Purchase me parchi kholkar.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(20.dp))

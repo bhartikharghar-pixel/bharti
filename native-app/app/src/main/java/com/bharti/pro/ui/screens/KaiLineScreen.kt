@@ -96,9 +96,11 @@ fun KaiLineScreen(nav: Nav) {
         var prod by mutableStateOf(""); var cat by mutableStateOf<String?>(null); var purity by mutableStateOf("")
         var touch by mutableStateOf(""); var wast by mutableStateOf(""); var wt by mutableStateOf(""); var mpg by mutableStateOf("")
         var pcs by mutableStateOf("1"); var saved by mutableStateOf<String?>(null)
+        var pw by mutableStateOf("") // v140: tag wale box me har piece ka wazan
         val w get() = wt.toDoubleOrNull() ?: 0.0
     }
     val lines = remember { mutableStateListOf<L>() }
+    var frozen by remember { mutableStateOf<Pair<String, List<KaiLine.Out>>?>(null) } // pehli baar dabane par: parchiId + baanta hua hisaab (v140: iske baad hisaab ke khaane band)
     val cats = PurchaseWriter.categories(metal, gc, sc)
     val purs = PurchaseWriter.purities(metal, rates)
     fun blank(from: L? = null) = L().also { n ->
@@ -119,17 +121,18 @@ fun KaiLineScreen(nav: Nav) {
     }
     LaunchedEffect(mer.docs.size) { if (pre != null && !matched && mer.docs.isNotEmpty()) { matched = true; merch = PurchaseSlip.matchMerchant(pre, mer.docs) } }
     // Aakhri line bharte hi neeche nayi khaali line
-    LaunchedEffect(lines.lastOrNull()?.wt) { val l = lines.lastOrNull(); if (l != null && l.wt.isNotBlank() && l.saved == null) lines.add(blank(l)) }
+    LaunchedEffect(lines.lastOrNull()?.wt, frozen == null) { val l = lines.lastOrNull(); if (frozen == null && l != null && l.wt.isNotBlank() && l.saved == null) lines.add(blank(l)) } // v140: pehle Save ke baad nayi line nahi
 
     val silver = metal == "Silver"
     val r = rate.toDoubleOrNull() ?: 0.0
     val touchOf = { l: L -> l.touch.toDoubleOrNull()?.takeIf { it > 0 } ?: PurchaseWriter.defaultTouch(l.purity, rates) }
     val boxOf = { l: L -> l.cat ?: if (silver && l.prod.isNotBlank()) SilverPick.boxFor(l.prod, inv.docs, pbV as? Map<*, *>) else null }
+    val tagged = { l: L -> boxOf(l)?.let { PurchaseWriter.categoryMode(it, cm, gc, sc) != "bulk" } == true } // v140: alag tag wala box
+    val pcsOf = { l: L -> (l.pcs.toIntOrNull() ?: 1).coerceAtLeast(1) }
     val filled = lines.filter { it.w > 0 }
     val plan = KaiLine.plan(filled.map { KaiLine.In(it.w, touchOf(it), it.wast.toDoubleOrNull() ?: 0.0, it.mpg.toDoubleOrNull() ?: 0.0, silver) },
         !fixed, r, gstOn, gstPct.toDoubleOrNull() ?: 0.0, cash.toDoubleOrNull() ?: 0.0, bank.toDoubleOrNull() ?: 0.0)
     var mkSaved by remember { mutableStateOf<String?>(null) } // v124: Bhav fix nahi ka making line
-    var frozen by remember { mutableStateOf<Pair<String, List<KaiLine.Out>>?>(null) } // pehli baar dabane par: parchiId + baanta hua hisaab
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lockAsk by remember { mutableStateOf<PurchaseWriter.Locks?>(null) }
@@ -150,12 +153,14 @@ fun KaiLineScreen(nav: Nav) {
                     val o = outs.getOrNull(i) ?: return@forEachIndexed
                     val cat = boxOf(l) ?: "MIX"
                     val mode = PurchaseWriter.categoryMode(cat, cm, gc, sc)
-                    val n = if (mode == "bulk") (l.pcs.toIntOrNull() ?: 1).coerceAtLeast(1) else 1
+                    // v140: tag wale box me har piece ka alag tag (har piece ka wazan)
+                    val pws = if (mode != "bulk" && pcsOf(l) > 1) com.bharti.pro.data.PurchaseEditGuard.pieces(l.pw) else listOf(l.w)
+                    val n = if (mode == "bulk") pcsOf(l) else pws.size
                     LooseKey.last = null
                     LooseKey.product = if (silver) l.prod else ""
                     ParchiTag.next = ParchiTag.Tag(pid, pid.takeLast(6), !stock, if (fixed && gstOn) o.gst else null)
                     l.saved = PurchaseWriter.save(PurchaseWriter.In(m, metal, if (fixed) "Fixed" else "Unfixed", date.toString(), billNo.trim(), cat,
-                        l.prod, l.purity, QuickDay.js(touchOf(l)), "", n, l.w, 0.0, listOf(l.w), listOf(0.0), l.wast.toDoubleOrNull() ?: 0.0, "pct",
+                        l.prod, l.purity, QuickDay.js(touchOf(l)), "", n, l.w, 0.0, pws, pws.map { 0.0 }, l.wast.toDoubleOrNull() ?: 0.0, "pct",
                         r, false, o.making, 0.0, fixed && gstOn, gstPct.toDoubleOrNull() ?: 0.0, 0.0, if (fixed) o.bill else 0.0,
                         o.cash, o.bank, 0.0, mode), rates, lk)
                     LooseKey.last?.let { wheres += it }
@@ -209,8 +214,9 @@ fun KaiLineScreen(nav: Nav) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                        DateBtn("Tareekh", date, { date = it }, Modifier.weight(1f))
-                        Column(Modifier.weight(1f)) { FLabel("Bill no (parchi)"); FField(billNo, { billNo = it }, "—") }
+                        if (frozen == null) DateBtn("Tareekh", date, { date = it }, Modifier.weight(1f))
+                        else Column(Modifier.weight(1f)) { FLabel("Tareekh"); Text(Fmt.date(date.toString()), color = C.Text, style = MaterialTheme.typography.bodyMedium) }
+                        Column(Modifier.weight(1f)) { FLabel("Bill no (parchi)"); FField(billNo, { billNo = it }, "—", enabled = frozen == null) }
                     }
                     Spacer(Modifier.height(8.dp))
                     if (frozen == null) FChips(listOf("Chaandi", "Sona"), if (silver) "Chaandi" else "Sona") {
@@ -219,21 +225,25 @@ fun KaiLineScreen(nav: Nav) {
                         lines.forEach { l -> l.purity = ps.firstOrNull().orEmpty(); l.cat = null; l.prod = "" }
                     }
                     Spacer(Modifier.height(6.dp))
-                    FChips(listOf("Bhav fix", "Bhav fix nahi"), if (fixed) "Bhav fix" else "Bhav fix nahi") { fixed = it == "Bhav fix" }
+                    if (frozen == null) FChips(listOf("Bhav fix", "Bhav fix nahi"), if (fixed) "Bhav fix" else "Bhav fix nahi") { fixed = it == "Bhav fix" }
+                    else Text(if (fixed) "Bhav fix" else "Bhav fix nahi", color = C.Text, style = MaterialTheme.typography.titleSmall)
                     if (fixed) {
                         Spacer(Modifier.height(6.dp))
                         FLabel(if (silver) "Bhav ₹ / gram (fine)" else "Bhav ₹ / gram (24K fine)")
-                        FField(rate, { rate = it }, QuickDay.js(PurchaseWriter.autoRate(purs.firstOrNull().orEmpty(), false, rates)), number = true)
+                        FField(rate, { rate = it }, QuickDay.js(PurchaseWriter.autoRate(purs.firstOrNull().orEmpty(), false, rates)), number = true, enabled = frozen == null)
                     }
                 }
 
+                if (frozen != null && lines.any { it.w > 0 && it.saved == null }) Text("Hisaab pakka ho gaya hai: ab sirf bachi line ka product / box badal sakte ho, phir dobara save dabao. Wazan ya bhav badalna ho to jo line ✓ ho gayi unhe Purchase list se hatao aur nayi parchi banao.",
+                    color = C.Orange, style = MaterialTheme.typography.bodySmall) // v140
                 lines.forEachIndexed { i, l ->
                     val last = i == lines.lastIndex && l.wt.isBlank()
+                    if (frozen != null && l.w <= 0) return@forEachIndexed // v140
                     Glass(Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (l.saved != null) "✓ Line ${i + 1} • ${l.saved}" else if (last) "Nayi line" else "Line ${i + 1}",
                                 color = if (l.saved != null) C.Green else C.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            if (l.saved == null && !last) Text("Hatao", color = C.Red, style = MaterialTheme.typography.labelMedium, modifier = Modifier.press { lines.removeAt(i) })
+                            if (l.saved == null && !last && frozen == null) Text("Hatao", color = C.Red, style = MaterialTheme.typography.labelMedium, modifier = Modifier.press { lines.removeAt(i) })
                         }
                         if (l.saved == null) {
                             if (silver && products.isNotEmpty()) {
@@ -245,6 +255,7 @@ fun KaiLineScreen(nav: Nav) {
                             FChips(cats, l.cat ?: auto ?: "", scroll = true) { l.cat = it }
                             if (silver && l.prod.isNotBlank() && l.cat == null) Text(if (auto != null) "Box na chuno to \"$auto\" (sabse kam maal wala)" else "\"${l.prod}\" naya product: ek baar box chuno",
                                 color = if (auto != null) C.Text3 else C.Orange, style = MaterialTheme.typography.labelSmall)
+                            if (frozen == null) {
                             Spacer(Modifier.height(4.dp))
                             FChips(purs, l.purity, scroll = true) { l.purity = it; l.touch = "" }
                             Spacer(Modifier.height(6.dp))
@@ -257,6 +268,14 @@ fun KaiLineScreen(nav: Nav) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FField(l.mpg, { l.mpg = it }, "Making ₹/g", Modifier.weight(1f), number = true)
                                 FField(l.pcs, { l.pcs = it }, "Piece", Modifier.weight(1f), digitsOnly = true)
+                            }
+                            } else Text("${l.purity} • ${g3(l.w)} g • touch ${QuickDay.js(touchOf(l))} • wastage ${l.wast.ifBlank { "0" }}% • making ₹${l.mpg.ifBlank { "0" }}/g • ${pcsOf(l)} piece",
+                                color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                            if (tagged(l) && pcsOf(l) > 1) { // v140: har piece ka alag tag
+                                Spacer(Modifier.height(6.dp))
+                                FField(l.pw, { l.pw = it }, "Har piece ka wazan (jaise 4.1, 3.9)", number = false)
+                                val sum = com.bharti.pro.data.PurchaseEditGuard.pieces(l.pw).sum()
+                                Text("Is box me har piece ka alag tag banega. Jod ${g3(sum)} g, line ${g3(l.w)} g", color = if (Math.abs(sum - l.w) > 0.0015) C.Orange else C.Text3, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         val k = filled.indexOf(l)
@@ -278,8 +297,8 @@ fun KaiLineScreen(nav: Nav) {
                         color = C.Text2, style = MaterialTheme.typography.labelSmall)
                     if (fixed) {
                         Spacer(Modifier.height(4.dp))
-                        FChips(listOf("GST nahi", "GST"), if (gstOn) "GST" else "GST nahi") { gstOn = it == "GST" }
-                        if (gstOn) { Spacer(Modifier.height(4.dp)); FField(gstPct, { gstPct = it }, "GST %", number = true) }
+                        if (frozen == null) FChips(listOf("GST nahi", "GST"), if (gstOn) "GST" else "GST nahi") { gstOn = it == "GST" }
+                        if (gstOn) { Spacer(Modifier.height(4.dp)); FField(gstPct, { gstPct = it }, "GST %", number = true, enabled = frozen == null) }
                         if (gstOn) Line2("GST", Fmt.rs(plan.sumOf { it.gst }))
                         Line2("Kul paisa", Fmt.rs(plan.sumOf { it.bill }), bold = true)
                     }
@@ -305,6 +324,8 @@ fun KaiLineScreen(nav: Nav) {
                         todo.isEmpty() && filled.isEmpty() -> err = "Kam se kam ek line ka wazan daalo"
                         todo.any { boxOf(it) == null } -> err = "Har line ka box (category) chuno"
                         todo.any { it.purity.isBlank() } -> err = "Har line ki purity chuno"
+                        todo.any { tagged(it) && pcsOf(it) > 1 && com.bharti.pro.data.PurchaseEditGuard.piecesErr(lines.indexOf(it) + 1, pcsOf(it), it.w, it.pw) != null } -> // v140
+                            err = todo.firstNotNullOf { if (tagged(it) && pcsOf(it) > 1) com.bharti.pro.data.PurchaseEditGuard.piecesErr(lines.indexOf(it) + 1, pcsOf(it), it.w, it.pw) else null }
                         else -> {
                             busy = true
                             scope.launch {

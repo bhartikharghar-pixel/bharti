@@ -143,6 +143,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v137: **Off girvi** (Girvi > grahak, Card + Khata): button "Show off girvi (n)", dabane par band girvi chalu ke neeche kati hui likhai (LineThrough) + bina kata "OFF • date". Band girvi stored doc se (dobara hisaab nahi), total me nahi judti (`LoanKhata.Out.off`).
 - v138: Girvi Khata bahi jaisa **date wise**: purani upar, nayi niche (off girvi, jama, top-up bhi). Card me nayi upar hi.
 - v139: **Vyapari Poora khaata: Card / Khata** (sirf app). Khata = `MerchantKhataBahi.kt` + `data/MerchantKhata.kt`: Jama | Nama do khaane date wise (purani upar), hisaab MerchantStatement.build ka hi. Hisab Clear se pehle ki entry "Show purana hisaab (n)" se kati hui, total me nahi. Entry dabao = detail + PIN se delete. Bahi ke tukde (BahiRow / BahiBold ...) `LoanKhataUi.kt` me. Pasand `bj_vyapari_look`.
+- v140 (Claude B): Purchase ke 5 sudhaar: edit par baad me khaate se diya paisa paidAmount me rehta hai (website jaisa); kai line parchi pehle Save ke baad tareekh/bhav/GST/wazan band (sirf box badal sakte), nayi line nahi; tag wale box me har piece ka wazan aur alag tag; edit par loose chetawani; kai line ki line edit me hisaab badle to parchi ₹ hat jata hai (PurchaseEditGuard.kt).
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.
