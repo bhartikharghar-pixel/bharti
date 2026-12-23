@@ -57,6 +57,7 @@ fun MerchantKhataScreen(nav: Nav, id: String) {
     var showAll by remember { mutableStateOf(false) }
     var khPrint by remember { mutableStateOf(false) }
     var delT by remember { mutableStateOf<Tx?>(null) }
+    var look by remember { mutableStateOf("") }
     val ctxK = androidx.compose.ui.platform.LocalContext.current
     val m = ms.docs.firstOrNull { it.str("id") == id || it.str("_docId") == id }
     val loading = listOf(ms, pur, pay, ord, inv).any { it.loading }
@@ -81,6 +82,22 @@ fun MerchantKhataScreen(nav: Nav, id: String) {
             fun tot(c: Double, g: Double, s: Double) = listOf(if (c >= 0.5) "₹" + MerchantStatement.inr(c) else "", if (showG && g >= 0.0005) MerchantStatement.w3(g) + " g Sona" else "", if (showS && s >= 0.0005) MerchantStatement.w3(s) + " g Chandi" else "").filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "—" }
             fun balTxt(c: Double, g: Double, s: Double) = listOf(MerchantStatement.fmt(c, true).let { "${it.first} ${it.second}" }, if (showG) MerchantStatement.fmt(g, false).let { "Sona ${it.first} ${it.second}" } else "",
                 if (showS) MerchantStatement.fmt(s, false).let { "Chandi ${it.first} ${it.second}" } else "").filter { it.isNotEmpty() }.joinToString(" · ")
+            // v139: do layout, Card ya bahi jaisa Khata
+            val lk = look.ifEmpty { GirviLook.get(ctxK, "bj_vyapari_look") }
+            com.bharti.pro.ui.components.Seg(listOf("Card", "Khata"), lk, { look = it; GirviLook.set(ctxK, it, "bj_vyapari_look") }, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
+            if (lk == "Khata") {
+                val k = remember(r) { com.bharti.pro.data.MerchantKhata.build(r) }
+                if (k.oldCount > 0) OffGirviBtn(k.oldCount, showAll, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp), "purana hisaab") { showAll = !showAll }
+                val chalu = remember(k) { (k.now.jama + k.now.nama).map { it.t }.toSet() }
+                val pend = listOf(if (r.pendingGold > 0) MerchantStatement.w3(r.pendingGold) + " g sona" else "", if (r.pendingSilver > 0) MerchantStatement.w3(r.pendingSilver) + " g chandi" else "").filter { it.isNotEmpty() }
+                MerchantBahiView(k, m?.str("name") ?: "", m?.str("mobile")?.takeIf { it != "0" } ?: "", showAll, if (pend.isEmpty()) "" else "Karigar ke paas chalu order ka maal: " + pend.joinToString(" + "),
+                    { t -> balTxt(t.runCash, t.runGold, t.runSilver) },
+                    { t -> !Repo.isSalesman && (t.payId != null || t.oldId != null) && t in chalu }) { t ->
+                    val why = com.bharti.pro.data.KhataDelete.blockedWhy(t)
+                    if (why != null) android.widget.Toast.makeText(ctxK, why, android.widget.Toast.LENGTH_LONG).show() else delT = t
+                }
+                return@Column
+            }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
