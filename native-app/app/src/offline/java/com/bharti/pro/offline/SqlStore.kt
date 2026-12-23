@@ -71,6 +71,8 @@ object SqlStore : LocalDb.Store {
     fun user(email: String): Pair<String, String>? = h.readableDatabase.rawQuery("SELECT salt, hash FROM users WHERE email=?", arrayOf(email)).use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else null }
     fun addUser(email: String, salt: String, hash: String) { h.writableDatabase.execSQL("INSERT INTO users(email, salt, hash) VALUES(?,?,?)", arrayOf(email, salt, hash)) }
     fun setPass(email: String, salt: String, hash: String) { h.writableDatabase.execSQL("UPDATE users SET salt=?, hash=? WHERE email=?", arrayOf(salt, hash, email)) }
+    fun renameUser(old: String, new: String) { h.writableDatabase.execSQL("UPDATE users SET email=? WHERE email=?", arrayOf(new, old)) }
+    fun hasData(): Boolean = h.readableDatabase.rawQuery("SELECT 1 FROM docs LIMIT 1", null).use { it.moveToFirst() }
     fun owner(): String? = h.readableDatabase.rawQuery("SELECT email FROM users WHERE email NOT LIKE '%@bhartisales.in' LIMIT 1", null).use { c -> if (c.moveToFirst()) c.getString(0) else null }
     fun hasOwner(): Boolean = h.readableDatabase.rawQuery("SELECT 1 FROM users WHERE email NOT LIKE '%@bhartisales.in' LIMIT 1", null).use { it.moveToFirst() }
 }

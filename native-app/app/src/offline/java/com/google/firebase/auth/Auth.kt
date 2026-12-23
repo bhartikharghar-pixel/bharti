@@ -55,6 +55,13 @@ class FirebaseAuth private constructor(private val main: Boolean) {
         val salt = newSalt(); SqlStore.setPass(e, salt, hash(pass, salt)); setUser(e); AuthResult(FirebaseUser(e))
     }
 
+    /** Account (License.kt) se login hua: wahi email + password is phone ka malik login ban jata hai. Purana login ho to uska naam badal jata hai, data wahi. */
+    fun adoptOwner(email: String, pass: String): Task<AuthResult> = Tasks.call(io) {
+        val e = norm(email); val old = SqlStore.owner(); val salt = newSalt(); val h = hash(pass, salt)
+        if (old == null) SqlStore.addUser(e, salt, h) else { if (old != e) SqlStore.renameUser(old, e); SqlStore.setPass(e, salt, h) }
+        setUser(e); AuthResult(FirebaseUser(e))
+    }
+
     companion object {
         private fun newSalt() = Base64.encodeToString(ByteArray(16).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
         private val io = Executors.newSingleThreadExecutor()

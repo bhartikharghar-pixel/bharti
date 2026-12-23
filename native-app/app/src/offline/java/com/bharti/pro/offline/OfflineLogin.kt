@@ -79,7 +79,11 @@ fun OfflineLogin() {
         if (err != null) return
         busy = true
         scope.launch {
-            try { if (first) Repo.auth.createUserWithEmailAndPassword(e, p1).await() else Repo.login(e, p1) }
+            try { if (first) Repo.auth.createUserWithEmailAndPassword(e, p1).await() else try { Repo.login(e, p1) } catch (x: Exception) {
+                // email se password badla ho to phone ka purana password nahi chalega: net par account se dekho
+                if (sm || !License.ON || e != License.s?.user) throw x
+                License.login(e, p1, true)
+            } }
             catch (x: Exception) { err = if (x is IllegalStateException) x.message else if (first) "Login nahi bana: ${x.message}" else "ID ya password galat hai" }
             finally { busy = false; first = !SqlStore.hasOwner() }
         }

@@ -60,7 +60,7 @@ import java.io.ByteArrayOutputStream
 /** Offline app: grahak apni dukaan ka naam, pata, GST, logo bharta hai. first = pehli baar app kholne par; baad me Settings > Dukaan ki jaankari */
 @Composable
 fun ShopInfo(first: Boolean, onClose: () -> Unit) {
-    val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val o = remember { Shop.p }
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val o = remember { Shop.p.let { p -> License.s.let { l -> if (first && p.name.isBlank() && l != null) p.copy(name = l.shop, mobile = l.phone, cityPin = l.city) else p } } }
     var name by rememberSaveable { mutableStateOf(o.name) }
     var local by rememberSaveable { mutableStateOf(o.local) }
     var addr by rememberSaveable { mutableStateOf(o.address) }
