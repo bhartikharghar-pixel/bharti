@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -32,7 +34,7 @@ android {
         create("offline") {
             dimension = "data"; applicationId = "com.bharti.pro.offline"
             // account / plan: license.properties (jaanch ke liye -Plic.apiKey=... se bhi)
-            val lp = java.util.Properties().apply { rootProject.file("license.properties").inputStream().use { load(it) } }
+            val lp = Properties().apply { rootProject.file("license.properties").inputStream().use { load(it) } }
             fun lic(k: String, d: String = "") = ((project.findProperty("lic.$k") as String?) ?: lp.getProperty(k)?.trim().orEmpty()).ifEmpty { d }
             buildConfigField("String", "LIC_KEY", "\"${lic("apiKey")}\""); buildConfigField("String", "LIC_PROJECT", "\"${lic("projectId")}\"")
             buildConfigField("String", "LIC_CONTACT", "\"${lic("contact")}\""); buildConfigField("int", "LIC_TRIAL", lic("trialDays", "120"))
