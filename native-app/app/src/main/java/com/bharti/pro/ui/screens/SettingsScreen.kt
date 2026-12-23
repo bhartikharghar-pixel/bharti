@@ -115,6 +115,19 @@ fun SettingsScreen(nav: Nav) {
     fun saveRates(ok: String = "Saare bhav aur purity save ho gaye!") =
         act("rates", ok) { OfficeWriter.saveRates(r24, r22, r18, rSil, rSil925, gold.toList(), silver.toList()) }
 
+    /** v148 (offline): default purity nahi hatti, use ho chuki sirf chhupti hai, chhupi hui wapas dikhti hai */
+    fun delPurity(metal: String, list: MutableList<Map<String, Any?>>, i: Int) {
+        val cp = list.getOrNull(i) ?: return
+        val n = cp["name"]?.toString().orEmpty()
+        if (cp["std"] == true) { msg = "$n sabke liye hai, yeh nahi hategi" to C.Red; return }
+        if (cp["hidden"] == true) { list[i] = cp - "hidden"; saveRates("$n wapas dikhegi"); return }
+        scope.launch {
+            val used = try { com.bharti.pro.data.CatSetup.purityUsed(n, cp["pct"]?.toString().orEmpty()) } catch (_: Exception) { true }
+            val k = list.indexOfFirst { it["name"] == cp["name"] }; if (k < 0) return@launch
+            if (used) { list[k] = cp + ("hidden" to true); saveRates("$n use ho chuki hai, isliye sirf chhupayi hai") } else { list.removeAt(k); saveRates("Purity hata di") }
+        }
+    }
+
     askSm?.let { x ->
         AlertDialog(
             onDismissRequest = { askSm = null },
@@ -153,7 +166,7 @@ fun SettingsScreen(nav: Nav) {
                         }
                         Purities(gold, anyNum(r24), C.Red, gName, { gName = it }, gPct, { gPct = it },
                             onAdd = { n, p -> gold.add(mapOf("name" to n, "pct" to jsNum(p))); saveRates("$n sone ki list me jud gaya") },
-                            onDel = { i -> gold.removeAt(i); saveRates("Purity hata di") }, onErr = { msg = it to C.Red })
+                            onDel = { i -> if (com.bharti.pro.data.CatSetup.on) delPurity("Gold", gold, i) else { gold.removeAt(i); saveRates("Purity hata di") } }, onErr = { msg = it to C.Red })
                     }
                 }
                 // ---------------- CHAANDI ----------------
@@ -166,7 +179,7 @@ fun SettingsScreen(nav: Nav) {
                         }
                         Purities(silver, anyNum(rSil), Color(0xFF455A64), sName, { sName = it }, sPct, { sPct = it },
                             onAdd = { n, p -> silver.add(mapOf("name" to n, "pct" to jsNum(p))); saveRates("$n chaandi ki list me jud gaya") },
-                            onDel = { i -> silver.removeAt(i); saveRates("Purity hata di") }, onErr = { msg = it to C.Red })
+                            onDel = { i -> if (com.bharti.pro.data.CatSetup.on) delPurity("Silver", silver, i) else { silver.removeAt(i); saveRates("Purity hata di") } }, onErr = { msg = it to C.Red })
                     }
                 }
                 item { FButton("Bhav save karo", busy = busy == "rates") { saveRates() } }
@@ -287,7 +300,7 @@ private fun Purities(
         val p = anyNum(cp["pct"])
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(cp["name"]?.toString() ?: "", color = C.Text, style = MaterialTheme.typography.titleSmall)
-            Text("  ${cp["pct"]}%", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("  ${cp["pct"]}%" + if (cp["hidden"] == true) "  (chhupi hui)" else "", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             Text(com.bharti.pro.data.Fmt.rs((base * p / 100).roundToLong().toDouble()), color = tint, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.width(10.dp))
             Icon(Icons.Rounded.Delete, "Hatao", tint = Color(0xFFE57373), modifier = Modifier.press { onDel(i) })

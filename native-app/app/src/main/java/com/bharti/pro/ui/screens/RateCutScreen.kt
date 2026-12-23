@@ -148,7 +148,7 @@ private fun RateCutSheet(merchants: List<Doc>, onClose: () -> Unit) {
     @Suppress("UNCHECKED_CAST")
     val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
     val purities = remember(rates) {
-        listOf("24K", "22K", "18K") + ((rates["customPurities"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() } ?: emptyList())
+        listOf("24K", "22K", "18K") + ((rates["customPurities"] as? List<*>)?.filter { com.bharti.pro.data.CatSetup.shown(it) }?.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() } ?: emptyList())
     }
     var mode by remember { mutableStateOf("Sona → Paisa") }
     val cash = mode == "Paisa → Sona"

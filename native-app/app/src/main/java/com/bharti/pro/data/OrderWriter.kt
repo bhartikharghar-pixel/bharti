@@ -77,7 +77,14 @@ object OrderWriter {
 
     @Suppress("UNCHECKED_CAST")
     fun goldPurities(rates: Map<String, Any?>): List<String> =
-        (listOf("24K", "22K", "18K") + ((rates["customPurities"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() } ?: emptyList())).distinct()
+        (listOf("24K", "22K", "18K") + ((rates["customPurities"] as? List<*>)?.filter { CatSetup.shown(it) }?.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() } ?: emptyList())).distinct()
+
+    /** v148: chunne ki list (chhupi purity ke bina); hisaab silverList se hi */
+    fun silverPurities(rates: Map<String, Any?>): List<String> {
+        val hid = (rates["customSilverPurities"] as? List<*>)?.filter { !CatSetup.shown(it) } ?: return silverList(rates).map { it.first }
+        if (hid.isEmpty()) return silverList(rates).map { it.first }
+        return silverList(rates + ("customSilverPurities" to (rates["customSilverPurities"] as List<*>).filter { CatSetup.shown(it) })).map { it.first }
+    }
 
     // ---------------- item banana (addOrderItem / addOldGoldItem) ----------------
     class ItemIn(

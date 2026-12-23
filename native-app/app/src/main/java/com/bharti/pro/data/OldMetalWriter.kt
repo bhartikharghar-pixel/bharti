@@ -65,7 +65,7 @@ object OldMetalWriter {
     fun purities(metal: String, rates: Map<String, Any?>): List<Pair<String, Double?>> {
         @Suppress("UNCHECKED_CAST") val cps = ((rates[if (metal == "Gold") "customPurities" else "customSilverPurities"] as? List<*>) ?: emptyList<Any>()).mapNotNull { it as? Map<String, Any?> }
         val base: List<Pair<String, Double?>> = if (metal == "Gold") listOf("22K" to null, "18K" to null, "24K" to null) else listOf("Silver" to null, "Silver 92.5%" to null)
-        return base + cps.map { it.str("name") to pf(it["pct"]).takeIf { v -> v != 0.0 } }
+        return base + cps.filter { CatSetup.shown(it) }.map { it.str("name") to pf(it["pct"]).takeIf { v -> v != 0.0 } }
     }
     /** autoFillBuyRate: 5% kam, toFixed(2) */
     fun buyRate(metal: String, purity: String, pct: Double?, touch: Double, rates: Map<String, Any?>): Double {

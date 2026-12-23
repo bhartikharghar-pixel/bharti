@@ -127,7 +127,7 @@ fun AssignSheet(o: Doc, onClose: () -> Unit) {
 
     val box = remember(sales.docs, ords.docs, og.docs, rates) { KarigarWriter.oldGoldBox(sales.docs, ords.docs, og.docs, rates) }
     val srcs = remember(inv.docs, rates, silver) { KarigarWriter.sources(inv.docs, silver, rates) }
-    val purs = (if (silver) OrderWriter.silverList(rates).map { it.first } else OrderWriter.goldPurities(rates)) + "Custom %"
+    val purs = (if (silver) OrderWriter.silverPurities(rates) else OrderWriter.goldPurities(rates)) + "Custom %"
     val pur = if (purity == "Custom %") customPct.toDoubleOrNull()?.takeIf { it > 0 }?.let { OrderWriter.jsNum(it).toString() + "%" } ?: "" else purity
     val g = gross.toDoubleOrNull() ?: 0.0
     val fine = if (pur.isNotEmpty()) g * OrderWriter.purityFactor(pur, rates) else 0.0

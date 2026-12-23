@@ -42,7 +42,7 @@ object CustomItem {
     fun purities(metal: String, rates: Map<*, *>?): List<String> {
         val base = if (metal == "Gold") listOf("22K", "18K", "24K") else listOf("Silver", "Silver 92.5%")
         val cp = (rates?.get(if (metal == "Gold") "customPurities" else "customSilverPurities") as? List<*>)
-            ?.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() } ?: emptyList()
+            ?.filter { com.bharti.pro.data.CatSetup.shown(it) }?.mapNotNull { (it as? Map<*, *>)?.get("name")?.toString() } ?: emptyList()
         return (base + cp + CUSTOM_PCT).distinct()
     }
 

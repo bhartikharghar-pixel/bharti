@@ -223,6 +223,10 @@ object BoxNames {
             if (!out.containsKey(n)) out[n] = "bulk"
             b.set(db.collection("settings").document("category_modes"), mapOf("value" to out))
         }
+        CatSetup.renamed(get("category_types"), get("category_purity"), "Silver", old, n).let { (t, c) -> // v148
+            if (n != old && t != null) b.set(db.collection("settings").document("category_types"), mapOf("value" to t))
+            if (n != old && c != null) b.set(db.collection("settings").document("category_purity"), mapOf("value" to c))
+        }
         val tares = ((get("box_tare") as? Map<*, *>)?.entries?.associate { (k, v) -> (if (k == old) n else k.toString()) to v } ?: emptyMap()).toMutableMap()
         if (tare != null) tares[n] = OrderWriter.jsNum(jsFixed(tare, 3))
         b.set(db.collection("settings").document("box_tare"), mapOf("value" to tares))

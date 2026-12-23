@@ -401,7 +401,7 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     var gstOn by remember { mutableStateOf(true) }
     var sPcs by remember { mutableStateOf("") }; var sDesc by remember { mutableStateOf("") }; var sAmt by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
-    val purities = if (silver) OrderWriter.silverList(rates).map { it.first } else OrderWriter.goldPurities(rates)
+    val purities = if (silver) OrderWriter.silverPurities(rates) else OrderWriter.goldPurities(rates)
     // ✏️ editOrderItemRow: item wapas box me (apne aap bhav / making na badle)
     val hold = remember { booleanArrayOf(false) }
     LaunchedEffect(prefill) {

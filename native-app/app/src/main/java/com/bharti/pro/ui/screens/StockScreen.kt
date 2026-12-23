@@ -105,7 +105,8 @@ fun StockScreen(nav: Nav) {
     var silverView by rememberSaveable { mutableStateOf("Product") } // v109: Chaandi product se / box se
     val tareV by remember { Repo.setting("box_tare") }.collectAsStateWithLifecycle()
     val silverProds = remember(inv.docs, tareV) { if (silverTab) com.bharti.pro.data.SilverBox.products(inv.docs, tareV as? Map<*, *>) else emptyList() }
-    if (catOpen) CategorySheet(inv.docs, silverTab) { catOpen = false }
+    if (catOpen && com.bharti.pro.data.CatSetup.on) CatSetupSheet(inv.docs, null, if (silverTab) "Silver" else "Gold") { catOpen = false } // v148
+    else if (catOpen) CategorySheet(inv.docs, silverTab) { catOpen = false }
 
     openCat?.let { c ->
         AppSheet(onDismissRequest = { openCat = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Bg) {

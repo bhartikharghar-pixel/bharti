@@ -120,7 +120,7 @@ fun SwapSheet(o: Doc, custName: String, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 FLabel("Purity" + if (lotDoc != null) " (loose maal ki)" else "")
-                val purs = (if (oldSilv) com.bharti.pro.data.OrderWriter.silverList(rates).map { it.first } else com.bharti.pro.data.OrderWriter.goldPurities(rates)).let { l -> if (old.str("purity").isNotEmpty() && old.str("purity") !in l) listOf(old.str("purity")) + l else l }
+                val purs = (if (oldSilv) com.bharti.pro.data.OrderWriter.silverPurities(rates) else com.bharti.pro.data.OrderWriter.goldPurities(rates)).let { l -> if (old.str("purity").isNotEmpty() && old.str("purity") !in l) listOf(old.str("purity")) + l else l }
                     .let { l -> if (lotDoc != null && lotDoc.str("purity").isNotEmpty() && lotDoc.str("purity") !in l) l + lotDoc.str("purity") else l }
                 FChips(if (lotDoc != null) listOf(cPur) else purs, cPur, scroll = true) { if (lotDoc == null) cPur = it }
                 Spacer(Modifier.height(6.dp))
