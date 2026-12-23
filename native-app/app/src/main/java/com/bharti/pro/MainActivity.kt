@@ -121,6 +121,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root() {
     val user by Repo.user.collectAsStateWithLifecycle()
+    if (com.bharti.pro.data.Cloud.OFFLINE) { // account / plan (sirf offline app)
+        com.bharti.pro.data.Cloud.PlanNotice()
+        if (com.bharti.pro.data.Cloud.locked) { com.bharti.pro.data.Cloud.Gate(); return }
+    }
     AnimatedContent(user != null, transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(250)) }, label = "auth") { logged ->
         // offline: pehli baar dukaan ka naam / pata / GST / logo poochho ("Baad me" = is baar ke liye chhodo)
         var later by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }

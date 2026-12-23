@@ -224,6 +224,7 @@ fun SettingsScreen(nav: Nav) {
                         }
                     }
                 }
+                if (!Repo.isSalesman && com.bharti.pro.data.Cloud.OFFLINE) item { com.bharti.pro.data.Cloud.AccountCard() }
                 if (!Repo.isSalesman && com.bharti.pro.data.Cloud.OFFLINE) item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.go("shopinfo") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

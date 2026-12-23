@@ -17,7 +17,7 @@ object Cloud {
     /** bill-print.js, thermal-print.js wagairah app ke andar hi rakhe hain */
     const val SITE = "file:///android_asset/site/"
 
-    fun init(ctx: Context) = SqlStore.init(ctx)
+    fun init(ctx: Context) { SqlStore.init(ctx); com.bharti.pro.offline.License.init(ctx) }
 
     /** StockPhotoJs ke kaam (website ke updateItem / _bjInvPhotoOut jaisa): badi photo 'photos' me, record me chhoti jhalak. null = ho gaya */
     suspend fun invPhotoJob(cmd: String): String? = withContext(Dispatchers.IO) {
@@ -55,6 +55,11 @@ object Cloud {
     fun saveLocal(ctx: Context, f: java.io.File) = com.bharti.pro.offline.OfflineBackup.saveToDownloads(ctx, f)
     fun restore(open: () -> java.io.InputStream, onStep: (Int) -> Unit): Pair<Int, Int>? = com.bharti.pro.offline.OfflineBackup.restore(open, onStep)
     @Composable fun LocalBackupCard() = com.bharti.pro.offline.LocalBackupCard()
+    /** account / plan (License.kt): true = sign up / login / jaanch wala page dikhao */
+    val locked get() = com.bharti.pro.offline.License.gate() != com.bharti.pro.offline.License.Gate.OK
+    @Composable fun Gate() = com.bharti.pro.offline.AccountGate()
+    @Composable fun PlanNotice() = com.bharti.pro.offline.PlanNotice()
+    @Composable fun AccountCard() = com.bharti.pro.offline.AccountCard()
     @Composable fun ShopInfo(first: Boolean, onClose: () -> Unit) = com.bharti.pro.offline.ShopInfo(first, onClose)
 
     @Composable fun Login() = OfflineLogin()

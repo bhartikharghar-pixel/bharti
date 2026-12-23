@@ -42,6 +42,10 @@ object Cloud {
     fun saveLocal(ctx: Context, f: java.io.File) {}
     fun restore(open: () -> java.io.InputStream, onStep: (Int) -> Unit): Pair<Int, Int>? = null
     @Composable fun LocalBackupCard() {}
+    val locked get() = false
+    @Composable fun Gate() {}
+    @Composable fun PlanNotice() {}
+    @Composable fun AccountCard() {}
     @Composable fun ShopInfo(first: Boolean, onClose: () -> Unit) {}
 
     @Composable fun Login() = com.bharti.pro.ui.screens.LoginScreen()

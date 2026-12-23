@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +14,8 @@ android {
         applicationId = "com.bharti.jewellers.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 145
-        versionName = "1.145"
+        versionCode = 146
+        versionName = "1.146"
     }
 
     signingConfigs {
@@ -29,7 +31,17 @@ android {
     flavorDimensions += "data"
     productFlavors {
         create("live") { dimension = "data" }
-        create("offline") { dimension = "data"; applicationId = "com.bharti.pro.offline" }
+        create("offline") {
+            dimension = "data"; applicationId = "com.bharti.pro.offline"
+            // account / plan: license.properties (jaanch ke liye -Plic.apiKey=... se bhi)
+            val lp = Properties().apply { rootProject.file("license.properties").inputStream().use { load(it) } }
+            fun lic(k: String, d: String = "") = ((project.findProperty("lic.$k") as String?) ?: lp.getProperty(k)?.trim().orEmpty()).ifEmpty { d }
+            buildConfigField("String", "LIC_KEY", "\"${lic("apiKey")}\""); buildConfigField("String", "LIC_PROJECT", "\"${lic("projectId")}\"")
+            buildConfigField("String", "LIC_CONTACT", "\"${lic("contact")}\""); buildConfigField("int", "LIC_TRIAL", lic("trialDays", "120"))
+            buildConfigField("String", "LIC_AUTH", "\"${lic("auth", "https://identitytoolkit.googleapis.com")}\"")
+            buildConfigField("String", "LIC_TOKEN", "\"${lic("token", "https://securetoken.googleapis.com")}\"")
+            buildConfigField("String", "LIC_FS", "\"${lic("fs", "https://firestore.googleapis.com")}\"")
+        }
     }
 
     buildTypes {
@@ -40,7 +52,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

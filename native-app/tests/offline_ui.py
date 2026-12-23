@@ -138,10 +138,17 @@ ok("naya logo save", lg[:2] == b"\xff\xd8" and lg != open(HERE + "/logo.jpg", "r
 home()
 
 # ---- backup / restore
-home(); menu("Settings"); t = tap("Backup file banao (.json)", wait=6, scroll=14); shot("backup"); ok("backup button", t); print("BACKUP", texts()[:30]); adb("shell", "input", "keyevent", "4"); time.sleep(2); front() or start(); low(); shot("backup2"); s2 = " ".join(texts()); ok("backup bana", "Backup taiyaar" in s2, s2[-300:])
+def laao(x):
+    """x screen par aane tak dheere neeche, phir upar"""
+    for k in range(14):
+        if any(x in t and b[1] > 260 and (b[1] + b[3]) // 2 < 2150 for t, _, b in nodes()): return True
+        a, b = ("1500", "1000") if k < 4 else ("900", "1500")
+        adb("shell", "input", "swipe", "1040", a, "1040", b, "500"); time.sleep(1)
+    return False
+home(); menu("Settings"); t = tap("Backup file banao (.json)", wait=6, scroll=14); shot("backup"); ok("backup button", t); print("BACKUP", texts()[:30]); adb("shell", "input", "keyevent", "4"); time.sleep(2); front() or start(); y = laao("Backup taiyaar"); shot("backup2"); ok("backup bana", y, texts()[-12:])
 bk = json.dumps({"customers": [{"id": 555, "name": "BACKUP WALA", "mobile": "9555555555", "__docId": "555", "x": 1.5}], "__meta": {"version": 2}})
 open("bk.json", "w").write(bk); adb("push", "bk.json", "/sdcard/Download/bk.json"); adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/bk.json"); time.sleep(2)
-tap("Restore from File", wait=4, scroll=3); shot("restore_file"); print("PICK", texts()[:40])
+laao("Restore from File"); tap("Restore from File", wait=4); shot("restore_file"); print("PICK", texts()[:40])
 if not tap("bk.json", exact=False, wait=3):
     tap("Show roots", wait=2); tap("Downloads", wait=3, last=True); shot("restore_dl"); print("PICK2", texts()[:40]); tap("bk.json", exact=False, wait=3)
 tap("Haan, restore", wait=4); low(); shot("restore_ho_gaya"); ok("restore", docs("customers").get("555", {}).get("name") == "BACKUP WALA", " ".join(texts())[-300:])
