@@ -35,7 +35,7 @@ def naya():
     if "Stock me naya item" not in texts(): tap("+ Naya item", wait=2.5)
 def up(): adb("shell", "input", "swipe", "540", "1800", "540", "900", "300"); time.sleep(1)
 def hint(h, v):
-    m = [b for t, _, b in nodes() if t == h]
+    f = fields(); k = {"0.000": 0 if len(f) == 2 else 1}.get(h, 0); m = f[k:k + 1] # hint uiautomator me nahi dikhta: khaana ginti se
     if not m: print("HINT NAHI", h, texts()[-30:]); return False
     adb("shell", "input", "tap", *center(m[0])); time.sleep(.7); adb("shell", "input", "text", v); time.sleep(.5); hide(); return True
 
@@ -48,6 +48,7 @@ tap("⚙ Category set karo", wait=2); shot("category_set"); s = texts(); ok("set
 tap("Nayi category banao", wait=1.5); hint("Jaise Bichhiya", "nath"); shot("nayi_category")
 tap("Category save karo", wait=1.5, scroll=2); ok("type puchha", any("kaise bikta hai" in x for x in texts()) and "Nath" not in (val("gold_categories") or []))
 tap("Har piece ka alag tag", exact=False, wait=1)
+ok("nayi me sirf default purity chuni", "✓ 20K" in texts() and "✓ 21K (87.5%)" not in texts())
 for p in ("✓ 24K", "✓ 22K"): tap(p, wait=.8)
 shot("nayi_category_bhari"); tap("Category save karo", wait=2.5, scroll=2); shot("wapas_form")
 ok("category bani", "Nath" in val("gold_categories") and val("category_modes").get("Nath") == "individual" and val("category_types").get("Nath") == "tag", [val("category_modes"), val("category_types")]); print("PUR", val("category_purity"))
@@ -67,7 +68,7 @@ for k, w in enumerate(("10", "2.5")):
 n = [x for x in docs("inventory").values() if x["category"] == "Moti"]; ok("ek hi item me 12.5 g", len(n) == 1 and n[0]["grossWt"] == 12.5 and n[0]["pieces"] == 1, n)
 
 # lock, purity
-stock(); naya(); tap("⚙ Category set karo", wait=2); tap("Ring", wait=1.5); shot("lock"); tap("Sirf wazan", wait=1); s = texts(); ok("Ring par lock", any("chadh chuka hai" in x for x in s), s[-15:]); up(); shot("lock_neeche"); tap("Category save karo", wait=2, scroll=1); ok("Ring ka mode wahi", val("category_modes").get("Ring", "individual") == "individual", val("category_modes"))
+stock(); naya(); tap("⚙ Category set karo", wait=2); tap("Ring", wait=1.5); shot("lock"); tap("Sirf wazan", wait=1); s = texts(); ok("lock par hatao nahi", "Category hatao" not in s); ok("Ring par lock", any("chadh chuka hai" in x for x in s), s[-15:]); up(); shot("lock_neeche"); tap("Category save karo", wait=2, scroll=1); ok("Ring ka mode wahi", val("category_modes").get("Ring", "individual") == "individual", val("category_modes"))
 def hatao(p):
     for _ in range(6):
         N = nodes(); a = [b for t, _, b in N if t.startswith(p + " ")]; h = [b for t, _, b in N if t in ("Hatao", "Dikhao")]

@@ -145,7 +145,7 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
         val (l, d) = CatSetup.pursOf(metal, c, rates, conf)
         edit = c; name = c; err = null; pOpen = false; pName = ""; pPct = ""
         type = if (c.isEmpty()) "" else CatSetup.typeOf(c, modes, types)
-        purs.clear(); purs.addAll(l.map { it.key }); def = d
+        purs.clear(); purs.addAll((if (c.isEmpty()) l.filter { it.std || it.name == "20K" } else l).map { it.key }); def = d
     }
     fun addPur() = work {
         val k = CatSetup.addPurity(metal, pName, pPct.toDoubleOrNull() ?: 0.0)
@@ -175,7 +175,7 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
                     Row(Modifier.fillMaxWidth().press { open(c) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(c, color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text(t.icon + " " + t.title + " • " + CatSetup.pursOf(metal, c, rates, conf).first.joinToString(", ") { it.label }, color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            Text(t.icon + " " + t.title + " • " + (if (CatSetup.allPurs(metal, c, conf)) "Saari purity" else CatSetup.pursOf(metal, c, rates, conf).first.joinToString(", ") { it.label }), color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
                         Text(if (lock) "🔒" else "›", color = C.Text3, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
                     }
@@ -230,12 +230,12 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
                     if (e.isEmpty() && name.isBlank()) { err = "Category ka naam likho"; return@FButton }
                     if (type.isEmpty()) { err = "Chuno ki yeh maal kaise bikta hai"; return@FButton }
                     work {
-                        val c = CatSetup.save(metal, e, name, type, live.filter { it.key in purs }.map { it.key }, def)
+                        val c = CatSetup.save(metal, e, name, type, live.filter { it.key in purs }.map { it.key }, def, live.all { it.key in purs })
                         toast("\"$c\" save ho gayi"); edit = null
                         if (e.isEmpty()) onMade(c)
                     }
                 }
-                if (e.isNotEmpty() && !CatSetup.fixedBulk(e)) Text("Category hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterHorizontally).press { askDel = e }.padding(12.dp))
+                if (e.isNotEmpty() && !CatSetup.fixedBulk(e) && CatSetup.itemsOf(e, inv).isEmpty()) Text("Category hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterHorizontally).press { askDel = e }.padding(12.dp))
             }
         }
     }

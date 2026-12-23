@@ -89,6 +89,8 @@ object CatSetup {
         return l to d
     }
 
+    fun allPurs(metal: String, cat: String, conf: Map<*, *>?) = ((conf?.get(purKey(metal, cat)) as? Map<*, *>)?.get("list") as? List<*>).isNullOrEmpty()
+
     // ───── Kahin use hui? (stock, bill, order, purchase, karigar, purana sona...) ─────
     private val BOOKS = listOf("inventory", "sales", "orders", "purchases", "old_gold", "jangads", "merchant_payments", "rate_cuts", "loans", "merchants")
     private fun walk(v: Any?, key: String, hit: (String, String) -> Boolean): Boolean = when (v) {
@@ -129,8 +131,8 @@ object CatSetup {
     }
     private fun nice(n: String) = n.trim().replace(Regex("\\s+"), " ").let { it.substring(0, 1).uppercase() + it.substring(1).lowercase() }
 
-    /** Nayi category (old = "") ya purani ka type / purity badlo. Lautata hai category ka naam. */
-    suspend fun save(metal: String, old: String, name: String, type: String, purs: List<String>, def: String): String = pakka {
+    /** Nayi category (old = "") ya purani ka type / purity badlo. all = saari purity (aage banne wali bhi). Lautata hai category ka naam. */
+    suspend fun save(metal: String, old: String, name: String, type: String, purs: List<String>, def: String, all: Boolean = false): String = pakka {
         if (old.isEmpty() && name.isBlank()) throw IllegalStateException("Category ka naam likho")
         if (purs.isEmpty()) throw IllegalStateException("Kam se kam ek purity chuno")
         val cat = old.ifEmpty { nice(name) }
@@ -157,7 +159,7 @@ object CatSetup {
         }
         if (old.isEmpty()) { list.add(cat); write(catKey(metal), list) }
         val conf = mp(read("category_purity"))
-        conf[purKey(metal, cat)] = mapOf("list" to purs, "def" to (def.takeIf { it in purs } ?: purs.first()))
+        conf[purKey(metal, cat)] = mapOf("list" to (if (all) emptyList() else purs), "def" to (def.takeIf { it in purs } ?: purs.first()))
         writeAll("category_purity", conf)
         cat
     }
