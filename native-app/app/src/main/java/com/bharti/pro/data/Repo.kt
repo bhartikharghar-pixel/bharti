@@ -46,6 +46,7 @@ object Repo {
         Cloud.init(app) // v143: live = Firebase, offline = isi phone ka data (src/live, src/offline)
         auth = FirebaseAuth.getInstance()
         db = FirebaseFirestore.getInstance()
+        Shop.watch() // offline: dukaan ka naam / logo
         _user.value = auth.currentUser?.email
         auth.addAuthStateListener { a ->
             val e = a.currentUser?.email

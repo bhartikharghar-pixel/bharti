@@ -168,7 +168,7 @@ object Cust360 {
     suspend fun followUp(c: Doc, idx: Int, text: String) { if (text.isBlank()) return; withInq(c, idx) { pushHist(it, "[${stamp()}] $text") } }
     suspend fun offerSent(c: Doc, idx: Int, msg: String) = withInq(c, idx) { pushHist(it, "[${stamp()}] WhatsApp Sent: $msg") }
     suspend fun markDone(c: Doc, idx: Int) = withInq(c, idx) { it["status"] = "Done"; it["doneAt"] = Instant.now().toString(); pushHist(it, "[${stamp()}] ✓ Kaam ho gaya") }
-    fun waText(name: String, msg: String) = "Hello $name,\n$msg\n\nGreetings from *Bharti Jewellers*!"
+    fun waText(name: String, msg: String) = "Hello $name,\n$msg\n\nGreetings from *${Shop.name}*!"
     fun waPhone(mobile: String): String {
         var p = mobile.filter { it.isDigit() }
         if (p.length == 10) p = "91$p"

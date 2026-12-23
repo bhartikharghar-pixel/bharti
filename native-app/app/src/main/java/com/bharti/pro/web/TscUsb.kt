@@ -87,7 +87,7 @@ object TscUsb {
         val x1 = 224 + shiftMm * 8      // daayan aadha 27.5mm se
         tags.forEach { t ->
             sb.append("CLS\r\n")
-            sb.append("TEXT $x0,6,\"1\",0,1,1,${q("BHARTI JEW.")}\r\n")
+            sb.append("TEXT $x0,6,\"1\",0,1,1,${q(com.bharti.pro.data.Shop.tag)}\r\n")
             sb.append("TEXT $x0,24,\"1\",0,1,1,${q("GW: ${t.gross}g")}\r\n")
             sb.append("TEXT $x0,42,\"1\",0,1,1,${q("NW: ${t.net}g")}\r\n")
             sb.append("TEXT $x0,60,\"1\",0,1,1,${q(t.purity)}\r\n")

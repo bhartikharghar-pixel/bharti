@@ -224,6 +224,17 @@ fun SettingsScreen(nav: Nav) {
                         }
                     }
                 }
+                if (!Repo.isSalesman && com.bharti.pro.data.Cloud.OFFLINE) item {
+                    Glass(Modifier.fillMaxWidth(), onClick = { nav.go("shopinfo") }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("🏪 Dukaan ki jaankari", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text(com.bharti.pro.data.Shop.name + ": naam, pata, GST number, logo", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("›", color = C.Text2, style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                }
                 if (!Repo.isSalesman) item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.go("billformat") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

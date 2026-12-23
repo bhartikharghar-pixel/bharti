@@ -33,7 +33,7 @@ suspend fun bcWhatsAppReminder(ctx: Context, s: Doc, mobile: String) {
     if (pend == null) { Toast.makeText(ctx, "Koi kist baaki nahi hai, yaad ki zaroorat nahi.", Toast.LENGTH_LONG).show(); return }
     val month = Fmt.parse(pend["expectedDate"])?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)) ?: ""
     val amt = anyNum(s["amount"]).let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-    var msg = "Hello ${s.str("custName")},\n\nThis is a friendly reminder from *Bharti Jewellers* regarding your Gold Scheme.\n\n"
+    var msg = "Hello ${s.str("custName")},\n\nThis is a friendly reminder from *${com.bharti.pro.data.Shop.name}* regarding your Gold Scheme.\n\n"
     msg += "Your installment of *Rs. $amt* for the month of *$month* is currently due.\n"
     msg += "Please pay at your earliest convenience to stay eligible for your bonus!\n\nThank you."
     msg += reviewLine()
@@ -42,7 +42,7 @@ suspend fun bcWhatsAppReminder(ctx: Context, s: Doc, mobile: String) {
 
 /** review-link.js bjReviewLine: Settings → Bill Print Format ka Google review link */
 private suspend fun reviewLine(): String {
-    var url = "https://g.page/r/CRM2sCAbQtjyEBM/review"; var on = true
+    var url = com.bharti.pro.data.Shop.p.reviewUrl; var on = true
     try {
         val c = (Repo.db.collection("settings").document("bill_print_format").get().await().get("value") as? Map<*, *>)?.get("common") as? Map<*, *>
         if (c != null) {

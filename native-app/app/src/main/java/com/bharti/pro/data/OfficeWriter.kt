@@ -209,8 +209,8 @@ object OfficeWriter {
         val r24 = f(r["rate24k"]); val rs = f(r["rateSilver"])
         fun fx(v: Double, d: Int) = Math.round(v * Math.pow(10.0, d.toDouble())) / Math.pow(10.0, d.toDouble())
         val info = hashMapOf<String, Any?>(
-            "shopName" to (s["shopName"]?.toString()?.ifEmpty { null } ?: "Bharti Jewellers"),
-            "city" to (s["city"]?.toString()?.ifEmpty { null } ?: "Kharghar"),
+            "shopName" to (s["shopName"]?.toString()?.ifEmpty { null } ?: Shop.name),
+            "city" to (s["city"]?.toString()?.ifEmpty { null } ?: Shop.city),
             "whatsapp" to (s["whatsapp"]?.toString() ?: "").filter { it.isDigit() },
             "makingPct" to (if (s["makingPct"] == null || s["makingPct"] == "") 10L else num(f(s["makingPct"]))),
             "gstPct" to 3L,

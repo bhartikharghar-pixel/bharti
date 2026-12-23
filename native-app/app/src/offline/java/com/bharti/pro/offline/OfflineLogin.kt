@@ -87,7 +87,7 @@ fun OfflineLogin() {
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.Center) {
         Glass(Modifier.fillMaxWidth(), highlight = true) {
             Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("OFFLINE APP", color = C.Text, style = MaterialTheme.typography.headlineMedium)
+                Text(com.bharti.pro.data.Shop.p.name.uppercase().ifBlank { "OFFLINE APP" }, color = C.Text, style = MaterialTheme.typography.headlineMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Text(if (first) "Pehli baar: apna login banao" else "Data sirf isi phone me hai", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(10.dp))

@@ -8,7 +8,7 @@ import kotlin.math.max
  * Taxable = wahi rakam jis par GST laga (bill me discount GST ke baad katta hai, isliye discount alag column me).
  */
 object GstReport {
-    private val STATES = mapOf("01" to "Jammu and Kashmir", "02" to "Himachal Pradesh", "03" to "Punjab", "04" to "Chandigarh", "05" to "Uttarakhand", "06" to "Haryana",
+    val STATES = mapOf("01" to "Jammu and Kashmir", "02" to "Himachal Pradesh", "03" to "Punjab", "04" to "Chandigarh", "05" to "Uttarakhand", "06" to "Haryana",
         "07" to "Delhi", "08" to "Rajasthan", "09" to "Uttar Pradesh", "10" to "Bihar", "11" to "Sikkim", "12" to "Arunachal Pradesh", "13" to "Nagaland", "14" to "Manipur",
         "15" to "Mizoram", "16" to "Tripura", "17" to "Meghalaya", "18" to "Assam", "19" to "West Bengal", "20" to "Jharkhand", "21" to "Odisha", "22" to "Chhattisgarh",
         "23" to "Madhya Pradesh", "24" to "Gujarat", "25" to "Daman and Diu", "26" to "Dadra and Nagar Haveli and Daman and Diu", "27" to "Maharashtra", "29" to "Karnataka",
@@ -32,7 +32,7 @@ object GstReport {
     @Suppress("UNCHECKED_CAST")
     fun shop(fmt: Any?): Shop {
         val c = ((fmt as? Map<String, Any?>)?.get("common") as? Map<String, Any?>) ?: emptyMap()
-        val gstin = cleanGstin(c["gstin"]?.toString()?.ifBlank { null } ?: "27BGYPJ5125N1ZM")
+        val gstin = cleanGstin(c["gstin"]?.toString()?.ifBlank { null } ?: com.bharti.pro.data.Shop.p.gstin)
         val st = Regex("\\d{2}").find(c["state"]?.toString() ?: "")?.value ?: gstin.take(2).ifEmpty { "27" }
         return Shop(gstin, st)
     }
@@ -186,7 +186,7 @@ object GstReport {
         val b2bT = g.b2b.sumOf { it.taxable }; val b2bG = g.b2b.sumOf { it.gst }
         val b2cT = g.b2c.sumOf { it.taxable }; val b2cG = g.b2c.sumOf { it.gst }
         val saar = mutableListOf<List<Any?>>(
-            listOf("BHARTI JEWELLERS - GST report"), listOf("GSTIN", g.sh.gstin), listOf("Mahina", mName(g.m)), listOf("Place of supply", posName(g.sh.state)), listOf(),
+            listOf("${com.bharti.pro.data.Shop.upper} - GST report"), listOf("GSTIN", g.sh.gstin), listOf("Mahina", mName(g.m)), listOf("Place of supply", posName(g.sh.state)), listOf(),
             listOf("GSTR-1", "Bill", "Taxable", "CGST", "SGST", "IGST"),
             listOf("B2B (4A)", g.b2b.size, R(b2bT), R(b2bG / 2), R(b2bG / 2), 0),
             listOf("B2C Others (7)", g.b2c.size, R(b2cT), R(b2cG / 2), R(b2cG / 2), 0),

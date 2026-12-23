@@ -24,13 +24,13 @@ object BillFormat {
         "While exchanging platinum jewellery 10% of the total invoice value and G.S.T. will be deducted.",
         "In case of any dispute, only the courts in Mumbai will have jurisdiction.",
         "We reserve the right to modify these terms and condition from to time."
-    )
+    ).map { if (!Cloud.OFFLINE) it else it.replace("Bharti Jewellery", "our shop").replace("Bharti Jewellers", "our shop").replace("the courts in Mumbai", "the local courts of our city") }
 
     fun defaults(): Map<String, Any?> = linkedMapOf(
-        "common" to linkedMapOf<String, Any?>("logoTop" to "भारती", "logoSub" to "ज्वेलर्स",
-            "address" to "प्लॉट नं.डी ५६, गोखले स्कुल समोर,\nसेक्टर १२, खारघर, नवी मुंबई ४१०२१०.",
-            "gstin" to "27BGYPJ5125N1ZM", "gstType" to "SGST + CGST", "mobile" to "", "cityPin" to "Kharghar - 410210", "state" to "27 - Maharashtra",
-            "signLabel" to "For Bharti Jewellers", "tcSideText" to "BHARTI JEWELLERS", "reviewUrl" to "https://g.page/r/CRM2sCAbQtjyEBM/review",
+        "common" to linkedMapOf<String, Any?>("logoTop" to Shop.p.logoTop, "logoSub" to Shop.p.logoSub,
+            "address" to Shop.p.address,
+            "gstin" to Shop.p.gstin, "gstType" to Shop.p.gstType, "mobile" to Shop.p.mobile, "cityPin" to Shop.p.cityPin, "state" to Shop.p.state,
+            "signLabel" to Shop.p.signLabel, "tcSideText" to Shop.p.tcSide, "reviewUrl" to Shop.p.reviewUrl,
             "showReviewQr" to true, "reviewInWa" to true, "tcList" to DEFAULT_TC),
         "gold" to linkedMapOf<String, Any?>("title" to "GOLD SALES BILL", "hsn" to "7113",
             "cols" to linkedMapOf<String, Any?>("hsn" to true, "huid" to true, "purity" to true, "pcs" to true, "gross" to true, "net" to true, "rate" to true, "value" to true, "making" to true),

@@ -9,7 +9,17 @@ adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); time.sleep
 adb("shell", "input", "keyevent", "82"); tap("Wait"); tap("Close app"); adb("shell", "input", "keyevent", "3"); time.sleep(3)
 start(); shot("login"); f = fields(); ok("pehli baar login page", len(f) == 3, texts()[:8])
 typ(0, "malik"); typ(1, "test1234"); hide(); typ(2, "test1234"); hide()
-tap("Login banao", wait=6); shot("khaali_app"); ok("login bana", "Login banao" not in texts(), texts()[:12])
+tap("Login banao", wait=6); shot("dukaan_khali"); ok("login bana", "Login banao" not in texts(), texts()[:12])
+# ---- pehli baar: dukaan ki jaankari
+def low(): adb("shell", "input", "swipe", "750", "1700", "750", "500", "400"); time.sleep(1)
+ok("dukaan ki jaankari poochhi", "Dukaan ki jaankari" in texts(), texts()[:8])
+low(); tap("Save karke app kholo", wait=1.5); low(); ok("bina naam ke ruka", "Dukaan ka naam likho" in texts(), texts()[-6:])
+for _ in range(2): adb("shell", "input", "swipe", "750", "700", "750", "1900", "300"); time.sleep(.6)
+typ(0, "Shree%sGanesh%sJewellers"); hide(); print("KHAANE", len(fields())); typ(2, "Dukaan%s5%sMain%sRoad"); hide(); typ(3, "Pune"); hide(); typ(4, "411001"); hide(); typ(5, "9822000000"); hide()
+low(); typ(len(fields()) - 2, "27ABCDE1234F1"); hide(); low(); tap("Save karke app kholo", wait=1.5); low(); ok("galat GST ruka", any("GST number sahi nahi" in x for x in texts()), texts()[-8:])
+typ(len(fields()) - 2, "Z5"); hide(); shot("dukaan_bhari"); ok("GST se rajya bhara", "27 - Maharashtra" in texts(), texts()[-12:])
+low(); tap("Save karke app kholo", wait=5); shot("khaali_app"); C0 = docs("settings").get("bill_print_format", {}).get("value", {}).get("common", {})
+ok("dukaan save", C0.get("shopName") == "Shree Ganesh Jewellers" and C0.get("gstin") == "27ABCDE1234F1Z5" and C0.get("cityPin") == "Pune - 411001" and "harti" not in json.dumps(C0), {k: v for k, v in C0.items() if k != "tcList"})
 adb("shell", "am", "force-stop", PKG)
 
 # ---- nakli data
@@ -28,7 +38,11 @@ data = {
  "sales": {"21": {"id": 21, "invoiceNo": "122601", "date": dt(1), "customerId": 1, "custName": "TEST GRAHAK", "items": [{"id": 9, "barcode": "CHN9", "category": "Chain", "name": "Chain", "metal": "Gold", "purity": "22K", "grossWt": 8.0, "netWt": 8.0, "weight": 8.0, "rate": 11915.8, "price": 95326, "making": 9532, "total": 104858}], "subtotal": 104858, "gstAmount": 3146, "grandTotal": 108004, "totalAmount": 108004, "paidAmount": 108004, "cashPaid": 108004, "status": "completed", "isGstBill": True}},
  "cashflow": {"31": {"id": 31, "date": dt(1), "type": "IN", "amount": 108004, "mode": "Cash", "category": "Sales", "note": "Bill 122601"}},
 }
-docs("settings"); c = sqlite3.connect("p.db")
+bf = docs("settings").get("bill_print_format", {}) # logo: ek chhota gol nishan
+HERE = os.path.dirname(os.path.abspath(__file__))
+import base64
+if bf: bf["value"]["common"]["logoImg"] = "data:image/jpeg;base64," + base64.b64encode(open(HERE + "/logo.jpg", "rb").read()).decode(); data["settings"]["bill_print_format"] = bf
+c = sqlite3.connect("p.db")
 for col, m in data.items():
     for i, j in m.items(): c.execute("insert or replace into docs values(?,?,?)", (col, i, json.dumps(j, ensure_ascii=False)))
 c.commit(); c.execute("pragma wal_checkpoint(truncate)"); c.execute("pragma journal_mode=delete"); c.close()
@@ -45,7 +59,8 @@ def bhav():
         tap("Aaj ka bhav Save", wait=3)
 bhav(); shot("bhav_ke_baad"); ok("aaj ka bhav save hua", "Aaj ka bhav Save" not in texts(), texts()[:12])
 
-# ---- saare page
+# ---- saare page, kahin bhi Bharti na dikhe
+BH = set()
 P0 = pid()
 for lab in ["Dashboard", "Quick Book", "Sales", "Order", "Girvi", "Purchase", "Repair", "Inventory Stock", "HUID & Photo", "Jangad (Approval)", "Old Metal (UR)", "Stock Ledger", "Customers", "Dues & Deposit", "Merchant",
             "BC Schemes (11+1)", "Passbook", "Daybook (Rojmel)", "Cashbook", "Rate Cuts", "Reports", "Employees", "Kaam & Yaad", "Settings"]:
@@ -54,9 +69,14 @@ for lab in ["Dashboard", "Quick Book", "Sales", "Order", "Girvi", "Purchase", "R
         adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
         if pid() == P0 and PKG.encode() not in adb("shell", "dumpsys", "window", "displays"): start()
     tap("Menu", last=True, wait=1.2)
+    if lab == "Dashboard": shot("menu"); ok("menu me dukaan ka naam", "SHREE GANESH JEWELLERS" in texts(), texts()[-40:])
     t = tap(lab, last=True, wait=3, scroll=2); shot(lab)
-    s = texts(); ok("page " + lab, t and pid() == P0 and not crash() and len(s) > 2, "" if t else s[:40])
+    s = texts(); BH |= {x for x in s if re.search("bharti|kharghar|भारती", x, re.I)}
+    if lab == "Dashboard": ok("home par dukaan ka naam", "Shree Ganesh Jewellers" in s, s[:6])
+    ok("page " + lab, t and pid() == P0 and not crash() and len(s) > 2, "" if t else s[:40])
     if crash(): print(adb("logcat", "-d", "-b", "crash").decode()[-3000:]); adb("logcat", "-b", "crash", "-c"); start(); P0 = pid()
+
+ok("kahin Bharti nahi", not BH, BH)
 
 def home():
     for _ in range(4):
@@ -107,17 +127,27 @@ sl = [x for k, x in docs("sales").items() if k != "21"]; iv = docs("inventory").
 ok("naya bill save", len(sl) == 1 and iv.get("status") == "sold", json.dumps([[x.get("invoiceNo"), x.get("grandTotal"), x.get("customerId")] for x in sl] + [iv.get("status")]))
 tap("Print", wait=5); shot("naya_bill_print")
 
+# ---- 58mm receipt aur dukaan ki jaankari badalna
+home(); tap("Menu", last=True, wait=1.2); tap("Settings", last=True, wait=3, scroll=2); t = tap("Dukaan ki jaankari", exact=False, wait=3, scroll=14); shot("dukaan_badlo")
+ok("settings se dukaan page", t and "Hatao" in texts() and "Pune" in texts(), texts()[:20])
+adb("push", HERE + "/nayalogo.png", "/sdcard/Download/nayalogo.png"); adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/nayalogo.png"); time.sleep(2)
+tap("Badlo", wait=4); shot("logo_chuno")
+if not tap("Photo taken", exact=False, wait=4) and not tap("nayalogo.png", exact=False, wait=3): print("LOGO", nodes()[:60])
+shot("naya_logo"); low(); low(); tap("Save karo", wait=4); C1 = docs("settings")["bill_print_format"]["value"]["common"]; lg = base64.b64decode(C1.get("logoImg", ",").split(",")[1]); open(OUT + "/naya_logo_bana.jpg", "wb").write(lg)
+ok("naya logo save", lg[:2] == b"\xff\xd8" and lg != open(HERE + "/logo.jpg", "rb").read() and C1.get("shopName") == "Shree Ganesh Jewellers", len(lg))
+home()
+
 # ---- backup / restore
-home(); menu("Settings"); t = tap("Backup file banao (.json)", wait=6, scroll=14); shot("backup"); ok("backup button", t); print("BACKUP", texts()[:30]); adb("shell", "input", "keyevent", "4"); time.sleep(2); front() or start(); shot("backup2"); s2 = " ".join(texts()); ok("backup bana", "Backup taiyaar" in s2, s2[-300:])
+home(); menu("Settings"); t = tap("Backup file banao (.json)", wait=6, scroll=14); shot("backup"); ok("backup button", t); print("BACKUP", texts()[:30]); adb("shell", "input", "keyevent", "4"); time.sleep(2); front() or start(); low(); shot("backup2"); s2 = " ".join(texts()); ok("backup bana", "Backup taiyaar" in s2, s2[-300:])
 bk = json.dumps({"customers": [{"id": 555, "name": "BACKUP WALA", "mobile": "9555555555", "__docId": "555", "x": 1.5}], "__meta": {"version": 2}})
 open("bk.json", "w").write(bk); adb("push", "bk.json", "/sdcard/Download/bk.json"); adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/bk.json"); time.sleep(2)
-tap("Restore from File", wait=4); shot("restore_file"); print("PICK", texts()[:40])
+tap("Restore from File", wait=4, scroll=3); shot("restore_file"); print("PICK", texts()[:40])
 if not tap("bk.json", exact=False, wait=3):
     tap("Show roots", wait=2); tap("Downloads", wait=3, last=True); shot("restore_dl"); print("PICK2", texts()[:40]); tap("bk.json", exact=False, wait=3)
-tap("Haan, restore", wait=4); shot("restore_ho_gaya"); ok("restore", docs("customers").get("555", {}).get("name") == "BACKUP WALA", " ".join(texts())[-300:])
+tap("Haan, restore", wait=4); low(); shot("restore_ho_gaya"); ok("restore", docs("customers").get("555", {}).get("name") == "BACKUP WALA", " ".join(texts())[-300:])
 
 # ---- salesman login + galat password
-home(); tap("Menu", last=True, wait=1.2); tap("Logout", last=True, wait=1.5); tap("Logout", last=True, wait=3); shot("logout"); ok("logout", "Login karo" in texts(), texts()[:8])
+home(); tap("Menu", last=True, wait=1.2); tap("Logout", last=True, wait=1.5); tap("Logout", last=True, wait=3); shot("logout"); ok("logout", "Login karo" in texts(), texts()[:8]); ok("login page par naam", "SHREE GANESH JEWELLERS" in texts(), texts()[:5])
 typ(0, "malik"); typ(1, "galat123"); hide(); tap("Login karo", wait=4); ok("galat password ruka", "ID ya password galat hai" in texts(), texts()[:10]); shot("galat_password")
 
 ok("crash nahi", not crash()); print("GALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:])

@@ -72,8 +72,8 @@ object OrderView {
         val b = StringBuilder("""<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:12mm}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>
 <div style="max-width:720px; margin:0 auto; border:2px solid $m; padding:14px; font-family:Arial, sans-serif; color:#000;">
 <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid $m; padding-bottom:8px;">
-<div style="font-size:12px; font-weight:bold; color:$m; padding-top:6px;">प्लॉट नं.डी ५६, गोखले स्कुल समोर,<br>सेक्टर १२, खारघर, नवी मुंबई ४१०२१०.</div>
-<div style="text-align:right; color:$m;"><div style="font-size:32px; font-weight:900; line-height:1;">भारती</div><div style="font-size:16px; font-weight:bold; letter-spacing:2px;">ज्वेलर्स</div></div></div>
+<div style="font-size:12px; font-weight:bold; color:$m; padding-top:6px;">${Shop.addressHtml()}</div>
+<div style="text-align:right; color:$m;">${Shop.logoHtml()}<div style="font-size:32px; font-weight:900; line-height:1;">${esc(Shop.logoTop)}</div><div style="font-size:16px; font-weight:bold; letter-spacing:2px;">${esc(Shop.logoSub)}</div></div></div>
 <div style="text-align:center; margin:8px 0; color:$m; font-weight:800; font-size:15px; letter-spacing:1px;">${if (final) "ORDER RECEIPT (READY)" else "ORDER BOOKING RECEIPT"}${if (met == "Silver") " — CHANDI" else if (met == "Mix") " — SONA + CHANDI" else ""}</div>
 <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; font-size:12px; border:1px solid $m; padding:8px; margin-bottom:10px;">
 <div><b>Order No:</b> <span style="color:#d32f2f; font-weight:bold;">${esc(inv)}</span></div><div style="text-align:right;"><b>Order Date:</b> ${day(o["orderDate"])}</div>
@@ -120,7 +120,7 @@ object OrderView {
         b.append(row("Less Advance", "-" + rs(adv)))
         b.append(row(if (due < 0) "<b>Customer ko wapas</b>" else "<b>BAAKI (Balance)</b>", "<b>${rs(Math.abs(due))}</b>", "border-top:2px solid $m; font-size:15px; color:${if (due < 0) "#2e7d32" else "#d32f2f"}; padding-top:6px;"))
         b.append("</div></div><div style=\"font-size:10.5px; margin-top:8px; color:#333;\">* Final bill taiyar maal ke asli wazan ke hisab se banega.<br>* Maal lene aate waqt ye receipt saath laayein.</div>" +
-            "<div style=\"display:flex; justify-content:space-between; margin-top:28px; font-size:11px; font-weight:bold;\"><span>Customer Signature</span><span style=\"color:$m;\">For Bharti Jewellers</span></div></div></body></html>")
+            "<div style=\"display:flex; justify-content:space-between; margin-top:28px; font-size:11px; font-weight:bold;\"><span>Customer Signature</span><span style=\"color:$m;\">For ${esc(Shop.name)}</span></div></div></body></html>")
         return b.toString()
     }
 

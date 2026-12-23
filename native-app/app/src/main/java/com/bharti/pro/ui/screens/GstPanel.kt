@@ -69,8 +69,8 @@ fun GstPanel(data: Rep.Data) {
                 val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
                 val send = Intent(Intent.ACTION_SEND).setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                     .putExtra(Intent.EXTRA_STREAM, uri)
-                    .putExtra(Intent.EXTRA_SUBJECT, "Bharti Jewellers - GST ${GstReport.mName(g.m)} (GSTR-1 / 3B)")
-                    .putExtra(Intent.EXTRA_TEXT, "Namaste Sir,\n\nBharti Jewellers (GSTIN ${g.sh.gstin}) ki ${GstReport.mName(g.m)} ki GST report (GSTR-1 aur 3B ke hisaab se, bikri aur khareedi) attach hai.\n\nDhanyawad,\nBharti Jewellers")
+                    .putExtra(Intent.EXTRA_SUBJECT, "${com.bharti.pro.data.Shop.name} - GST ${GstReport.mName(g.m)} (GSTR-1 / 3B)")
+                    .putExtra(Intent.EXTRA_TEXT, "Namaste Sir,\n\n${com.bharti.pro.data.Shop.name} (GSTIN ${g.sh.gstin}) ki ${GstReport.mName(g.m)} ki GST report (GSTR-1 aur 3B ke hisaab se, bikri aur khareedi) attach hai.\n\nDhanyawad,\n${com.bharti.pro.data.Shop.name}")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 ctx.startActivity(Intent.createChooser(send, "GST Excel bhejo").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (e: Exception) { Toast.makeText(ctx, "Excel nahi bani: ${e.message}", Toast.LENGTH_LONG).show() } finally { busy = false }

@@ -122,7 +122,7 @@ fun ThermalPrinterCard(st: WebStore) {
         scope.launch {
             val w = if (paper == 80) 48 else 32
             val line = "-".repeat(w)
-            val txt = "BHARTI JEWELLERS\n$line\nTest print theek hai\nRoll: ${paper}mm\n$line\n\n\n\n"
+            val txt = "${com.bharti.pro.data.Shop.upper}\n$line\nTest print theek hai\nRoll: ${paper}mm\n$line\n\n\n\n"
             val bytes = byteArrayOf(0x1B, 0x40, 0x1B, 0x61, 0x01) + txt.toByteArray(Charsets.US_ASCII) + byteArrayOf(0x1B, 0x61, 0x00)
             val err = withContext(Dispatchers.IO) { BtPrinter.print(ctx, addr, bytes) }
             busy = false
@@ -258,12 +258,12 @@ private fun A4TestPrint(cfg: JSONObject, done: (String?) -> Unit) {
             override fun onPageFinished(view: WebView, u: String) {
                 if (fired) return; fired = true
                 Handler(Looper.getMainLooper()).postDelayed({
-                    try { A4Printer.printWebView(ctx, view, A4Printer.Cfg.from(cfg.toString()), "Bharti test") { err, _ -> done(err) } }
+                    try { A4Printer.printWebView(ctx, view, A4Printer.Cfg.from(cfg.toString()), "${com.bharti.pro.data.Shop.name} test") { err, _ -> done(err) } }
                     catch (t: Throwable) { done(t.message ?: "Print nahi hua") }
                 }, 300)
             }
         }
-        val html = "<html><body style='font-family:sans-serif;padding:40px'><h1>BHARTI JEWELLERS</h1><h2>Test print theek hai</h2><p>Printer: ${cfg.optString("name")}</p></body></html>"
+        val html = "<html><body style='font-family:sans-serif;padding:40px'><h1>${com.bharti.pro.data.Shop.esc(com.bharti.pro.data.Shop.upper)}</h1><h2>Test print theek hai</h2><p>Printer: ${cfg.optString("name")}</p></body></html>"
         web.loadDataWithBaseURL(SITE, html, "text/html", "utf-8", null)
         onDispose { try { web.destroy() } catch (_: Exception) {} }
     }

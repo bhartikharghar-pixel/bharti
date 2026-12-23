@@ -29,9 +29,9 @@
         if (shopCache) return shopCache;
         let c = {};
         try { if (typeof getSetting === 'function') { const f = await getSetting('bill_print_format'); c = (f && f.common) || {}; } } catch (e) {}
-        const name = `${c.logoTop || 'भारती'} ${c.logoSub || 'ज्वेलर्स'}`.trim();
+        const name = `${c.logoTop || ''} ${c.logoSub || ''}`.trim();
         const addr = c.address !== undefined ? c.address : 'प्लॉट नं.डी ५६, गोखले स्कुल समोर,\nसेक्टर १२, खारघर, नवी मुंबई ४१०२१०.';
-        shopCache = { name, address: String(addr || '').trim(), mobile: String(c.mobile || '').trim() };
+        shopCache = { name, logo: c.logoImg || '', address: String(addr || '').trim(), mobile: String(c.mobile || '').trim() };
         return shopCache;
     }
 
@@ -308,6 +308,7 @@
         }
         const s = await shop();
         const head = [{ t: 'center', text: s.name, b: true, s: 1.5 }];
+        if (s.logo) head.unshift({ t: 'img', src: s.logo, w: 0.5, h: 0.3 });
         if (s.address) head.push({ t: 'center', text: s.address.replace(/,?\s*\n+\s*/g, ', '), s: 0.8 });
         if (s.mobile) head.push({ t: 'center', text: 'Mob: ' + s.mobile, s: 0.85 });
         head.push({ t: 'line2' });

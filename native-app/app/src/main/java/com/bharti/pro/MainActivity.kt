@@ -122,7 +122,11 @@ class MainActivity : ComponentActivity() {
 private fun Root() {
     val user by Repo.user.collectAsStateWithLifecycle()
     AnimatedContent(user != null, transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(250)) }, label = "auth") { logged ->
-        if (logged) AppShell() else com.bharti.pro.data.Cloud.Login()
+        // offline: pehli baar dukaan ka naam / pata / GST / logo poochho ("Baad me" = is baar ke liye chhodo)
+        var later by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+        if (!logged) com.bharti.pro.data.Cloud.Login()
+        else if (com.bharti.pro.data.Shop.missing && !later && !Repo.isSalesman) com.bharti.pro.data.Cloud.ShopInfo(true) { later = true }
+        else AppShell()
     }
 }
 
@@ -197,6 +201,7 @@ private fun AppShell() {
             composable("purchaseslip") { com.bharti.pro.ui.screens.PurchaseSlipScreen(nav) }
             composable("kailine") { com.bharti.pro.ui.screens.KaiLineScreen(nav) } // v112
             composable("billformat") { com.bharti.pro.ui.screens.BillFormatScreen(nav) }
+            if (com.bharti.pro.data.Cloud.OFFLINE) composable("shopinfo") { com.bharti.pro.data.Cloud.ShopInfo(false, nav::back) }
             composable("custkhata") { com.bharti.pro.ui.screens.CustKhataScreen(nav) }
             composable("merchantkhata/{id}") { b -> com.bharti.pro.ui.screens.MerchantKhataScreen(nav, b.arguments?.getString("id") ?: "") }
             composable("editpurchase/{id}") { com.bharti.pro.ui.screens.NewPurchaseScreen(nav, it.arguments?.getString("id")) }

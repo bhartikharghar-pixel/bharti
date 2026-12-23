@@ -32,7 +32,7 @@ def texts(): return [t for t, _, _ in nodes() if t]
 def center(b): return str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)
 def tap(label, exact=True, wait=1.5, last=False, scroll=0):
     for i in range(scroll + 1):
-        m = [b for t, _, b in nodes() if (t == label if exact else label in t) and b[3] > b[1]]
+        m = [b for t, _, b in nodes() if (t == label if exact else label in t) and b[3] > b[1] and (i == scroll or (b[1] + b[3]) // 2 < 2230)] # neeche kinare par aadha chhupa ho to pehle scroll
         if m: adb("shell", "input", "tap", *center(m[-1 if last else 0])); time.sleep(wait); return True
         if i < scroll: adb("shell", "input", "swipe", "750", "1500", "750", "700", "400"); time.sleep(.8)
     return False

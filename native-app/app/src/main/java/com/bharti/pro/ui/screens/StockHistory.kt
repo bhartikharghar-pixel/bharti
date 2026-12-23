@@ -171,7 +171,7 @@ fun exportStockCsv(ctx: Context, inv: List<Doc>) {
         f.writeText(sb.toString())
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
         val send = Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "Bharti Jewellers - Stock ${LocalDate.now()}").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .putExtra(Intent.EXTRA_SUBJECT, "${com.bharti.pro.data.Shop.name} - Stock ${LocalDate.now()}").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ctx.startActivity(Intent.createChooser(send, "Stock Excel (CSV) bhejo").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: Exception) { Toast.makeText(ctx, "File nahi bani: ${e.message}", Toast.LENGTH_LONG).show() }
 }

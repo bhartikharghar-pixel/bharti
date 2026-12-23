@@ -26,7 +26,7 @@ fun rememberSafeCamera(uri: Uri, onResult: (Boolean) -> Unit): () -> Unit {
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) open()
         else {
-            Toast.makeText(ctx, "Photo lene ke liye camera ki ijazat chahiye. Phone ki Settings → Apps → Bharti Pro → Permissions me Camera chalu karein, ya Gallery se photo chunein.", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "Photo lene ke liye camera ki ijazat chahiye. Phone ki Settings → Apps → ${ctx.applicationInfo.loadLabel(ctx.packageManager)} → Permissions me Camera chalu karein, ya Gallery se photo chunein.", Toast.LENGTH_LONG).show()
             onResult(false)
         }
     }

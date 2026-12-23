@@ -37,7 +37,7 @@ object OrderMsg {
         } else "Metal: *Pure Labor / No ${if (silver) "Silver" else "Gold"} Issued*"
         stones(o.map("issuedStones")).takeIf { it.isNotEmpty() }?.let { metal += "\nStones Issued: *$it*" }
         if (o.str("karigarNote").isNotBlank()) metal += "\nNote: ${o.str("karigarNote")}"
-        return "*BHARTI JEWELLERS - KARIGAR ORDER${if (silver) " (CHANDI)" else ""}*\nOrder Ref: *${inv(o)}*\nKarigar: $karigarName\n" +
+        return "*${Shop.upper} - KARIGAR ORDER${if (silver) " (CHANDI)" else ""}*\nOrder Ref: *${inv(o)}*\nKarigar: $karigarName\n" +
             "Delivery Due: *${date(o["dueDate"]).ifBlank { "N/A" }}*\n\n*Items to Make:*\n$items\n$metal\n\nPlease confirm receipt."
     }
 
@@ -45,7 +45,7 @@ object OrderMsg {
     fun intake(name: String, inv: String, cats: List<String>, total: Double, adv: Double): String {
         fun rs(v: Double) = "Rs. " + java.text.NumberFormat.getIntegerInstance(Locale("en", "IN")).format(Math.round(v))
         val desc = if (cats.size > 1) "Multiple Items (${cats.size})" else cats.firstOrNull().orEmpty().ifBlank { "Jewelry" }
-        return "*Bharti Jewellers - Order Confirmation*\n\nHello $name ji,\nWe have received your custom order for *$desc* (Ref: $inv).\n\nEstimated Total: ${rs(total)}\nAdvance Paid: ${rs(adv)}\n\nYour order is now moving into processing. Thank you for choosing us."
+        return "*${Shop.name} - Order Confirmation*\n\nHello $name ji,\nWe have received your custom order for *$desc* (Ref: $inv).\n\nEstimated Total: ${rs(total)}\nAdvance Paid: ${rs(adv)}\n\nYour order is now moving into processing. Thank you for choosing us."
     }
 
     /** Grahak ke liye: ban raha hai / taiyar hai / de diya */
@@ -71,6 +71,6 @@ object OrderMsg {
             b.append("---------------------\n")
             if (net < 0) b.append("*Aapko wapas: ${rs(-net)}*\n\n") else b.append("*Baaki: ${rs(net)}*\n" + (if (ready) "(Final bill asli wazan ke hisab se)\n" else "") + "\n")
         }
-        return b.append("Dhanyavaad,\n*Bharti Jewellers*, Kharghar").toString()
+        return b.append("Dhanyavaad,\n${Shop.nameCity}").toString()
     }
 }

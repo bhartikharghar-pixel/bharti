@@ -85,7 +85,7 @@ fun ThermalPrintSheet(job: String, specJs: String, onClose: () -> Unit) {
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> web.evaluateJavascript("window.__btPerm && window.__btPerm($ok);", null) }
     DisposableEffect(Unit) { onDispose { try { web.destroy() } catch (_: Exception) {} } }
-    LaunchedEffect(fmt) {
+    LaunchedEffect(fmt, com.bharti.pro.data.Shop.p) {
         val main = Handler(Looper.getMainLooper())
         web.addJavascriptInterface(object {
             @JavascriptInterface fun btState(): String = BtPrinter.state(ctx)
@@ -112,7 +112,7 @@ fun ThermalPrintSheet(job: String, specJs: String, onClose: () -> Unit) {
                     .setNegativeButton("Cancel") { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show(); return true
             }
         }
-        val fmtJ = fmt?.let { jsJson(it) } ?: "null"
+        val fmtJ = com.bharti.pro.data.Shop.fmt(fmt)?.let { jsJson(it) } ?: "null"
         val html = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <script>window.getSetting = async function(k){ return k === 'bill_print_format' ? $fmtJ : null; };</script>
 <script src="thermal-print.js?v=5"></script>
@@ -123,9 +123,10 @@ window.__spec = async function(){ var T = window.BJThermal; $specJs };
 // thermal-print.js buildBlocks jaisa: dukaan ka naam + title + blocks + footer, phir canvas (sirf jhalak ke liye)
 async function pvBlocks(r){
   var c = {}; try { var f = await getSetting('bill_print_format'); c = (f && f.common) || {}; } catch(e) {}
-  var name = ((c.logoTop || 'भारती') + ' ' + (c.logoSub || 'ज्वेलर्स')).trim();
+  var name = ${if (com.bharti.pro.data.Cloud.OFFLINE) "((c.logoTop || '') + ' ' + (c.logoSub || '')).trim()" else "((c.logoTop || 'भारती') + ' ' + (c.logoSub || 'ज्वेलर्स')).trim()"};
   var addr = c.address !== undefined ? c.address : 'प्लॉट नं.डी ५६, गोखले स्कुल समोर,\nसेक्टर १२, खारघर, नवी मुंबई ४१०२१०.';
   var head = [{ t: 'center', text: name, b: true, s: 1.5 }];
+  if (c.logoImg) head.unshift({ t: 'img', src: c.logoImg, w: 0.5, h: 0.3 });
   if (addr) head.push({ t: 'center', text: String(addr).trim().replace(/,?\s*\n+\s*/g, ', '), s: 0.8 });
   if (c.mobile) head.push({ t: 'center', text: 'Mob: ' + c.mobile, s: 0.85 });
   head.push({ t: 'line2' });

@@ -114,7 +114,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
         if (voiceOpen) VoiceSheet(nav) { voiceOpen = false }
         // v120: naam aur button hamesha upar; kul paisa wala hissa scroll hota hai. Logout Menu me hai.
         Row(Modifier.fillMaxWidth().background(C.Ink).statusBarsPadding().height(50.dp).padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Bharti Jewellers", color = C.GoldLight, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(com.bharti.pro.data.Shop.name, color = C.GoldLight, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!sm) {
                 TopIcon(Icons.Rounded.PhotoCamera, "Parchi ki photo") { slipOpen = true }
                 if (!BarPrefs.micOff.value) TopIcon(Icons.Rounded.Mic, "Bol kar entry") { voiceOpen = true }

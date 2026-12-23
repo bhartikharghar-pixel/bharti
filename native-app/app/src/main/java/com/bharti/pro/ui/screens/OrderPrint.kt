@@ -117,7 +117,7 @@ private fun repairWaMsg(o: Doc, meta: Doc): String {
         net == 0.0 && done -> sb.append("*Bill fully paid.*\n\n")
         else -> sb.append("*Pending Balance: Rs. ${n(net)}*\n\n")
     }
-    sb.append("Thank you,\n*Bharti Jewellers*")
+    sb.append("Thank you,\n*${com.bharti.pro.data.Shop.name}*")
     return sb.toString()
 }
 

@@ -91,14 +91,14 @@ fun BillPrintScreen(nav: Nav, saleDocId: String) {
     val job = "Bill $inv".trim()
 
     // Bill banao (sale + grahak + format aate hi)
-    val key = listOf(sale?.hashCode(), cust?.hashCode(), fmt?.hashCode(), sales.loading, custs.loading)
+    val key = listOf(com.bharti.pro.data.Shop.p.hashCode(), sale?.hashCode(), cust?.hashCode(), fmt?.hashCode(), sales.loading, custs.loading)
     androidx.compose.runtime.LaunchedEffect(key) {
         if (sale == null || sales.loading || custs.loading) return@LaunchedEffect
         ready = false
         val c: Doc = cust ?: mapOf("name" to "Customer", "mobile" to "", "city" to "")
         val saleJ = (toJson(sale) as JSONObject).toString()
         val custJ = (toJson(c) as JSONObject).toString()
-        val fmtJ = fmt?.let { toJson(it).toString() } ?: "null"
+        val fmtJ = com.bharti.pro.data.Shop.fmt(fmt)?.let { toJson(it).toString() } ?: "null"
         web.addJavascriptInterface(object {
             @JavascriptInterface fun done(ok: Boolean, a4cfg: String?) {
                 Handler(Looper.getMainLooper()).post { ready = ok; a4 = a4cfg?.takeIf { it.isNotBlank() && it != "null" } }
@@ -131,7 +131,7 @@ fun BillPrintScreen(nav: Nav, saleDocId: String) {
     fun systemPrint() {
         try {
             val pm = ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
-            pm.print(job.ifBlank { "Bharti Jewellers" }, web.createPrintDocumentAdapter(job.ifBlank { "Bharti" }),
+            pm.print(job.ifBlank { com.bharti.pro.data.Shop.name }, web.createPrintDocumentAdapter(job.ifBlank { "Bill" }),
                 PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
         } catch (e: Exception) { Toast.makeText(ctx, "Print nahi hua: ${e.message}", Toast.LENGTH_LONG).show() }
     }
@@ -154,7 +154,7 @@ fun BillPrintScreen(nav: Nav, saleDocId: String) {
         busy = "pdf"
         try {
             val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
-            val out = File(dir, "Bill_${inv.ifBlank { "Bharti" }.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
+            val out = File(dir, "Bill_${inv.ifBlank { "Bill" }.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
             out.delete()
             val attrs = PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                 .setResolution(PrintAttributes.Resolution("bj", "bj", 300, 300))
@@ -166,7 +166,7 @@ fun BillPrintScreen(nav: Nav, saleDocId: String) {
                     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
                     val mob = cust?.str("mobile")?.filter { it.isDigit() }?.takeLast(10) ?: ""
                     val send = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
-                        .putExtra(Intent.EXTRA_TEXT, "Bharti Jewellers - Bill $inv").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .putExtra(Intent.EXTRA_TEXT, "${com.bharti.pro.data.Shop.name} - Bill $inv").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     if (mob.length == 10) send.putExtra("jid", "91$mob@s.whatsapp.net")
                     ctx.startActivity(Intent.createChooser(send, "Bill bhejo").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }

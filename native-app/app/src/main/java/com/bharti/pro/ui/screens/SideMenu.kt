@@ -116,7 +116,7 @@ fun SideMenu(current: String?, onPick: (MenuItem) -> Unit, onLogout: () -> Unit)
     val line = Color(0xFF26262A)
     Column(Modifier.fillMaxHeight().width(262.dp).background(Color(0xFF111111))) {
         Column(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding().padding(horizontal = 16.dp, vertical = 11.dp)) {
-            Text("BHARTI JEWELLERS", style = MaterialTheme.typography.titleMedium.copy(brush = C.goldBrush, letterSpacing = 1.sp), fontWeight = FontWeight.Bold)
+            Text(com.bharti.pro.data.Shop.upper, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(brush = C.goldBrush, letterSpacing = 1.sp), fontWeight = FontWeight.Bold)
             Text(Repo.user.value ?: "", color = Color(0xFF9DA1AC), style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.goldBrush))

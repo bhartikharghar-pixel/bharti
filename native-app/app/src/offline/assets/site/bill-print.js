@@ -273,7 +273,7 @@
         <div class="bjb-page">
             <div class="bjb-head">
                 <div class="bjb-addr">${esc(C.address)}</div>
-                <div class="bjb-logo"><div class="bjb-logo1">${esc(C.logoTop)}</div><div class="bjb-logo2">${esc(C.logoSub)}</div></div>
+                <div class="bjb-logo">${/^data:image\//.test(C.logoImg || '') ? `<img src="${esc(C.logoImg)}" style="max-height:56px; max-width:170px;">` : ''}<div class="bjb-logo1">${esc(C.logoTop)}</div><div class="bjb-logo2">${esc(C.logoSub)}</div></div>
             </div>
             <div class="bjb-bar">
                 <div style="border:1px solid #6c1122; border-left:none; padding:5px; font-size:12px; font-weight:bold;">

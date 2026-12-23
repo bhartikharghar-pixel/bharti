@@ -18,6 +18,7 @@ def inject(rows):
     own = adb("shell", "stat", "-c", "%u:%g", f"/data/data/{PKG}").decode().strip()
     adb("shell", "rm", "-f", DB + "-wal", DB + "-shm"); adb("push", "p.db", DB); adb("shell", "chown", own, DB); adb("shell", "chmod", "660", DB); adb("shell", "restorecon", DB)
 def bhav():
+    if "Dukaan ki jaankari" in texts() and "App shuru karne se pehle" in texts(): tap("Purana backup wapas lana hai? Abhi chhodo", wait=3, scroll=3)
     if "Aaj ka bhav Save" in texts(): tap("Kal wala hi", wait=2)
 def settings():
     bhav()
@@ -36,6 +37,7 @@ import random; random.seed(3)
 big = "data:image/jpeg;base64," + "".join(random.choice("ABCDEFGHIJKLMNOPabcdefghijklmnop0123456789+/") for _ in range(1_700_000))
 rows = [("customers", str(i), {"id": i, "name": f"GRAHAK {i} हिंदी \"x\" \\ \n", "mobile": f"9{i:09d}", "x": 5.0, "y": None, "z": True, "n": 12345678901234}) for i in range(1, 1501)]
 rows += [("cashflow", str(i), {"id": i, "type": "IN", "amount": i * 10.5, "date": "2026-12-01T10:00:00.000Z", "mode": "Cash", "category": "Test"}) for i in range(1, 801)]
+rows += [("settings", "bill_print_format", {"id": "bill_print_format", "key": "bill_print_format", "value": {"common": {"shopName": "Backup Dukaan", "logoTop": "Backup", "logoSub": "Dukaan"}}})]
 rows += [("photos", f"inv_photo_{i}", {"id": f"inv_photo_{i}", "data": big[: 1_700_000 - i], "kind": "inv_photo"}) for i in range(12)]
 inject(rows); start(); time.sleep(6); shot("data_ke_baad"); print("DATA", texts()[:10]); bhav()
 f0 = files(); ok("app khulte hi pehla backup", len(f0) >= 1, f0)
@@ -65,7 +67,7 @@ typ(0, "naya5678"); typ(1, "naya5678"); hide(); tap("Password badlo", wait=5); b
 adb("shell", "locksettings", "clear", "--old", "1111")
 
 # app HATAO, dobara daalo, backup se wapas lao
-want = everything(); adb("shell", "am", "force-stop", PKG); adb("uninstall", PKG); f3 = files(); ok("app hatane par backup file bachi", f3 == f2, f3)
+want = everything(); ok("jaankari backup me", ("settings", "bill_print_format") in want); adb("shell", "am", "force-stop", PKG); adb("uninstall", PKG); f3 = files(); ok("app hatane par backup file bachi", f3 == f2, f3)
 adb("install", "-r", APK); start(); shot("naya_phone"); new_login()
 ok("naya app khaali", len(everything()) == 0)
 settings(); tap("Restore from File", wait=4, scroll=14); shot("chuno")

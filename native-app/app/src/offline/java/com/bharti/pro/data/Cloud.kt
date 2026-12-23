@@ -55,6 +55,7 @@ object Cloud {
     fun saveLocal(ctx: Context, f: java.io.File) = com.bharti.pro.offline.OfflineBackup.saveToDownloads(ctx, f)
     fun restore(open: () -> java.io.InputStream, onStep: (Int) -> Unit): Pair<Int, Int>? = com.bharti.pro.offline.OfflineBackup.restore(open, onStep)
     @Composable fun LocalBackupCard() = com.bharti.pro.offline.LocalBackupCard()
+    @Composable fun ShopInfo(first: Boolean, onClose: () -> Unit) = com.bharti.pro.offline.ShopInfo(first, onClose)
 
     @Composable fun Login() = OfflineLogin()
 }

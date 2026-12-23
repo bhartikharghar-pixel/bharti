@@ -165,7 +165,7 @@ fun BackupCard() {
                     val n0 = withContext(Dispatchers.IO) { com.bharti.pro.data.Cloud.exportFile(f0) }
                     val o = if (n0 != null) BackupWriter.Out("", n0, emptyList()) else BackupWriter.build { s -> msg = "Backup ban raha hai... $s" }
                     if (o.total == 0) { msg = "Backup nahi bana! Koi data nahi mila."; return@launch }
-                    val f = if (n0 != null) f0 else File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "BhartiJewellers_${if (com.bharti.pro.data.Cloud.OFFLINE) "Offline" else "Cloud"}Backup_${LocalDate.now()}.json")
+                    val f = if (n0 != null) f0 else File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "${if (com.bharti.pro.data.Cloud.OFFLINE) "Offline_" else "BhartiJewellers_Cloud"}Backup_${LocalDate.now()}.json")
                     if (n0 == null) withContext(Dispatchers.IO) { f.writeText(o.json) }
                     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
                     val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
