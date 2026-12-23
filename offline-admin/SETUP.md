@@ -9,26 +9,16 @@
 6. **Project settings (⚙️) → General → Your apps → Web (</>)** → naam dekar Register → jo `apiKey` aur `projectId` dikhe, wo chat me bhej do.
 
 ## 2. Phir main karunga
-- `offline/license-config.js` me `apiKey`, `projectId`, `contact` (aapka WhatsApp) bharunga aur `enabled: true` karunga.
-- Naya APK apne aap ban jayega.
+- `offline/license-config.js` (Admin page ke liye) aur `native-app/license.properties` (native app ke liye) me `apiKey`, `projectId`, `contact` bharunga. `enabled: true` sirf purane web wale offline app ke liye hai, use nahi chhedna.
 
 ## 3. Roz ka kaam (Admin page)
 - Link: https://bhartikharghar-pixel.github.io/bharti/offline-admin/
-- Admin email/password se login.
-- **Naya Customer**: naam, mobile, User ID, password (apne aap banta hai), din (120 = trial) → **WhatsApp karo** se ID, password aur APK link bhejo.
-- **Plan badhao**: paisa aane par +1 mahina / +1 saal, raqam aur note likho. Customer ko kuch nahi karna.
-- **Band karo**: turant (agli jaanch par) band.
-- **Password bhool gaya**: nayi ID banti hai, purana data aur backup usi me chalta hai, purani ID band.
-- **App Update**: naya APK aaye to build number aur link daalo, sab customers ko patti dikhegi.
+- **App ka link WhatsApp karo**: client app me khud account banata hai (naam, dukaan, mobile, shehar, email, password). Email ka link kholne par 120 din free, aur detail list me apne aap.
+- **Plan badhao**: paisa aane par. Client ke app me agli jaanch par apne aap (ya Settings > Mera account > Abhi jaanch karo).
+- **Band karo**: nayi entry band; purana data aur backup uske paas rehta hai.
+- **Password bhool gaya**: email wale client ko link jata hai. Aapki banayi ID me nayi ID banti hai.
 
-## 4. Customer ke liye niyam
-- Har 7 din me net ke saath password login (net na ho to 3 din chhoot).
-- 1 ID = 1 phone. Naye phone par login karte hi purana phone bahar.
-- Plan khatam: purana data dekhna aur backup chalu, nayi entry band.
-- Backup file ID se lock: sirf usi ID me khulti hai.
-- Settings → "Naya Shuru": backup lekar sab data mitata hai, plan par asar nahi.
-
-## 5. APK
-- Download: https://github.com/bhartikharghar-pixel/bharti/releases/download/offline-apk-latest/BhartiJewellersOffline.apk
-- `offline/` me koi bhi badlav push hote hi naya APK apne aap banta hai (build number badhta hai).
-- Release me "Chaabi: TEST" likha ho to wo sirf test ke liye hai. Customers ko "Chaabi: ASLI" wala hi dena.
+## 4. Client ke liye niyam (native app, License.kt)
+- 7 din me ek baar internet par jaanch apne aap, net na ho to 3 din aur.
+- 1 account = 1 phone. Ek phone par free plan ek hi baar.
+- Plan khatam: purana data aur backup chalu, nayi entry band.
