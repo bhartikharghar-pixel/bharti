@@ -49,11 +49,30 @@ time.sleep(2); shot("backup_card"); f1 = files(); ok("backup button se file", t 
 before = everything(); g = fetch(f1[-1]); have = {(c, r["__docId"]): r for c, l in g.items() if isinstance(l, list) for r in l}
 ok("file me poora data", len(have) == len(before) and all({k: v for k, v in have[k0].items() if k != "__docId"} == b for k0, b in before.items()), f"{len(have)} / {len(before)}, {os.path.getsize('got.json')//1048576} MB")
 
+# v149: backup par password. File ko app se alag (python) khol kar bhi dekho
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "cryptography"])
+def unseal(name, pw):
+    import hashlib, struct
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    adb("pull", f"{DL}/{name}", "got.ssb"); b = open("got.ssb", "rb").read(); assert b[:8] == b"SSBACK1\n"; it = struct.unpack(">I", b[8:12])[0]
+    a = AESGCM(hashlib.pbkdf2_hmac("sha256", pw.encode(), b[12:28], it, 32)); p = 36; i = 0; out = []
+    while p < len(b): l, n = struct.unpack(">BI", b[p:p + 5]); out.append(a.decrypt(b[28:36] + struct.pack(">I", i), b[p + 5:p + 5 + n], b[:36] + bytes([l]))); p += 5 + n; i += 1
+    assert l == 1; return b, json.loads(b"".join(out))
+s = texts(); ok("password nahi hai likha", any("Backup par password nahi hai" in x for x in s)); tap("Password set karo", wait=2)
+typ(0, "dukaan1234"); typ(1, "dukaan123"); hide(); tap("Password lagao", wait=2); shot("backup_password"); ok("alag password ruka", "Dono password alag hain" in texts(), texts()[-8:])
+typ(1, "4"); hide(); tap("Password lagao", wait=3)
+for _ in range(25):
+    time.sleep(2)
+    if any(x.endswith(".ssb") for x in files()): break
+time.sleep(4); f1 = files(); shot("password_laga"); lk = [x for x in f1 if x.endswith(".ssb")]; ok("naya backup password wala", len(lk) == 1 and any("Backup par password laga hai" in x for x in texts()), f1)
+raw, g = unseal(lk[-1], "dukaan1234"); have = {(c, r["__docId"]): r for c, l in g.items() if isinstance(l, list) for r in l}; now = everything()
+ok("lock file me khula naam nahi", b"GRAHAK" not in raw and b"__docId" not in raw); ok("lock file me poora data", len(have) == len(now) and all({k: v for k, v in have[k0].items() if k != "__docId"} == b for k0, b in now.items()), f"{len(have)} / {len(now)}")
+
 # raat 2 baje: ghadi 1:59:40 par, app band
 adb("shell", "am", "kill", PKG); adb("shell", "input", "keyevent", "3"); time.sleep(2)
 print("ALARM", [x.strip() for x in adb("shell", "dumpsys", "alarm").decode("utf8", "ignore").splitlines() if "DRIVE_BACKUP" in x][:3])
-adb("shell", "settings", "put", "global", "auto_time", "0"); adb("shell", "date", "122401582026.30"); adb("shell", "am", "broadcast", "-a", "android.intent.action.TIME_SET"); time.sleep(150)
-f2 = files(); ok("raat 2 baje apne aap backup", len(f2) == len(f1) + 1 and "_0200" in f2[-1], [f2, adb("shell", "date").decode().strip()])
+adb("shell", "settings", "put", "global", "auto_time", "0"); adb("shell", "date", "123101582026.30"); adb("shell", "am", "broadcast", "-a", "android.intent.action.TIME_SET"); time.sleep(150)
+f2 = files(); ok("raat 2 baje apne aap backup", len(f2) == len(f1) + 1 and "_0200" in f2[-1] and f2[-1].endswith(".ssb"), [f2, adb("shell", "date").decode().strip()])
 
 # password bhool gaye
 adb("shell", "locksettings", "set-pin", "1111"); start(); settings()
@@ -74,14 +93,20 @@ settings(); tap("Restore from File", wait=4, scroll=14); shot("chuno")
 nm = f3[-1]
 if not tapfile(nm):
     tap("Show roots", wait=2); tap("Downloads", wait=3, last=True); tap("Offline App Backup", exact=False, wait=3); print("PICK", texts()[:30]); tapfile(nm)
+shot("password_poochha"); ok("password poochha, bina uske restore nahi", "Backup ka password" in texts() and "Haan, restore" not in texts(), texts()[-8:])
+typ(0, "galat9999"); hide(); tap("Kholo", wait=5); shot("galat_password"); ok("galat password ruka, data khaali", "Password galat hai" in texts() and not [k for k in everything() if k[0] == "customers"], texts()[-8:])
+f = fields(); adb("shell", "input", "tap", *center(f[0])); time.sleep(.5); adb("shell", "input", "keyevent", "123")
+for _ in range(9): adb("shell", "input", "keyevent", "67")
+adb("shell", "input", "text", "dukaan1234"); hide(); tap("Kholo", wait=5)
 tap("Haan, restore", wait=5)
 for _ in range(30):
     if any("Restore ho gaya" in x or "Restore Error" in x for x in texts()): break
     time.sleep(3)
 shot("restore"); got = everything()
 ok("poora data hubahu wapas", {k: v for k, v in got.items()} == want, [len(got), len(want), [k for k in want if got.get(k) != want[k]][:5], [x for x in texts() if "Restore" in x]])
+adb("shell", "input", "swipe", "500", "900", "500", "1700", "400"); time.sleep(3); ok("naye phone par bhi wahi password laga", any("Backup par password laga hai" in x for x in texts()), texts()[-20:]); tap("Restore from File", wait=0, scroll=3); time.sleep(2); adb("shell", "input", "keyevent", "4"); time.sleep(2)
 # kharab file: kuch na badle
-open("bad.json", "w").write(open("got.json", encoding="utf8").read()[:200000]); adb("push", "bad.json", "/sdcard/Download/kharab.json"); adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(3)
+fetch(next(x for x in f3 if x.endswith(".json"))); open("bad.json", "w").write(open("got.json", encoding="utf8").read()[:200000]); adb("push", "bad.json", "/sdcard/Download/kharab.json"); adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(3)
 tap("Restore from File", wait=4, scroll=3)
 if not tapfile("kharab.json"): tap("Show roots", wait=2); tap("Downloads", wait=3, last=True); tapfile("kharab.json")
 tap("Haan, restore", wait=10); adb("shell", "input", "swipe", "500", "1600", "500", "900", "400"); time.sleep(1.5); shot("kharab"); s = texts()

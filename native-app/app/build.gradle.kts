@@ -1,5 +1,15 @@
 import java.util.Properties
 
+// v149: SunarSaathi (offline app) ki apni signing key. GitHub Secret SUNARSAATHI_KEY = "password.base64(p12)", repo me kabhi nahi.
+// Key na ho / galat ho to app debug key se banta hai (sirf jaanch ke liye); native-apk.yml use client wale link par nahi daalta.
+val sunar: Pair<String, ByteArray>? = System.getenv("SUNARSAATHI_KEY")?.filterNot { it.isWhitespace() }?.takeIf { it.contains('.') }?.let { k ->
+    runCatching {
+        val p = k.substringBefore('.'); val b = java.util.Base64.getDecoder().decode(k.substringAfter('.'))
+        java.security.KeyStore.getInstance("PKCS12").apply { load(b.inputStream(), p.toCharArray()); check(isKeyEntry("sunarsaathi")) }
+        p to b
+    }.onFailure { println("SUNARSAATHI_KEY sahi nahi hai") }.getOrNull()
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,8 +24,8 @@ android {
         applicationId = "com.bharti.jewellers.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 148
-        versionName = "1.148"
+        versionCode = 149
+        versionName = "1.149"
     }
 
     signingConfigs {
@@ -27,12 +37,18 @@ android {
         }
     }
 
+    if (sunar != null) signingConfigs.create("sunar") {
+        storeFile = layout.buildDirectory.file("sunar.p12").get().asFile.also { it.parentFile.mkdirs(); it.writeBytes(sunar.second) }
+        storeType = "PKCS12"; storePassword = sunar.first; keyAlias = "sunarsaathi"; keyPassword = sunar.first
+    }
+
     // v143: ek hi code (src/main) se do app. live = Firebase (src/live), offline = data isi phone me, bina Firebase (src/offline)
     flavorDimensions += "data"
     productFlavors {
-        create("live") { dimension = "data" }
+        create("live") { dimension = "data"; signingConfig = signingConfigs.getByName("debug") }
         create("offline") {
             dimension = "data"; applicationId = "com.bharti.pro.offline"
+            signingConfig = signingConfigs.getByName(if (sunar != null) "sunar" else "debug")
             // account / plan: license.properties (jaanch ke liye -Plic.apiKey=... se bhi)
             val lp = Properties().apply { rootProject.file("license.properties").inputStream().use { load(it) } }
             fun lic(k: String, d: String = "") = ((project.findProperty("lic.$k") as String?) ?: lp.getProperty(k)?.trim().orEmpty()).ifEmpty { d }
@@ -48,7 +64,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = null // har app ki apni key (upar flavor me)
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

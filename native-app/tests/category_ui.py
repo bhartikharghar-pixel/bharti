@@ -28,6 +28,7 @@ def val(k): return docs("settings").get(k, {}).get("value")
 def stock():
     for _ in range(5):
         if not front(): start()
+        if "Aaj ka bhav Save" in texts(): tap("Kal wala hi", wait=2) # backup test ghadi aage karta hai
         if "Menu" in texts(): break
         adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
     tap("Menu", last=True, wait=1.2); tap("Inventory Stock", last=True, wait=3, scroll=2)

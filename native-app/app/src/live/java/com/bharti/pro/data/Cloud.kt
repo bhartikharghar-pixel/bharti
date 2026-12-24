@@ -41,6 +41,9 @@ object Cloud {
     fun exportFile(f: java.io.File): Int? = null
     fun saveLocal(ctx: Context, f: java.io.File) {}
     fun restore(open: () -> java.io.InputStream, onStep: (Int) -> Unit): Pair<Int, Int>? = null
+    fun backupExt(f: java.io.File) = ".json"
+    fun backupAsks(open: () -> java.io.InputStream) = false
+    fun backupUnlock(open: () -> java.io.InputStream, pw: String) = true
     @Composable fun LocalBackupCard() {}
     val locked get() = false
     @Composable fun Gate() {}

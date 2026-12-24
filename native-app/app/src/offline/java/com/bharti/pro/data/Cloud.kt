@@ -17,7 +17,7 @@ object Cloud {
     /** bill-print.js, thermal-print.js wagairah app ke andar hi rakhe hain */
     const val SITE = "file:///android_asset/site/"
 
-    fun init(ctx: Context) { SqlStore.init(ctx); com.bharti.pro.offline.License.init(ctx) }
+    fun init(ctx: Context) { SqlStore.init(ctx); com.bharti.pro.offline.BackupLock.init(ctx); com.bharti.pro.offline.License.init(ctx) }
 
     /** StockPhotoJs ke kaam (website ke updateItem / _bjInvPhotoOut jaisa): badi photo 'photos' me, record me chhoti jhalak. null = ho gaya */
     suspend fun invPhotoJob(cmd: String): String? = withContext(Dispatchers.IO) {
@@ -54,6 +54,10 @@ object Cloud {
     fun exportFile(f: java.io.File): Int? = com.bharti.pro.offline.OfflineBackup.export(f)
     fun saveLocal(ctx: Context, f: java.io.File) = com.bharti.pro.offline.OfflineBackup.saveToDownloads(ctx, f)
     fun restore(open: () -> java.io.InputStream, onStep: (Int) -> Unit): Pair<Int, Int>? = com.bharti.pro.offline.OfflineBackup.restore(open, onStep)
+    fun backupExt(f: java.io.File) = com.bharti.pro.offline.OfflineBackup.ext(f)
+    /** restore wali file par password hai aur is phone ko pata nahi */
+    fun backupAsks(open: () -> java.io.InputStream) = com.bharti.pro.offline.BackupLock.asks(open)
+    fun backupUnlock(open: () -> java.io.InputStream, pw: String) = com.bharti.pro.offline.BackupLock.unlock(open, pw)
     @Composable fun LocalBackupCard() = com.bharti.pro.offline.LocalBackupCard()
     /** account / plan (License.kt): true = sign up / login / jaanch wala page dikhao */
     val locked get() = com.bharti.pro.offline.License.gate() != com.bharti.pro.offline.License.Gate.OK
