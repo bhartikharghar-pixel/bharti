@@ -1485,9 +1485,15 @@
         bjBillMap = m; bjBillSrc = allSalesData;
         return m;
     }
+    // Poora loose maal tag hua to do record bante hain (asli maal 'removed' + 'extracted'), wazan ek hi hai: extracted dobara mat gino
+    function bjTagDup(list) {
+        const src = new Set((list || []).filter(i => i && i.status === 'removed' && String(i.removeDocNo || '').startsWith('EXT-')).map(i => i.removeDocNo + '|' + i.barcode));
+        return i => src.size > 0 && i.status === 'extracted' && src.has(i.removeDocNo + '|' + String(i.barcode || '').replace(/-EXT-\d+$/, ''));
+    }
     function bjOutDate(i) {
-        const raw = i.removeDate || i.soldDate || i.date || i.addedDate;
-        if (i.status !== 'sold' || i.removeDate || (parseFloat(i.netWt || i.grossWt || 0) || 0) <= 0.01) return raw;
+        const rem = i.status === 'sold' && i.removeCancelled === true ? '' : i.removeDate; // hataya tha, wapas aaya, phir bika
+        const raw = rem || i.soldDate || i.date || i.addedDate;
+        if (i.status !== 'sold' || rem || (parseFloat(i.netWt || i.grossWt || 0) || 0) <= 0.01) return raw;
         const m = bjBillDates(), b = m['i' + i.id] || (i.barcode ? m['b' + i.barcode] : null);
         if (!b) return raw;
         return i.addedDate && new Date(i.addedDate) > new Date(b) ? i.addedDate : b; // aane se pehle nahi nikal sakta
@@ -2162,6 +2168,7 @@
         // ── Loose/bulk maal: bechne par item ka wazan/piece ghat jaata hai (item nahi hatta).
         // Isliye kisi din ka hisaab bill se: din me bika = gaya; din ke BAAD bika = us din tha (opening+closing me wapas).
         const bjEnd2 = td || ((!fd && !td) ? (() => { const e = new Date(); e.setHours(23, 59, 59, 999); return e; })() : null);
+        const bjDup = bjTagDup(allInventory); items = items.filter(i => !bjDup(i));
         const bjSold = {}; // invId -> { inQ, inW, afQ, afW, lines: [] }
         const bjItemIds = new Set(items.map(i => String(i.id)));
         const bjNoIdLoose = []; // purane bill jinme item id nahi (sirf LOOSE barcode)
@@ -2191,13 +2198,14 @@
             if (!bjSold[String(it.id)]) return false;
             if (it.status === 'stock' || it.status === 'order_reserved') return true;           // kuch bika, baaki bacha
             if (it.status === 'sold' && (parseFloat(it.netWt || it.grossWt || 0) || 0) <= 0.01) return true; // poora loose bika
+            if (it.status === 'removed') return true; // kuch bika, baaki tag hua / nikala: bikri bhi gino
             return false;
         };
 
         items.forEach(item => {
             const bjLoose = bjIsLoosePath(item);
             const bjS = bjSold[String(item.id)] || { inQ: 0, inW: 0, afQ: 0, afW: 0, lines: [] };
-            const pcs = bjLoose ? (parseInt(item.pieces) || 0) : (parseInt(item.pieces) || 1);
+            const pcs = bjLoose && item.status !== 'removed' ? (parseInt(item.pieces) || 0) : (parseInt(item.pieces) || 1);
             const gross = parseFloat(item.grossWt || item.weight || 0);
             const net = parseFloat(item.netWt || item.grossWt || item.weight || 0);
             const fine = calculateFineWeight(item);
@@ -2272,6 +2280,10 @@
             } else if (item.status === 'sold' || item.status === 'removed') {
                 if (removedInRange) {
                     if (item.status === 'sold' && item.barcode && String(item.barcode).startsWith('LOOSE')) {
+                    } else if (item.status === 'removed' && String(item.removeDocNo || '').startsWith('EXT-')) { // poora loose tag hua
+                        g.taggedOutQty += pcs;
+                        g.taggedOutWt += net;
+                        g.taggedOutItems.push(item);
                     } else {
                         g.outQty += pcs;
                         g.outWt += net;
@@ -2286,12 +2298,12 @@
                 }
             }
             if (bjLoose) {
-                const stillHere = (item.status === 'stock' || item.status === 'order_reserved');
+                const stillHere = (item.status === 'stock' || item.status === 'order_reserved' || outAfterRange);
                 const cq = (stillHere ? pcs : 0) + bjS.afQ, cw = (stillHere ? net : 0) + bjS.afW;
                 if (cq > 0 || cw > 0) {
                     g.closingQty += cq; g.closingGross += (stillHere ? gross : 0) + bjS.afW; g.closingNet += cw;
                     g.closingFine += (stillHere ? fine : 0) + bjS.afW * (typeof getPurityFactor === 'function' ? getPurityFactor(item.purity) : 1);
-                    if (stillHere) g.items.push(item);
+                    if (stillHere && !outAfterRange) g.items.push(item);
                     g.closingItems.push(item);
                 }
             } else if (item.status === 'stock' || item.status === 'order_reserved' || outAfterRange) {

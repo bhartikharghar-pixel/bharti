@@ -355,8 +355,9 @@
         // 24 Dec: bike hue tag wale maal ki tareekh = uske BILL ki tareekh (purana bill edit karne par soldDate aaj ki ho jati hai)
         let slBillMap = null, slBillSrc = null;
         function slOutDay(i) {
-            const raw = slLocalDay(i.removeDate || i.soldDate || i.date || i.addedDate);
-            if (i.status !== 'sold' || i.removeDate || (parseFloat(i.netWt || i.grossWt || 0) || 0) <= 0.01) return raw;
+            const rem = i.status === 'sold' && i.removeCancelled === true ? '' : i.removeDate; // hataya tha, wapas aaya, phir bika
+            const raw = slLocalDay(rem || i.soldDate || i.date || i.addedDate);
+            if (i.status !== 'sold' || rem || (parseFloat(i.netWt || i.grossWt || 0) || 0) <= 0.01) return raw;
             if (!slBillMap || slBillSrc !== rawSales) {
                 const m = {}, put = (k, d) => { if (!m[k] || d > m[k]) m[k] = d; };
                 (rawSales || []).forEach(s => {
@@ -387,8 +388,11 @@
                 if (catFilter !== 'ALL' && (it.category || 'Other') !== catFilter) return false;
                 return true;
             };
+            // Poora loose maal tag hua to do record bante hain (asli 'removed' + 'extracted'), wazan ek hi hai: extracted dobara mat gino
+            const tagSrc = new Set(rawInventory.filter(i => i && i.status === 'removed' && String(i.removeDocNo || '').startsWith('EXT-')).map(i => i.removeDocNo + '|' + i.barcode));
             rawInventory.forEach(item => {
                 if (!item || item.status === 'cancelled' || !pass(item)) return;
+                if (item.status === 'extracted' && tagSrc.has(item.removeDocNo + '|' + String(item.barcode || '').replace(/-EXT-\d+$/, ''))) return;
                 const added = slLocalDay(item.addedDate);
                 if (added && added > day) return;
                 const act = slOutDay(item);
