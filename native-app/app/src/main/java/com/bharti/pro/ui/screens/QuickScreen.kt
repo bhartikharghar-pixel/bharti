@@ -49,8 +49,9 @@ fun QuickScreen(nav: Nav) {
     androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); roll() } }
     val day = LocalDate.parse(dayS)
     val isToday = day == LocalDate.now()
-    val q by produceState<QuickCash.Out?>(null, cf.docs, milan, dayS) {
-        value = withContext(Dispatchers.Default) { QuickCash.compute(cf.docs, milan, dayS) }
+    val shopOp = rememberShopOpening() // v152 offline: dukaan ka opening
+    val q by produceState<QuickCash.Out?>(null, cf.docs, milan, dayS, shopOp) {
+        value = withContext(Dispatchers.Default) { QuickCash.compute(cf.docs, milan, dayS, opening = shopOp) }
     }
     // Cash Milan ke liye poora din (uchina + sona) — quick.html ka snapshot hisaab
     val others = listOf("sales", "purchases", "old_gold", "merchant_payments", "orders", "inventory", "customers")
@@ -62,12 +63,12 @@ fun QuickScreen(nav: Nav) {
     val fresh = !cf.loading && !cf.fromCache && others.all { !it.loading && !it.fromCache }
     val lists = MilanWriter.Lists(cf.docs, others[0].docs, others[1].docs, others[2].docs, others[3].docs, others[4].docs, others[5].docs, others[6].docs)
     @Suppress("UNCHECKED_CAST")
-    val full by produceState<QuickDay.Out?>(null, lists.cashflow, others.map { it.docs }, milan, rates, gCats, sCats, uchina, dayS) {
+    val full by produceState<QuickDay.Out?>(null, lists.cashflow, others.map { it.docs }, milan, rates, gCats, sCats, uchina, dayS, shopOp) {
         value = null
         if (others.any { it.loading }) return@produceState
         value = withContext(Dispatchers.Default) {
             QuickDay.compute(QuickDay.Data(lists.cashflow, lists.sales, lists.purchases, lists.oldGold, lists.mPayments, lists.orders, lists.inventory, lists.customers,
-                (milan as? Map<String, Any?>) ?: emptyMap(), uchina, QuickDay.ctx(rates, gCats, sCats)), dayS)
+                (milan as? Map<String, Any?>) ?: emptyMap(), uchina, QuickDay.ctx(rates, gCats, sCats), shopOp), dayS)
         }
     }
     val khaane = rememberQuickKhaane(dayS, full, lists, rates, gCats, sCats)
@@ -95,7 +96,7 @@ fun QuickScreen(nav: Nav) {
     var reason by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     reason?.let { (d, r) -> MoneySheet(d, nav, preReason = r) { reason = null } }
     @Suppress("UNCHECKED_CAST")
-    val mism by produceState(emptyList<String>(), cf.docs, milan) { value = withContext(Dispatchers.Default) { QuickWarn.lockedMismatch(cf.docs, (milan as? Map<String, Any?>) ?: emptyMap()) } }
+    val mism by produceState(emptyList<String>(), cf.docs, milan, shopOp) { value = withContext(Dispatchers.Default) { QuickWarn.lockedMismatch(cf.docs, (milan as? Map<String, Any?>) ?: emptyMap(), shopOp) } }
     val bhavKata = remember(lists.purchases, merchants.docs, dayS) { QuickWarn.bhavKata(lists.purchases, merchants.docs, dayS) }
     val salesmen = remember(cf.docs, dayS) { QuickWarn.salesmen(cf.docs, dayS) }
 
@@ -141,6 +142,7 @@ fun QuickScreen(nav: Nav) {
             if (cf.loading || r == null) { ShimmerList(); return@Column }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 40.dp)) {
                 QwTop(r, fd)
+                OpeningDayNote(dayS, shopOp) // v152 offline: shuruaat ke din ka opening
                 if (fd != null && !fd.locked && fd.adjSigned != 0.0) {
                     val short = fd.adjSigned < 0
                     QwNote("गल्ले में ₹${QuickDay.fmtNum(Math.abs(fd.adjSigned))} ${if (short) "कम पड़ा (Cash Shortage)" else "ज़्यादा मिला (Cash Excess)"} | शुद्ध रोकड़: ₹${QuickDay.fmtNum(fd.closeGalla)}",

@@ -55,6 +55,7 @@ object KarigarWriter {
                 "BUY" -> if (!truthy(d["saleId"]) && !truthy(d["isPos"])) t += pf(d["netWt"])
             }
         }
+        ShopOpening.now()?.let { t += it.gold } // v152 dukaan ka opening
         return Math.max(0.0, t)
     }
 

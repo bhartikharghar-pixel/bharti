@@ -106,6 +106,7 @@ fun OldMetalScreen(nav: Nav) {
                     Stat(Modifier.weight(1f), "BOX ME SONA", g(box.gold), C.GoldDeep)
                     Stat(Modifier.weight(1f), "BOX ME CHAANDI", g(box.silver), C.Silver)
                 }
+                OpeningBoxNote() // v152 offline: box me shuruaat ka maal
                 if (!Repo.isSalesman) Text("🔥 Refinery (Tighal): bhejo / bar aaya / tounch", color = C.Ink, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(C.GoldSoft).press { melt = true }.padding(12.dp))
                 Seg(listOf("Aaj", "Is mahine", "Sab"), tab, { tab = it })
