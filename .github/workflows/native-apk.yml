@@ -42,10 +42,15 @@ jobs:
       # v149: client wale link par sirf asli (gupt) key wala app. Galat key wala app purane ke upar install hi nahi hota.
       - name: Offline app ki signing key jaancho
         id: key
+        env: { SUNARSAATHI_KEY: "${{ secrets.SUNARSAATHI_KEY }}" }
         run: |
           rm -f native-app/app/build/sunar.p12
           S=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          C=$("$S" verify --print-certs native-app/app/build/outputs/apk/offline/release/app-offline-release.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          "$S" verify --print-certs native-app/app/build/outputs/apk/offline/release/app-offline-release.apk > /tmp/certs.txt; cat /tmp/certs.txt
+          # apksigner ke alag version alag shabd likhte hain, isliye sirf "certificate SHA-256 digest" dekho (cert public hota hai)
+          C=$(grep -oiE 'certificate SHA-256 digest: *[0-9a-f]{64}' /tmp/certs.txt | grep -oE '[0-9a-f]{64}$' | sort -u)
+          K=$(printf %s "$SUNARSAATHI_KEY" | tr -d '[:space:]'); D=nahi; case "$K" in *.*) D=ha;; esac
+          echo "Secret mila: $([ -n "$K" ] && echo ha || echo nahi), beech me bindu: $D, lambai poori: $([ ${#K} -eq 4621 ] && echo ha || echo nahi)"
           if [ "$C" = "$(tr -d ' \n' < native-app/sunarsaathi-cert.txt)" ]; then echo "asli=ha" >> "$GITHUB_OUTPUT"; echo "Asli key"; else echo "asli=nahi" >> "$GITHUB_OUTPUT"; echo "::warning::SUNARSAATHI_KEY secret nahi mila ya galat hai. Offline app ka link nahi badla."; fi
 
       - name: APK ka naam
