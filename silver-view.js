@@ -1,7 +1,7 @@
 /* v111 (website): Stock → Silver me "Product se / Box se". Product ki line par aaj ka Shuru + Aaya − Bika = Abhi (gram),
  * line dabao to box, box dabao to us box ka maal (box filter). Hisaab app (SilverHisaab.kt) jaisa. Sirf dikhana, koi data nahi likhta. */
 (function () {
-    let view = 'Product', open = null, purchases = null, loading = false;
+    let view = 'Product', open = null, purchases = null, loading = false, dFrom = '', dTo = '';
     const num = v => parseFloat(v) || 0;
     const wt = i => num(i.netWt) > 0 ? num(i.netWt) : (num(i.weight) > 0 ? num(i.weight) : num(i.grossWt));
     const g3 = v => (Math.round(v * 1000) / 1000).toFixed(3);
@@ -16,6 +16,7 @@
         if (isNaN(d)) return OLD;
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     }
+    const nice = d => d.split('-').reverse().join('/');
     const isSilv = i => (typeof checkIsSilver === 'function') ? checkIsSilver(i) : String(i.metal || '') === 'Silver';
     const isLoose = i => isSilv(i) && String(i.barcode || '').toUpperCase().startsWith('LOOSE');
     const inStock = i => (i.status || 'stock') === 'stock';
@@ -105,7 +106,9 @@
         if (tbl) tbl.style.display = show ? '' : 'none';
     }
 
-    function render(metalFilter, searchTerm, catType) {
+    // 24 Dec: from / to = Inventory ki From / To date (khaali = aaj)
+    function render(metalFilter, searchTerm, catType, from, to) {
+        if (from !== undefined) { dFrom = from || ''; dTo = to || from || ''; }
         const p = ensurePanel(); if (!p) return;
         const active = metalFilter === 'SILVER' && !searchTerm && (!catType || catType === 'ALL');
         if (!active) { p.innerHTML = ''; p.style.display = 'none'; showList(true); return; }
@@ -120,9 +123,9 @@
         const inv = (typeof allInventory !== 'undefined' ? allInventory : []) || [];
         const sales = (typeof allSalesData !== 'undefined' ? allSalesData : []) || [];
         const today = day(new Date().toISOString());
-        const rows = compute(inv, sales, purchases || [], today, today)
+        const rows = compute(inv, sales, purchases || [], dFrom || today, dTo || today)
             .sort((a, b) => (a.product === '') - (b.product === '') || b.close - a.close);
-        let html = sw + `<div style="font-size:.75rem;color:#64748b;margin:6px 0 4px;">Shuru + Aaya − Bika = Abhi (aaj, gram)${purchases === null ? ' · purchase load ho rahi hai…' : ''}</div>`;
+        let html = sw + `<div style="font-size:.75rem;color:#64748b;margin:6px 0 4px;">Shuru + Aaya − Bika = ${dTo && dTo !== today ? 'Us din ka' : 'Abhi'} (${dFrom ? (dFrom === dTo ? nice(dFrom) : nice(dFrom) + ' se ' + nice(dTo)) : 'aaj'}, gram)${purchases === null ? ' · purchase load ho rahi hai…' : ''}</div>`;
         if (!rows.length) html += `<div style="padding:16px;color:#94a3b8;">Abhi chaandi ka loose maal product se nahi juda. App me "Purane box jodo" se jodo.</div>`;
         rows.forEach(r => {
             const name = r.product || 'Bina product';
