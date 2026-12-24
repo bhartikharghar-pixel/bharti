@@ -80,8 +80,9 @@ fun DaybookScreen(nav: Nav) {
     if (printOpen) DaybookPrintSheet(dayS) { printOpen = false }
     val loading = cf.loading || sales.loading || pur.loading || og.loading || loans.loading
 
-    val cash by produceState<DayCash.Out?>(null, cf.docs, sales.docs, pur.docs, og.docs, loans.docs, dayS) {
-        value = withContext(Dispatchers.Default) { DayCash.compute(cf.docs, sales.docs, pur.docs, og.docs, loans.docs, dayS) }
+    val shopOp = rememberShopOpening() // v152 offline: dukaan ka opening
+    val cash by produceState<DayCash.Out?>(null, cf.docs, sales.docs, pur.docs, og.docs, loans.docs, dayS, shopOp) {
+        value = withContext(Dispatchers.Default) { DayCash.compute(cf.docs, sales.docs, pur.docs, og.docs, loans.docs, dayS, shopOp) }
     }
     val stock by produceState<Pair<List<StockDay.Row>, List<StockDay.Row>>?>(null, inv.docs, sales.docs, dayS) {
         value = withContext(Dispatchers.Default) {

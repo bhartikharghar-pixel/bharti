@@ -249,6 +249,7 @@ fun SettingsScreen(nav: Nav) {
                         }
                     }
                 }
+                if (!Repo.isSalesman && com.bharti.pro.data.Cloud.OFFLINE) item { ShopOpeningCard() } // v152 dukaan ka opening
                 if (!Repo.isSalesman) item {
                     Glass(Modifier.fillMaxWidth(), onClick = { nav.go("billformat") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
