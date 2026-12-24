@@ -7,7 +7,7 @@ object QuickWarn {
 
     /** Lock hue din ka snapshot aur abhi ki cashbook alag ho to line */
     @Suppress("UNCHECKED_CAST")
-    fun lockedMismatch(cashflow: List<Doc>, history: Map<String, Any?>, opening: ShopOpening.O? = ShopOpening.cur): List<String> {
+    fun lockedMismatch(cashflow: List<Doc>, history: Map<String, Any?>): List<String> {
         fun snap(d: String) = if (QuickDay.isLocked(history, d)) (history[d] as? Map<String, Any?>)?.get("snapshot") as? Map<String, Any?> else null
         val snaps = history.keys.sorted().mapNotNull { d -> snap(d)?.let { d to it } }
         if (snaps.isEmpty()) return emptyList()
@@ -32,7 +32,6 @@ object QuickWarn {
             val (p, ps) = snaps[i - 1]; val (l, ls) = snaps[i]
             var ec = pn(ps["closingCash"]); var eb = pn(ps["closingBank"])
             fl.forEach { f -> if (f.d > p && f.d < l) { val a = if (f.isIn) f.amt else -f.amt; if (f.bank) eb += a else ec += a } }
-            ShopOpening.forDay(l, p, opening)?.let { ec += it.cash; eb += it.bank } // v152 dukaan ka opening
             val dc = ec - pn(ls["openCash"]); val db = eb - pn(ls["openBank"])
             val bits = ArrayList<String>()
             if (Math.abs(dc) > 0.5) bits += "Cash ${if (dc > 0) "+" else "-"}${rs(dc)}"

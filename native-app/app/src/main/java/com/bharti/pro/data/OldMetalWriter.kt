@@ -58,7 +58,6 @@ object OldMetalWriter {
         }
         var g = 0.0; var s = 0.0
         L.forEach { if (it.silv) s += it.net else g += it.net }
-        ShopOpening.now()?.let { g += it.gold; s += it.silver } // v152 dukaan ka opening (shuru me box me tha)
         return Box(g, s)
     }
 

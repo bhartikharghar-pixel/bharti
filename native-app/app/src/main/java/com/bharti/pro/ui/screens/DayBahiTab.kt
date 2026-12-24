@@ -60,10 +60,9 @@ fun DayBahiTab(day: String) {
     @Suppress("UNCHECKED_CAST") val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
     val gc = (gcV as? List<*>)?.map { it.toString() } ?: BASE_GOLD
     val sc = (scV as? List<*>)?.map { it.toString() } ?: BASE_SILV
-    val shopOp = rememberShopOpening() // v152 offline: dukaan ka opening
-    val out by produceState<DayBahi.Out?>(null, cf.docs, sales.docs, pur.docs, og.docs, loans.docs, mp.docs, cust.docs, mer.docs, sch.docs, dep.docs, ord.docs, day, rates, gc, sc, shopOp) {
+    val out by produceState<DayBahi.Out?>(null, cf.docs, sales.docs, pur.docs, og.docs, loans.docs, mp.docs, cust.docs, mer.docs, sch.docs, dep.docs, ord.docs, day, rates, gc, sc) {
         value = withContext(Dispatchers.Default) {
-            DayBahi.compute(cf.docs, sales.docs, pur.docs, og.docs, loans.docs, mp.docs, cust.docs, mer.docs, sch.docs, dep.docs, ord.docs, day, rates, gc, sc, shopOp)
+            DayBahi.compute(cf.docs, sales.docs, pur.docs, og.docs, loans.docs, mp.docs, cust.docs, mer.docs, sch.docs, dep.docs, ord.docs, day, rates, gc, sc)
         }
     }
     val o = out

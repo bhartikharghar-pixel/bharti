@@ -84,7 +84,6 @@ object SaleCancel {
             if (t == "MELT" || t == "KARIGAR_ISSUE") tot -= pf(d["sentWt"])
             else if (t == "BUY" && !truthy(d["saleId"]) && !truthy(d["isPos"])) tot += pf(d["netWt"])
         }
-        ShopOpening.now(ShopOpening.read())?.let { tot += it.gold } // v152 dukaan ka opening
         return tot
     }
 

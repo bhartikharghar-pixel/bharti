@@ -73,6 +73,7 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
     var sub by remember { mutableStateOf("") }
     var newSub by remember { mutableStateOf("") }
     val weights = remember { mutableStateListOf("") }
+    var pcsText by remember { mutableStateOf("1") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var made by remember { mutableStateOf<List<String>?>(null) }
@@ -104,7 +105,8 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
             if (sub == "+") { Spacer(Modifier.height(6.dp)); FField(newSub, { newSub = it }, "Nayi sub-category") }
             Spacer(Modifier.height(10.dp))
             FLabel("Pieces")
-            FField(weights.size.toString(), { s -> val n = (s.filter { it.isDigit() }.toIntOrNull() ?: 1).coerceIn(1, 50)
+            FField(pcsText, { s -> pcsText = s.filter { it.isDigit() }.take(2); val n = (pcsText.toIntOrNull() ?: 1).coerceIn(1, 50) // v151: khaali ho sake, warna 2 likhne par 12
+                if ((pcsText.toIntOrNull() ?: 0) > 50) pcsText = "50"
                 while (weights.size < n) weights.add(""); while (weights.size > n) weights.removeAt(weights.size - 1) }, "1", number = true)
             Spacer(Modifier.height(10.dp))
             weights.forEachIndexed { i, w ->

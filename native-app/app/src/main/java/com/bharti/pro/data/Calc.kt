@@ -58,7 +58,7 @@ object Calc {
         return s.contains("upi") || s.contains("bank") || s.contains("card") || s.contains("online") || s.contains("cheque")
     }
 
-    fun cashbook(cashflow: List<Doc>, nameOf: ((Doc) -> String)? = null, opening: ShopOpening.O? = ShopOpening.cur): Cashbook {
+    fun cashbook(cashflow: List<Doc>, nameOf: ((Doc) -> String)? = null): Cashbook {
         val rows = cashflow.filter {
             val m = it.str("mode").lowercase()
             !m.contains("system") && !m.contains("metal") && it.num("amount") > 0
@@ -71,15 +71,7 @@ object Calc {
         val open = HashMap<String, Pair<Double, Double>>()
         val close = HashMap<String, Pair<Double, Double>>()
 
-        // v152: dukaan ka opening, shuruaat ke din ke shuru me (Jama ki line nahi)
-        var opDone = opening == null || opening.date > today
-        fun addOpening() {
-            val o = opening ?: return
-            opDone = true; cash += o.cash; bank += o.bank
-            open[o.date] = cash to bank; close[o.date] = cash to bank; days.getOrPut(o.date) { ArrayList() }
-        }
         for ((d, at) in rows) {
-            if (!opDone) { val k0 = at?.toLocalDate()?.toString() ?: d.str("date").take(10); if (k0 >= opening!!.date) addOpening() }
             var amt = d.num("amount")
             var type = d.str("type").ifEmpty { "OUT" }.uppercase()
             if (amt < 0 && type == "IN") { type = "OUT"; amt = abs(amt) }
@@ -96,7 +88,6 @@ object Calc {
             )
             close[key] = cash to bank
         }
-        if (!opDone) addOpening()
         val books = days.mapValues { (k, list) ->
             val o = open[k]!!; val c = close[k]!!
             DayBook(k, o.first, o.second, c.first, c.second, list)

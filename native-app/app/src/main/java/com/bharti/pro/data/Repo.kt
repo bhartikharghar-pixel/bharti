@@ -47,7 +47,6 @@ object Repo {
         auth = FirebaseAuth.getInstance()
         db = FirebaseFirestore.getInstance()
         Shop.watch() // offline: dukaan ka naam / logo
-        ShopOpening.watch() // v152 offline: dukaan ka shuruaati hisaab
         _user.value = auth.currentUser?.email
         auth.addAuthStateListener { a ->
             val e = a.currentUser?.email

@@ -50,7 +50,7 @@ object MilanWriter {
     suspend fun freshData(l: Lists, hist: Map<String, Any?>? = null): QuickDay.Data {
         val h = hist ?: history()
         val ctx = QuickDay.ctx(setting("gold_rates"), setting("gold_categories"), setting("silver_categories"))
-        return QuickDay.Data(l.cashflow, l.sales, l.purchases, l.oldGold, l.mPayments, l.orders, l.inventory, l.customers, h, setting("rokad_uchina_list"), ctx, ShopOpening.read())
+        return QuickDay.Data(l.cashflow, l.sales, l.purchases, l.oldGold, l.mPayments, l.orders, l.inventory, l.customers, h, setting("rokad_uchina_list"), ctx)
     }
 
     private fun prevLock(h: Map<String, Any?>, day: String) =
@@ -93,7 +93,7 @@ object MilanWriter {
         val out = ArrayList<Pair<String, LinkedHashMap<String, Any?>>>()
         for (d in QuickDay.autoLockDays(base.cashflow, h)) {
             if (QuickDay.isLocked(h, d)) continue
-            val o = QuickDay.compute(QuickDay.Data(base.cashflow, base.sales, base.purchases, base.oldGold, base.mPayments, base.orders, base.inventory, base.customers, h, base.uchina, base.ctx, base.opening), d)
+            val o = QuickDay.compute(QuickDay.Data(base.cashflow, base.sales, base.purchases, base.oldGold, base.mPayments, base.orders, base.inventory, base.customers, h, base.uchina, base.ctx), d)
             if (o.adjEntry != null) continue
             val entry = linkedMapOf<String, Any?>(
                 "date" to d, "isLocked" to true, "autoLocked" to true, "lockedAt" to now,

@@ -366,9 +366,8 @@ object DayCash {
         val closeBank get() = openBank + inBank - outBank
     }
 
-    fun compute(cf: List<Doc>, sales: List<Doc>, purchases: List<Doc>, oldGold: List<Doc>, loans: List<Doc>, day: String, opening: ShopOpening.O? = ShopOpening.cur): Out {
+    fun compute(cf: List<Doc>, sales: List<Doc>, purchases: List<Doc>, oldGold: List<Doc>, loans: List<Doc>, day: String): Out {
         var openCash = 0.0; var openBank = 0.0
-        ShopOpening.upTo(day, opening)?.let { openCash += it.cash; openBank += it.bank } // v152 dukaan ka opening
         var inC = 0.0; var inB = 0.0; var outC = 0.0; var outB = 0.0
         val entries = ArrayList<Entry>()
         for (f in cf) {
@@ -453,7 +452,7 @@ object QuickCash {
     )
 
     @Suppress("UNCHECKED_CAST")
-    fun compute(cf: List<Doc>, milan: Any?, day: String, today: String = LocalDate.now().toString(), opening: ShopOpening.O? = ShopOpening.cur): Out {
+    fun compute(cf: List<Doc>, milan: Any?, day: String, today: String = LocalDate.now().toString()): Out {
         val hist = (milan as? Map<String, Any?>) ?: emptyMap()
         fun rec(d: String) = hist[d] as? Map<String, Any?>
         val locked = rec(day)?.get("isLocked") == true
@@ -462,7 +461,6 @@ object QuickCash {
         val prevSnap = prev?.let { rec(it)?.get("snapshot") as? Map<String, Any?> }
         var openCash = prevSnap?.let { anyNum(it["closingCash"]) } ?: 0.0
         var openBank = prevSnap?.let { anyNum(it["closingBank"]) } ?: 0.0
-        ShopOpening.forDay(day, prev, opening)?.let { openCash += it.cash; openBank += it.bank } // v152 dukaan ka opening
         val start = prev ?: "0000-00-00"
         var inC = 0.0; var inB = 0.0; var outC = 0.0; var outB = 0.0
         val lines = ArrayList<Line>()

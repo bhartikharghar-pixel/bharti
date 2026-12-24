@@ -115,8 +115,6 @@ object QuickDay {
         val cashflow: List<Doc>, val sales: List<Doc>, val purchases: List<Doc>, val oldGold: List<Doc>,
         val mPayments: List<Doc>, val orders: List<Doc>, val inventory: List<Doc>, val customers: List<Doc>,
         val history: Map<String, Any?>, val uchina: Any?, val ctx: Ctx,
-        /** v152: dukaan ka shuruaati hisaab (sirf offline app) */
-        val opening: ShopOpening.O? = ShopOpening.cur,
     )
 
     /** Metal Daybook ki ek line (pushMetalLog). who khaali ho to merchId se vyapari ka naam; suffix = " (Karigar)" */
@@ -162,9 +160,6 @@ object QuickDay {
         var todayNetIn = 0.0; var todayNetOut = 0.0; var gapNet = 0.0; var gapMix = 0.0
         var todayMixIn = 0.0; var todayMixOut = 0.0
         var openOld = prevSnap?.let { pn(it["closingOld"]) } ?: 0.0
-        // v152: dukaan ka opening (pichhla lock shuruaat se pehle ka ho tabhi; warna us snapshot me pehle se hai)
-        val shopOp = ShopOpening.forDay(today, prevDate, D.opening)
-        if (shopOp != null) { openCash += shopOp.cash; openBank += shopOp.bank; openOld += shopOp.gold }
         var todayOldIn = 0.0; var todayOldOut = 0.0
         var liveNet = 0.0; var liveMix = 0.0
         D.inventory.forEach { inv ->

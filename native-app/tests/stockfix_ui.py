@@ -39,6 +39,7 @@ tap("Chain", wait=1); print("FIELDS", len(fields())); setf(0, "NayaNaam"); setf(
 tap("Update Item", wait=3, scroll=2); shot("badlo_ke_baad"); d = docs("inventory"); r = d["13"]
 ok("Item badla", r["category"] == "Chain" and r["name"] == "NayaNaam" and r["huid"] == "AB12CD" and near(r["grossWt"], 3.5) and near(r["stoneWt"], .5) and near(r["netWt"], 3) and near(r["fineWt"], 2.7498) and r["barcode"] == "RIN013", r)
 ok("Mani ko kuch nahi hua", d["15"] == old["15"]); ok("sheet band hui", "Update Item" not in texts(), texts()[:15])
+s = texts(); ok("khuli list taaza", "RIN013 • 22K • Ring" not in s, s[:15])
 # --- Tag banao: Mani 18 g me se 2 ring
 start(); mid = docs("inventory")
 for _ in range(3):
@@ -50,7 +51,7 @@ s = texts(); ok("tag sirf tag wali category me", "Ring" in s and "Mani" not in s
 setf(0, "2"); ok("2 piece ke khaane", len(fields()) == 3, len(fields())); setf(1, "20"); tap("GENERATE STOCK", wait=2, scroll=2); shot("zyada"); ok("zyada wazan mana", docs("inventory") == mid and any("Exceeds" in x for x in texts()), texts()[-8:])
 setf(1, "4.5"); setf(2, "3.25"); shot("tag_bhara"); tap("GENERATE STOCK", wait=3, scroll=2); shot("tag_bana"); s = texts(); ok("2 naye tag ka sandesh", any("2 naye tag" in x for x in s), s)
 d = docs("inventory"); nw = [v for k, v in d.items() if k not in mid]; tg = sorted([v for v in nw if v["status"] == "stock"], key=lambda v: v["barcode"]); ex = [v for v in nw if v["status"] == "extracted"]; m = d["15"]
-ok("naye tag", [(v["barcode"], float(v["grossWt"]), v["category"], v["purity"]) for v in tg] == [("RIN014", 4.5, "Ring", "22K"), ("RIN015", 3.25, "Ring", "22K")] or [v["barcode"] for v in tg] == ["RIN001", "RIN002"], tg)
+ok("naye tag", [(v["barcode"], float(v["grossWt"]), v["category"], v["purity"]) for v in tg] == [("RIN014", 4.5, "Ring", "22K"), ("RIN015", 3.25, "Ring", "22K")], tg)
 ok("Mani me 10.25 g bacha", near(m["grossWt"], 10.25) and near(m["netWt"], 10.25) and near(m["fineWt"], 9.395) and m["pieces"] == 28 and m["status"] == "stock", m); ok("extracted record", len(ex) == 1 and near(ex[0]["grossWt"], 7.75), ex); ok("ring wahi", d["13"] == mid["13"])
 tap("Tag print karo", wait=2.5); shot("tag_print"); ok("tag print ka page", any("RIN01" in x for x in texts()), texts()[:20]); adb("shell", "input", "keyevent", "4"); time.sleep(2); shot("stock_ab")
 ok("crash nahi", not crash()); print("GALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:]); sys.exit(1 if bad else 0)
