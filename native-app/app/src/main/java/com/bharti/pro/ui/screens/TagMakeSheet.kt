@@ -25,8 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.Calc
+import com.bharti.pro.data.Cloud
 import com.bharti.pro.data.Doc
+import com.bharti.pro.data.PhotoStore
 import com.bharti.pro.data.Repo
+import com.bharti.pro.data.StockFix
 import com.bharti.pro.data.StockWriter
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
@@ -55,7 +58,7 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
     val subsV by remember { Repo.setting("sub_categories") }.collectAsStateWithLifecycle()
     val modes = modesV as? Map<*, *>
     val silv = Calc.isSilver(item)
-    fun individual(c: String): Boolean { val u = c.uppercase(); if (u == "MIX" || u.contains("LOOSE") || u.contains("BULK")) return false; return (modes?.get(c)?.toString() ?: "individual") == "individual" }
+    fun individual(c: String): Boolean { val u = c.uppercase(); if (u == "MIX" || u.contains("LOOSE") || u.contains("BULK")) return false; if (Cloud.OFFLINE && StockWriter.isBulk(c, modes)) return false; return (modes?.get(c)?.toString() ?: "individual") == "individual" }
     val cats = remember(gcV, scV, modesV) {
         val base = if (silv) (scV as? List<*>)?.map { it.toString() } ?: TS else (gcV as? List<*>)?.map { it.toString() } ?: TG
         base.filter { individual(it) } + "Other"
@@ -70,6 +73,7 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
     var sub by remember { mutableStateOf("") }
     var newSub by remember { mutableStateOf("") }
     val weights = remember { mutableStateListOf("") }
+    var pcsText by remember { mutableStateOf("1") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var made by remember { mutableStateOf<List<String>?>(null) }
@@ -101,7 +105,8 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
             if (sub == "+") { Spacer(Modifier.height(6.dp)); FField(newSub, { newSub = it }, "Nayi sub-category") }
             Spacer(Modifier.height(10.dp))
             FLabel("Pieces")
-            FField(weights.size.toString(), { s -> val n = (s.filter { it.isDigit() }.toIntOrNull() ?: 1).coerceIn(1, 50)
+            FField(pcsText, { s -> pcsText = s.filter { it.isDigit() }.take(2); val n = (pcsText.toIntOrNull() ?: 1).coerceIn(1, 50) // v153: khaali ho sake, warna 2 likhne par 12
+                if ((pcsText.toIntOrNull() ?: 0) > 50) pcsText = "50"
                 while (weights.size < n) weights.add(""); while (weights.size > n) weights.removeAt(weights.size - 1) }, "1", number = true)
             Spacer(Modifier.height(10.dp))
             weights.forEachIndexed { i, w ->
@@ -124,6 +129,11 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
                 scope.launch {
                     try {
                         val subName = if (sub == "+") newSub.trim().also { StockWriter.addSubCat(cat, it) } else sub
+                        if (Cloud.OFFLINE) { // v153
+                            val ph = PhotoStore.invFull(item).takeIf { it.startsWith("data:image") } ?: ""
+                            made = StockFix.tag(srcId, cat, subName, weights.map { it.toDoubleOrNull() ?: 0.0 }, ph, if (ph.isEmpty()) "" else PhotoStore.thumb(ph, 160, 60))
+                            return@launch
+                        }
                         job.run(js(srcId, cat, subName, ws.toString(), doc), TAG_READY)
                         // naye item website ne banaye: unki id is parchi (docNo) se
                         made = Repo.db.collection("inventory").whereEqualTo("docNo", doc).get().await().documents

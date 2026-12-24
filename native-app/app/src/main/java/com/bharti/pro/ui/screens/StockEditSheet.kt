@@ -25,8 +25,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.BillWriter
+import com.bharti.pro.data.Cloud
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Repo
+import com.bharti.pro.data.StockFix
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.theme.C
@@ -44,15 +46,16 @@ fun StockEditSheet(item: Doc, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val gcV by remember { Repo.setting("gold_categories") }.collectAsStateWithLifecycle()
     val scV by remember { Repo.setting("silver_categories") }.collectAsStateWithLifecycle()
+    val modesV by remember { Repo.setting("category_modes") }.collectAsStateWithLifecycle()
     val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     val rates = ratesV as? Map<*, *>
     val isSilv0 = if (item.str("metal").isNotBlank()) item.str("metal").uppercase() == "SILVER" else com.bharti.pro.data.Calc.isSilver(item)
     var metal by remember { mutableStateOf(if (isSilv0) "Silver" else "Gold") }
-    val cats = remember(gcV, scV, metal, item) {
+    val cats = remember(gcV, scV, modesV, metal, item) {
         val base = if (metal == "Silver") (scV as? List<*>)?.map { it.toString() } ?: ES else (gcV as? List<*>)?.map { it.toString() } ?: EG
         val l = (base + "Other" + "MIX").distinct().toMutableList()
         val c = item.str("category"); if (c.isNotBlank() && c !in l) l.add(0, c)
-        l
+        if (Cloud.OFFLINE) StockFix.cats(item, l, modesV as? Map<*, *>) else l
     }
     var cat by remember { mutableStateOf(item.str("category").ifBlank { "Other" }) }
     var name by remember { mutableStateOf(item.str("name").ifBlank { item.str("subFolder") }) }
@@ -111,7 +114,7 @@ if (nm) { p.name = nm; if ($loose) p.subFolder = nm; }
 await updateItem('inventory', id, p);
 BJN.done('');"""
                 scope.launch {
-                    try { job.run(js); android.widget.Toast.makeText(ctx, "Item update ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
+                    try { if (Cloud.OFFLINE) StockFix.edit(id, metal, cat, nm, huid, g, st) else job.run(js); android.widget.Toast.makeText(ctx, "Item update ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
                     catch (e: Exception) { err = "Save nahi hua: " + (e.message ?: "") }
                     finally { busy = false }
                 }

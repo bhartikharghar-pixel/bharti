@@ -105,6 +105,7 @@ fun StockScreen(nav: Nav) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.bharti.pro.data.StockRange.rows(inv.docs, sales.docs, tab, from, to) }
     }
     val rows = rowsV ?: emptyList()
+    androidx.compose.runtime.LaunchedEffect(rowsV) { if (openCat != null && rowsV != null) openCat = rows.firstOrNull { it.cat == openCat?.cat } } // v153: item badla to khuli list bhi taaza
     val isNow = to >= today
     val search = remember(inv.docs, tab, q) {
         val t = q.trim().uppercase()
@@ -126,7 +127,7 @@ fun StockScreen(nav: Nav) {
                 Text(c.cat, color = C.Text, style = MaterialTheme.typography.titleLarge)
                 Text("${c.close} pcs • Net ${g3(c.net)} g • Fine ${g3(c.fine)} g", color = C.Text2, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.size(8.dp))
-                var part by remember(c) { mutableStateOf(0) } // v150: Abhi / Shuru / Aaya / Gaya ka maal
+                var part by remember(c.cat) { mutableStateOf(0) } // v150: Abhi / Shuru / Aaya / Gaya ka maal
                 val names = listOf((if (isNow) "Abhi " else "Closing ") + c.close, "Shuru ${c.open}", "Aaya ${c.add}", "Gaya ${c.out}")
                 Seg(names, names[part], { part = names.indexOf(it).coerceAtLeast(0) })
                 val list = when (part) { 1 -> c.opened; 2 -> c.added; 3 -> c.outs; else -> c.items }
