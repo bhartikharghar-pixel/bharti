@@ -13,7 +13,7 @@ import java.time.Instant
 object StockWriter {
     private val db get() = Repo.db
     private var lastId = 0L
-    @Synchronized private fun newId(): Long { var n = System.currentTimeMillis(); if (n <= lastId) n = lastId + 1; lastId = n; return n }
+    @Synchronized internal fun newId(): Long { var n = System.currentTimeMillis(); if (n <= lastId) n = lastId + 1; lastId = n; return n }
     private fun j(v: Double) = OrderWriter.jsNum(v)
     private fun r3(v: Double) = Math.round(v * 1000) / 1000.0
 
@@ -50,13 +50,20 @@ object StockWriter {
         return modes?.get(cat) == "bulk"
     }
 
-    private fun safeBarcode(cat: String, taken: MutableList<String>): String {
+    internal fun safeBarcode(cat: String, taken: MutableList<String>): String {
         val prefix = if (cat == "MIX") "MIX" else if (cat.length >= 3) cat.substring(0, 3).uppercase() else cat.uppercase()
         var mx = 0
         taken.forEach { b -> if (b.startsWith(prefix)) Regex("^\\d+").find(b.substring(prefix.length))?.value?.toIntOrNull()?.let { if (it > mx) mx = it } }
         val code = prefix + (mx + 1).toString().padStart(3, '0')
         taken.add(code)
         return code
+    }
+
+    /** SIL-<3 akshar>-<Date.now ke aakhri 4><piece>; pehle se ho to aage ank */
+    internal fun silBarcode(prefix: String, k: Int, taken: MutableList<String>): String {
+        var b: String; var x = 0
+        do { b = "SIL-$prefix-" + System.currentTimeMillis().toString().takeLast(4) + (if (k >= 0) k.toString() else "") + (if (x > 0) x.toString() else ""); x++ } while (taken.contains(b))
+        taken.add(b); return b
     }
 
     class Piece(val gross: Double, val stone: Double)
@@ -141,16 +148,11 @@ object StockWriter {
 
         val silv = i.metal == "Silver"
         val prefix = if (cat == "MIX") "MIX" else cat.take(3).uppercase()
-        fun silBarcode(k: Int): String {
-            var b: String; var x = 0
-            do { b = "SIL-$prefix-" + System.currentTimeMillis().toString().takeLast(4) + (if (k >= 0) k.toString() else "") + (if (x > 0) x.toString() else ""); x++ } while (taken.contains(b))
-            taken.add(b); return b
-        }
         val list = if (i.pieces <= 1) listOf(Piece(i.gross, i.stone)) else i.perPiece.filter { it.gross > 0 }
         if (list.isEmpty() || list.any { it.gross <= 0 }) throw IllegalStateException("Sahi wazan likhiye")
         list.forEachIndexed { k, p ->
             val one = i.pieces <= 1
-            val barcode = if (silv) silBarcode(if (one) -1 else k) else safeBarcode(cat, taken)
+            val barcode = if (silv) silBarcode(prefix, if (one) -1 else k, taken) else safeBarcode(cat, taken)
             val n = if (one) Math.max(0.0, p.gross - p.stone) else p.gross - p.stone
             val id = newId().toString()
             val item = linkedMapOf<String, Any?>(
