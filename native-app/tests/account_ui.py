@@ -82,5 +82,19 @@ adb("shell", "input", "keyevent", "3"); adb("shell", "date", f"@{now}"); start()
 # ---- app hata kar naye email se free plan dobara
 fresh(); SG[4] = ("Email", "dusra@test.in"); fill(SG); tap("Account banao", wait=6, scroll=2); wait("Email pakka karo"); L = oob("dusra@test.in", "VERIFY_EMAIL"); print("DUSRA", texts(), len(L)); L and rq("GET", L[-1]["oobLink"]); tap("Maine link khol diya", wait=7); shot("dobara_free"); z = [x for x in lics().values() if x["email"] == "dusra@test.in"]
 ok("dobara free nahi mila, list me dikha", len(z) == 1 and z[0]["trialUsed"] is True and z[0]["expiry"] < time.time() * 1000 + 600000, z)
+# ---- v157 Google se login (emulator me nakli Google token: files/test_google, sirf http:// wale build me)
+GM = "gopal@gmail.com"
+def gtok():
+    D = "/data/data/" + PKG; u = adb("shell", "stat", "-c", "%u", D).decode().strip()
+    tk = json.dumps({"sub": "g-gopal-1", "email": GM, "email_verified": True, "name": "Gopal Soni"}).replace('"', '\\"')
+    adb("shell", f'mkdir -p {D}/files && echo "{tk}" > {D}/files/test_google && chown -R {u}:{u} {D}/files && chmod 644 {D}/files/test_google && restorecon -R {D}/files')
+fresh(); gtok(); ok("Google button", has("Google se account banao"), texts()[:14]); tap("Google se account banao", wait=7); shot("google_dukaan"); ok("Google: dukaan ki jaankari page", wait("Dukaan ki jaankari bharo"), texts())
+ok("Google: naam pehle se", "Gopal Soni" in texts(), texts()); ok("Google: email link wala button nahi", not has("Link dobara bhejo"), texts())
+fill([("Dukaan ka naam (English me)", "Gopal Jewellers"), ("Mobile number", "9822222222"), ("Shehar", "Pune")]); tap("Account chalu karo", wait=8, scroll=3); shot("google_chalu")
+g = [x for x in lics().values() if x.get("email") == GM]; ok("Google: account bana, malik ko detail", len(g) == 1 and (g[0]["name"], g[0]["shop"], g[0]["phone"], g[0]["city"], g[0]["source"]) == ("Gopal Soni", "Gopal Jewellers", "9822222222", "Pune", "signup"), g)
+ok("Google: app shuru wala page", wait("App shuru karne se pehle") or has("Menu"), texts()[:10])
+fresh(); gtok(); tap("Google se account banao", wait=8); shot("google_dobara"); ok("Google: dobara login seedha andar", wait("App shuru karne se pehle") or has("Menu") or has("Doosre phone par chalu hai"), texts()[:10])
+if has("Doosre phone par chalu hai"): tap("Is phone par chalu karo", wait=7); ok("Google: andar aaya", wait("App shuru karne se pehle") or has("Menu"), texts()[:10])
+ok("Google: naya account nahi bana", len([x for x in lics().values() if x.get("email") == GM]) == 1, lics())
 ok("crash nahi", not crash(), adb("logcat", "-d", "-b", "crash").decode("utf8", "ignore")[-1500:])
 print("GALAT:", uihelp.bad); print("KUL FAIL", len(uihelp.bad)); sys.exit(bool(uihelp.bad))

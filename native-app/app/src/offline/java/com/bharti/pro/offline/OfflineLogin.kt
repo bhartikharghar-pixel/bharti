@@ -105,6 +105,11 @@ fun OfflineLogin() {
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp)) }
             Spacer(Modifier.height(14.dp))
             FButton(if (first) "Login banao" else "Login karo", busy = busy) { go() }
+            if (!first && who == "Malik" && License.ON) { OrLine(); GoogleButton(busy = busy) {
+                // v157: Google wale account ka phone par password nahi hota: net par Google se andar
+                busy = true; err = null
+                scope.launch { try { if (!License.google(GoogleLogin.pick(ctx), true)) err = "Nahi hua" } catch (_: GoogleLogin.Cancel) {} catch (x: Exception) { err = x.message ?: "Nahi hua" } finally { busy = false; first = !SqlStore.hasOwner() } }
+            } }
             if (!first && who == "Malik") Text("Password bhool gaye?", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 14.dp).press { forgot() })
             if (first) Text("Purana data hai? Login banane ke baad Settings > Restore from File se wapas lao.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
         }

@@ -26,8 +26,8 @@ android {
         applicationId = "com.bharti.jewellers.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 156
-        versionName = "1.156"
+        versionCode = 157
+        versionName = "1.157"
     }
 
     signingConfigs {
@@ -59,6 +59,8 @@ android {
             buildConfigField("String", "LIC_AUTH", "\"${lic("auth", "https://identitytoolkit.googleapis.com")}\"")
             buildConfigField("String", "LIC_TOKEN", "\"${lic("token", "https://securetoken.googleapis.com")}\"")
             buildConfigField("String", "LIC_FS", "\"${lic("fs", "https://firestore.googleapis.com")}\"")
+            // v157 Google se login: Web client ID (khali = app Firebase se khud le leta hai)
+            buildConfigField("String", "LIC_GOOGLE", "\"${lic("googleClientId")}\"")
         }
     }
 
@@ -103,5 +105,9 @@ dependencies {
     "liveImplementation"("com.google.firebase:firebase-auth")
     "liveImplementation"("com.google.firebase:firebase-firestore")
     "offlineImplementation"("com.google.android.gms:play-services-tasks:18.2.0")
+    // v157: offline app me "Google se login" (Credential Manager)
+    "offlineImplementation"("androidx.credentials:credentials:1.3.0")
+    "offlineImplementation"("androidx.credentials:credentials-play-services-auth:1.3.0")
+    "offlineImplementation"("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 }
