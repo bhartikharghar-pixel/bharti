@@ -96,7 +96,8 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
         MoneySheet(true, nav, preCust = c, preSaleId = s.str("_docId"), preAmt = s.num("pendingAmount")) { collect = null }
     }
 
-    val book = remember(cf.docs) { Calc.cashbook(cf.docs) }
+    val shopOp = rememberShopOpening() // v152 offline: dukaan ka opening
+    val book = remember(cf.docs, shopOp) { Calc.cashbook(cf.docs, opening = shopOp) }
     val rates = remember(ratesRaw) { Calc.rates(ratesRaw) }
     val mDate = LocalDate.now().withDayOfMonth(1).plusMonths(monthOff.toLong())
     val exp = remember(cf.docs, monthOff) { Calc.monthExpense(cf.docs, mDate.year, mDate.monthValue) }

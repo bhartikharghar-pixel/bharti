@@ -92,6 +92,7 @@ object DayBahi {
         cFlows: List<Doc>, sales: List<Doc>, purchases: List<Doc>, oldGold: List<Doc>, loans: List<Doc>, mPayments: List<Doc>,
         customers: List<Doc>, merchants: List<Doc>, schemes: List<Doc>, deposits: List<Doc>, orders: List<Doc>,
         day: String, rates: Map<String, Any?>, goldCats: List<String>, silvCats: List<String>,
+        opening: ShopOpening.O? = ShopOpening.cur,
     ): Out {
         val sil: (Any?) -> Boolean = { isSilver(it, rates, goldCats, silvCats) }
         val rIn = LinkedHashMap<String, Group>(); val rOut = LinkedHashMap<String, Group>()
@@ -126,6 +127,7 @@ object DayBahi {
         }
         var openCash = 0.0; var openBank = 0.0
         var openOld = 0.0; var oldIn = 0.0; var oldOut = 0.0
+        ShopOpening.upTo(day, opening)?.let { openCash += it.cash; openBank += it.bank; openOld += it.gold } // v152 dukaan ka opening
         val custName = { id: Any? -> customers.firstOrNull { it.str("id") == (id?.toString() ?: "undefined") }?.str("name") ?: "Walk-in Customer" }
         val merchName = { id: Any? -> merchants.firstOrNull { it.str("id") == (id?.toString() ?: "undefined") }?.str("name") ?: "Merchant / Supplier" }
         fun logOld(date: Any?, amt: Double, pos: Boolean) {
