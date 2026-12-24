@@ -106,15 +106,21 @@ object OrderEdit {
 
     /** saveOrderEdit. Lautata hai badlav ki list (khaali = kuch nahi badla, kuch save nahi hua) */
     suspend fun save(docId: String, custId: String, dueDay: LocalDate, itemsIn: List<Map<String, Any?>>, ogsIn: List<Map<String, Any?>>,
-                     mkAdj: Double, roundOff: Double, ogEditable: Boolean, rates: Map<String, Any?>, custs: List<Doc>): List<String> = pakka { save0(docId, custId, dueDay, itemsIn, ogsIn, mkAdj, roundOff, ogEditable, rates, custs) } // v116
+                     mkAdj: Double, roundOff: Double, ogEditable: Boolean, rates: Map<String, Any?>, custs: List<Doc>,
+                     photos: Map<String, String> = emptyMap()): List<String> = pakka { save0(docId, custId, dueDay, itemsIn, ogsIn, mkAdj, roundOff, ogEditable, rates, custs, photos) } // v116
     private suspend fun save0(docId: String, custId: String, dueDay: LocalDate, itemsIn: List<Map<String, Any?>>, ogsIn: List<Map<String, Any?>>,
-                     mkAdj: Double, roundOff: Double, ogEditable: Boolean, rates: Map<String, Any?>, custs: List<Doc>): List<String> {
+                     mkAdj: Double, roundOff: Double, ogEditable: Boolean, rates: Map<String, Any?>, custs: List<Doc>,
+                     photos: Map<String, String>): List<String> {
         if (itemsIn.isEmpty()) throw IllegalStateException("Kam se kam ek item rakhein")
         val ref = db.collection("orders").document(docId)
         val o = LinkedHashMap(ref.bGet().data ?: throw IllegalStateException("Order nahi mila"))
         if (!truthy(o["id"])) o["id"] = docId
         blockReason(o)?.let { throw IllegalStateException("🔒 $it") }
         val items = itemsIn.map { LinkedHashMap(it) }
+        // v154: item ki photo badli / hati (summary me nahi aati, isliye alag ginti)
+        val phBefore = o.list("orderItems").map { S(it["photoId"]) + "|" + S(it["photoThumb"]).length }.sorted()
+        val newPh = OrderItemPhoto.attach(S(o["id"]), items, photos)
+        val phChanged = phBefore != items.map { S(it["photoId"]) + "|" + S(it["photoThumb"]).length }.sorted()
         if (mkAdj != 0.0) {
             items[0]["makingTotal"] = j(pf(items[0]["makingTotal"]) + mkAdj)
             items[0]["baseTotal"] = j(anyNum(items[0]["baseTotal"]) + mkAdj)
@@ -149,13 +155,15 @@ object OrderEdit {
             o["oldGoldAtOrder"] = linkedMapOf("value" to j(ogs.sumOf { pf(it["value"]) }), "net" to f["oldGoldNet"], "gross" to f["oldGoldGross"], "stone" to f["oldGoldStone"],
                 "purity" to if (ogs.any { it["metal"] != "Silver" }) f["oldGoldPurity"] else "", "silverNet" to f["oldSilverNet"])
         }
-        val changes = diff(before, summary(o, custs))
+        val changes = diff(before, summary(o, custs)).let { if (phChanged) it + "Item ki photo badli" else it }
         if (changes.isEmpty()) return changes
+        val needDesign = newPh != null && OrderItemPhoto.needsDesign(o)
         val now = Instant.now().toString()
         o["editHistory"] = o.list("editHistory") + listOf(linkedMapOf("date" to now, "by" to "Owner", "changes" to changes))
         o["lastEditedAt"] = now
         o.remove("_docId")
         ref.bSet(o, SetOptions.merge())
+        if (needDesign) OrderItemPhoto.designFrom(S(o["id"]), newPh!!)
         return changes
     }
 

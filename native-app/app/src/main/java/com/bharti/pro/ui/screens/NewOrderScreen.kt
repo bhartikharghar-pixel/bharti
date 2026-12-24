@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,7 +97,8 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lockAsk by remember { mutableStateOf<OrderWriter.Locks?>(null) }
-    var design by remember { mutableStateOf("") } // data:image... (order ke saath hi save)
+    // v154: har item ki apni photo (item id → data:image...), order ke saath hi save. Alag design photo ka dabba hata.
+    val itemPhotos = remember { mutableStateMapOf<String, String>() }
     var savedMsg by remember { mutableStateOf<Pair<String, String>?>(null) }
     // ✏️ Order badlo (orders.html openEditOrder / saveOrderEdit)
     var editOrig by remember { mutableStateOf<Doc?>(null) }
@@ -163,7 +165,7 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
                 val sp = slip
                 val inv = OrderWriter.saveOrder(cid, items.toList(), ogs.toList(), rates, mkAdj.toDoubleOrNull() ?: 0.0, roundOff.toDoubleOrNull() ?: 0.0,
                     allPays, oDay, dueDay, rateLock, l,
-                    extra = if (sp != null) linkedMapOf("bookNo" to sp.bookNo, "viaPhoto" to true) else emptyMap(), photo = design.substringAfter(",", "").ifEmpty { sp?.photo ?: "" })
+                    extra = if (sp != null) linkedMapOf("bookNo" to sp.bookNo, "viaPhoto" to true) else emptyMap(), photo = sp?.photo ?: "", itemPhotos = itemPhotos.toMap())
                 android.widget.Toast.makeText(ctx, "Order save ho gaya: $inv", android.widget.Toast.LENGTH_LONG).show()
                 // v129: website jaisa "customer ko WhatsApp?" (number na ho to seedha peeche)
                 val mob = (cust?.str("mobile") ?: ncMob).filter { it.isDigit() }
@@ -180,7 +182,7 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
             try {
                 val cid = cust?.str("id") ?: OrderWriter.newCustomer(ncName, ncMob)
                 val ch = com.bharti.pro.data.OrderEdit.save(o.str("_docId"), cid, dueDay, items.toList(), ogs.toList(), mkAdj.toDoubleOrNull() ?: 0.0,
-                    roundOff.toDoubleOrNull() ?: 0.0, ogEditable, rates, custs.docs)
+                    roundOff.toDoubleOrNull() ?: 0.0, ogEditable, rates, custs.docs, itemPhotos.toMap())
                 if (ch.isEmpty()) err = "Kuch nahi badla"
                 else { android.widget.Toast.makeText(ctx, "Order badal gaya ✅", android.widget.Toast.LENGTH_LONG).show(); nav.back() }
             } catch (e: Exception) {
@@ -293,6 +295,7 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
                     CardTitle("Order items (${items.size})")
                     items.forEachIndexed { idx, i ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ItemThumb(i, itemPhotos[i["id"]?.toString()]) // v154
                             Column(Modifier.weight(1f)) {
                                 Text("${i["category"]} • ${i["description"]}", color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${gram3(anyNum(i["netWt"]))} ${i["purity"]} • ₹${OrderWriter.jsNum(anyNum(i["rate"]))}/g • Mk ${Fmt.rs(anyNum(i["makingTotal"]))}" +
@@ -316,7 +319,9 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
                         "Item badalne ke liye ✏️ dabayein — wo neeche box me aa jayega, badal kar \"+ Item jodo\" dabayein. Fixed bhav aur order date yahan nahi badlenge.",
                         color = C.Text3, style = MaterialTheme.typography.bodySmall)
                 }
-                ItemForm(rates, editItem) { items.add(it); editItem = null }
+                ItemForm(rates, editItem, editItem?.second?.get("id")?.let { itemPhotos[it.toString()] } ?: "") { itm, ph ->
+                    items.add(itm); if (ph.isNotEmpty()) itemPhotos[itm["id"].toString()] = ph; editItem = null
+                }
                 if (!editing) OrderStockPick(rates, items.mapNotNull { it["stockId"]?.toString() }) { items.add(it) }
 
                 // ---------- purana maal ----------
@@ -377,10 +382,9 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
                     Text("🔒 Order save hone ke baad payment badli ya hatayi nahi ja sakti. Har mode ki alag cashbook entry banegi.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                 }
 
-                if (!editing) NewDesignPhoto(design) { design = it }
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodyMedium) }
                 FButton(if (editing) "Save Changes" else "Order save karo", busy = busy) { save() }
-                if (editing) Text("Design photo badalni ho to order kholkar wahin badlein.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                if (editing) Text("Order ki design photo badalni ho to order kholkar wahin badlein. Item ki photo ✏️ se.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                 Spacer(Modifier.height(20.dp).navigationBarsPadding())
             }
         }
@@ -388,7 +392,7 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
 }
 
 @Composable
-private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, Any?>>? = null, onAdd: (LinkedHashMap<String, Any?>) -> Unit) {
+private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, Any?>>? = null, prefillPhoto: String = "", onAdd: (LinkedHashMap<String, Any?>, String) -> Unit) {
     var metal by remember { mutableStateOf("Gold") }
     val silver = metal == "Silver"
     var cat by remember { mutableStateOf(GOLD_CATS.first()) }
@@ -402,11 +406,20 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     var sPcs by remember { mutableStateOf("") }; var sDesc by remember { mutableStateOf("") }; var sAmt by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     val purities = if (silver) OrderWriter.silverPurities(rates) else OrderWriter.goldPurities(rates)
+    // v154: category / purity dropdown + nayi; har item ki photo
+    val ccV by remember { Repo.setting(com.bharti.pro.data.OrderCats.KEY) }.collectAsStateWithLifecycle()
+    val baseCats = if (silver) SILVER_CATS else GOLD_CATS
+    val cats = com.bharti.pro.data.OrderCats.list(baseCats, ccV, metal)
+    var addCat by remember { mutableStateOf(false) }; var addPur by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf("") }                       // nayi photo
+    var keep by remember { mutableStateOf<Pair<String, String>?>(null) } // order badlo: pehle se judi (photoId, photoThumb)
     // ✏️ editOrderItemRow: item wapas box me (apne aap bhav / making na badle)
     val hold = remember { booleanArrayOf(false) }
     LaunchedEffect(prefill) {
         val i = prefill?.second ?: return@LaunchedEffect
         hold[0] = true
+        photo = prefillPhoto
+        keep = if (prefillPhoto.isEmpty() && com.bharti.pro.data.OrderItemPhoto.has(i)) (i["photoId"]?.toString().orEmpty() to i["photoThumb"]?.toString().orEmpty()) else null
         metal = if (if (i["metal"] != null && i["metal"] != "") i["metal"] == "Silver" else OrderWriter.isSilverPurity(i["purity"]?.toString() ?: "")) "Silver" else "Gold"
         cat = i["category"]?.toString() ?: cat
         desc = i["description"]?.toString() ?: ""; size = i["size"]?.toString() ?: ""
@@ -437,17 +450,26 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     val mk = if (mkType == "pct") goldVal * ((mkVal.toDoubleOrNull() ?: 0.0) / 100) else net * (mkVal.toDoubleOrNull() ?: 0.0)
     val stAmt = if (s > 0 && owner == "shop") (sAmt.toDoubleOrNull() ?: 0.0) else 0.0
 
+    if (addCat) NewOrderCatDialog(metal, baseCats, { cat = it; addCat = false }) { addCat = false }
+    if (addPur) NewOrderPurityDialog(metal, { hold[0] = false; purity = it; addPur = false }) { addPur = false }
     Glass(Modifier.fillMaxWidth()) {
         CardTitle("Item jodo")
         Seg(listOf("Sona", "Chandi"), if (silver) "Chandi" else "Sona", { hold[0] = false; metal = if (it == "Chandi") "Silver" else "Gold" })
         Spacer(Modifier.height(10.dp))
-        FChips((if (silver) SILVER_CATS else GOLD_CATS).let { l -> if (cat in l) l else l + cat }, cat, scroll = true) { cat = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1.2f)) {
+                FLabel("Item")
+                OrderDrop(cat, cats.let { l -> if (cat in l) l else l + cat }, "+ Nayi category", onSel = { cat = it }) { addCat = true }
+            }
+            Column(Modifier.weight(1f)) {
+                FLabel("Purity")
+                OrderDrop(purity, purities.let { l -> if (purity in l) l else l + purity }, "+ Nayi purity", onSel = { hold[0] = false; purity = it }) { addPur = true }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         FField(desc, { desc = it }, if (silver) "Design (jaise Payal jodi, Kada)" else "Design (jaise Mens Gold Ring)")
         Spacer(Modifier.height(8.dp))
         FField(size, { size = it }, "Size / naap (jaise 14 / 20 inch)")
-        Spacer(Modifier.height(8.dp))
-        FChips(purities.let { l -> if (purity in l) l else l + purity }, purity, scroll = true) { hold[0] = false; purity = it }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) { FLabel("Gross (g)"); FField(gross, { gross = it }, "0.000", number = true) }
@@ -482,11 +504,16 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
             color = C.GoldDeep, style = MaterialTheme.typography.titleSmall)
         err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(8.dp))
+        ItemPhotoRow(photo, keep?.second.orEmpty(), { photo = it; if (it.isNotEmpty()) keep = null }) { keep = null }
+        Spacer(Modifier.height(8.dp))
         FButton("+ Item jodo", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) {
             err = null
             if (desc.isBlank() || g <= 0) { err = "Design aur Gross wazan bharein"; return@FButton }
-            onAdd(OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
-                owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0, gstOn)))
+            val made = OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
+                owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0, gstOn))
+            keep?.let { (id, th) -> if (id.isNotEmpty()) made["photoId"] = id; if (th.isNotEmpty()) made["photoThumb"] = th }
+            onAdd(made, photo)
+            photo = ""; keep = null
             desc = ""; size = ""; gross = ""; stone = ""; sPcs = ""; sDesc = ""; sAmt = ""; owner = "customer"; mkType = "pct"; mkVal = if (silver) "25" else "12"; hold[0] = false
         }
     }
