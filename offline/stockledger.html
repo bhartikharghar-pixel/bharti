@@ -352,6 +352,30 @@
             if (p.includes('SIL') || p.includes('92.5') || p.includes('99.9') || p.includes('CHANDI')) return true;
             return false;
         }
+        // 24 Dec: bike hue tag wale maal ki tareekh = uske BILL ki tareekh (purana bill edit karne par soldDate aaj ki ho jati hai)
+        let slBillMap = null, slBillSrc = null;
+        function slOutDay(i) {
+            const raw = slLocalDay(i.removeDate || i.soldDate || i.date || i.addedDate);
+            if (i.status !== 'sold' || i.removeDate || (parseFloat(i.netWt || i.grossWt || 0) || 0) <= 0.01) return raw;
+            if (!slBillMap || slBillSrc !== rawSales) {
+                const m = {}, put = (k, d) => { if (!m[k] || d > m[k]) m[k] = d; };
+                (rawSales || []).forEach(s => {
+                    if (!s || s.status === 'cancelled' || s.status === 'deleted' || s.isDeleted === true) return;
+                    const d = slLocalDay(s.date || s.timestamp || s.soldDate);
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+                    (s.items || []).forEach(si => {
+                        if (!si || si.isOldGold) return;
+                        if (si.id != null && si.id !== '') put('i' + si.id, d);
+                        if (si.barcode && !String(si.barcode).toUpperCase().startsWith('LOOSE')) put('b' + si.barcode, d);
+                    });
+                });
+                slBillMap = m; slBillSrc = rawSales;
+            }
+            const b = slBillMap['i' + i.id] || (i.barcode ? slBillMap['b' + i.barcode] : null);
+            if (!b) return raw;
+            const a = slLocalDay(i.addedDate);
+            return a && a > b ? a : b; // aane se pehle nahi nikal sakta
+        }
         // Ek din ka hisab: category => opening / aaya / gaya / closing (pcs + net gram)
         function slComputeDay(day, metalFilter, catFilter) {
             const g = {};
@@ -367,7 +391,7 @@
                 if (!item || item.status === 'cancelled' || !pass(item)) return;
                 const added = slLocalDay(item.addedDate);
                 if (added && added > day) return;
-                const act = slLocalDay(item.removeDate || item.soldDate || item.date || item.addedDate);
+                const act = slOutDay(item);
                 const gone = (item.status === 'sold' || item.status === 'removed' || item.status === 'extracted');
                 if (gone && act && act < day) return;
                 const pcs = parseInt(item.pieces) || 1;
@@ -378,6 +402,7 @@
                 if (item.status === 'stock' || item.status === 'order_reserved' || (gone && act > day)) { r.cQ += pcs; r.cW += wt; }
             });
             // Loose maal jo bik gaya (loose ka wazan bikri par kam hota hai)
+            const addOf = {}; rawInventory.forEach(i => { if (i && i.id != null) addOf[String(i.id)] = slLocalDay(i.addedDate); });
             rawSales.forEach(sale => {
                 if (sale.status === 'cancelled') return;
                 const sd = slLocalDay(sale.date);
@@ -386,11 +411,14 @@
                     if (!si.barcode || !String(si.barcode).startsWith('LOOSE') || !pass(si)) return;
                     const k = si.category || 'Other';
                     if (!g[k]) return;
+                    const ad = si.id != null ? (addOf[String(si.id)] || '') : '';
+                    if (ad && ad > day) return; // tab tak yeh maal aaya hi nahi tha
+                    const o = ad === day ? 'a' : 'o'; // usi din aaya = aaya me, warna opening me
                     const q = parseInt(si.sellQty || si.sellPieces || si.qty || 1);
                     let w = parseFloat(si.sellWt || si.saleWt || si.soldWt);
                     if (isNaN(w) || w <= 0) w = parseFloat(si.netWt || si.weight || si.grossWt || 0) || 0;
-                    if (sd === day) { g[k].gQ += q; g[k].gW += w; g[k].oQ += q; g[k].oW += w; }
-                    else { g[k].oQ += q; g[k].oW += w; g[k].cQ += q; g[k].cW += w; }
+                    if (sd === day) { g[k].gQ += q; g[k].gW += w; g[k][o + 'Q'] += q; g[k][o + 'W'] += w; }
+                    else { g[k][o + 'Q'] += q; g[k][o + 'W'] += w; g[k].cQ += q; g[k].cW += w; }
                 });
             });
             return g;
