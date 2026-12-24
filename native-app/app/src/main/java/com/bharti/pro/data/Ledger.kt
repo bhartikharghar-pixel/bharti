@@ -67,7 +67,7 @@ object StockDay {
     }
 
     /** metal: "ALL" / "GOLD" / "SILVER"; cat: "ALL" ya category */
-    fun compute(inventory: List<Doc>, sales: List<Doc>, day: String, metal: String = "ALL", cat: String = "ALL", bills: Map<String, LocalDate>? = null): Map<String, Row> {
+    fun compute(inventory: List<Doc>, sales: List<Doc>, day: String, metal: String = "ALL", cat: String = "ALL", bills: Map<String, LocalDate>? = null, dup: ((Doc) -> Boolean)? = StockRange.tagDup(inventory)): Map<String, Row> {
         val g = LinkedHashMap<String, Row>()
         val bd = bills ?: StockRange.billDays(sales) // v150: bika tag wala maal apne bill ke din gaya
         fun row(k: String, sil: Boolean) = g.getOrPut(k) { Row(k, sil) }
@@ -79,7 +79,7 @@ object StockDay {
             return true
         }
         for (item in inventory) {
-            if (item.str("status") == "cancelled" || !pass(item)) continue
+            if (item.str("status") == "cancelled" || !pass(item) || dup?.invoke(item) == true) continue // v154
             val added = dk(item["addedDate"])
             if (added.isNotEmpty() && added > day) continue
             val act = StockRange.outDay(item, bd)?.toString().orEmpty()
@@ -123,10 +123,10 @@ object StockDay {
         var first: Tot? = null; var last: Tot? = null
         var aQ = 0; var aW = 0.0; var gQ = 0; var gW = 0.0
         var d = from; var n = 0
-        val bd = StockRange.billDays(sales)
+        val bd = StockRange.billDays(sales); val dup = StockRange.tagDup(inventory)
         while (!d.isAfter(to) && n < 400) {
             val k = d.toString()
-            val rows = compute(inventory, sales, k, metal, cat, bd).values.filter { it.any }.sortedBy { it.cat }
+            val rows = compute(inventory, sales, k, metal, cat, bd, dup).values.filter { it.any }.sortedBy { it.cat }
             val t = total(rows)
             if (first == null) first = t
             last = t

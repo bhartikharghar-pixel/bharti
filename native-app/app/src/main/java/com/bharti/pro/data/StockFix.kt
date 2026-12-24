@@ -62,7 +62,7 @@ object StockFix {
         }
         val up = LinkedHashMap<String, Any?>()
         if (have - sum <= 0.01) {
-            up["status"] = "removed"; up["removeDocNo"] = doc; up["removeDate"] = now
+            up["status"] = "removed"; up["removeDocNo"] = doc; up["removeDate"] = now; up["removeCancelled"] = false
         } else {
             val id = StockWriter.newId().toString()
             db.collection("inventory").document(id).bSet(linkedMapOf("barcode" to it.str("barcode") + "-EXT-" + id, "category" to it["category"],
@@ -78,5 +78,55 @@ object StockFix {
         if (SilverHisaab.isLoose(it)) { val b = Calc.itemWt(it); up["adjustLog"] = FieldValue.arrayUnion(linkedMapOf("date" to now, "before" to j(b), "after" to j(if (have - sum <= 0.01) 0.0 else r3(b - sum)), "why" to "Tag banaya $doc")) }
         ref.bUpdate(up)
         out
+    }
+
+    // ───── v154: History ki parchi (StockDocEdit / StockHistory) ─────
+    class Row(val id: String, val pur: String, val met: String, val g: Double, val s: Double)
+
+    /** saveDocumentChanges: sirf badle item */
+    suspend fun saveDoc(rows: List<Row>) = pakka {
+        for (r in rows) {
+            if (r.g <= 0) throw IllegalStateException("Gross wazan likho")
+            if (r.s < 0 || r.s >= r.g) throw IllegalStateException("Stone ka wazan gross se kam hona chahiye")
+            val ref = db.collection("inventory").document(r.id)
+            if (ref.bGet().data == null) throw IllegalStateException("Item nahi mila")
+            val n = r3(r.g - r.s)
+            ref.bUpdate(mapOf("purity" to r.pur, "metal" to r.met, "grossWt" to j(r.g), "stoneWt" to j(r.s), "netWt" to j(n), "fineWt" to j(n * StockWriter.purityFactor(r.pur))))
+        }
+    }
+
+    /** cancelDocument. Tag wali parchi (EXT-) dono taraf se poori ulti hoti hai: naye tag radd, wazan wapas asli loose me. */
+    suspend fun cancelDoc(docNo: String, inn: Boolean) = pakka {
+        val inv = db.collection("inventory").bGet().documents.map { d -> (d.data ?: emptyMap()) + ("_docId" to d.id) }
+        fun ref(d: Doc) = db.collection("inventory").document(d.str("_docId"))
+        val came = inv.filter { it.str("docNo") == docNo }; val went = inv.filter { it.str("removeDocNo") == docNo }
+        val stuck = "Ye parchi cancel nahi ho sakti! Iska kuch maal bik gaya, order me rakha hai ya hata diya gaya hai."
+        if (docNo.startsWith("EXT-")) {
+            if (came.any { it.str("status") !in setOf("stock", "cancelled") }) throw IllegalStateException(stuck)
+            if (went.none { it.str("status") == "removed" || it.str("status") == "extracted" }) throw IllegalStateException("Ye parchi pehle hi cancel ho chuki hai")
+            came.forEach { ref(it).bUpdate(mapOf("status" to "cancelled")) }
+            val now = Instant.now().toString(); val dup = StockRange.tagDup(inv)
+            for (x in went) {
+                if (x.str("status") == "removed") {
+                    val u = linkedMapOf<String, Any?>("status" to "stock", "removeCancelled" to true); log(x, 0.0, Calc.itemWt(x), now, docNo, u); ref(x).bUpdate(u)
+                } else if (x.str("status") == "extracted") {
+                    if (dup(x)) { ref(x).bUpdate(mapOf("status" to "cancelled", "removeCancelled" to true)); continue }
+                    val bc = x.str("barcode").replace(Regex("-EXT-\\d+$"), "")
+                    val src = inv.firstOrNull { it.str("barcode") == bc && it.str("purity") == x.str("purity") && it.str("status") == "stock" }
+                    if (src == null) { ref(x).bUpdate(mapOf("status" to "stock", "removeCancelled" to true)); continue } // asli loose ab nahi: alag item bankar wapas
+                    val net = r3(Calc.itemWt(src) + Calc.itemWt(x))
+                    val u = linkedMapOf<String, Any?>("grossWt" to j(r3(gross(src) + gross(x))), "netWt" to j(net), "fineWt" to j(r3(net * StockWriter.purityFactor(src.str("purity")))),
+                        "pieces" to anyNum(src["pieces"]).toLong() + anyNum(x["pieces"]).toLong())
+                    log(src, Calc.itemWt(src), net, now, docNo, u); ref(src).bUpdate(u)
+                    ref(x).bUpdate(mapOf("status" to "cancelled", "removeCancelled" to true))
+                }
+            }
+        } else if (inn) {
+            if (came.any { it.str("status") in setOf("sold", "removed", "order_reserved") }) throw IllegalStateException(stuck)
+            came.forEach { ref(it).bUpdate(mapOf("status" to "cancelled")) }
+        } else went.filter { it.str("status") == "removed" }.forEach { ref(it).bUpdate(mapOf("status" to "stock", "removeCancelled" to true)) }
+    }
+    private fun log(d: Doc, before: Double, after: Double, now: String, docNo: String, u: MutableMap<String, Any?>) {
+        if (SilverHisaab.isLoose(d)) u["adjustLog"] = FieldValue.arrayUnion(linkedMapOf("date" to now, "before" to j(before), "after" to j(after), "why" to "Tag radd $docNo"))
     }
 }

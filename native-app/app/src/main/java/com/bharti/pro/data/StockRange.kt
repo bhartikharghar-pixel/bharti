@@ -29,13 +29,21 @@ object StockRange {
 
     /** maal kis din gaya */
     fun outDay(i: Doc, bills: Map<String, LocalDate>): LocalDate? {
-        val raw = Fmt.day(i.or("removeDate", "soldDate", "date", "addedDate"))
-        if (i.str("status") != "sold" || i.str("removeDate").isNotEmpty() || wt(i) <= 0.01) return raw
+        val back = i.str("status") == "sold" && i["removeCancelled"] == true && bills.isNotEmpty() // v154: hataya tha, wapas aaya, phir bika
+        val raw = Fmt.day(if (back) i.or("soldDate", "date", "addedDate") else i.or("removeDate", "soldDate", "date", "addedDate"))
+        if (i.str("status") != "sold" || (i.str("removeDate").isNotEmpty() && !back) || wt(i) <= 0.01) return raw
         val bc = i.str("barcode")
         val b = bills["i" + i.str("id")] ?: bills["i" + i.str("_docId")] ?: (if (bc.isNotEmpty()) bills["b$bc"] else null) ?: return raw
         val a = Fmt.day(i["addedDate"])
         return if (a != null && a > b) a else b // aane se pehle nahi nikal sakta
     }
+
+    /** v154 (website bjTagDup): poora loose maal tag hua to asli maal "removed" + ek "extracted" record, wazan ek hi hai: extracted dobara mat gino */
+    fun tagDup(all: List<Doc>): (Doc) -> Boolean {
+        val src = all.filter { it.str("status") == "removed" && it.str("removeDocNo").startsWith("EXT-") }.mapTo(HashSet()) { it.str("removeDocNo") + "|" + it.str("barcode") }
+        return { i -> src.isNotEmpty() && i.str("status") == "extracted" && (i.str("removeDocNo") + "|" + i.str("barcode").replace(EXT, "")) in src }
+    }
+    private val EXT = Regex("-EXT-\\d+$")
 
     private fun wt(i: Doc) = anyNum(i.or("netWt", "grossWt", "weight"))
     private fun gone(i: Doc) = i.str("status").let { it == "sold" || it == "removed" || it == "extracted" }
@@ -49,8 +57,9 @@ object StockRange {
     fun rows(all: List<Doc>, sales: List<Doc>, tab: String, from: LocalDate, to: LocalDate): List<Calc.CatRow> {
         fun inR(d: LocalDate?) = d != null && d >= from && d <= to
         val bills = billDays(sales)
+        val dup = tagDup(all)
         val items = all.filter { i ->
-            if (i.str("status") == "cancelled" || !Calc.stockTab(i, tab)) return@filter false
+            if (i.str("status") == "cancelled" || dup(i) || !Calc.stockTab(i, tab)) return@filter false
             val a = Fmt.day(i["addedDate"])
             if (a != null && a > to) return@filter false
             if (!gone(i)) Calc.inStock(i) else outDay(i, bills)?.let { it >= from } == true
@@ -79,8 +88,8 @@ object StockRange {
         for (i in items) {
             val st = i.str("status").ifEmpty { "stock" }; val here = st == "stock" || st == "order_reserved"
             val s = sold[key(i)]
-            val lot = s != null && (here || (st == "sold" && wt(i) <= 0.01))
-            val p0 = anyNum(i["pieces"]).toInt(); val pcs = if (lot) p0 else if (p0 == 0) 1 else p0
+            val lot = s != null && (here || st == "removed" || (st == "sold" && wt(i) <= 0.01)) // v154: kuch bika, baaki tag hua / nikala: bikri bhi
+            val p0 = anyNum(i["pieces"]).toInt(); val pcs = if (lot && st != "removed") p0 else if (p0 == 0) 1 else p0
             val net = wt(i); val gross = anyNum(i.or("grossWt", "weight")); val pf = Calc.purityPct(i.str("purity")) / 100
             val r = g.getOrPut(i.str("category").ifBlank { "Other" }) { G(i.str("category").ifBlank { "Other" }) }
             val added = inR(Fmt.day(i["addedDate"]))
@@ -98,8 +107,9 @@ object StockRange {
             if (st == "sold" && lot) { /* loose poora bika: gaya bill se gina */ }
             else if (gone(i) && inR(out) && !(st == "sold" && i.str("barcode").startsWith("LOOSE"))) { r.gQ += pcs; r.gW += net; r.ou.add(note(i, out, sales)) }
             if (lot) {
-                val q = (if (here) pcs else 0) + s!!.afQ; val w = (if (here) net else 0.0) + s.afW
-                if (q > 0 || w > 0) { r.cQ += q; r.cW += w; r.cG += (if (here) gross else 0.0) + s.afW; r.cF += w * pf; r.cl.add(i) }
+                val still = here || (out != null && out > to)
+                val q = (if (still) pcs else 0) + s!!.afQ; val w = (if (still) net else 0.0) + s.afW
+                if (q > 0 || w > 0) { r.cQ += q; r.cW += w; r.cG += (if (still) gross else 0.0) + s.afW; r.cF += w * pf; r.cl.add(i) }
             } else if (here || (out != null && out > to)) { r.cQ += pcs; r.cW += net; r.cG += gross; r.cF += net * pf; r.cl.add(i) }
         }
         for (l in noId) {
@@ -117,7 +127,7 @@ object StockRange {
         "_note" to listOf("Bika " + Fmt.date(l.sale.or("date", "timestamp", "soldDate")), bill(l.sale)).filter { it.isNotBlank() }.joinToString(" • "))
     private fun note(i: Doc, d: LocalDate?, sales: List<Doc>): Doc {
         val s = if (i.str("status") == "sold") sales.firstOrNull { x -> !dead(x) && x.list("items").any { it.str("id").let { a -> a.isNotEmpty() && (a == i.str("id") || a == i.str("_docId")) } } } else null
-        val t = when (i.str("status")) { "sold" -> "Bika "; "extracted" -> "Tag bana "; else -> "Nikala " } + (d?.let { Fmt.date(it) } ?: "")
+        val t = when { i.str("status") == "sold" -> "Bika "; i.str("status") == "extracted" || i.str("removeDocNo").startsWith("EXT-") -> "Tag bana "; else -> "Nikala " } + (d?.let { Fmt.date(it) } ?: "")
         return i + mapOf("_note" to listOf(t, s?.let { bill(it) } ?: i.str("removeDocNo")).filter { it.isNotBlank() }.joinToString(" • "))
     }
 }

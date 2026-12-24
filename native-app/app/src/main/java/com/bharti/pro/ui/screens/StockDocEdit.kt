@@ -127,7 +127,7 @@ fun StockDocEditSheet(docNo: String, items: List<Doc>, onClose: () -> Unit) {
                 if (changed.isEmpty()) { onClose(); return@FButton }
                 busy = true; err = null
                 scope.launch {
-                    try { job.run(StockDocJs.save(changed), StockDocJs.READY); android.widget.Toast.makeText(ctx, "Parchi update ho gayi", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
+                    try { if (com.bharti.pro.data.Cloud.OFFLINE) com.bharti.pro.data.StockFix.saveDoc(changed.map { com.bharti.pro.data.StockFix.Row(it.id, it.pur, it.met, it.gw, it.sw) }) else job.run(StockDocJs.save(changed), StockDocJs.READY); android.widget.Toast.makeText(ctx, "Parchi update ho gayi", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
                     catch (e: Exception) { err = "Save nahi hua: " + (e.message ?: "") }
                     finally { busy = false }
                 }
