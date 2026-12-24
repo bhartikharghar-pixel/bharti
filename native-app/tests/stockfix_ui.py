@@ -20,7 +20,7 @@ data = {"settings": {
   "category_modes": {"key": "category_modes", "value": {"Fine": "bulk", "MIX": "bulk", "Mani": "bulk"}},
   "gold_categories": {"key": "gold_categories", "value": ["Ring", "Chain", "Mani", "Fine"]},
   "bill_print_format": {"key": "bill_print_format", "value": {"common": {"shopName": "Test Jewellers", "cityPin": "Pune - 411001"}}}},
- "inventory": {"13": it(13, "RIN013", "Ring", "Gold", "22K", 3.0, 20), "15": it(15, "LOOSE-MANI-22K", "Mani", "Gold", "22K", 18.0, 20, pieces=30)}}
+ "inventory": {"13": it(13, "RIN013", "Ring", "Gold", "22K", 3.0, 20, docNo="DOC-77"), "15": it(15, "LOOSE-MANI-22K", "Mani", "Gold", "22K", 18.0, 20, pieces=30)}}
 docs("x"); c = sqlite3.connect("p.db")
 for col, m in data.items():
     for i, j in m.items(): c.execute("insert or replace into docs values(?,?,?)", (col, i, json.dumps(j, ensure_ascii=False)))
@@ -54,4 +54,15 @@ d = docs("inventory"); nw = [v for k, v in d.items() if k not in mid]; tg = sort
 ok("naye tag", [(v["barcode"], float(v["grossWt"]), v["category"], v["purity"]) for v in tg] == [("RIN014", 4.5, "Ring", "22K"), ("RIN015", 3.25, "Ring", "22K")], tg)
 ok("Mani me 10.25 g bacha", near(m["grossWt"], 10.25) and near(m["netWt"], 10.25) and near(m["fineWt"], 9.395) and m["pieces"] == 28 and m["status"] == "stock", m); ok("extracted record", len(ex) == 1 and near(ex[0]["grossWt"], 7.75), ex); ok("ring wahi", d["13"] == mid["13"])
 tap("Tag print karo", wait=2.5); shot("tag_print"); ok("tag print ka page", any("RIN01" in x for x in texts()), texts()[:20]); adb("shell", "input", "keyevent", "4"); time.sleep(2); shot("stock_ab")
+# --- v156 History: haath wali parchi Edit, phir tag wali parchi Cancel = pehle jaisa
+start(); b4 = docs("inventory")
+for _ in range(4):
+    if "History" in texts() and "PCS" in texts() and "Close sheet" not in texts(): break
+    adb("shell", "input", "keyevent", "4"); time.sleep(1.5)
+if "History" not in texts(): start(); tap("Menu", last=True, wait=1.2); tap("Inventory Stock", last=True, wait=4, scroll=2)
+tap("History", wait=2.5); shot("history"); s = texts(); ok("History khuli", "DOC-77" in s and any(x.startswith("EXT-") for x in s), s[:25])
+tap("DOC-77", wait=1.5); ok("Edit button", tap("Edit", exact=False, wait=2)); shot("parchi_edit"); setf(0, "4"); tap("Save Changes", wait=3, scroll=2); d = docs("inventory"); ok("parchi edit hui", near(d["13"]["grossWt"], 4) and near(d["13"]["netWt"], 3.5) and near(d["13"]["fineWt"], 3.2081) and d["15"] == b4["15"], d["13"])
+shot("edit_ke_baad"); tap(next((x for x in texts() if x.startswith("EXT-")), "?"), wait=1.5); shot("tag_parchi"); tap("Cancel", exact=False, wait=1.5); shot("poochho"); s = texts(); ok("tag wali parchi ka sawaal", any("wapas loose" in x for x in s), s[-6:])
+tap("Haan", wait=3); shot("cancel_ke_baad"); d = docs("inventory"); m = d["15"]
+ok("Mani wapas 18 g", near(m["grossWt"], 18) and near(m["netWt"], 18) and m["pieces"] == 30 and m["status"] == "stock", m); ok("dono tag radd", [v["status"] for v in d.values() if str(v.get("docNo", "")).startswith("EXT-")] == ["cancelled"] * 2 and not [v for v in d.values() if v["status"] == "extracted"]); ok("History me CANCELLED", "CANCELLED" in texts(), texts()[:20])
 ok("crash nahi", not crash()); print("GALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:]); sys.exit(1 if bad else 0)

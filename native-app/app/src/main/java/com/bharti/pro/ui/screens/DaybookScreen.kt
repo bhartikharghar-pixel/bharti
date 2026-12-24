@@ -86,8 +86,8 @@ fun DaybookScreen(nav: Nav) {
     }
     val stock by produceState<Pair<List<StockDay.Row>, List<StockDay.Row>>?>(null, inv.docs, sales.docs, dayS) {
         value = withContext(Dispatchers.Default) {
-            val g = StockDay.compute(inv.docs, sales.docs, dayS, "GOLD", bills = emptyMap()).values.filter { it.any }.sortedBy { it.cat }
-            val s = StockDay.compute(inv.docs, sales.docs, dayS, "SILVER", bills = emptyMap()).values.filter { it.any }.sortedBy { it.cat }
+            val g = StockDay.compute(inv.docs, sales.docs, dayS, "GOLD", bills = emptyMap(), dup = null).values.filter { it.any }.sortedBy { it.cat }
+            val s = StockDay.compute(inv.docs, sales.docs, dayS, "SILVER", bills = emptyMap(), dup = null).values.filter { it.any }.sortedBy { it.cat }
             g to s
         }
     }
