@@ -225,7 +225,7 @@ object DriveBackup {
 
     /** file ko Drive me daalo. Return: file ka size (bytes). Galti par DriveException. */
     fun upload(ctx: Context, file: File): Long {
-        val name = FILE_PREFIX + SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date()) + ".json"
+        val name = FILE_PREFIX + SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date()) + Cloud.backupExt(file)
         var tok = token(ctx)
         try {
             val folder = folderId(tok)

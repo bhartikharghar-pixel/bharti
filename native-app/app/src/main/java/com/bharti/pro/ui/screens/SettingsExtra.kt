@@ -129,13 +129,34 @@ fun BackupCard() {
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<String?>(null) }
     var pendUri by remember { mutableStateOf<android.net.Uri?>(null) } // offline: badi file memory me poori nahi khulti
+    // v149 (offline): password wali backup file
+    var askPw by remember { mutableStateOf(false) }; var pw by remember { mutableStateOf("") }; var pwErr by remember { mutableStateOf<String?>(null) }
+    fun src(u: android.net.Uri): () -> java.io.InputStream = { ctx.contentResolver.openInputStream(u) ?: throw IllegalStateException("File nahi khuli") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        if (com.bharti.pro.data.Cloud.OFFLINE) { pendUri = uri; pending = ""; return@rememberLauncherForActivityResult }
+        if (com.bharti.pro.data.Cloud.OFFLINE) {
+            busy = true; msg = null
+            scope.launch {
+                try { val a = withContext(Dispatchers.IO) { com.bharti.pro.data.Cloud.backupAsks(src(uri)) }; pendUri = uri; if (a) { pw = ""; pwErr = null; askPw = true } else pending = "" }
+                catch (e: Exception) { msg = "Restore Error: ${e.message}" } finally { busy = false }
+            }
+            return@rememberLauncherForActivityResult
+        }
         scope.launch {
             pending = try { withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } } catch (e: Exception) { msg = "File nahi padh paaye: ${e.message}"; null }
         }
     }
+    if (askPw) AlertDialog(onDismissRequest = { if (!busy) { askPw = false; pendUri = null } }, containerColor = C.Card,
+        title = { Text("Backup ka password") },
+        text = { Column { Text("Is file par password laga hai. Jis password se backup bana tha wahi daalo."); Spacer(Modifier.height(8.dp)); FField(pw, { pw = it }, "Backup password", password = true)
+            pwErr?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) } } },
+        confirmButton = { TextButton({
+            val u = pendUri; if (!busy && u != null) { busy = true; pwErr = null; scope.launch {
+                try { if (withContext(Dispatchers.IO) { com.bharti.pro.data.Cloud.backupUnlock(src(u), pw) }) { askPw = false; pw = ""; pending = "" } else pwErr = "Password galat hai" }
+                catch (e: Exception) { pwErr = e.message } finally { busy = false }
+            } }
+        }) { Text(if (busy) "Khol rahe hain..." else "Kholo", color = C.Ink) } },
+        dismissButton = { TextButton({ if (!busy) { askPw = false; pendUri = null } }) { Text("Nahi", color = C.Text2) } })
     pending?.let { text ->
         AlertDialog(onDismissRequest = { pending = null }, containerColor = C.Card,
             text = { Text("⚠️ Restore: file ka saara data ${if (com.bharti.pro.data.Cloud.OFFLINE) "is phone" else "Firebase"} me chadh jayega (same id wali record us file jaisi ho jayegi). Aage badhein?") },
@@ -155,20 +176,21 @@ fun BackupCard() {
     }
     Glass(Modifier.fillMaxWidth()) {
         Text("💾 Backup & Restore", color = C.Text, style = MaterialTheme.typography.titleSmall)
-        Text("Poore data (bikri, order, purana sona, cashbook, sab) ki ek file. Website wali file jaisi hi, dono jagah chalti hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+        Text("Poore data (bikri, order, purana sona, cashbook, sab) ki ek file." + if (com.bharti.pro.data.Cloud.OFFLINE) "" else " Website wali file jaisi hi, dono jagah chalti hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
-        FButton("Backup file banao (.json)", busy = busy) {
+        FButton(if (com.bharti.pro.data.Cloud.OFFLINE) "Backup file banao" else "Backup file banao (.json)", busy = busy) {
             busy = true; msg = "Backup ban raha hai..."
             scope.launch {
                 try {
-                    val f0 = File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "Offline_Backup_${LocalDate.now()}.json")
+                    var f0 = File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "Offline_Backup_${LocalDate.now()}.json")
                     val n0 = withContext(Dispatchers.IO) { com.bharti.pro.data.Cloud.exportFile(f0) }
+                    if (n0 != null && com.bharti.pro.data.Cloud.backupExt(f0) != ".json") { val x = File(f0.parentFile, f0.nameWithoutExtension + ".ssb"); x.delete(); if (f0.renameTo(x)) f0 = x }
                     val o = if (n0 != null) BackupWriter.Out("", n0, emptyList()) else BackupWriter.build { s -> msg = "Backup ban raha hai... $s" }
                     if (o.total == 0) { msg = "Backup nahi bana! Koi data nahi mila."; return@launch }
                     val f = if (n0 != null) f0 else File(File(ctx.cacheDir, "photos").apply { mkdirs() }, "${if (com.bharti.pro.data.Cloud.OFFLINE) "Offline_" else "BhartiJewellers_Cloud"}Backup_${LocalDate.now()}.json")
                     if (n0 == null) withContext(Dispatchers.IO) { f.writeText(o.json) }
                     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
-                    val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val send = Intent(Intent.ACTION_SEND).setType(if (f.name.endsWith(".ssb")) "application/octet-stream" else "application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     ctx.startActivity(Intent.createChooser(send, "Backup file kahan rakhein").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     msg = if (o.failed.isNotEmpty()) "Backup bana, lekin ye hissa nahi aa paya: ${o.failed.joinToString(", ")}. Internet check karke dobara lein." else "✅ Backup taiyaar (${o.total} record)"
                 } catch (e: Exception) { msg = "Backup nahi bana: ${e.message}" } finally { busy = false }

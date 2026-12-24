@@ -51,6 +51,7 @@ object OfflineBackup {
         // Bani hui file dobara padh kar gino: adhoori file ko "backup ho gaya" kabhi na kahein
         var seen = 0; f.inputStream().use { read(it) { _, _, _ -> seen++ } }
         if (seen != n) { f.delete(); throw IllegalStateException("Backup file poori nahi bani ($seen / $n). Phone me jagah dekho.") }
+        BackupLock.seal(f) { var k = 0; read(it) { _, _, _ -> k++ }; drain(it); k == n } // v149: password laga ho to file lock
         return n
     }
     @Suppress("UNCHECKED_CAST")
@@ -90,10 +91,14 @@ object OfflineBackup {
         else -> r.nextString().let { t -> if (t.any { it == '.' || it == 'e' || it == 'E' }) t.toDouble() else t.toLongOrNull() ?: t.toDouble() }
     }
 
+    /** aakhri tukde tak padho, taaki kati hui file pakdi jaye */
+    private fun drain(s: InputStream) { val b = ByteArray(8192); while (s.read(b) >= 0) { } }
+
     /** Wapas lao: pehle poori file jaancho (kharab file se aadha data na chadhe), phir record set(merge). Lautata hai (likhe, bina id ke chhode) */
-    fun restore(open: () -> InputStream, onStep: (Int) -> Unit): Pair<Int, Int> {
+    fun restore(open0: () -> InputStream, onStep: (Int) -> Unit): Pair<Int, Int> {
+        val open = { BackupLock.plain(open0) }
         var ok = 0
-        try { open().use { s -> read(s) { _, id, _ -> if (id.isNotEmpty()) ok++ } } }
+        try { open().use { s -> read(s) { _, id, _ -> if (id.isNotEmpty()) ok++ }; drain(s) } }
         catch (e: Exception) { throw IllegalStateException("Ye backup file kharab ya adhoori hai, kuch nahi badla") }
         if (ok == 0) throw IllegalStateException("Is file me koi data nahi mila")
         var done = 0; var skip = 0; var size = 0; var n = 0; var b = db.batch()
@@ -109,12 +114,16 @@ object OfflineBackup {
             }
         }
         flush()
+        BackupLock.adopt()
         return done to skip
     }
 
+    /** password wali file = .ssb */
+    fun ext(f: File) = if (BackupCrypt.isLocked(f)) ".ssb" else ".json"
+
     /** Phone ke Downloads/Offline App Backup me copy: app hatane par bhi ye file rehti hai. Aakhri 7 rakhte hain. */
     fun saveToDownloads(ctx: Context, f: File) {
-        val nm = PREFIX + SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date()) + ".json"
+        val nm = PREFIX + SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date()) + ext(f)
         if (Build.VERSION.SDK_INT < 29) {
             val dir = File(ctx.getExternalFilesDir(null), FOLDER).apply { mkdirs() }
             f.copyTo(File(dir, nm), true)
@@ -123,7 +132,7 @@ object OfflineBackup {
         }
         val cr = ctx.contentResolver; val base = MediaStore.Downloads.EXTERNAL_CONTENT_URI
         val uri = cr.insert(base, ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, nm); put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            put(MediaStore.Downloads.DISPLAY_NAME, nm); put(MediaStore.Downloads.MIME_TYPE, if (nm.endsWith(".ssb")) "application/octet-stream" else "application/json")
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER); put(MediaStore.Downloads.IS_PENDING, 1)
         }) ?: throw IllegalStateException("Downloads me file nahi bani")
         try {
