@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stock page v150: From / To, bill ke din Gaya, chaandi product view. Data nakli."""
+"""Stock page v150: From / To, bill ke din Gaya, chaandi product view. Saara data nakli."""
 from uihelp import *
 import uihelp
 adb("root"); time.sleep(3); adb("wait-for-device")

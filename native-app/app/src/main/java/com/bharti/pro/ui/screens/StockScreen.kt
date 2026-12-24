@@ -58,6 +58,7 @@ import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.ShimmerList
+import com.bharti.pro.ui.components.FilterChips
 import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.TopBar
 import com.bharti.pro.ui.components.press
