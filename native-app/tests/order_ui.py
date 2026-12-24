@@ -42,6 +42,13 @@ def below(label):
     N = nodes(); y = [b[3] for t, _, b in N if t == label]
     if not y: return []
     return sorted([b for _, c, b in N if c.endswith("EditText") and b[1] > y[0]], key=lambda b: (b[1], b[0]))
+def menu_tap(label, anchor):
+    for _ in range(4):
+        if tap(label, wait=1.5): return True
+        a = [b for t, _, b in nodes() if t == anchor]
+        if not a: return False
+        x, y = center(a[0]); adb("shell", "input", "swipe", x, y, x, str(max(200, int(y) - 500)), "400"); time.sleep(1)
+    return False
 def put(b, v): adb("shell", "input", "tap", *center(b)); time.sleep(.6); adb("shell", "input", "text", v); time.sleep(.4); hide()
 
 home(); tap("Order", last=True, wait=3); shot("order_list"); ok("order list khuli", "Ramesh Test" in texts(), texts()[-20:])
@@ -51,11 +58,11 @@ for _ in range(3):
     up()
 shot("item_form"); s = texts()
 ok("category dropdown (patti nahi)", "Ring" in s and "Chain" not in s and "Bangle" not in s, s[-30:]); ok("purity dropdown", "22K" in s and "24K" not in s and "18K" not in s, s[-30:])
-tap("Ring", wait=1.5); shot("category_menu"); s = texts(); ok("menu me list + apni + nayi", all(x in s for x in ("Chain", "Mangalsutra", "Kada", "+ Nayi category")), s[-25:])
-tap("+ Nayi category", wait=1.5); f = fields(); put(f[-1], "nath"); shot("nayi_category"); tap("Save", wait=2.5)
+tap("Ring", wait=1.5); shot("category_menu"); s = texts(); ok("menu me list + apni", all(x in s for x in ("Chain", "Mangalsutra", "Kada")), s[-25:])
+ok("menu me Nayi category", menu_tap("+ Nayi category", "Pendant")); f = fields() or [[0, 0, 0, 0]]; put(f[-1], "nath"); shot("nayi_category"); tap("Save", wait=2.5)
 v = val("order_custom_cats") or {}; ok("nayi category bachi (website wali key)", "Nath" in v.get("Gold", []) and "Kada" in v.get("Gold", []), v); ok("Nath chuni", "Nath" in texts(), texts()[-25:])
-tap("22K", wait=1.5); shot("purity_menu"); s = texts(); ok("purity menu", all(x in s for x in ("24K", "18K", "99.5", "+ Nayi purity")), s[-25:])
-tap("+ Nayi purity", wait=1.5); f = fields(); put(f[-2], "21K"); shot("nayi_purity"); s = texts(); ok("21K ka % apne aap", "87.5" in s, s[-15:]); tap("Save", wait=2.5)
+tap("22K", wait=1.5); shot("purity_menu"); s = texts(); ok("purity menu", all(x in s for x in ("24K", "18K", "99.5")), s[-25:])
+ok("menu me Nayi purity", menu_tap("+ Nayi purity", "18K")); f = fields() or [[0, 0, 0, 0]] * 2; put(f[-2], "21K"); shot("nayi_purity"); s = texts(); ok("21K ka % apne aap", "87.5" in s, s[-15:]); tap("Save", wait=2.5)
 cp = {x["name"]: x for x in (val("gold_rates") or {}).get("customPurities", [])}; ok("21K purity bani (stock wali list)", cp.get("21K", {}).get("pct") == 87.5 and "99.5" in cp, cp); ok("21K chuni", "21K" in texts(), texts()[-25:])
 # photo (Gallery)
 for _ in range(3):
