@@ -67,8 +67,9 @@ object StockDay {
     }
 
     /** metal: "ALL" / "GOLD" / "SILVER"; cat: "ALL" ya category */
-    fun compute(inventory: List<Doc>, sales: List<Doc>, day: String, metal: String = "ALL", cat: String = "ALL"): Map<String, Row> {
+    fun compute(inventory: List<Doc>, sales: List<Doc>, day: String, metal: String = "ALL", cat: String = "ALL", bills: Map<String, LocalDate>? = null): Map<String, Row> {
         val g = LinkedHashMap<String, Row>()
+        val bd = bills ?: StockRange.billDays(sales) // v150: bika tag wala maal apne bill ke din gaya
         fun row(k: String, sil: Boolean) = g.getOrPut(k) { Row(k, sil) }
         fun pass(it: Doc): Boolean {
             val sil = isSilver(it)
@@ -81,7 +82,7 @@ object StockDay {
             if (item.str("status") == "cancelled" || !pass(item)) continue
             val added = dk(item["addedDate"])
             if (added.isNotEmpty() && added > day) continue
-            val act = dk(item.or("removeDate", "soldDate", "date", "addedDate"))
+            val act = StockRange.outDay(item, bd)?.toString().orEmpty()
             val st = item.str("status")
             val gone = st == "sold" || st == "removed" || st == "extracted"
             if (gone && act.isNotEmpty() && act < day) continue
@@ -93,6 +94,7 @@ object StockDay {
             if (st == "stock" || st == "order_reserved" || (gone && act > day)) { r.cQ += pcs; r.cW += wt }
         }
         // Loose maal jo bik gaya
+        val addOf = if (bills != null && bills.isEmpty()) emptyMap() else inventory.associate { it.str("id").ifEmpty { it.str("_docId") } to dk(it["addedDate"]) } // v150
         for (sale in sales) {
             if (sale.str("status") == "cancelled") continue
             val sd = dk(sale["date"])
@@ -104,7 +106,10 @@ object StockDay {
                 val q = pInt(si.or("sellQty", "sellPieces", "qty") ?: 1)
                 var w = anyNum(si.or("sellWt", "saleWt", "soldWt"))
                 if (w <= 0) w = anyNum(si.or("netWt", "weight", "grossWt"))
-                if (sd == day) { r.gQ += q; r.gW += w; r.oQ += q; r.oW += w } else { r.oQ += q; r.oW += w; r.cQ += q; r.cW += w }
+                val ad = addOf[si.str("id")].orEmpty()
+                if (ad.isNotEmpty() && ad > day) continue // tab tak yeh maal aaya hi nahi tha
+                if (ad.isNotEmpty() && ad == day) { r.aQ += q; r.aW += w } else { r.oQ += q; r.oW += w }
+                if (sd == day) { r.gQ += q; r.gW += w } else { r.cQ += q; r.cW += w }
             }
         }
         return g
@@ -118,9 +123,10 @@ object StockDay {
         var first: Tot? = null; var last: Tot? = null
         var aQ = 0; var aW = 0.0; var gQ = 0; var gW = 0.0
         var d = from; var n = 0
+        val bd = StockRange.billDays(sales)
         while (!d.isAfter(to) && n < 400) {
             val k = d.toString()
-            val rows = compute(inventory, sales, k, metal, cat).values.filter { it.any }.sortedBy { it.cat }
+            val rows = compute(inventory, sales, k, metal, cat, bd).values.filter { it.any }.sortedBy { it.cat }
             val t = total(rows)
             if (first == null) first = t
             last = t

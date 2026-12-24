@@ -93,7 +93,18 @@ fun StockScreen(nav: Nav) {
     val stockCtx = androidx.compose.ui.platform.LocalContext.current
     if (tagPick) TagPickSheet(nav) { tagPick = false }
 
-    val rows = remember(inv.docs, tab) { Calc.catRows(inv.docs, tab) }
+    // v150: From / To (inventory.html jaisa hisaab, StockRange)
+    val sales by remember { Repo.live("sales") }.collectAsStateWithLifecycle()
+    val today = java.time.LocalDate.now()
+    var preset by rememberSaveable { mutableStateOf("Aaj") }
+    var dFrom by rememberSaveable { mutableStateOf("") }; var dTo by rememberSaveable { mutableStateOf("") }
+    val (from, to) = if (preset.isNotEmpty()) presetRange(preset, today) else java.time.LocalDate.parse(dFrom) to java.time.LocalDate.parse(dTo)
+    fun setRange(a: java.time.LocalDate, b: java.time.LocalDate) { dFrom = a.toString(); dTo = b.toString(); preset = if (a == today && b == today) "Aaj" else "" }
+    val rowsV by androidx.compose.runtime.produceState<List<Calc.CatRow>?>(null, inv.docs, sales.docs, tab, from, to) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.bharti.pro.data.StockRange.rows(inv.docs, sales.docs, tab, from, to) }
+    }
+    val rows = rowsV ?: emptyList()
+    val isNow = to >= today
     val search = remember(inv.docs, tab, q) {
         val t = q.trim().uppercase()
         if (t.isEmpty()) emptyList() else inv.docs.filter { Calc.inStock(it) }.filter { // v101: search har dhaatu me
@@ -114,8 +125,14 @@ fun StockScreen(nav: Nav) {
                 Text(c.cat, color = C.Text, style = MaterialTheme.typography.titleLarge)
                 Text("${c.close} pcs • Net ${g3(c.net)} g • Fine ${g3(c.fine)} g", color = C.Text2, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.size(8.dp))
+                var part by remember(c) { mutableStateOf(0) } // v150: Abhi / Shuru / Aaya / Gaya ka maal
+                val names = listOf((if (isNow) "Abhi " else "Closing ") + c.close, "Shuru ${c.open}", "Aaya ${c.add}", "Gaya ${c.out}")
+                Seg(names, names[part], { part = names.indexOf(it).coerceAtLeast(0) })
+                val list = when (part) { 1 -> c.opened; 2 -> c.added; 3 -> c.outs; else -> c.items }
+                Text(rangeText(from, to, today) + " • " + g3(when (part) { 1 -> c.openW; 2 -> c.addW; 3 -> c.outW; else -> c.net }) + " g", color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(vertical = 6.dp))
+                if (list.isEmpty()) Text("Isme koi maal nahi", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 14.dp))
                 LazyColumn(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-                    items(c.items.sortedByDescending { it.str("addedDate") }, key = { it.str("_docId") }) { d -> ItemRow(d) { openItem = d } }
+                    items(if (part == 3) list else list.sortedByDescending { it.str("addedDate") }) { d -> ItemRow(d) { openItem = if (d["_out"] == true) inv.docs.firstOrNull { it.str("_docId") == d.str("_docId") } else d - "_note" } }
                 }
             }
         }
@@ -146,6 +163,7 @@ fun StockScreen(nav: Nav) {
                 if (item.num("makingRate") > 0) KV("Making", item.str("makingRate") + " " + item.str("makingType"))
                 if (item.str("status") == "order_reserved") KV("Order", item.str("reservedCustName").ifBlank { "Reserved" }, C.Purple)
                 KV("Stock me aaya", Fmt.date(item["addedDate"]))
+                if (!Calc.inStock(item)) KV("Bika / nikla", com.bharti.pro.data.StockRange.outDay(item, com.bharti.pro.data.StockRange.billDays(sales.docs))?.let { Fmt.date(it) } ?: "—", C.Red)
                 StockPhotoBox(item)
                 if (com.bharti.pro.data.Huid.inStock(item)) Text("📸 Model photo / sab photo", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(vertical = 6.dp).press { val c = com.bharti.pro.data.Huid.cleanBc(item.str("barcode")); openItem = null; nav.go("stockphoto/" + android.net.Uri.encode(c)) })
@@ -163,7 +181,7 @@ fun StockScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Stock", "${rows.sumOf { it.close }} pcs dukaan me", onBack = nav::back) { if (!Repo.isSalesman) { HeaderBtn(label = "Nikalo / Track") { tools = "Nikalo" to "" }; Spacer(Modifier.size(6.dp)); HeaderBtn(label = "+ Naya item") { newItem = true } } }
+            TopBar("Stock", "${rows.sumOf { it.close }} pcs " + if (isNow) "dukaan me" else Fmt.date(to) + " ko", onBack = nav::back) { if (!Repo.isSalesman) { HeaderBtn(label = "Nikalo / Track") { tools = "Nikalo" to "" }; Spacer(Modifier.size(6.dp)); HeaderBtn(label = "+ Naya item") { newItem = true } } }
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding(),
@@ -181,15 +199,24 @@ fun StockScreen(nav: Nav) {
                     }
                 }
                 item { SearchBox(q, { q = it }, "Barcode, HUID ya naam...") }
+                if (q.isBlank()) item { // v150
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DateBtn("From (kab se)", from, { d -> setRange(d, if (d > to) d else to) }, Modifier.weight(1f))
+                            DateBtn("To (kab tak)", to, { d -> setRange(if (d < from) d else from, d) }, Modifier.weight(1f))
+                        }
+                        FilterChips(PRESETS.take(5), preset, { preset = it })
+                    }
+                }
                 if (!inv.loading && (inv.fromCache || inv.error != null)) item { OfflineBanner(inv.fromCache, inv.error) }
-                if (inv.loading) item { ShimmerList() }
+                if (inv.loading || rowsV == null) item { ShimmerList() }
                 else if (q.isNotBlank()) {
                     if (search.isEmpty()) item { Empty(Icons.Rounded.Inventory2, "Koi item nahi mila") }
                     items(search, key = { it.str("_docId") }) { d -> ItemRow(d, Modifier.animateItem()) { openItem = d } }
                 } else {
                     if (silverTab) item { Seg(listOf("Product", "Box"), silverView, { silverView = it }) } // v109
                     if (silverTab && silverView == "Product") item {
-                        SilverProductList(silverProds, onBox = { c -> rows.firstOrNull { it.cat == c }?.let { openCat = it } }, onHisaab = { nav.go("silverhisaab") })
+                        SilverProductList(silverProds, onBox = { c -> rows.firstOrNull { it.cat == c }?.let { openCat = it } }, onHisaab = { nav.go("silverhisaab") }, from = from, to = to)
                     }
                     if (!(silverTab && silverView == "Product")) item {
                         Row(
@@ -204,17 +231,20 @@ fun StockScreen(nav: Nav) {
                     }
                     val prodView = silverTab && silverView == "Product"
                     val listRows = if (prodView) rows.filter { r -> r.items.none { com.bharti.pro.data.SilverBox.isBoxItem(it) } } else rows // v109: product view me sirf tag wala maal neeche
+                    if (!prodView && rows.isNotEmpty()) item {
+                        Text(rangeText(from, to, today) + ":  ${rows.sumOf { it.open }} + ${rows.sumOf { it.add }} aaya − ${rows.sumOf { it.out }} gaya = ${rows.sumOf { it.close }} pcs", color = C.Text2, style = MaterialTheme.typography.labelMedium)
+                    }
                     if (prodView && listRows.isNotEmpty()) item { Text("Tag wala chaandi maal", color = C.Text2, style = MaterialTheme.typography.labelLarge) }
                     if (listRows.isEmpty()) { if (!prodView) item { Empty(Icons.Rounded.Inventory2, "Is tab me stock nahi") } }
                     else item {
                         Glass(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
                             Row(Modifier.fillMaxWidth().background(C.Field).padding(horizontal = 12.dp, vertical = 6.dp)) {
                                 Text("Category", color = C.Text2, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                                Text("Shuru + Aaya − Gaya = Abhi", color = C.Text2, style = MaterialTheme.typography.labelSmall)
+                                Text("Shuru + Aaya − Gaya = " + if (isNow) "Abhi" else "Closing", color = C.Text2, style = MaterialTheme.typography.labelSmall)
                             }
                             listRows.forEachIndexed { i, r ->
                                 if (i > 0) Divider()
-                                CatRowView(r, silverTab) { openCat = r }
+                                CatRowView(r, silverTab, from == today && to == today) { openCat = r }
                             }
                         }
                     }
@@ -232,8 +262,11 @@ private fun Sum(k: String, v: String) {
     }
 }
 
+private fun rangeText(a: java.time.LocalDate, b: java.time.LocalDate, t: java.time.LocalDate) =
+    if (a == b) (if (b == t) "Aaj" else Fmt.date(b)) else Fmt.date(a) + " se " + Fmt.date(b)
+
 @Composable
-private fun CatRowView(r: Calc.CatRow, silver: Boolean, onClick: () -> Unit) {
+private fun CatRowView(r: Calc.CatRow, silver: Boolean, aaj: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().press(onClick).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(r.cat, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -247,7 +280,7 @@ private fun CatRowView(r: Calc.CatRow, silver: Boolean, onClick: () -> Unit) {
                 Text(" = ${r.close}", color = C.Text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
             Text(g3(r.net) + " g", color = if (silver) C.Silver else C.GoldDeep, style = MaterialTheme.typography.titleSmall)
-            val looseAdd = r.items.sumOf { com.bharti.pro.data.LooseKey.addedOn(it, java.time.LocalDate.now()) } // v101
+            val looseAdd = if (!aaj) 0.0 else r.items.sumOf { com.bharti.pro.data.LooseKey.addedOn(it, java.time.LocalDate.now()) } // v101
             if (looseAdd > 0.0005) Text("+${g3(looseAdd)} g aaj juda", color = C.Green, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = C.Text3, modifier = Modifier.size(18.dp))
@@ -263,6 +296,7 @@ private fun ItemRow(d: Doc, modifier: Modifier = Modifier, onClick: () -> Unit) 
                 Text(d.str("name").ifBlank { d.str("category") }.ifBlank { "Item" }, color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(d.str("barcode"), d.str("purity"), d.str("category")).filter { s -> s.isNotBlank() }.distinct().joinToString(" • "),
                     color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (d.str("_note").isNotEmpty()) Text(d.str("_note"), color = C.Red, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) // v150
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(Fmt.wt(Calc.itemWt(d)), color = if (sil) C.Silver else C.GoldDeep, style = MaterialTheme.typography.titleSmall)
