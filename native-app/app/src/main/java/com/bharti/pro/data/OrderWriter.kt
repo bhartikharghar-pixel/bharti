@@ -218,13 +218,13 @@ object OrderWriter {
         custId: String, itemsIn: List<LinkedHashMap<String, Any?>>, og: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, roundOff: Double, pays: List<Pair<Double, String>>,
         orderDay: LocalDate, dueDay: LocalDate, rateLock: String, locks: Locks,
-        extra: Map<String, Any?> = emptyMap(), photo: String = "",
-    ): String = pakka { saveOrder0(custId, itemsIn, og, rates, mkAdj, roundOff, pays, orderDay, dueDay, rateLock, locks, extra, photo) } // v116
+        extra: Map<String, Any?> = emptyMap(), photo: String = "", itemPhotos: Map<String, String> = emptyMap(),
+    ): String = pakka { saveOrder0(custId, itemsIn, og, rates, mkAdj, roundOff, pays, orderDay, dueDay, rateLock, locks, extra, photo, itemPhotos) } // v116
     private suspend fun saveOrder0(
         custId: String, itemsIn: List<LinkedHashMap<String, Any?>>, og: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, roundOff: Double, pays: List<Pair<Double, String>>,
         orderDay: LocalDate, dueDay: LocalDate, rateLock: String, locks: Locks,
-        extra: Map<String, Any?>, photo: String,
+        extra: Map<String, Any?>, photo: String, itemPhotos: Map<String, String>,
     ): String {
         val items = itemsIn.map { LinkedHashMap(it) }
         if (items.isEmpty()) throw IllegalStateException("Kam se kam ek item jodiye")
@@ -255,6 +255,7 @@ object OrderWriter {
         }
         val id = newId()
         val inv = nextInvoice()
+        val firstItemPhoto = OrderItemPhoto.attach(id, items, itemPhotos) // v156: har item ki photo
         val job = linkedMapOf<String, Any?>(
             "jobType" to "Order", "metal" to if (sv == items.size) "Silver" else if (sv > 0) "Mix" else "Gold",
             "customerId" to custId, "orderDate" to orderDate, "dueDate" to dueDay.toString() + "T00:00:00.000Z", "designPhoto" to "",
@@ -276,8 +277,10 @@ object OrderWriter {
         job.putAll(extra) // photo se bana order: kitaab ka OD No (njExtraOrderFields)
         OrderStock.prepare(job, items)
         db.collection("orders").document(id).bSet(job)
-        OrderSlip.savePhoto(id, photo)
-        OrderStock.afterSave(id, job, photo.isNotEmpty())
+        // v156: order ki design photo na ho to pehle item ki photo hi design (list / website / karigar parchi)
+        val design = photo.ifEmpty { firstItemPhoto?.substringAfter(",", "") ?: "" }
+        OrderSlip.savePhoto(id, design)
+        OrderStock.afterSave(id, job, design.isNotEmpty())
 
         val cfDate = locks.cash?.let { lockIso(it.target) } ?: payIso
         for ((a, m) in pays) {

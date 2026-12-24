@@ -29,7 +29,7 @@ object StockRange {
 
     /** maal kis din gaya */
     fun outDay(i: Doc, bills: Map<String, LocalDate>): LocalDate? {
-        val back = i.str("status") == "sold" && i["removeCancelled"] == true && bills.isNotEmpty() // v154: hataya tha, wapas aaya, phir bika
+        val back = i.str("status") == "sold" && i["removeCancelled"] == true && bills.isNotEmpty() // v156: hataya tha, wapas aaya, phir bika
         val raw = Fmt.day(if (back) i.or("soldDate", "date", "addedDate") else i.or("removeDate", "soldDate", "date", "addedDate"))
         if (i.str("status") != "sold" || (i.str("removeDate").isNotEmpty() && !back) || wt(i) <= 0.01) return raw
         val bc = i.str("barcode")
@@ -38,7 +38,7 @@ object StockRange {
         return if (a != null && a > b) a else b // aane se pehle nahi nikal sakta
     }
 
-    /** v154 (website bjTagDup): poora loose maal tag hua to asli maal "removed" + ek "extracted" record, wazan ek hi hai: extracted dobara mat gino */
+    /** v156 (website bjTagDup): poora loose maal tag hua to asli maal "removed" + ek "extracted" record, wazan ek hi hai: extracted dobara mat gino */
     fun tagDup(all: List<Doc>): (Doc) -> Boolean {
         val src = all.filter { it.str("status") == "removed" && it.str("removeDocNo").startsWith("EXT-") }.mapTo(HashSet()) { it.str("removeDocNo") + "|" + it.str("barcode") }
         return { i -> src.isNotEmpty() && i.str("status") == "extracted" && (i.str("removeDocNo") + "|" + i.str("barcode").replace(EXT, "")) in src }
@@ -88,7 +88,7 @@ object StockRange {
         for (i in items) {
             val st = i.str("status").ifEmpty { "stock" }; val here = st == "stock" || st == "order_reserved"
             val s = sold[key(i)]
-            val lot = s != null && (here || st == "removed" || (st == "sold" && wt(i) <= 0.01)) // v154: kuch bika, baaki tag hua / nikala: bikri bhi
+            val lot = s != null && (here || st == "removed" || (st == "sold" && wt(i) <= 0.01)) // v156: kuch bika, baaki tag hua / nikala: bikri bhi
             val p0 = anyNum(i["pieces"]).toInt(); val pcs = if (lot && st != "removed") p0 else if (p0 == 0) 1 else p0
             val net = wt(i); val gross = anyNum(i.or("grossWt", "weight")); val pf = Calc.purityPct(i.str("purity")) / 100
             val r = g.getOrPut(i.str("category").ifBlank { "Other" }) { G(i.str("category").ifBlank { "Other" }) }

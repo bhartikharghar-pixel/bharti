@@ -57,6 +57,7 @@ fun OrderItemsBox(o: Doc) {
         its.forEach { i ->
             val x = OrderView.item(i, fin)
             Row(Modifier.fillMaxWidth().padding(top = 5.dp)) {
+                ItemThumb(i, size = 44) // v156: item ki apni photo
                 Column(Modifier.weight(1f)) {
                     Text(i.str("category").ifBlank { i.str("name") } + (if (i.str("description").isNotBlank()) " – " + i.str("description") else ""), color = C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(listOf(i.str("purity"), if (KarigarWriter.itemIsSilver(i)) "Chandi" else "", if (i.str("size").isNotBlank()) "Size " + i.str("size") else "",

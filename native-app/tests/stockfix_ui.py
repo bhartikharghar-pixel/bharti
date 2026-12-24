@@ -54,7 +54,7 @@ d = docs("inventory"); nw = [v for k, v in d.items() if k not in mid]; tg = sort
 ok("naye tag", [(v["barcode"], float(v["grossWt"]), v["category"], v["purity"]) for v in tg] == [("RIN014", 4.5, "Ring", "22K"), ("RIN015", 3.25, "Ring", "22K")], tg)
 ok("Mani me 10.25 g bacha", near(m["grossWt"], 10.25) and near(m["netWt"], 10.25) and near(m["fineWt"], 9.395) and m["pieces"] == 28 and m["status"] == "stock", m); ok("extracted record", len(ex) == 1 and near(ex[0]["grossWt"], 7.75), ex); ok("ring wahi", d["13"] == mid["13"])
 tap("Tag print karo", wait=2.5); shot("tag_print"); ok("tag print ka page", any("RIN01" in x for x in texts()), texts()[:20]); adb("shell", "input", "keyevent", "4"); time.sleep(2); shot("stock_ab")
-# --- v154 History: haath wali parchi Edit, phir tag wali parchi Cancel = pehle jaisa
+# --- v156 History: haath wali parchi Edit, phir tag wali parchi Cancel = pehle jaisa
 start(); b4 = docs("inventory")
 for _ in range(4):
     if "History" in texts() and "PCS" in texts() and "Close sheet" not in texts(): break

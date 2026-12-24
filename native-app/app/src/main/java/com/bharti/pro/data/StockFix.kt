@@ -80,7 +80,7 @@ object StockFix {
         out
     }
 
-    // ───── v154: History ki parchi (StockDocEdit / StockHistory) ─────
+    // ───── v156: History ki parchi (StockDocEdit / StockHistory) ─────
     class Row(val id: String, val pur: String, val met: String, val g: Double, val s: Double)
 
     /** saveDocumentChanges: sirf badle item */

@@ -76,7 +76,7 @@ private fun stockDocs(inv: List<Doc>): List<StockDocRow> {
     return m.values.sortedByDescending { Fmt.parse(it.date)?.k() ?: 0L }
 }
 
-/** v154 offline: tag banane wali parchi poori ulti hoti hai (StockFix.cancelDoc) */
+/** v156 offline: tag banane wali parchi poori ulti hoti hai (StockFix.cancelDoc) */
 private fun tagUndo(d: StockDocRow) = com.bharti.pro.data.Cloud.OFFLINE && d.docNo.startsWith("EXT-")
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,7 +102,7 @@ fun StockHistorySheet(inv: List<Doc>, onClose: () -> Unit) {
                 askCancel = null; busy = d.docNo
                 scope.launch {
                     try {
-                        if (com.bharti.pro.data.Cloud.OFFLINE) com.bharti.pro.data.StockFix.cancelDoc(d.docNo, d.inn) // v154
+                        if (com.bharti.pro.data.Cloud.OFFLINE) com.bharti.pro.data.StockFix.cancelDoc(d.docNo, d.inn) // v156
                         else job.run(if (d.inn) StockDocJs.cancelIn(ids) else StockDocJs.cancelOut(ids))
                         Toast.makeText(ctx, if (tagUndo(d)) "Tag radd, wazan wapas loose me" else if (d.inn) "Parchi cancel ho gayi" else "Maal wapas stock me aa gaya", Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) { Toast.makeText(ctx, "Nahi hua: " + (e.message ?: ""), Toast.LENGTH_LONG).show() }

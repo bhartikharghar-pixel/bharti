@@ -79,7 +79,7 @@ object StockDay {
             return true
         }
         for (item in inventory) {
-            if (item.str("status") == "cancelled" || !pass(item) || dup?.invoke(item) == true) continue // v154
+            if (item.str("status") == "cancelled" || !pass(item) || dup?.invoke(item) == true) continue // v156
             val added = dk(item["addedDate"])
             if (added.isNotEmpty() && added > day) continue
             val act = StockRange.outDay(item, bd)?.toString().orEmpty()
