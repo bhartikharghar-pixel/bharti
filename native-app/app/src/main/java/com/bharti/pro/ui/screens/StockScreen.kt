@@ -105,7 +105,7 @@ fun StockScreen(nav: Nav) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.bharti.pro.data.StockRange.rows(inv.docs, sales.docs, tab, from, to) }
     }
     val rows = rowsV ?: emptyList()
-    androidx.compose.runtime.LaunchedEffect(rowsV) { if (openCat != null && rowsV != null) openCat = rows.firstOrNull { it.cat == openCat?.cat } } // v151: item badla to khuli list bhi taaza
+    androidx.compose.runtime.LaunchedEffect(rowsV) { if (openCat != null && rowsV != null) openCat = rows.firstOrNull { it.cat == openCat?.cat } } // v153: item badla to khuli list bhi taaza
     val isNow = to >= today
     val search = remember(inv.docs, tab, q) {
         val t = q.trim().uppercase()

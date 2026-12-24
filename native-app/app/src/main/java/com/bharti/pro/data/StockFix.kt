@@ -4,7 +4,7 @@ import com.google.firebase.firestore.FieldValue
 import java.time.Instant
 
 /**
- * v151 (sirf offline app): "Item badlo" aur "Is maal me se tag banao" bina website ke.
+ * v153 (sirf offline app): "Item badlo" aur "Is maal me se tag banao" bina website ke.
  * Live app me ye kaam website ke hi code se hote hain (InvJob), wahan ye file nahi chalti.
  *  - edit = inventory.html saveEdit, tag = confirmTagging (wahi khaane, wahi barcode, wahi Fine).
  *  - Sab ek saath likhta hai (pakka): ya poora, ya kuch nahi.

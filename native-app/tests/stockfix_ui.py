@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v151: offline app me Item badlo aur Is maal me se tag banao. Saara data nakli."""
+"""v153: offline app me Item badlo aur Is maal me se tag banao. Saara data nakli."""
 from uihelp import *
 import uihelp
 adb("root"); time.sleep(3); adb("wait-for-device")

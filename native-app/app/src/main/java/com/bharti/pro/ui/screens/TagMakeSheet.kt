@@ -105,7 +105,7 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
             if (sub == "+") { Spacer(Modifier.height(6.dp)); FField(newSub, { newSub = it }, "Nayi sub-category") }
             Spacer(Modifier.height(10.dp))
             FLabel("Pieces")
-            FField(pcsText, { s -> pcsText = s.filter { it.isDigit() }.take(2); val n = (pcsText.toIntOrNull() ?: 1).coerceIn(1, 50) // v151: khaali ho sake, warna 2 likhne par 12
+            FField(pcsText, { s -> pcsText = s.filter { it.isDigit() }.take(2); val n = (pcsText.toIntOrNull() ?: 1).coerceIn(1, 50) // v153: khaali ho sake, warna 2 likhne par 12
                 if ((pcsText.toIntOrNull() ?: 0) > 50) pcsText = "50"
                 while (weights.size < n) weights.add(""); while (weights.size > n) weights.removeAt(weights.size - 1) }, "1", number = true)
             Spacer(Modifier.height(10.dp))
@@ -129,7 +129,7 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
                 scope.launch {
                     try {
                         val subName = if (sub == "+") newSub.trim().also { StockWriter.addSubCat(cat, it) } else sub
-                        if (Cloud.OFFLINE) { // v151
+                        if (Cloud.OFFLINE) { // v153
                             val ph = PhotoStore.invFull(item).takeIf { it.startsWith("data:image") } ?: ""
                             made = StockFix.tag(srcId, cat, subName, weights.map { it.toDoubleOrNull() ?: 0.0 }, ph, if (ph.isEmpty()) "" else PhotoStore.thumb(ph, 160, 60))
                             return@launch
