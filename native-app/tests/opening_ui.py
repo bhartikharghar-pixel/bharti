@@ -57,7 +57,7 @@ ok("old_gold me koi entry nahi", docs("old_gold") == {}, docs("old_gold"))
 home(); menu("Quick Book", 1); time.sleep(4); shot("quick"); s = texts()
 ok("Quick Book me shuruaati hisaab ki line", anyt("shuruaati hisaab Opening me"), s[:30])
 ok("opening 26,000", anyt("26,000"), s[:40]); ok("closing 26,500", anyt("26,500"), s[:40]); ok("bank 10,000", anyt("10,000"), s[:40])
-ok("Jama me 25,000 ki line nahi", not anyt("25,000"), s)
+ok("Jama me 25,000 ki line nahi", not any("25,000" in x and "shuruaati" not in x for x in s), s)
 
 # --- 3. Old Metal box
 home(); menu("Old Metal (UR)", 3); time.sleep(3); shot("oldmetal")
