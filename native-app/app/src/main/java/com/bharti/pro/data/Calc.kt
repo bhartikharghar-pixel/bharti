@@ -283,7 +283,9 @@ object Calc {
     }
 
     /** Ek category ki aaj ki patti: shuru + aaya - gaya = abhi */
-    data class CatRow(val cat: String, val open: Int, val add: Int, val out: Int, val close: Int, val gross: Double, val net: Double, val fine: Double, val items: List<Doc>)
+    data class CatRow(val cat: String, val open: Int, val add: Int, val out: Int, val close: Int, val gross: Double, val net: Double, val fine: Double, val items: List<Doc>,
+        // v150 (StockRange): shuru / aaya / gaya ka wazan aur maal
+        val openW: Double = 0.0, val addW: Double = 0.0, val outW: Double = 0.0, val opened: List<Doc> = emptyList(), val added: List<Doc> = emptyList(), val outs: List<Doc> = emptyList())
 
     fun catRows(all: List<Doc>, tab: String, today: LocalDate = LocalDate.now()): List<CatRow> {
         val tabItems = all.filter { stockTab(it, tab) }

@@ -31,13 +31,13 @@ import java.util.Locale
 
 /** v109/v111: Stock → Chaandi me product ki line: aaj ka Shuru + Aaya − Bika = Abhi (gram); line dabao to box, box dabao to maal */
 @Composable
-fun SilverProductList(prods: List<SilverBox.ProdRow>, onBox: (String) -> Unit, onHisaab: () -> Unit) {
+fun SilverProductList(prods: List<SilverBox.ProdRow>, onBox: (String) -> Unit, onHisaab: () -> Unit, from: java.time.LocalDate = java.time.LocalDate.now(), to: java.time.LocalDate = java.time.LocalDate.now()) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val inv by remember { com.bharti.pro.data.Repo.live("inventory") }.collectAsStateWithLifecycle()
     val sales by remember { com.bharti.pro.data.Repo.live("sales") }.collectAsStateWithLifecycle()
     val pur by remember { com.bharti.pro.data.Repo.live("purchases") }.collectAsStateWithLifecycle()
     val today = java.time.LocalDate.now()
-    val hisaab = remember(inv.docs, sales.docs, pur.docs) { com.bharti.pro.data.SilverHisaab.compute(inv.docs, sales.docs, pur.docs, today, today) }
+    val hisaab = remember(inv.docs, sales.docs, pur.docs, from, to) { com.bharti.pro.data.SilverHisaab.compute(inv.docs, sales.docs, pur.docs, from, to) } // v150: Stock ki From / To
     val g3 = { v: Double -> String.format(Locale.US, "%.3f", v) }
     val byProd = prods.associateBy { it.product }
     val names = (hisaab.map { it.product } + prods.map { it.product }).distinct()
@@ -46,7 +46,7 @@ fun SilverProductList(prods: List<SilverBox.ProdRow>, onBox: (String) -> Unit, o
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Product se", color = C.Text2, style = MaterialTheme.typography.labelLarge)
-                Text("Shuru + Aaya − Bika = Abhi (aaj, gram)", color = C.Text3, style = MaterialTheme.typography.labelSmall)
+                Text("Shuru + Aaya − Bika = ${if (to == today) "Abhi" else "Us din ka"} (${if (from == to) (if (to == today) "aaj" else com.bharti.pro.data.Fmt.date(to)) else com.bharti.pro.data.Fmt.date(from) + " se " + com.bharti.pro.data.Fmt.date(to)}, gram)", color = C.Text3, style = MaterialTheme.typography.labelSmall)
             }
             Text("📊 Hisaab", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF475569)).press(onHisaab).padding(horizontal = 12.dp, vertical = 6.dp))
@@ -57,7 +57,7 @@ fun SilverProductList(prods: List<SilverBox.ProdRow>, onBox: (String) -> Unit, o
             val name = p.ifBlank { "Bina product" }
             val h = hisaab.firstOrNull { it.product == p }
             val pr = byProd[p]
-            val now = h?.close ?: pr?.net ?: 0.0
+            val now = h?.close ?: if (to == today) pr?.net ?: 0.0 else 0.0
             Glass(Modifier.fillMaxWidth().padding(vertical = 3.dp), onClick = { open = if (open == name) null else name }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(name, color = if (p.isBlank()) C.Red else C.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
