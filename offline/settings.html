@@ -280,6 +280,27 @@
             <button onclick="saveShopProfile()" style="width:100%; padding:13px; background:#7c3aed; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Dukaan ki Jaankari Save Karein</button>
         </div>
 
+        <div class="card" id="opCard" style="border-top:4px solid #0f766e;">
+            <h3 style="color:#0f766e;"><i class="fas fa-book-open"></i> Shuruaati hisaab (Opening)</h3>
+            <p style="font-size:0.82rem; color:#555; margin-top:-5px;">App shuru karte waqt dukaan me jo tha, wo yahan daalo. Ye us din ke Opening me dikhega, Jama / Naame me nahi. Shuruaat ka din (ya uske baad ka koi din) lock hote hi ye pakka ho jayega, phir PIN se bhi nahi badlega.</p>
+            <div id="opFixed" style="display:none; background:#f0fdfa; color:#115e59; padding:10px 12px; border-radius:8px; font-size:0.86rem; line-height:1.7;"></div>
+            <div id="opForm">
+                <div class="form-group"><label>Shuruaat ki tareekh</label><input type="date" id="opDate"></div>
+                <div id="opMinNote" style="display:none; font-size:0.78rem; color:#666; margin:-6px 0 8px;"></div>
+                <div class="form-grid">
+                    <div class="form-group"><label>Galla me cash (₹)</label><input type="number" id="opCash" inputmode="decimal" min="0"></div>
+                    <div class="form-group"><label>Bank me (₹)</label><input type="number" id="opBank" inputmode="decimal" min="0"></div>
+                    <div class="form-group"><label>Purana sona: wajan (g)</label><input type="number" id="opGold" inputmode="decimal" min="0" step="0.001" oninput="opFine()"></div>
+                    <div class="form-group"><label>Purane sone ka tunch %</label><input type="number" id="opGoldT" inputmode="decimal" placeholder="75" oninput="opFine()"></div>
+                    <div class="form-group"><label>Purani chaandi: wajan (g)</label><input type="number" id="opSilver" inputmode="decimal" min="0" step="0.001" oninput="opFine()"></div>
+                    <div class="form-group"><label>Chaandi ka tunch %</label><input type="number" id="opSilverT" inputmode="decimal" placeholder="70" oninput="opFine()"></div>
+                </div>
+                <div id="opFineNote" style="font-size:0.8rem; color:#8a6d1f; margin:-4px 0 8px;"></div>
+                <div class="form-group" id="opPinBox" style="display:none;"><label>Badalne ke liye Security PIN</label><input type="password" id="opPin" inputmode="numeric" autocomplete="off"></div>
+                <button id="opSaveBtn" onclick="saveShopOpening()" style="width:100%; padding:13px; background:#0f766e; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer;"><i class="fas fa-check"></i> Opening Save Karein</button>
+            </div>
+        </div>
+
         <div class="card" id="licCard" style="border-top:4px solid #C5A059; display:none;">
             <h3 style="color:#8a6d1f;"><i class="fas fa-id-card"></i> Mera License / Plan</h3>
             <div id="licInfo" style="font-size:0.88rem; line-height:1.7;"></div>
@@ -626,6 +647,7 @@ service cloud.firestore {
 <div id="toast">Message Saved!</div>
 
     <script src="db.js"></script>
+    <script src="shop-opening.js?v=1"></script>
     <script src="android-bridge.js?v=1"></script>
     <script src="kaam-badge.js?v=3"></script>
     <script src="voice-kharcha.js?v=3"></script>
@@ -1530,5 +1552,76 @@ service cloud.firestore {
     }
 </script>
 <script src="bottom-nav.js?v=2" defer></script>
+<script>
+    // v152 offline: dukaan ka shuruaati hisaab (shop-opening.js). Jama/Naame me entry nahi; sirf opening.
+    let _opHist = {}, _opCurV = null;
+    function _opN(id) { const x = parseFloat(document.getElementById(id).value); return isFinite(x) ? x : 0; }
+    function _opD(d) { if (!d) return ''; const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; }
+    function _opRs(v) { return '₹' + (Math.round(v * 100) / 100).toLocaleString('en-IN'); }
+    function opFine() {
+        const g = _opN('opGold'), gt = _opN('opGoldT'), sv = _opN('opSilver'), st = _opN('opSilverT'); const b = [];
+        if (g > 0 && gt > 0) b.push('Sona fine: ' + (g * gt / 100).toFixed(3) + ' g');
+        if (sv > 0 && st > 0) b.push('Chaandi fine: ' + (sv * st / 100).toFixed(3) + ' g');
+        document.getElementById('opFineNote').innerText = b.join(' • ');
+    }
+    async function loadShopOpeningUI() {
+        try { _opHist = (await getSetting('cash_milan_history')) || {}; } catch (e) { _opHist = {}; }
+        let raw = null; try { raw = await getSetting('shop_opening'); } catch (e) {}
+        _opCurV = raw; const o = bjOpeningOf(raw);
+        const fixed = o && bjOpeningFixed(o, _opHist);
+        const minD = bjOpeningMinDate(_opHist);
+        document.getElementById('opFixed').style.display = fixed ? 'block' : 'none';
+        document.getElementById('opForm').style.display = fixed ? 'none' : 'block';
+        if (fixed) {
+            document.getElementById('opFixed').innerHTML = `🔒 <b>Opening pakka ho chuka hai</b>, kyunki shuruaat ke baad din lock ho gaya. Ab ye kabhi nahi badlega, taaki aage ka jama-nama na bigde.<br>` +
+                `Shuruaat: <b>${_opD(o.date)}</b> • Galla: <b>${_opRs(o.cash)}</b> • Bank: <b>${_opRs(o.bank)}</b><br>` +
+                `Purana sona: <b>${o.gold.toFixed(3)} g</b>${o.gold > 0 ? ` (tunch ${o.goldTunch}%, fine ${(o.gold * o.goldTunch / 100).toFixed(3)} g)` : ''} • Purani chaandi: <b>${o.silver.toFixed(3)} g</b>${o.silver > 0 ? ` (tunch ${o.silverTunch}%)` : ''}`;
+            return;
+        }
+        const set = (id, v) => { document.getElementById(id).value = v ? v : ''; };
+        set('opDate', o ? o.date : bjOpeningToday()); document.getElementById('opDate').max = bjOpeningToday();
+        if (minD) { document.getElementById('opDate').min = minD; const n = document.getElementById('opMinNote'); n.style.display = 'block'; n.innerText = `Pichhle din lock hain, isliye tareekh ${_opD(minD)} ya uske baad ki ho.`; }
+        if (o) { set('opCash', o.cash); set('opBank', o.bank); set('opGold', o.gold); set('opGoldT', o.goldTunch); set('opSilver', o.silver); set('opSilverT', o.silverTunch); }
+        document.getElementById('opPinBox').style.display = o ? 'block' : 'none';
+        document.getElementById('opSaveBtn').innerHTML = '<i class="fas fa-check"></i> ' + (o ? 'Opening Badlo' : 'Opening Save Karein');
+        opFine();
+    }
+    async function saveShopOpening() {
+        const btn = document.getElementById('opSaveBtn');
+        try {
+            btn.disabled = true;
+            const date = document.getElementById('opDate').value, today = bjOpeningToday();
+            const v = { cash: _opN('opCash'), bank: _opN('opBank'), gold: _opN('opGold'), goldTunch: _opN('opGoldT'), silver: _opN('opSilver'), silverTunch: _opN('opSilverT') };
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Shuruaat ki tareekh chuno.');
+            if (date > today) throw new Error('Shuruaat ki tareekh aage ki nahi ho sakti.');
+            if ([v.cash, v.bank, v.gold, v.silver].some(x => x < 0)) throw new Error('Rakam ya wajan minus me nahi ho sakta.');
+            if (v.gold > 0 && (v.goldTunch <= 0 || v.goldTunch > 100)) throw new Error('Purane sone ka tunch 1 se 100 ke beech likho (jaise 75).');
+            if (v.silver > 0 && (v.silverTunch <= 0 || v.silverTunch > 100)) throw new Error('Purani chaandi ka tunch 1 se 100 ke beech likho (jaise 70).');
+            // taaza padho: beech me kisi aur tab ne lock / save kiya ho
+            const h = (await getSetting('cash_milan_history')) || {};
+            const raw = await getSetting('shop_opening'); const old = bjOpeningOf(raw);
+            if (old) {
+                if (bjOpeningFixed(old, h)) throw new Error('Opening pakka ho chuka hai (shuruaat ke baad din lock ho gaya). Ab ye nahi badlega.');
+                const pin = document.getElementById('opPin').value.trim();
+                const cur = await getSetting('security_pin');
+                const ok = (cur && cur.hash) ? (await pinHash(pin)) === cur.hash : pin === '1234';
+                if (!ok) { document.getElementById('opPin').value = ''; throw new Error('❌ Galat Security PIN.'); }
+            }
+            const minD = bjOpeningMinDate(h);
+            if (minD && date < minD) throw new Error(`Pichhle din lock ho chuke hain, isliye shuruaat ${_opD(minD)} ya uske baad ki chuno.`);
+            const now = new Date().toISOString(), log = Array.isArray(raw && raw.log) ? raw.log.slice() : [];
+            if (old) log.push({ changedAt: now, date: old.date, cash: old.cash, bank: old.bank, gold: old.gold, goldTunch: old.goldTunch, silver: old.silver, silverTunch: old.silverTunch });
+            const value = { date, cash: v.cash, bank: v.bank, gold: v.gold, goldTunch: v.gold > 0 ? v.goldTunch : 0, silver: v.silver, silverTunch: v.silver > 0 ? v.silverTunch : 0,
+                createdAt: (raw && raw.createdAt) || now, savedAt: now, log };
+            await updateItem('settings', { id: 'shop_opening', key: 'shop_opening', value });
+            await bjOpeningLoad();
+            showToast('Shuruaati hisaab save ho gaya');
+            document.getElementById('opPin').value = '';
+            await loadShopOpeningUI();
+        } catch (e) { showToast(e.message || 'Save nahi hua', 'error'); }
+        finally { btn.disabled = false; }
+    }
+    document.addEventListener('DOMContentLoaded', () => setTimeout(loadShopOpeningUI, 80));
+</script>
 </body>
 </html>

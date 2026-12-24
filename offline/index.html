@@ -1031,6 +1031,7 @@
     <div id="invoice-area"></div>
 
     <script src="db.js"></script>
+<script src="shop-opening.js?v=1"></script>
     <script src="bill-no.js?v=1"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="photo-enhance.js?v=5"></script>
@@ -3560,6 +3561,10 @@
             let todayIn = 0, todayOut = 0;
             const todayIso = new Date().toLocaleDateString('en-CA');
             const daysData = {};
+            // v152 offline: dukaan ka shuruaati hisaab (Jama/Naame ki line nahi, sirf balance me)
+            if ((typeof bjOpeningLoad === 'function') && window.bjOpeningCur === undefined) bjOpeningLoad().then(() => updateUI());
+            const _op = (typeof bjOpeningUpTo === 'function') ? bjOpeningUpTo(todayIso) : null; let _opDone = !_op;
+            const _opAdd = () => { _opDone = true; runningCash += _op.cash; runningBank += _op.bank; if (!daysData[_op.date]) { const o = new Date(_op.date + 'T00:00:00'); daysData[_op.date] = { rawDate: o.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'}), openCash: runningCash, openBank: runningBank, closeCash: runningCash, closeBank: runningBank, txs: [] }; } };
 
             [...dbTransactions].forEach((t) => {
                 let amt = parseFloat(t.amount) || 0;
@@ -3572,6 +3577,7 @@
                 const txDateObj = new Date(t.date);
                 const isInvalid = isNaN(txDateObj);
                 const dateKey = isInvalid ? String(t.date).split('T')[0] : txDateObj.toLocaleDateString('en-CA');
+                if (!_opDone && dateKey >= _op.date) _opAdd();
                 
                 if (!daysData[dateKey]) {
                     daysData[dateKey] = {
@@ -3596,6 +3602,7 @@
                 daysData[dateKey].closeBank = runningBank;
             });
 
+            if (!_opDone) _opAdd();
             // FIXED PAST-DATE BALANCE BUG: Calculate exact balance as of selectedDateFilter
             if (!daysData[selectedDateFilter]) {
                 let prevCash = 0, prevBank = 0;
