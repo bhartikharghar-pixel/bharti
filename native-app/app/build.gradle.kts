@@ -1,11 +1,13 @@
+import java.security.KeyStore
+import java.util.Base64
 import java.util.Properties
 
 // v149: SunarSaathi (offline app) ki apni signing key. GitHub Secret SUNARSAATHI_KEY = "password.base64(p12)", repo me kabhi nahi.
 // Key na ho / galat ho to app debug key se banta hai (sirf jaanch ke liye); native-apk.yml use client wale link par nahi daalta.
 val sunar: Pair<String, ByteArray>? = System.getenv("SUNARSAATHI_KEY")?.filterNot { it.isWhitespace() }?.takeIf { it.contains('.') }?.let { k ->
     runCatching {
-        val p = k.substringBefore('.'); val b = java.util.Base64.getDecoder().decode(k.substringAfter('.'))
-        java.security.KeyStore.getInstance("PKCS12").apply { load(b.inputStream(), p.toCharArray()); check(isKeyEntry("sunarsaathi")) }
+        val p = k.substringBefore('.'); val b = Base64.getDecoder().decode(k.substringAfter('.'))
+        KeyStore.getInstance("PKCS12").apply { load(b.inputStream(), p.toCharArray()); check(isKeyEntry("sunarsaathi")) }
         p to b
     }.onFailure { println("SUNARSAATHI_KEY sahi nahi hai") }.getOrNull()
 }

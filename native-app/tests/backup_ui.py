@@ -49,7 +49,7 @@ time.sleep(2); shot("backup_card"); f1 = files(); ok("backup button se file", t 
 before = everything(); g = fetch(f1[-1]); have = {(c, r["__docId"]): r for c, l in g.items() if isinstance(l, list) for r in l}
 ok("file me poora data", len(have) == len(before) and all({k: v for k, v in have[k0].items() if k != "__docId"} == b for k0, b in before.items()), f"{len(have)} / {len(before)}, {os.path.getsize('got.json')//1048576} MB")
 
-# v149: backup par password. File ko app se alag (python) khol kar bhi dekho
+# v149: backup par password. File ko app se alag (python me) khol kar bhi dekho
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "cryptography"])
 def unseal(name, pw):
     import hashlib, struct
