@@ -93,6 +93,16 @@ private fun StockItemForm(inv: Doc, rates: Map<String, Any?>, onBack: () -> Unit
     val net = Math.max(0.0, g - st); val rt = rate.toDoubleOrNull() ?: 0.0
     val mk = if (mkType == "pct") net * rt * ((mkVal.toDoubleOrNull() ?: 0.0) / 100) else net * (mkVal.toDoubleOrNull() ?: 0.0)
 
+    var warn by remember { mutableStateOf<List<String>>(emptyList()) } // v159
+    fun jodo() = onAdd(OrderStock.makeStockItem(inv, OrderWriter.ItemIn(
+        category = inv.str("category").ifBlank { "Other" },
+        description = "${inv.str("name").ifBlank { inv.str("category").ifBlank { "Stock Item" } }} [${inv.str("barcode")}]",
+        purity = purity, metal = if (silver) "Silver" else "Gold", size = "",
+        gross = g, stone = st, rate = rt, makingType = mkType, makingVal = mkVal.toDoubleOrNull() ?: 0.0,
+        stoneOwner = "shop", custStonePcs = 0, custStoneDesc = "", stoneAmt = 0.0, gstOn = true,
+    )))
+    if (warn.isNotEmpty()) OrderWarnDialog(warn, { warn = emptyList(); jodo() }) { warn = emptyList() }
+
     Text("← Doosra item", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press(onBack).padding(vertical = 4.dp))
     Text("[${inv.str("barcode")}] ${inv.str("name").ifBlank { inv.str("category") }}", color = C.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     Text("✓ Ye item order ke liye rakh diya jayega (stock me \"order ke liye\" dikhega). Net ${Fmt.wt(OrderStock.invNet(inv))} ($purity)",
@@ -115,12 +125,7 @@ private fun StockItemForm(inv: Doc, rates: Map<String, Any?>, onBack: () -> Unit
     FButton("Order me jodo") {
         if (g <= 0) { err = "Gross wazan likho"; return@FButton }
         if (g > g0 + 0.0005) { err = "Stock me itna wazan nahi hai (${Fmt.wt(g0)})"; return@FButton }
-        onAdd(OrderStock.makeStockItem(inv, OrderWriter.ItemIn(
-            category = inv.str("category").ifBlank { "Other" },
-            description = "${inv.str("name").ifBlank { inv.str("category").ifBlank { "Stock Item" } }} [${inv.str("barcode")}]",
-            purity = purity, metal = if (silver) "Silver" else "Gold", size = "",
-            gross = g, stone = st, rate = rt, makingType = mkType, makingVal = mkVal.toDoubleOrNull() ?: 0.0,
-            stoneOwner = "shop", custStonePcs = 0, custStoneDesc = "", stoneAmt = 0.0, gstOn = true,
-        )))
+        val w = com.bharti.pro.data.OrderWarn.check(inv.str("name"), purity, silver, net * rt, mk, mkType, mkVal.toDoubleOrNull() ?: 0.0)
+        if (w.isEmpty()) jodo() else warn = w
     }
 }

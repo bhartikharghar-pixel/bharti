@@ -162,12 +162,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     OrderOldGoldBox(o, rates)
                     Spacer(Modifier.height(6.dp))
                 }
-                if (o.num("estAmount") > 0) KV("Andaaz raqam", Fmt.rs(o.num("estAmount")))
-                if (o.num("advancePaid") > 0) KV("Advance mila", Fmt.rs(o.num("advancePaid")), C.Green, bold = true)
-                if (o.num("grandTotal") > 0) KV("Bill", Fmt.rs(o.num("grandTotal")), C.GoldDeep, bold = true)
-                o.list("payments").forEach { p -> KV("   ${Fmt.date(p["date"])} ${p.str("mode")}", Fmt.rs(p.num("amount")), C.Green) }
-                if (o.num("oldGoldValue") > 0) KV("Purana sona", "−" + Fmt.rs(o.num("oldGoldValue")), C.Purple)
-                if (o.num("grandTotal") > 0 && !OrderView.done(o) && !OrderView.gone(o)) KV("Baaki (andaaz)", Fmt.rs(o.num("grandTotal") - o.num("oldGoldValue") - o.num("advancePaid")), C.Red, bold = true)
+                OrderMoneyLines(o)
                 if (o["isDeleted"] != true) OrderPrintButtons(o, orders.docs, cname(o), cmob(o)) { nav.go("billprint/$it") }
                 if (!Repo.isSalesman && o.str("jobType") != "Repair") OrderEditHooks(orders.docs.firstOrNull { it.str("_docId") == o.str("_docId") } ?: o, nav, { histFor = it }, { delFor = it; open = null })
                 val canPay = !Repo.isSalesman && o.str("status") !in setOf("billed", "delivered", "cancelled", "deleted") && o["isDeleted"] != true

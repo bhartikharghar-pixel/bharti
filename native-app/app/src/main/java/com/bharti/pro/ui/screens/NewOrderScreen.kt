@@ -450,6 +450,16 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     val mk = if (mkType == "pct") goldVal * ((mkVal.toDoubleOrNull() ?: 0.0) / 100) else net * (mkVal.toDoubleOrNull() ?: 0.0)
     val stAmt = if (s > 0 && owner == "shop") (sAmt.toDoubleOrNull() ?: 0.0) else 0.0
 
+    var warn by remember { mutableStateOf<List<String>>(emptyList()) } // v159
+    fun jodo() {
+        val made = OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
+            owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0, gstOn))
+        keep?.let { (id, th) -> if (id.isNotEmpty()) made["photoId"] = id; if (th.isNotEmpty()) made["photoThumb"] = th }
+        onAdd(made, photo)
+        photo = ""; keep = null
+        desc = ""; size = ""; gross = ""; stone = ""; sPcs = ""; sDesc = ""; sAmt = ""; owner = "customer"; mkType = "pct"; mkVal = if (silver) "25" else "12"; hold[0] = false
+    }
+    if (warn.isNotEmpty()) OrderWarnDialog(warn, { warn = emptyList(); jodo() }) { warn = emptyList() }
     if (addCat) NewOrderCatDialog(metal, baseCats, { cat = it; addCat = false }) { addCat = false }
     if (addPur) NewOrderPurityDialog(metal, { hold[0] = false; purity = it; addPur = false }) { addPur = false }
     Glass(Modifier.fillMaxWidth()) {
@@ -509,12 +519,8 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
         FButton("+ Item jodo", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) {
             err = null
             if (desc.isBlank() || g <= 0) { err = "Design aur Gross wazan bharein"; return@FButton }
-            val made = OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
-                owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0, gstOn))
-            keep?.let { (id, th) -> if (id.isNotEmpty()) made["photoId"] = id; if (th.isNotEmpty()) made["photoThumb"] = th }
-            onAdd(made, photo)
-            photo = ""; keep = null
-            desc = ""; size = ""; gross = ""; stone = ""; sPcs = ""; sDesc = ""; sAmt = ""; owner = "customer"; mkType = "pct"; mkVal = if (silver) "25" else "12"; hold[0] = false
+            val w = com.bharti.pro.data.OrderWarn.check(desc, purity, silver, goldVal, mk, mkType, mkVal.toDoubleOrNull() ?: 0.0)
+            if (w.isEmpty()) jodo() else warn = w
         }
     }
 }
