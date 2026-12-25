@@ -13,7 +13,7 @@ T0 = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 def ago(n): return (T0 - dt.timedelta(days=n)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 NOW = ago(0)
 def rep(i, inv, cid, cw, lab=0):
-    return {"jobType": "Repair", "customerId": cid, "customerName": "", "orderDate": ago(2), "dueDate": ago(-3), "description": "Payal tanka", "category": "Repair", "status": "pending", "image": "",
+    return {"jobType": "Repair", "customerId": cid, "customerName": "", "orderDate": ago(2), "dueDate": ago(-3), "description": "Chain tanka", "category": "Repair", "status": "pending", "image": "",
             "advancePaid": 0, "payments": [], "invoiceNo": inv, "id": i,
             "repairMeta": {"metal": "Gold", "custOldWt": cw, "inWtKanta": False, "inWtAt": ago(2), "custOldPurity": 22, "estExtraGold": 0, "estRate": 12000, "estLabour": lab,
                            "merchantId": None, "shopGoldIssued": 0, "sourceStockId": None, "finishedWt": 0, "rawReturned": 0, "karigarLabour": 0, "karigarPaid": 0,
