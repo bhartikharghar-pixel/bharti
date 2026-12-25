@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Har update ki jaanch (smoke test): SunarSaathi (offline APK, bina account) ke main page emulator par chala kar dekho.
+Login, saare menu page, Settings > Shuruaati hisaab, Quick Book + Cash Milan, Stock, Girvi (naya), Naya Bill, Naya Order, app band karke data bacha.
+Saara data nakli, sirf emulator ke phone me. Live dukaan ka Firebase kabhi nahi chhuta.
+Chalao: python3 smoke_ui.py <BhartiProOffline.apk bina account> <shots folder>
+Har line: PASS / FAIL (toota) / JAANKARI (sirf dekhne ke liye). Aakhir me KUL FAIL."""
+from uihelp import *
+import uihelp, datetime as D
+
+def info(*a): print("JAANKARI", *a, flush=True)
+adb("root"); time.sleep(3); adb("wait-for-device")
+print(sh("adb", "install", "-r", APK).decode()); adb("shell", "pm", "clear", PKG); adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); adb("logcat", "-b", "all", "-c"); time.sleep(30)
+adb("shell", "svc", "wifi", "disable"); adb("shell", "svc", "data", "disable") # offline app ko net nahi chahiye
+adb("shell", "input", "keyevent", "82"); tap("Wait"); tap("Close app"); adb("shell", "input", "keyevent", "3"); time.sleep(2)
+
+# ---------- 1. Login (pehli baar login banao)
+start(); shot("login"); ok("login page khula", len(fields()) == 3, texts()[:8])
+typ(0, "malik"); typ(1, "test1234"); hide(); typ(2, "test1234"); hide(); tap("Login banao", wait=6)
+ok("login bana", "Login banao" not in texts(), texts()[:10]); adb("shell", "am", "force-stop", PKG)
+
+# ---------- nakli data
+T0 = D.datetime.now(D.timezone.utc).replace(microsecond=0)
+def ago(n, h=None):
+    t = T0 - D.timedelta(days=n)
+    if h is not None: t = t.replace(hour=h, minute=0, second=0)
+    return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+NOW = ago(0); TODAY = NOW[:10]
+def inv(i, bc, cat, g, **k): return {"id": i, "barcode": bc, "category": cat, "name": cat, "metal": "Gold", "purity": "22K", "grossWt": g, "stoneWt": 0, "netWt": g, "fineWt": round(g * .9166, 3), "pieces": 1, "status": "stock", "type": "Tagged", "addedDate": ago(20), **k}
+data = {
+ "settings": {
+  "gold_rates": {"key": "gold_rates", "value": {"rate24k": "130000", "rate22k": "119158", "rate18k": "97500", "rateSilver": "180000", "rateSilver925": "166500", "updatedAt": NOW}},
+  "gold_categories": {"key": "gold_categories", "value": ["Ring", "Chain", "Mani", "Fine"]},
+  "category_modes": {"key": "category_modes", "value": {"Fine": "bulk", "MIX": "bulk", "Mani": "bulk"}},
+  "bill_print_format": {"key": "bill_print_format", "value": {"common": {"shopName": "Test Jewellers", "cityPin": "Pune - 411001"}}}},
+ "customers": {"1": {"id": 1, "name": "TEST GRAHAK", "mobile": "9000000001", "city": "Test"}},
+ "inventory": {"11": inv(11, "RNG11", "Ring", 5.0), "12": inv(12, "RNG12", "Ring", 4.0), "15": inv(15, "LOOSE-MANI-22K", "Mani", 18.0, pieces=30, type="Loose")},
+ "loans": {"92": {"id": 92, "loanNo": 92, "customerId": 1, "custName": "TEST GRAHAK", "custMobile": "9000000001", "description": "Chain", "weight": 12.5, "purity": "22K", "amount": 20000, "ratePercent": 2,
+   "date": ago(45), "dueDate": ago(-320), "status": "active", "ledger": [], "payments": [], "topUps": []}},
+ "orders": {"900": {"id": "900", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": TODAY + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
+   "invoiceNo": "ORD-INV900", "status": "pending", "category": "Ring", "description": "Purana design", "purity": "22K", "grossWt": 5, "netWt": 5, "stoneWt": 0,
+   "orderItems": [{"id": "oi_old", "category": "Ring", "description": "Purana design", "purity": "22K", "metal": "Gold", "grossWt": 5, "stoneWt": 0, "netWt": 5, "rate": 11916, "makingType": "pct", "makingVal": 12, "makingTotal": 7149.6, "baseTotal": 66729.6, "fromStock": False}],
+   "oldGoldItems": [], "payments": [{"date": NOW, "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730}},
+ "sales": {"21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
+   "items": [{"id": 9, "barcode": "CHN9", "category": "Chain", "name": "Chain", "metal": "Gold", "purity": "22K", "grossWt": 8.0, "netWt": 8.0, "weight": 8.0, "rate": 11915.8, "price": 95326, "making": 9532, "total": 104858}],
+   "subtotal": 104858, "gstAmount": 3146, "grandTotal": 108004, "paidAmount": 108004, "pendingAmount": 0, "payments": [{"mode": "Cash", "amount": 108004}]}},
+ "cashflow": {"31": {"id": 31, "date": ago(1, 10), "type": "IN", "amount": 108004, "mode": "Cash", "category": "Sales", "note": "Bill 122601"}},
+}
+docs("x"); c = sqlite3.connect("p.db")
+for col, m in data.items():
+    for i, j in m.items(): c.execute("insert or replace into docs values(?,?,?)", (col, i, json.dumps(j, ensure_ascii=False)))
+c.commit(); c.execute("pragma wal_checkpoint(truncate)"); c.execute("pragma journal_mode=delete"); c.close()
+own = adb("shell", "stat", "-c", "%u:%g", f"/data/data/{PKG}").decode().strip()
+adb("shell", "rm", "-f", DB + "-wal", DB + "-shm"); adb("push", "p.db", DB); adb("shell", "chown", own, DB); adb("shell", "chmod", "660", DB); adb("shell", "restorecon", DB)
+OLD_ORDER = docs("orders")["900"]
+
+def bhav():
+    if "Aaj ka bhav Save" in texts(): tap("Kal wala hi", wait=2)
+def home():
+    for _ in range(6):
+        if not front(): start()
+        bhav()
+        if "Menu" in texts() and "Close sheet" not in texts(): return True
+        adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
+    return "Menu" in texts()
+def menu(l): home(); tap("Menu", last=True, wait=1.2); return tap(l, last=True, wait=3, scroll=3)
+def bar(l): home(); return tap(l, last=True, wait=3)
+def has(x): return any(x in t for t in texts())
+def up(): adb("shell", "input", "swipe", "540", "1800", "540", "900", "300"); time.sleep(1)
+def down(): adb("shell", "input", "swipe", "540", "700", "540", "1900", "300"); time.sleep(1)
+def put(b, v): adb("shell", "input", "tap", *center(b)); time.sleep(.6); adb("shell", "input", "text", v); time.sleep(.4); hide()
+def section(n): print("\n==== " + n, flush=True)
+start(); bhav(); shot("pehla_page"); ok("data ke saath app khula", "Menu" in texts() and not crash(), texts()[:10])
+
+# ---------- 2. Saare menu page khulte hain (crash nahi)
+section("Saare page")
+P0 = pid()
+for lab in ["Dashboard", "Quick Book", "Sales", "Order", "Girvi", "Purchase", "Repair", "Inventory Stock", "HUID & Photo", "Jangad (Approval)", "Old Metal (UR)", "Stock Ledger", "Customers", "Dues & Deposit", "Merchant",
+            "BC Schemes (11+1)", "Passbook", "Daybook (Rojmel)", "Cashbook", "Rate Cuts", "Reports", "Employees", "Kaam & Yaad", "Settings"]:
+    t = menu(lab); shot("page_" + lab); s = texts()
+    ok("page " + lab, t and pid() == P0 and not crash() and len(s) > 2, "" if t else s[:30])
+    if crash(): print(adb("logcat", "-d", "-b", "crash").decode()[-3000:]); adb("logcat", "-b", "crash", "-c"); start(); P0 = pid()
+
+# ---------- 3. Settings > Shuruaati hisaab (opening)
+section("Shuruaati hisaab")
+menu("Settings"); t = tap("📒 Shuruaati hisaab (Opening)", wait=2.5, scroll=14); shot("opening_sheet"); ok("Shuruaati hisaab khula", t and has("Opening save karo"), texts()[:15])
+if t:
+    f = fields(); print("OPENING KHAANE", len(f))
+    if len(f) >= 6:
+        put(f[0], "10000"); put(f[1], "2500"); put(f[2], "20"); put(f[3], "75"); put(f[4], "100"); put(f[5], "70")
+    tap("Opening save karo", wait=3, scroll=4); shot("opening_save")
+    o = (docs("settings").get("shop_opening", {}) or {}).get("value", {}) or {}
+    ok("opening save hua", o.get("date", "")[:10] == TODAY and float(o.get("cash", 0)) == 10000 and float(o.get("bank", 0)) == 2500 and float(o.get("gold", 0)) == 20 and float(o.get("silver", 0)) == 100, o)
+
+# ---------- 4. Quick Book + Cash Milan
+section("Quick Book")
+t = menu("Quick Book"); time.sleep(2); shot("quick"); s = texts(); ok("Quick Book khula", t and not crash() and (has("Closing") or has("CLOSING") or has("Kul Jama")), s[:25])
+ok("Quick Book me opening galla 10,000", any("10,000" in x for x in s), [x for x in s if "₹" in x][:15])
+q = tap("Cash Milan", wait=2.5); shot("cash_milan"); ok("Cash Milan khula", q and has("Day-End Cash Milan"), texts()[:12])
+adb("shell", "input", "keyevent", "4"); time.sleep(1.5)
+for lab in ("Sab", "IN", "OUT", "Khaane"):
+    if tap(lab, wait=1.5): shot("quick_" + lab)
+ok("Quick Book ke tab crash nahi", not crash())
+
+# ---------- 5. Stock
+section("Stock")
+t = menu("Inventory Stock"); shot("stock"); ok("Stock khula", t and has("Ring"), texts()[:25])
+tap("Ring", last=True, wait=2.5); shot("stock_ring"); ok("Ring ki list", has("RNG11") and has("RNG12"), texts()[:25])
+tap("RNG12", exact=False, wait=2.5); shot("stock_item"); ok("item detail khula", not crash() and (has("Item badlo") or has("Barcode") or has("RNG12")), texts()[:20])
+home(); menu("Inventory Stock"); n = tap("+ Naya item", wait=2.5); shot("stock_naya_item"); ok("+ Naya item khula", n and not crash() and len(fields()) >= 2, texts()[:20])
+adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("stock me crash nahi", not crash())
+
+# ---------- 6. Girvi: list, khata, naya girvi
+section("Girvi")
+L0 = docs("loans"); CF0 = docs("cashflow")
+t = bar("Girvi"); shot("girvi"); ok("Girvi list khuli", t and has("TEST GRAHAK"), texts()[:25])
+tap("TEST GRAHAK", exact=False, wait=2.5); shot("girvi_grahak"); ok("grahak ki girvi khuli", has("#92") or has("Chain"), texts()[:25])
+bar("Girvi"); g = tap("Naya Girvi", wait=2.5); shot("naya_girvi"); ok("Naya Girvi khula", g and has("Girvi Save"), texts()[:20])
+if g:
+    f = fields(); put(f[0], "TEST"); time.sleep(1); tap("TEST GRAHAK", exact=False, last=True, wait=1.5); shot("girvi_grahak_chuna")
+    f = fields(); print("GIRVI KHAANE", len(f))
+    if len(f) >= 3: put(f[0], "15000"); put(f[1], "Kangan"); put(f[2], "10")
+    tap("Girvi Save", wait=3, scroll=3); tap("Haan, agle din par", wait=3); shot("girvi_save")
+    nl = [v for k, v in docs("loans").items() if k not in L0]; ncf = [v for k, v in docs("cashflow").items() if k not in CF0]
+    ok("naya girvi bana", len(nl) == 1 and float(nl[0].get("amount", 0)) == 15000 and nl[0].get("status") == "active", [[x.get("loanNo"), x.get("amount"), x.get("description")] for x in nl])
+    ok("girvi ka paisa cashbook me", any(x.get("type") == "OUT" and abs(float(x.get("amount", 0)) - 15000) < 1 for x in ncf), [[x.get("type"), x.get("amount"), x.get("category")] for x in ncf])
+
+# ---------- 7. Naya Bill (stock ki ring, cash)
+section("Naya Bill")
+S0 = docs("sales")
+bar("Sales"); tap("Bill", wait=2); shot("naya_bill"); print("BILL KHAANE", len(fields())); ok("Naya Bill khula", len(fields()) >= 3 and not crash(), texts()[:20])
+if len(fields()) >= 3:
+    typ(2, "RNG11"); time.sleep(1.5)
+    if not tap("RNG11", exact=False, last=True, wait=2.5): adb("shell", "input", "keyevent", "66"); time.sleep(2)
+    hide(); shot("bill_item"); tap("Bill me daalo", exact=False, wait=2.5)
+    for _ in range(2): down()
+    f = fields()
+    if len(f) >= 2: typ(0, "NAYA%sGRAHAK"); typ(1, "9111111111"); hide()
+    up(); tap("+ Jodo", wait=1.5); shot("bill_paisa"); tap("Save Bill", exact=False, wait=4)
+    tap("Bina HUID ke save karo", wait=5)
+    for w in ("Haan", "Save karo"): tap(w, wait=2.5)
+    time.sleep(2); shot("bill_save")
+    sl = [x for k, x in docs("sales").items() if k not in S0]; iv = docs("inventory").get("11", {})
+    ok("naya bill save + stock ghata", len(sl) == 1 and iv.get("status") == "sold", json.dumps([[x.get("invoiceNo"), x.get("grandTotal")] for x in sl] + [iv.get("status")]))
+    ok("doosri ring stock me hi", docs("inventory").get("12", {}).get("status") == "stock")
+    if tap("Print", wait=5): shot("bill_print"); ok("bill print page", has(sl[0].get("invoiceNo", "?")) if sl else False, texts()[:15])
+
+# ---------- 8. Naya Order (category / purity dropdown, item, grahak)
+section("Naya Order")
+O0 = docs("orders")
+bar("Order"); shot("order_list"); ok("order list khuli", has("TEST GRAHAK") or has("ORD-INV900"), texts()[:25])
+n = tap("Naya Order", wait=3); shot("naya_order"); ok("Naya Order khula", n and not crash(), texts()[:20])
+for _ in range(3):
+    if "Item" in texts() and "Purity" in texts(): break
+    up()
+s = texts(); shot("order_item_form"); ok("category + purity dropdown dikhe", "Ring" in s and "22K" in s, s[-30:])
+ok("item photo ka button", has("Gallery") or has("Camera") or has("photo"), s[-30:])
+if tap("Ring", wait=1.5): shot("order_category_menu"); ok("category menu khula", has("Chain"), texts()[-20:]); adb("shell", "input", "keyevent", "4"); time.sleep(1)
+if tap("22K", wait=1.5): shot("order_purity_menu"); ok("purity menu khula", has("18K") or has("24K"), texts()[-20:]); adb("shell", "input", "keyevent", "4"); time.sleep(1)
+for _ in range(3):
+    if "Gross (g)" in texts(): break
+    down()
+N = nodes(); y = [b[3] for t, _, b in N if t == "Item"]; e = sorted([b for _, c, b in N if c.endswith("EditText") and y and b[1] > y[0]], key=lambda b: (b[1], b[0]))
+if e: put(e[0], "Smoke%sring")
+gy = [b for t, _, b in nodes() if t == "Gross (g)"]; gb = sorted([b for _, c, b in nodes() if c.endswith("EditText") and gy and b[1] > gy[0][3]], key=lambda b: (b[1], b[0]))
+if gb: put(gb[0], "3.5")
+tap("+ Item jodo", wait=2, scroll=2); shot("order_item_juda")
+for _ in range(3): adb("shell", "input", "swipe", "540", "700", "540", "2000", "200")
+time.sleep(1); f = fields()
+if f: put(f[0], "TEST"); tap("TEST GRAHAK", exact=False, wait=1.5)
+tap("Order save karo", wait=4, scroll=6); tap("Abhi nahi", wait=2); shot("order_save")
+no = [x for k, x in docs("orders").items() if k not in O0]
+ok("naya order bana", len(no) == 1 and any(abs(float(i.get("grossWt", 0)) - 3.5) < .001 for i in no[0].get("orderItems", [])) if no else False, [[x.get("invoiceNo"), x.get("customerId"), len(x.get("orderItems", []))] for x in no])
+ok("purana order bilkul wahi", docs("orders").get("900") == OLD_ORDER)
+bar("Order"); tap("ORD-INV900", exact=False, wait=3) or tap("TEST GRAHAK", exact=False, last=True, wait=3); shot("order_detail"); ok("order detail khula", not crash() and len(texts()) > 5, texts()[:20])
+
+# ---------- 9. App band karke data bacha, phir Quick Book me sab dikhe
+section("Restart")
+adb("shell", "am", "force-stop", PKG); start(); bhav(); shot("restart")
+ok("restart ke baad bina login andar", "Menu" in texts(), texts()[:10])
+ok("restart ke baad data bacha", docs("inventory").get("11", {}).get("status") == "sold" and len(docs("loans")) >= 2 and docs("settings").get("shop_opening") is not None)
+menu("Quick Book"); time.sleep(2); shot("quick_baad_me"); ok("Quick Book phir khula", not crash() and (has("Closing") or has("CLOSING")), texts()[:15])
+
+# ---------- 10. Logout, galat password, sahi login
+section("Logout / Login")
+home(); tap("Menu", last=True, wait=1.2); tap("Logout", last=True, wait=1.5, scroll=3); tap("Logout", last=True, wait=3); shot("logout"); ok("logout", "Login karo" in texts(), texts()[:8])
+if "Login karo" in texts():
+    typ(0, "malik"); typ(1, "galat123"); hide(); tap("Login karo", wait=4); shot("galat_password"); ok("galat password ruka", has("galat"), texts()[:10])
+    f = fields(); adb("shell", "input", "tap", *center(f[1])); [adb("shell", "input", "keyevent", "67") for _ in range(12)]; adb("shell", "input", "text", "test1234"); hide()
+    tap("Login karo", wait=5); bhav(); shot("sahi_login"); ok("sahi password se andar", "Menu" in texts(), texts()[:10])
+
+ok("poori jaanch me crash nahi", not crash())
+print("\nGALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:])
+sys.exit(1 if bad else 0)
