@@ -36,6 +36,8 @@ import com.bharti.pro.data.k
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.Pill
 import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapRow
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import java.io.File
 import kotlinx.coroutines.launch
@@ -134,16 +136,16 @@ fun StockHistorySheet(inv: List<Doc>, onClose: () -> Unit) {
                                 }
                             }
                         }
-                        if (open == k && !d.cancelled && !com.bharti.pro.data.Repo.isSalesman) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 6.dp, start = 6.dp)) {
+                        if (open == k && !d.cancelled && !com.bharti.pro.data.Repo.isSalesman) TapRow(Modifier.padding(top = 6.dp, start = 6.dp)) {
                             if (busy == d.docNo) Text("Ho raha hai…", color = C.Text3, style = MaterialTheme.typography.labelLarge)
                             else {
-                                Text("✏️ Edit", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { if (!job.busy) editDoc = d })
-                                Text("↩ Cancel", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
-                                    if (job.busy) return@press
+                                TapBtn("✏️ Edit", C.Blue) { if (!job.busy) editDoc = d }
+                                TapBtn("↩ Cancel", C.Red) {
+                                    if (job.busy) return@TapBtn
                                     if (d.inn && d.items.any { it.str("status") in setOf("sold", "removed", "order_reserved") })
                                         Toast.makeText(ctx, "Ye parchi cancel nahi ho sakti! Iska kuch maal bik gaya, order me rakha hai ya hata diya gaya hai.", Toast.LENGTH_LONG).show()
                                     else askCancel = d
-                                })
+                                }
                             }
                         }
                         if (open == k) d.items.forEach { i ->

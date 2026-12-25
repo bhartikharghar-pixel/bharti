@@ -40,6 +40,8 @@ import com.bharti.pro.data.num
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapRow
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -185,11 +187,11 @@ fun SchemeManageSheet(s: Doc, onKist: () -> Unit, onClose: () -> Unit) {
             Text("${SchemeOps.bcNo(s)} • $cName", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("${Fmt.rs(s.num("amount"))}/mahina • Jama ${r.jamaM}/${SchemeOps.paidReq(s)} • " + when (st) { "active" -> "Chalu"; "completed" -> "Matured"; else -> "Band" } +
                 (if (wallet > 0) " • Wallet ${Fmt.rs(wallet)}" else ""), color = C.Text2, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.padding(top = 6.dp)) {
-                Text("🖨 Passbook", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { passbook = true }.padding(vertical = 4.dp))
-                if (st == "active") Text("💬 WhatsApp yaad", color = C.Green, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+            TapRow(Modifier.padding(top = 8.dp)) {
+                TapBtn("🖨 Passbook", C.Blue) { passbook = true }
+                if (st == "active") TapBtn("💬 WhatsApp yaad", C.Green) {
                     scope.launch { bcWhatsAppReminder(ctx, s, c?.str("mobile") ?: "") }
-                }.padding(vertical = 4.dp))
+                }
             }
             Spacer(Modifier.height(12.dp))
             val light = SolidColor(C.Field)

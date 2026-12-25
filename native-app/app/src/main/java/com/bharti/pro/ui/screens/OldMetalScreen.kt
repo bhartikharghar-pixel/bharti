@@ -107,8 +107,10 @@ fun OldMetalScreen(nav: Nav) {
                     Stat(Modifier.weight(1f), "BOX ME CHAANDI", g(box.silver), C.Silver)
                 }
                 OpeningBoxNote() // v152 offline: box me shuruaat ka maal
-                if (!Repo.isSalesman) Text("🔥 Refinery (Tighal): bhejo / bar aaya / tounch", color = C.Ink, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(C.GoldSoft).press { melt = true }.padding(12.dp))
+                if (!Repo.isSalesman) Glass(Modifier.fillMaxWidth(), highlight = true, onClick = { melt = true }) {
+                    Text("🔥 Purana maal galane bhejo (Refinery) ›", color = C.Ink, style = MaterialTheme.typography.titleSmall)
+                    Text("Box ka sona/chaandi bhejo → bar aaya to jodo → tunch likho", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                }
                 Seg(listOf("Aaj", "Is mahine", "Sab"), tab, { tab = it })
                 SearchBox(q, { q = it }, "Grahak ya saaman")
             }

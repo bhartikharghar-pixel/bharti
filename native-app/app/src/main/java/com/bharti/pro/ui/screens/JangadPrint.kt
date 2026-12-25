@@ -14,7 +14,8 @@ import com.bharti.pro.data.JangadWriter
 import com.bharti.pro.data.list
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
-import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapRow
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import com.bharti.pro.web.HtmlPrinter
 
@@ -22,9 +23,9 @@ import com.bharti.pro.web.HtmlPrinter
 @Composable
 fun JangadPrintRow(j: Doc) {
     val ctx = LocalContext.current
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        Text("🖨 Parchi", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { HtmlPrinter.print(ctx, "Jangad ${j.str("no")}", jangadHtml(j)) })
-        if (j.str("mobile").isNotBlank()) Text("💬 WhatsApp", color = C.Green, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { openWhatsApp(ctx, j.str("mobile"), jangadWa(j)) })
+    TapRow(Modifier.padding(top = 12.dp)) {
+        TapBtn("🖨 Parchi", C.Blue) { HtmlPrinter.print(ctx, "Jangad ${j.str("no")}", jangadHtml(j)) }
+        if (j.str("mobile").isNotBlank()) TapBtn("💬 WhatsApp", C.Green) { openWhatsApp(ctx, j.str("mobile"), jangadWa(j)) }
     }
 }
 

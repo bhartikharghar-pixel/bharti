@@ -38,6 +38,8 @@ import com.bharti.pro.data.Repo
 import com.bharti.pro.data.list
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapRow
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -204,9 +206,9 @@ fun OrderEditHooks(o: Doc, nav: Nav, onHist: (Doc) -> Unit, onDelete: (Doc) -> U
     if (o["isDeleted"] == true) return
     val canEdit = OrderEdit.blockReason(o) == null
     val nh = o.list("editHistory").size
-    if (canEdit || nh > 0) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (canEdit) Text("✏️ Order badlo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { nav.go("editorder/" + android.net.Uri.encode(o.str("_docId").ifEmpty { o.str("id") })) })
-        if (nh > 0) Text("🕘 Badlav ki history ($nh)", color = C.Text2, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { onHist(o) })
+    if (canEdit || nh > 0) TapRow(Modifier.padding(top = 8.dp)) {
+        if (canEdit) TapBtn("✏️ Order badlo", C.Blue) { nav.go("editorder/" + android.net.Uri.encode(o.str("_docId").ifEmpty { o.str("id") })) }
+        if (nh > 0) TapBtn("🕘 Badlav ki history ($nh)", C.Text2) { onHist(o) }
     }
     OrderNotesBox(o)
     if (OrderEdit.canDelete(o)) Text("🗑 Order delete karo (koi asar nahi)", color = C.Red, style = MaterialTheme.typography.labelLarge,

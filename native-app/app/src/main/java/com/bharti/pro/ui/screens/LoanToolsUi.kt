@@ -45,6 +45,8 @@ import com.bharti.pro.ui.components.Glass
 import com.bharti.pro.ui.components.KV
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapRow
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -61,12 +63,11 @@ fun LoanToolsCard(l: Doc, custName: String, onDeleted: () -> Unit) {
     var delAsk by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     Glass(Modifier.fillMaxWidth()) {
-        if (owner) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (owner) TapRow {
             val a = LoanTools.audited(l)
-            Text(if (a) "✓ Check hua (${LoanTools.daysLeft(l)} din)" else "○ Check karo", color = if (a) C.Green else C.Text2, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.press { scope.launch { try { LoanTools.toggleAudit(l) } catch (e: Exception) { toast(ctx, Repo.friendly(e)) } } })
-            Text("✏️ Byaaj dar", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { rateAsk = true })
-            Text("🗑 Delete", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { delAsk = true })
+            TapBtn(if (a) "✓ Check hua (${LoanTools.daysLeft(l)} din)" else "○ Check karo", if (a) C.Green else C.Text2) { scope.launch { try { LoanTools.toggleAudit(l) } catch (e: Exception) { toast(ctx, Repo.friendly(e)) } } }
+            TapBtn("✏️ Byaaj dar", C.Blue) { rateAsk = true }
+            TapBtn("🗑 Delete", C.Red) { delAsk = true }
         }
         // wajan (loanWtText / relWtBlocks)
         if (l.num("weight") > 0) {

@@ -46,6 +46,7 @@ import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.Glass
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -240,13 +241,13 @@ fun Cust360Card(c: Doc, sales: List<Doc>) {
     Glass(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("🪙 Loyalty Coins: $coins", color = C.GoldDeep, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text("Redeem", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { if (coins <= 0) t360(ctx, "Is grahak ke paas redeem karne ko coins nahi hain.") else redeem = "" })
+            TapBtn("Redeem", C.Blue) { if (coins <= 0) t360(ctx, "Is grahak ke paas redeem karne ko coins nahi hain.") else redeem = "" }
         }
         Text("Making ka 10% = coins. 1 coin = ₹1 chhoot (bill me haath se chhoot lagao).", color = C.Text3, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("🎯 Follow-up / kaam (${leads.size})", color = C.Text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text("+ Lead", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { lead = true })
+            TapBtn("+ Lead", C.Blue) { lead = true }
         }
         leads.forEach { Spacer(Modifier.height(4.dp)); LeadCard(it) }
         if (adjRows.isNotEmpty()) {
@@ -256,7 +257,7 @@ fun Cust360Card(c: Doc, sales: List<Doc>) {
             adjRows.forEach { r ->
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Jama ${Fmt.date(r.dep["date"])}: ${Fmt.rs(r.dep.num("amount"))}" + if (r.left < r.dep.num("amount")) " (bacha ${Fmt.rs(r.left)})" else "", color = C.Text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    Text("Udhari me lagao", color = C.Purple, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { adj = r })
+                    TapBtn("Udhari me lagao", C.Purple) { adj = r }
                 }
             }
         }
