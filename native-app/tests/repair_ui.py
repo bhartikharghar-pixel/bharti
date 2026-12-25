@@ -91,11 +91,13 @@ for _ in range(5):
     if "Menu" in texts(): break
     adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
     if not front(): start()
-tap("Menu", last=True, wait=1.2); tap("Quick Book", last=True, wait=4, scroll=2); shot("quick_book")
-seen = set()
+tap("Menu", last=True, wait=1.2); tap("Quick Book", last=True, wait=4, scroll=2)
+for _ in range(20):
+    if not any("Khul raha hai" in x for x in texts()): break
+    time.sleep(3)
+shot("quick_book"); seen = set()
 for _ in range(8):
     seen |= set(texts()); adb("shell", "input", "swipe", "500", "1700", "500", "800", "400"); time.sleep(1)
-for x in [x for x in list(seen) if x in ("Sab", "Khaane")]: pass
 s = " ".join(sorted(seen)); print("QUICK", s[:1500])
 ok("Quick Book khula", "Quick Book" in s or "Closing" in s or "Rokad" in s, s[:300])
 ok("Quick Book me dukaan ka repair maal", "Dukaan (Karigar)" in s or "Repair Metal Issued" in s or "Repair Issue" in s, s[:1500])
