@@ -198,17 +198,20 @@ object RepairFlow {
     fun shopUsed(o: Doc) = Math.max(0.0, pf(meta(o)["finishedWt"]) - pf(meta(o)["custOldWt"]))
     fun billTotal(o: Doc, rate: Double, lab: Double) = Math.round(shopUsed(o) * rate + lab).toDouble()
 
-    suspend fun bill(o: Doc, rate: Double, lab: Double, pays: List<Pair<String, Double>>, refundMode: String, outWt: Double, locks: Locks) = pakka { bill0(o, rate, lab, pays, refundMode, outWt, locks) } // v116
-    private suspend fun bill0(o: Doc, rate: Double, lab: Double, pays: List<Pair<String, Double>>, refundMode: String, outWt: Double, locks: Locks) {
+    /** v160: dukaan wale repair me delivery par laga sona (RepairShop.lateLaga) */
+    class Laga(val wt: Double, val tunch: Double, val stockId: String)
+    suspend fun bill(o: Doc, rate: Double, lab: Double, pays: List<Pair<String, Double>>, refundMode: String, outWt: Double, locks: Locks, laga: Laga? = null) = pakka { bill0(o, rate, lab, pays, refundMode, outWt, locks, laga) } // v116
+    private suspend fun bill0(o: Doc, rate: Double, lab: Double, pays: List<Pair<String, Double>>, refundMode: String, outWt: Double, locks: Locks, laga: Laga?) {
         orderStillIn(o, o.str("status"))
         val inv = o.str("invoiceNo").ifEmpty { "ORD-INVR" + o.str("id").padStart(3, '0') }
         val newly = pays.sumOf { it.second }
-        val used = shopUsed(o)
-        val fb = billTotal(o, rate, lab)
+        val m0 = LinkedHashMap(meta(o))
+        if (laga != null) RepairShop.lateLaga(o, m0, laga.wt, laga.tunch, laga.stockId, locks.rec)
+        val used = Math.max(0.0, pf(m0["finishedWt"]) - pf(m0["custOldWt"])) // = shopUsed(o)
+        val fb = Math.round(used * rate + lab).toDouble() // = billTotal(o, rate, lab)
         val totalRecv = pf(o["advancePaid"]) + newly
         val refund = if (totalRecv > fb) totalRecv - fb else 0.0
         val now = Instant.now().toString()
-        val m0 = LinkedHashMap(meta(o))
         if (outWt > 0) {
             m0["outWt"] = j(Math.round(outWt * 1000) / 1000.0); m0["outWtAt"] = now; m0["outWtKanta"] = false
             m0["outDiff"] = j(Math.round((outWt - pf(m0["custOldWt"])) * 1000) / 1000.0)

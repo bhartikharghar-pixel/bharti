@@ -190,8 +190,13 @@ if (!isFinal) {
     if (o.dueDate) { B.push({ t: 'line' }); B.push({ t: 'row', l: 'Milne ki tarikh', r: T.dt(o.dueDate), b: true }); }
 } else {
     const shopGoldUsed = Math.max(0, (meta.finishedWt || 0) - (meta.custOldWt || 0));
+    if (meta.atShop) {
+        B.push({ t: 'row', l: 'Repair', r: 'Dukaan me' });
+        if ((meta.shopGoldIssued || 0) > 0) B.push({ t: 'row', l: 'Dukaan ka ' + metal, r: T.wt(meta.shopGoldIssued) + ' @' + (meta.shopLagaTunch || '') + '%' });
+    } else {
     B.push({ t: 'row', l: 'Bana wajan', r: T.wt(meta.finishedWt) });
     B.push({ t: 'row', l: 'Aapka wajan', r: '-' + T.wt(meta.custOldWt) });
+    }
     B.push({ t: 'row', l: 'Laga ' + metal, r: T.wt(shopGoldUsed), b: true });
     B.push({ t: 'row', l: metal + ' @' + T.rs(meta.finalRate), r: T.rs(shopGoldUsed * (meta.finalRate || 0)) });
     B.push({ t: 'row', l: 'Majdoori', r: T.rs(meta.finalCustLabour) });

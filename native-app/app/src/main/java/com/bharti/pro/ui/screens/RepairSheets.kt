@@ -47,6 +47,7 @@ import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 
+private fun jsFixed3(v: Double) = com.bharti.pro.data.jsFixed(v, 3)
 private fun g3(v: Double) = String.format(java.util.Locale.US, "%.3f g", v)
 private fun tst(ctx: android.content.Context, m: String) = android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show()
 
@@ -230,7 +231,8 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
     val meta = RepairFlow.meta(o)
     val fin = QuickDay.pf(meta["finishedWt"]); val cw = QuickDay.pf(meta["custOldWt"])
     var rate by remember { mutableStateOf(RepairFlow.js(QuickDay.pf(meta["estRate"]))) }
-    var lab by remember { mutableStateOf(RepairFlow.js(QuickDay.pf(meta["estLabour"]))) }
+    var lab by remember { mutableStateOf(RepairFlow.js(QuickDay.pf(meta["shopLabour"]).takeIf { com.bharti.pro.data.RepairShop.atShop(o) && it > 0 } ?: QuickDay.pf(meta["estLabour"]))) }
+    val late = remember { if (com.bharti.pro.data.RepairShop.atShop(o) && com.bharti.pro.data.RepairShop.lagaWt(o) <= 0) LagaState() else null } // v160
     var outWt by remember { mutableStateOf(if (QuickDay.pf(meta["outWt"]) > 0) RepairFlow.js(QuickDay.pf(meta["outWt"])) else "") }
     val pays = remember { mutableStateListOf<Pair<String, Double>>() }
     var pAmt by remember { mutableStateOf("") }; var pMode by remember { mutableStateOf("Cash") }
@@ -239,14 +241,17 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<RepairFlow.Locks?>(null) }
     var askWt by remember { mutableStateOf(false) }
-    val total = RepairFlow.billTotal(o, rate.toDoubleOrNull() ?: 0.0, lab.toDoubleOrNull() ?: 0.0)
+    val lateEq = if (late != null && late.w > 0 && late.t > 0) com.bharti.pro.data.RepairShop.eq(o, late.w, late.t) else 0.0
+    val total = if (lateEq > 0) Math.round((RepairFlow.shopUsed(o) + jsFixed3(lateEq)) * (rate.toDoubleOrNull() ?: 0.0) + (lab.toDoubleOrNull() ?: 0.0)).toDouble()
+        else RepairFlow.billTotal(o, rate.toDoubleOrNull() ?: 0.0, lab.toDoubleOrNull() ?: 0.0)
     val adv = QuickDay.pf(o["advancePaid"])
     val rem = total - adv - pays.sumOf { it.second }
     fun save(l: RepairFlow.Locks) {
         busy = true; err = null
         scope.launch {
             try {
-                RepairFlow.bill(o, rate.toDoubleOrNull() ?: 0.0, lab.toDoubleOrNull() ?: 0.0, pays.toList(), refMode, outWt.toDoubleOrNull() ?: 0.0, l)
+                RepairFlow.bill(o, rate.toDoubleOrNull() ?: 0.0, lab.toDoubleOrNull() ?: 0.0, pays.toList(), refMode, outWt.toDoubleOrNull() ?: 0.0, l,
+                    late?.takeIf { it.w > 0 }?.let { RepairFlow.Laga(it.w, it.t, it.stock) })
                 tst(ctx, "Repair bill ho gaya, grahak ko de diya"); onClose()
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
@@ -270,9 +275,8 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
             Text("Repair bill • ${o.str("invoiceNo").ifEmpty { "ORD-INVR" + o.str("id").padStart(3, '0') }}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(custName, color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Field).padding(12.dp)) {
-                SumRow("Bana maal", g3(fin)); SumRow("Grahak ka maal", "-" + g3(cw)); SumRow("Dukaan ka laga (bill me)", g3(RepairFlow.shopUsed(o)), C.GoldDeep, true)
-            }
+            RepBillSummary(o, late) // v160
+            if (late != null) { Spacer(Modifier.height(8.dp)); LagaFields(o, late) }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FField(rate, { rate = it }, "Bhav / g", Modifier.weight(1f), number = true, prefix = "₹")
@@ -283,8 +287,10 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
             val w = outWt.toDoubleOrNull() ?: 0.0
             if (w > 0) {
                 if (cw > 0) Text("Aate waqt ${g3(cw)} · Fark ${RepairFlow.js(Math.round((w - cw) * 1000) / 1000.0)}g", color = C.Text2, style = MaterialTheme.typography.labelMedium)
-                if (fin > 0) Text("Karigar se bana ${g3(fin)} · Fark ${RepairFlow.js(Math.round((w - fin) * 1000) / 1000.0)}g", color = C.Text2, style = MaterialTheme.typography.labelMedium)
-                val refD = if (fin > 0) w - fin else if (cw > 0) w - cw else 0.0
+                if (fin > 0 && !com.bharti.pro.data.RepairShop.atShop(o)) Text("Karigar se bana ${g3(fin)} · Fark ${RepairFlow.js(Math.round((w - fin) * 1000) / 1000.0)}g", color = C.Text2, style = MaterialTheme.typography.labelMedium)
+                val shopG = com.bharti.pro.data.RepairShop.lagaWt(o) + (late?.w ?: 0.0)
+                if (com.bharti.pro.data.RepairShop.atShop(o) && shopG > 0) Text("Grahak ka + dukaan ka ${g3(cw + shopG)} · Fark ${RepairFlow.js(Math.round((w - cw - shopG) * 1000) / 1000.0)}g", color = C.Text2, style = MaterialTheme.typography.labelMedium)
+                val refD = if (com.bharti.pro.data.RepairShop.atShop(o)) w - cw - shopG else if (fin > 0) w - fin else if (cw > 0) w - cw else 0.0
                 if (cw > 0 || fin > 0) Text(if (Math.abs(refD) > 0.02) "⚠️ Wazan me fark hai, ek baar check kar lo" else "✓ Wazan theek hai", color = if (Math.abs(refD) > 0.02) C.Red else C.Green, style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.height(10.dp))
@@ -313,6 +319,7 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
                 err = null
                 if (o["customerId"] == null || o.str("customerId").isEmpty()) { err = "Grahak nahi juda"; return@FButton }
                 if ((pAmt.toDoubleOrNull() ?: 0.0) > 0) { err = "Likha hua paisa pehle \"+ Jodo\" karein"; return@FButton }
+                if (late != null) lagaError(o, late)?.let { err = it; return@FButton }
                 if ((outWt.toDoubleOrNull() ?: 0.0) <= 0) askWt = true else go()
             }
             Text("Receipt print: bill ke baad is repair ko kholkar.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))

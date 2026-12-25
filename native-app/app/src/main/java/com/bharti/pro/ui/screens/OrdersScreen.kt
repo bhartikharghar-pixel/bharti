@@ -108,6 +108,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     var repAssign by remember { mutableStateOf<Doc?>(null) }
     var repRecv by remember { mutableStateOf<Doc?>(null) }
     var repBill by remember { mutableStateOf<Doc?>(null) }
+    var repShop by remember { mutableStateOf<Doc?>(null) } // v160
     var cancelFor by remember { mutableStateOf<Doc?>(null) }
     var swapFor by remember { mutableStateOf<Doc?>(null) }
     var histFor by remember { mutableStateOf<Doc?>(null) }
@@ -155,6 +156,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                 if (o.str("bookNo").isNotBlank()) KV("Kitaab OD No", o.str("bookNo"))
                 KV("Order date", Fmt.date(o["orderDate"]))
                 if (OrderView.isRepair(o) && kname(o).isNotEmpty()) KV("Karigar", kname(o), C.Purple, bold = true)
+                if (OrderView.isRepair(o)) RepShopInfo(o) // v160
                 if (o["dueDate"] != null) KV("Dene ki date", Fmt.date(o["dueDate"]), if ((Fmt.day(o["dueDate"]) ?: today) < today && o.str("status") in ACTIVE) C.Red else C.Text)
                 if (!OrderView.isRepair(o)) {
                     OrderItemsBox(o)
@@ -198,7 +200,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     val st = o.str("status")
                     Spacer(Modifier.height(8.dp))
                     when (st) {
-                        "pending" -> FButton("Karigar ko do") { repAssign = o; open = null }
+                        "pending" -> RepPendingButtons({ repAssign = o; open = null }) { repShop = o; open = null } // v160
                         "in_progress", "with_karigar" -> FButton("Maal aaya (Ready)") { repRecv = o; open = null }
                         "ready", "completed" -> FButton("Bill karo", brush = C.greenBrush, textColor = androidx.compose.ui.graphics.Color.White) { repBill = o; open = null }
                         else -> {}
@@ -219,6 +221,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
     repAssign?.let { o -> RepAssignSheet(o) { repAssign = null } }
     repRecv?.let { o -> RepReceiveSheet(o) { repRecv = null } }
     repBill?.let { o -> RepBillSheet(o, cname(o)) { repBill = null } }
+    repShop?.let { o -> RepShopSheet(o) { repShop = null } }
     cancelFor?.let { o -> CancelSheet(o, orders.docs) { cancelFor = null } }
     swapFor?.let { o -> SwapSheet(o, cname(o)) { swapFor = null } }
     histFor?.let { o -> EditHistoryDialog(o) { histFor = null } }
