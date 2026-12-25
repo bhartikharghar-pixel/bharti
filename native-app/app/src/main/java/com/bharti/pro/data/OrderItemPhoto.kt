@@ -30,12 +30,12 @@ object OrderItemPhoto {
      * Save se pehle (pakka ke andar): photos[item id] = data:image... wali nayi photo 'photos' me, item me photoId + photoThumb.
      * Lautata hai pehli nayi photo (design ke liye), na ho to null.
      */
-    suspend fun attach(orderId: String, items: List<LinkedHashMap<String, Any?>>, photos: Map<String, String>): String? {
+    suspend fun attach(orderId: String, items: List<LinkedHashMap<String, Any?>>, photos: Map<String, String>, due: String): String? {
         if (photos.isEmpty()) return null
         var first: String? = null
         val stamp = System.currentTimeMillis()
         items.forEachIndexed { k, i ->
-            val d = photos[i.str("id")]?.takeIf { it.startsWith("data:image") } ?: return@forEachIndexed
+            val d = PhotoPatti.stamp(photos[i.str("id")]?.takeIf { it.startsWith("data:image") } ?: return@forEachIndexed, PhotoPatti.lines(listOf(i), due)) // v161: neeche detail ki patti
             val th = PhotoStore.thumb(d, 160, 60)
             if (d.length > 950_000) { i["photoThumb"] = th; i.remove("photoId"); return@forEachIndexed } // Firestore ki 1 MB hadd: sirf jhalak
             val pid = "${KIND}_$orderId-$stamp$k"
