@@ -43,8 +43,8 @@ object License {
 
     data class S(val uid: String, val lid: String, val user: String, val name: String, val shop: String, val phone: String, val city: String, val plan: String,
         val expiry: Long, val active: Boolean, val token: String, val device: String, val lastCheck: Long, val offset: Long, val maxLocal: Long, val lastTry: Long, val why: String = "")
-    /** sign up ho gaya, email ka link baaki */
-    data class P(val uid: String, val email: String, val token: String, val name: String, val shop: String, val phone: String, val city: String)
+    /** sign up ho gaya, email ka link baaki. google = Google se aaya (email pehle se pakka, bas dukaan ki jaankari baaki) */
+    data class P(val uid: String, val email: String, val token: String, val name: String, val shop: String, val phone: String, val city: String, val google: Boolean = false)
 
     var s by mutableStateOf<S?>(null); private set
     var pending by mutableStateOf<P?>(null); private set
@@ -60,7 +60,7 @@ object License {
         ctx = c.applicationContext; if (!ON) return
         s = pr.getString("s", null)?.let { try { val j = JSONObject(it); S(j.optString("uid"), j.optString("lid"), j.optString("user"), j.optString("name"), j.optString("shop"), j.optString("phone"), j.optString("city"), j.optString("plan"),
             j.optLong("expiry"), j.optBoolean("active", true), j.optString("token"), j.optString("device"), j.optLong("lastCheck"), j.optLong("offset"), j.optLong("maxLocal"), j.optLong("lastTry"), j.optString("why")) } catch (_: Exception) { null } }
-        pending = pr.getString("p", null)?.let { try { val j = JSONObject(it); P(j.optString("uid"), j.optString("email"), j.optString("token"), j.optString("name"), j.optString("shop"), j.optString("phone"), j.optString("city")) } catch (_: Exception) { null } }
+        pending = pr.getString("p", null)?.let { try { val j = JSONObject(it); P(j.optString("uid"), j.optString("email"), j.optString("token"), j.optString("name"), j.optString("shop"), j.optString("phone"), j.optString("city"), j.optBoolean("google")) } catch (_: Exception) { null } }
     }
     private fun put(x: S) {
         pr.edit().putString("s", JSONObject().put("uid", x.uid).put("lid", x.lid).put("user", x.user).put("name", x.name).put("shop", x.shop).put("phone", x.phone).put("city", x.city).put("plan", x.plan)
@@ -68,7 +68,7 @@ object License {
         s = x
     }
     private fun putP(x: P?) {
-        pr.edit().putString("p", x?.let { JSONObject().put("uid", it.uid).put("email", it.email).put("token", it.token).put("name", it.name).put("shop", it.shop).put("phone", it.phone).put("city", it.city).toString() }).commit()
+        pr.edit().putString("p", x?.let { JSONObject().put("uid", it.uid).put("email", it.email).put("token", it.token).put("name", it.name).put("shop", it.shop).put("phone", it.phone).put("city", it.city).put("google", it.google).toString() }).commit()
         pending = x
     }
     fun dropPending() = putP(null)
@@ -131,6 +131,8 @@ object License {
         "WEAK_PASSWORD" in c || "PASSWORD_DOES_NOT_MEET" in c -> "Password kam se kam 6 akshar ka rakho"
         "USER_DISABLED" in c -> "Ye account band hai. App wale se baat karo."
         "TOO_MANY_ATTEMPTS" in c -> "Bahut baar koshish hui. Thodi der baad karo."
+        "OPERATION_NOT_ALLOWED" in c -> "Google se login abhi chalu nahi hai. App wale se baat karo, tab tak email aur password se karo."
+        "INVALID_IDP_RESPONSE" in c -> "Google se login nahi hua. Dobara dabao."
         "PERMISSION_DENIED" in c || c.startsWith("403") -> "Account ki ijazat nahi mili. App wale se baat karo."
         else -> "Gadbad: $c"
     }
@@ -227,6 +229,42 @@ object License {
         val user = if (e.endsWith("@$ID_DOMAIN")) e.substringBefore('@') else e
         val x = state(uid, user, d, r.j.getString("refreshToken"), at)
         Repo.auth.adoptOwner(user, pass).await()
+        withContext(Dispatchers.Main) { put(x); putP(null) }
+        true
+    }
+
+    // ---------- Google se login (v157) ----------
+    /** Google ka Web client ID: license.properties me ho to wahi, warna Firebase se (Google sign-in chalu hone par) */
+    suspend fun googleClient(): String = withContext(Dispatchers.IO) {
+        BuildConfig.LIC_GOOGLE.ifEmpty { pr.getString("gclient", null).orEmpty() }.ifEmpty {
+            val u = auth("createAuthUri", JSONObject().put("providerId", "google.com").put("continueUri", "https://${BuildConfig.LIC_PROJECT}.firebaseapp.com/__/auth/handler")).j.optString("authUri")
+            val id = Regex("client_id=([^&]+)").find(u)?.groupValues?.get(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
+            if (id.isEmpty()) throw LicError("GOOGLE", "Google se login abhi chalu nahi hai. Email aur password se karo.")
+            pr.edit().putString("gclient", id).apply(); id
+        }
+    }
+    /**
+     * Google ke token se account me. Account (licenses) pehle se ho to seedha andar (jaise login), na ho to dukaan ki jaankari wala page (pending, google = true),
+     * phir confirm() se Trial. false = account doosre phone par chalu hai (poochho, phir move = true).
+     */
+    suspend fun google(idToken: String, move: Boolean): Boolean = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+        val rr = auth("signInWithIdp", JSONObject().put("postBody", "id_token=" + URLEncoder.encode(idToken, "UTF-8") + "&providerId=google.com")
+            .put("requestUri", "http://localhost").put("returnSecureToken", true).put("returnIdpCredential", true)); val j = rr.j
+        if (j.optBoolean("needConfirmation")) throw LicError("LINK", "${j.optString("email")} ka account pehle se password se bana hai. Login me email aur password se andar jao.")
+        val e = j.optString("email").trim(); val uid = j.optString("localId"); val tok = j.optString("idToken"); val rt = j.optString("refreshToken")
+        if (e.isEmpty() || uid.isEmpty() || tok.isEmpty()) throw LicError("GOOGLE", "Google se email nahi mila. Dobara dabao.")
+        val d = doc("licenses/$uid", tok)
+        if (d == null) {
+            foreign(null); val o = pending?.takeIf { it.email.equals(e, true) }
+            Repo.auth.adoptOwnerKeep(e).await(); mailErr = null
+            withContext(Dispatchers.Main) { putP(P(uid, e, rt, o?.name?.ifBlank { null } ?: j.optString("displayName").take(60), o?.shop ?: "", o?.phone ?: "", o?.city ?: "", google = true)) }
+            return@withContext true
+        }
+        foreign(d.s("lid").ifEmpty { uid })
+        val dev = device(); val on = d.s("deviceId"); if (on.isNotEmpty() && on != dev && !move) return@withContext false
+        val at = patch(uid, tok, mapOf("deviceId" to dev, "lastSeen" to rr.at, "appVersion" to BuildConfig.VERSION_NAME))
+        val x = state(uid, e, d, rt, at)
+        Repo.auth.adoptOwnerKeep(x.user).await()
         withContext(Dispatchers.Main) { put(x); putP(null) }
         true
     }

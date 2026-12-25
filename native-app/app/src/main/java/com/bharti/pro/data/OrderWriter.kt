@@ -255,7 +255,7 @@ object OrderWriter {
         }
         val id = newId()
         val inv = nextInvoice()
-        val firstItemPhoto = OrderItemPhoto.attach(id, items, itemPhotos) // v156: har item ki photo
+        val firstItemPhoto = OrderItemPhoto.attach(id, items, itemPhotos, dueDay.toString()) // v154: har item ki photo
         val job = linkedMapOf<String, Any?>(
             "jobType" to "Order", "metal" to if (sv == items.size) "Silver" else if (sv > 0) "Mix" else "Gold",
             "customerId" to custId, "orderDate" to orderDate, "dueDate" to dueDay.toString() + "T00:00:00.000Z", "designPhoto" to "",
@@ -277,7 +277,7 @@ object OrderWriter {
         job.putAll(extra) // photo se bana order: kitaab ka OD No (njExtraOrderFields)
         OrderStock.prepare(job, items)
         db.collection("orders").document(id).bSet(job)
-        // v156: order ki design photo na ho to pehle item ki photo hi design (list / website / karigar parchi)
+        // v154: order ki design photo na ho to pehle item ki photo hi design (list / website / karigar parchi)
         val design = photo.ifEmpty { firstItemPhoto?.substringAfter(",", "") ?: "" }
         OrderSlip.savePhoto(id, design)
         OrderStock.afterSave(id, job, design.isNotEmpty())

@@ -17,7 +17,7 @@ data = {"settings": {
  "orders": {"900": {"id": "900", "jobType": "Order", "metal": "Gold", "customerId": "501", "orderDate": TODAY + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
    "invoiceNo": "ORD-INV900", "status": "pending", "category": "Ring", "description": "Purana design", "purity": "22K", "grossWt": 5, "netWt": 5, "stoneWt": 0,
    "orderItems": [{"id": "oi_old", "category": "Ring", "description": "Purana design", "purity": "22K", "metal": "Gold", "grossWt": 5, "stoneWt": 0, "netWt": 5, "rate": 11916, "makingType": "pct", "makingVal": 12, "makingTotal": 7149.6, "baseTotal": 66729.6, "fromStock": False}],
-   "oldGoldItems": [], "payments": [], "advancePaid": 0, "estAmount": 66730, "grandTotal": 66730, "designPhoto": "", "designPhotoRef": False, "designThumb": TH}}}
+   "oldGoldItems": [], "payments": [{"date": NOW, "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730, "designPhoto": "", "designPhotoRef": False, "designThumb": TH}}}
 docs("x"); c = sqlite3.connect("p.db")
 for col, m in data.items():
     for i, j in m.items(): c.execute("insert or replace into docs values(?,?,?)", (col, i, json.dumps(j, ensure_ascii=False)))
@@ -27,6 +27,7 @@ adb("shell", "rm", "-f", DB + "-wal", DB + "-shm"); adb("push", "p.db", DB); adb
 old = docs("orders")["900"]
 # gallery ke liye ek photo phone me
 open("ring.jpg", "wb").write(base64.b64decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAA8ADwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDSooor5k9EKKyNT12G0doYF82ZeCc/Kp/qfb9axZNf1F3LLMsYP8KoMD88mto0JyVxXOxorlLbxHeRHE6pOucnI2n8xx+ldFYX8F/EZICflOGVuCv1qZ0pQ3BO5ZooorMYVkeIdRa0t1hgfbNL1I6qv9D/APXrXrjvEUjPrEqschAqr7DGf5k1tQipT1EyzoejLdJ9quxmE5CID97tk46D/P16WKGKFSsMaRqTnCKAM0QxLDBHChJWNQoz1wBin1NSo5sErFW7020vA3nQrvP8ajDdMdf8a5WVLrRNSGxxuAyp7OvuPw/z1rtKw/FcSm0gmJO5ZNo9MEZ/oKuhN83K9mDRsW86XNuk0RyjjI9vb61JWR4YkZ9LKschJCq+wwD/ADJrXrKceWTQ0Fcp4ntzFqAnAO2Zc5J7jg/pj866uq2oWUd/amCQledysP4T6+9VSnySuJq4mmXQvLCKbdufGH6Z3Dr0/P8AGrVcWkt7ol66YAbHKnlXHY/5/wAa2IvE1uVPnW8qNnohDDH6Vc6Er3jqgTNyub8U3QZ4rRGzt+dxx17fjjP5ii78SswZbOHZno78np6eufc1X0fSn1CX7TdFvIzkknmQ9+fT1P8AkXTp+z9+Ym76I2vD9ubfSoywIaUmQgn16foBWlRRXNKXM2ygooopARzwQ3MRjnjWRD2YdPp6GsyTw5YO5ZTNGD/CrDA/ME1r0VUZyjswsZttodhbnJiMrA5BlOf06fpWlRRSlJy3YBRRRSA//9k="))
+subprocess.run(["convert", "ring.jpg", "-resize", "800x800!", "ring.jpg"])
 adb("push", "ring.jpg", "/sdcard/Pictures/ring.jpg")
 adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Pictures/ring.jpg"); time.sleep(3)
 start()
@@ -98,7 +99,23 @@ if o:
         ph = docs("photos"); pid = it.get("photoId", "")
         ok("item ki photo photos me", pid.startswith("order_item_" + str(o["id"]) + "-") and pid in ph and ph[pid]["data"].startswith("data:image") and it.get("photoThumb", "").startswith("data:image"), [pid, list(ph)])
         ok("pehle item ki photo order ki design bhi", o.get("designPhotoRef") is True and o.get("designThumb", "").startswith("data:image") and ("order_design_" + str(o["id"])) in ph, [o.get("designPhotoRef"), list(ph)])
+        # v160: photo ke neeche detail ki patti
+        def dim(f): return [int(x) for x in subprocess.run(["identify", "-format", "%w %h", f], capture_output=True, text=True).stdout.split()[:2]]
+        for nm, k in (("patti_item", pid), ("patti_design", "order_design_" + str(o["id"]))):
+            open(f"{OUT}/{nm}.jpg", "wb").write(base64.b64decode(ph[k]["data"].split(",")[1])); a = dim(f"{OUT}/{nm}.jpg"); b0 = dim("ring.jpg")
+            ok(nm + " ke neeche patti", a[1] * b0[0] > b0[1] * a[0] * 1.08, [a, b0])
     else: print("JAANKARI: gallery se photo nahi chuni ja saki emulator me, photo wali jaanch nahi hui")
 ok("PURANA ORDER BILKUL WAHI", docs("orders")["900"] == old)
-home(); tap("Order", last=True, wait=3); shot("list_ke_baad"); tap("Ramesh Test", last=False, wait=3); shot("detail"); up(); shot("detail_neeche")
+home(); tap("Order", last=True, wait=3); shot("list_ke_baad"); tap("Ramesh Test", last=False, wait=3); shot("detail"); s = texts(); up(); shot("detail_neeche"); s += texts(); print("DETAIL", s)
+home(); tap("Order", last=True, wait=3); m = [t for t in texts() if "900" in t]
+if m and tap(m[-1], last=True, wait=3):
+    s = texts(); shot("purana_detail"); before = docs("orders")["900"]
+    if tap("🖼 Gallery", wait=4):
+        im = [b for t, c, b in nodes() if ("Photo" in t or "ring" in t.lower() or c.endswith("ImageView")) and b[1] > 300 and (b[2] - b[0]) > 150]
+        if im: adb("shell", "input", "tap", *center(im[0])); time.sleep(5)
+        d = docs("photos").get("order_design_900"); ok("order kholkar lagayi photo bachi", bool(d))
+        if d: open(f"{OUT}/patti_detail.jpg", "wb").write(base64.b64decode(d["data"].split(",")[1])); ok("us par bhi patti", dim(f"{OUT}/patti_detail.jpg")[1] > dim(f"{OUT}/patti_detail.jpg")[0] * 1.08)
+    up(); s += texts(); shot("purana_paisa"); print("PAISA", s)
+    ok("advance ek hi baar", any(t.startswith("Advance (") for t in s) and "Advance mila" not in s and "Andaaz raqam" not in s, s[-30:]); ok("baaki sahi", any("56,730" in t for t in s))
+else: print("JAANKARI: purana order nahi khula", texts()[-30:])
 ok("crash nahi", not crash()); print("GALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:]); sys.exit(1 if bad else 0)

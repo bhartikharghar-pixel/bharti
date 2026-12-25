@@ -32,6 +32,8 @@ import com.bharti.pro.data.Repo
 import com.bharti.pro.data.anyNum
 import com.bharti.pro.ui.components.Glass
 import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapRow
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
@@ -105,16 +107,16 @@ fun ShopPageCard() {
         }
         Spacer(Modifier.height(8.dp))
         Text(SHOP_URL, color = C.Blue, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
-            Text("Link copy", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+        TapRow(Modifier.padding(top = 6.dp)) {
+            TapBtn("Link copy", C.Blue) {
                 (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("shop", SHOP_URL))
                 android.widget.Toast.makeText(ctx, "Link copy ho gaya", android.widget.Toast.LENGTH_SHORT).show()
-            })
-            Text("WhatsApp pe bhejo", color = C.Green, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+            }
+            TapBtn("WhatsApp pe bhejo", C.Green) {
                 val msg = "Namaste! ${name.trim().ifEmpty { "Bharti Jewellers" }} ke gehne dekhiye aur pasand aaye to WhatsApp par order kijiye:\n$SHOP_URL"
                 ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/?text=" + android.net.Uri.encode(msg))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            })
-            Text(if (sync) "Bhej rahe hain..." else "Abhi sab bhejo", color = C.Purple, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { if (!sync) { state = "Bhej rahe hain... (thoda samay lagega)"; sync = true } })
+            }
+            TapBtn(if (sync) "Bhej rahe hain..." else "Abhi sab bhejo", C.Purple) { if (!sync) { state = "Bhej rahe hain... (thoda samay lagega)"; sync = true } }
         }
         Text(state ?: "Page par kitne item hain - dekho", color = if (state == null) C.Blue else C.Text2, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 6.dp).press { if (state == null) scope.launch { count() } })

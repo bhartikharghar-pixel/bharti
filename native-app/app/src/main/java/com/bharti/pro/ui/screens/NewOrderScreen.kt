@@ -97,7 +97,7 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lockAsk by remember { mutableStateOf<OrderWriter.Locks?>(null) }
-    // v156: har item ki apni photo (item id → data:image...), order ke saath hi save. Alag design photo ka dabba hata.
+    // v154: har item ki apni photo (item id → data:image...), order ke saath hi save. Alag design photo ka dabba hata.
     val itemPhotos = remember { mutableStateMapOf<String, String>() }
     var savedMsg by remember { mutableStateOf<Pair<String, String>?>(null) }
     // ✏️ Order badlo (orders.html openEditOrder / saveOrderEdit)
@@ -295,7 +295,7 @@ fun NewOrderScreen(nav: Nav, editId: String? = null) {
                     CardTitle("Order items (${items.size})")
                     items.forEachIndexed { idx, i ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ItemThumb(i, itemPhotos[i["id"]?.toString()]) // v156
+                            ItemThumb(i, itemPhotos[i["id"]?.toString()]) // v154
                             Column(Modifier.weight(1f)) {
                                 Text("${i["category"]} • ${i["description"]}", color = C.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${gram3(anyNum(i["netWt"]))} ${i["purity"]} • ₹${OrderWriter.jsNum(anyNum(i["rate"]))}/g • Mk ${Fmt.rs(anyNum(i["makingTotal"]))}" +
@@ -406,7 +406,7 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     var sPcs by remember { mutableStateOf("") }; var sDesc by remember { mutableStateOf("") }; var sAmt by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     val purities = if (silver) OrderWriter.silverPurities(rates) else OrderWriter.goldPurities(rates)
-    // v156: category / purity dropdown + nayi; har item ki photo
+    // v154: category / purity dropdown + nayi; har item ki photo
     val ccV by remember { Repo.setting(com.bharti.pro.data.OrderCats.KEY) }.collectAsStateWithLifecycle()
     val baseCats = if (silver) SILVER_CATS else GOLD_CATS
     val cats = com.bharti.pro.data.OrderCats.list(baseCats, ccV, metal)
@@ -450,6 +450,16 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     val mk = if (mkType == "pct") goldVal * ((mkVal.toDoubleOrNull() ?: 0.0) / 100) else net * (mkVal.toDoubleOrNull() ?: 0.0)
     val stAmt = if (s > 0 && owner == "shop") (sAmt.toDoubleOrNull() ?: 0.0) else 0.0
 
+    var warn by remember { mutableStateOf<List<String>>(emptyList()) } // v159
+    fun jodo() {
+        val made = OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
+            owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0, gstOn))
+        keep?.let { (id, th) -> if (id.isNotEmpty()) made["photoId"] = id; if (th.isNotEmpty()) made["photoThumb"] = th }
+        onAdd(made, photo)
+        photo = ""; keep = null
+        desc = ""; size = ""; gross = ""; stone = ""; sPcs = ""; sDesc = ""; sAmt = ""; owner = "customer"; mkType = "pct"; mkVal = if (silver) "25" else "12"; hold[0] = false
+    }
+    if (warn.isNotEmpty()) OrderWarnDialog(warn, { warn = emptyList(); jodo() }) { warn = emptyList() }
     if (addCat) NewOrderCatDialog(metal, baseCats, { cat = it; addCat = false }) { addCat = false }
     if (addPur) NewOrderPurityDialog(metal, { hold[0] = false; purity = it; addPur = false }) { addPur = false }
     Glass(Modifier.fillMaxWidth()) {
@@ -509,12 +519,8 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
         FButton("+ Item jodo", brush = androidx.compose.ui.graphics.SolidColor(C.Field), textColor = C.Ink) {
             err = null
             if (desc.isBlank() || g <= 0) { err = "Design aur Gross wazan bharein"; return@FButton }
-            val made = OrderWriter.makeItem(OrderWriter.ItemIn(cat, desc, purity, metal, size, g, s, rt, mkType, mkVal.toDoubleOrNull() ?: 0.0,
-                owner, sPcs.toIntOrNull() ?: 0, sDesc, sAmt.toDoubleOrNull() ?: 0.0, gstOn))
-            keep?.let { (id, th) -> if (id.isNotEmpty()) made["photoId"] = id; if (th.isNotEmpty()) made["photoThumb"] = th }
-            onAdd(made, photo)
-            photo = ""; keep = null
-            desc = ""; size = ""; gross = ""; stone = ""; sPcs = ""; sDesc = ""; sAmt = ""; owner = "customer"; mkType = "pct"; mkVal = if (silver) "25" else "12"; hold[0] = false
+            val w = com.bharti.pro.data.OrderWarn.check(desc, purity, silver, goldVal, mk, mkType, mkVal.toDoubleOrNull() ?: 0.0)
+            if (w.isEmpty()) jodo() else warn = w
         }
     }
 }

@@ -37,7 +37,7 @@ import com.bharti.pro.data.Writer
 import com.bharti.pro.data.num
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.Seg
-import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapBtn
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -148,11 +148,11 @@ fun LoanPaySheet(l: Doc, title: String, onClose: () -> Unit) {
                     if (!sm) Column(Modifier.weight(1f)) { FLabel("Bank / UPI"); FField(bank, { bank = it }, "0", number = true, prefix = "₹") }
                 }
                 if (!sm) {
-                    Text("Poora chukao (rakam bharo)", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+                    TapBtn("Poora chukao (rakam bharo)", C.Blue) {
                         val f = LoanPay.fillAmount(l, day, dd)
                         cash = com.bharti.pro.data.QuickDay.js(f); bank = ""
                         android.widget.Toast.makeText(ctx, if (dd > 0 && discInfo != null) "Chhoot $dd din (−${Fmt.rs(discInfo.disc)}) ke baad poora chukana: ${Fmt.rs(f)}" else "Poori rakam Cash me bhar di. Cash / Bank ya date badal sakte ho.", android.widget.Toast.LENGTH_LONG).show()
-                    })
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) { FLabel("Byaaj chhoot (din)"); FField(disc, { disc = it.filter { ch -> ch.isDigit() }.take(2) }, "0", digitsOnly = true) }
                         Column(Modifier.weight(1f)) { FLabel("⚖️ Wapas wajan (g)"); FField(relWt, { relWt = it }, "sirf poora chukane par", number = true) }

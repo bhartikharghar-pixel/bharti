@@ -62,6 +62,13 @@ class FirebaseAuth private constructor(private val main: Boolean) {
         setUser(e); AuthResult(FirebaseUser(e))
     }
 
+    /** Google se account (License.google): password nahi. Purana malik login ho to naam badlo, password wahi; na ho to anjaan password (baad me phone ke lock se naya bana sakte ho). */
+    fun adoptOwnerKeep(email: String): Task<AuthResult> = Tasks.call(io) {
+        val e = norm(email); val old = SqlStore.owner()
+        if (old == null) { val salt = newSalt(); SqlStore.addUser(e, salt, hash(newSalt() + newSalt(), salt)) } else if (old != e) SqlStore.renameUser(old, e)
+        setUser(e); AuthResult(FirebaseUser(e))
+    }
+
     companion object {
         private fun newSalt() = Base64.encodeToString(ByteArray(16).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
         private val io = Executors.newSingleThreadExecutor()

@@ -3,7 +3,7 @@ package com.bharti.pro.data
 import com.google.firebase.firestore.SetOptions
 
 /**
- * v156: Order ke item (category) ki list — orders.html njLoadCats / njCatChanged hubahu:
+ * v154: Order ke item (category) ki list — orders.html njLoadCats / njCatChanged hubahu:
  * settings/order_custom_cats = { Gold: [...], Silver: [...] } me dukaan ke apne naam, website ki list ke baad.
  * Purity ki nayi entry CatSetup.addPurity se (gold_rates customPurities, wahi list jo stock / Settings me hai).
  */

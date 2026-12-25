@@ -60,6 +60,9 @@ import com.bharti.pro.ui.components.SectionTitle
 import com.bharti.pro.ui.components.ShimmerList
 import com.bharti.pro.ui.components.TopBar
 import com.bharti.pro.ui.components.press
+import com.bharti.pro.ui.components.TapBtn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import com.bharti.pro.ui.theme.C
 
 data class CustRow(val c: Doc, val id: String, val due: Double, val loanCount: Int)
@@ -175,10 +178,10 @@ fun CustomerDetailScreen(nav: Nav, docId: String) {
                     }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Stat(Modifier.weight(1f), "UDHARI", Fmt.rs(due), if (due > 0.5) C.Red else C.Green)
-                        Stat(Modifier.weight(1f), "KUL KHARID", Fmt.short(ok.sumOf { it.num("grandTotal") }), C.GoldDeep)
-                        Stat(Modifier.weight(1f), "GIRVI CHALU", "${myLoans.count { it["status"] == "active" }}", C.Orange)
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CustDueStat(Modifier.weight(1f).fillMaxHeight(), due, mySales)
+                        Stat(Modifier.weight(1f).fillMaxHeight(), "KUL KHARID", Fmt.short(ok.sumOf { it.num("grandTotal") }), C.GoldDeep)
+                        Stat(Modifier.weight(1f).fillMaxHeight(), "GIRVI CHALU", "${myLoans.count { it["status"] == "active" }}", C.Orange)
                     }
                 }
                 item {
@@ -201,12 +204,9 @@ fun CustomerDetailScreen(nav: Nav, docId: String) {
                 items(mySales, key = { "s" + it.str("_docId") }) { s ->
                     Column {
                         SaleCard(s, null) { nav.go("sale/${s.str("_docId")}") }
-                        if (!Repo.isSalesman && s["status"] != "cancelled" && s.num("pendingAmount") > 0.005) {
-                            var dueOpen by remember { mutableStateOf(false) }
-                            Text("💰 Baaki lo (${Fmt.rs(s.num("pendingAmount"))})", color = C.Green, style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(start = 8.dp, top = 4.dp).press { dueOpen = true })
-                            if (dueOpen) CustDueDialog(s) { dueOpen = false }
-                        }
+                        var dueOpen by remember { mutableStateOf(false) }
+                        if (canTakeDue(s)) TapBtn("💰 Baaki lo (${Fmt.rs(s.num("pendingAmount"))})", C.Green, Modifier.padding(start = 8.dp, top = 5.dp)) { dueOpen = true }
+                        if (dueOpen) CustDueDialog(s) { dueOpen = false }
                     }
                 }
             }

@@ -100,9 +100,13 @@ private fun SignForm(g: License.Gate, known: String) {
     var mail by rememberSaveable { mutableStateOf(known) }; var p1 by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }; var msg by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    fun run(f: suspend () -> Unit) { if (busy) return; busy = true; err = null; msg = null; scope.launch { try { f() } catch (e: Exception) { err = e.message ?: "Nahi hua" } finally { busy = false } } }
+    var gTok by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope(); val ctx = LocalContext.current
+    fun run(f: suspend () -> Unit) { if (busy) return; busy = true; err = null; msg = null; scope.launch { try { f() } catch (_: GoogleLogin.Cancel) {} catch (e: Exception) { err = e.message ?: "Nahi hua" } finally { busy = false } } }
+    /** v157: Google se. move = doosre phone se yahan laao (wahi token dobara) */
+    fun google(move: Boolean = false) = run { val t = gTok.takeIf { move } ?: GoogleLogin.pick(ctx); gTok = t; if (!License.google(t, move)) ask = true }
     fun go(move: Boolean = false) {
+        gTok = null
         err = if (new) bad(name, shop, phone, city) ?: when {
             !Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}").matches(mail.trim()) -> "Email sahi nahi hai"
             p1.length < 6 -> "Password kam se kam 6 akshar ka rakho"
@@ -113,14 +117,17 @@ private fun SignForm(g: License.Gate, known: String) {
         run { if (new) License.signUp(name.trim(), shop.trim(), phone, city.trim(), mail, p1) else if (!License.login(mail, p1, move)) ask = true }
     }
     if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Card, title = { Text("Doosre phone par chalu hai", style = MaterialTheme.typography.titleMedium) },
-        text = { Text("Ek account ek hi phone par chalta hai. Yahan chalu karoge to purane phone par band ho jayega. Purana data yahan apne aap nahi aata: purane phone se backup le lo, phir yahan Restore karo.") },
-        confirmButton = { TextButton({ ask = false; go(true) }) { Text("Is phone par chalu karo", color = C.Blue) } }, dismissButton = { TextButton({ ask = false }) { Text("Ruko", color = C.Text2) } })
+        text = { Text("Ek account ek hi phone par chalta hai. Yahan chalu karoge to purane phone par band ho jayega. Purana data yahan apne aap nahi aata: purane phone se backup le lo, phir yahan Restore karo.\n\nAgar yahi phone hai aur app hata kar dobara daala hai, tab bhi neeche wala button dabao.") },
+        confirmButton = { TextButton({ ask = false; if (gTok != null) google(true) else go(true) }) { Text("Is phone par chalu karo", color = C.Blue) } }, dismissButton = { TextButton({ ask = false }) { Text("Ruko", color = C.Text2) } })
 
     when (g) {
         License.Gate.MOVED -> Head("Dobara login karo", "Ye account doosre phone par chalu ho gaya hai. Isi phone par chalana ho to login karo. Is phone ka data yahin hai.")
         License.Gate.RELOGIN -> Head("Dobara login karo", "Password badla gaya hai ya login purana ho gaya. Naye password se login karo. Aapka data yahin hai.")
         else -> { Head(if (new) "Naya account banao" else "Login karo", if (new) "${License.trialDays} din free. Internet chahiye." else "Internet chahiye."); Seg(listOf("Naya account", "Login"), if (new) "Naya account" else "Login", { new = it == "Naya account"; err = null; msg = null }); Spacer(Modifier.height(12.dp)) }
     }
+    GoogleButton(if (new) "Google se account banao" else "Google se login", busy = busy) { google() }
+    if (new) Text("Email ka link aur password nahi chahiye", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+    OrLine()
     if (new) {
         Field("Aapka naam", name, { name = it.take(60) }); Field("Dukaan ka naam (English me)", shop, { shop = it.take(60) })
         Field("Mobile number", phone, { phone = it.take(10) }, digits = true); Field("Shehar", city, { city = it.take(40) })
@@ -142,15 +149,17 @@ private fun VerifyForm(p: License.P) {
     var busy by remember { mutableStateOf(false) }; var err by remember { mutableStateOf(License.mailErr) }; var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun run(f: suspend () -> Unit) { if (busy) return; busy = true; err = null; msg = null; scope.launch { try { f() } catch (e: Exception) { err = e.message ?: "Nahi hua" } finally { busy = false } } }
-    Head("Email pakka karo", "${p.email} par ek link bheja hai. Use kholo, phir yahan wapas aakar neeche dabao. Mail na dikhe to Spam me dekho.")
-    if (need) {
+    if (p.google) Head("Dukaan ki jaankari bharo", "${p.email} Google se pakka ho gaya. Bas ye jaankari bhar kar account chalu karo.")
+    else Head("Email pakka karo", "${p.email} par ek link bheja hai. Use kholo, phir yahan wapas aakar neeche dabao. Mail na dikhe to Spam me dekho.")
+    if (need || p.google) {
         Field("Aapka naam", name, { name = it.take(60) }); Field("Dukaan ka naam (English me)", shop, { shop = it.take(60) })
         Field("Mobile number", phone, { phone = it.take(10) }, digits = true); Field("Shehar", city, { city = it.take(40) })
     }
     Note(err, msg); Spacer(Modifier.height(4.dp))
-    FButton("Maine link khol diya", busy = busy) { val b = bad(name, shop, phone, city); if (b != null) err = b else run { License.confirm(name, shop, phone, city) } }
-    LinkText("Link dobara bhejo") { run { License.resend(); msg = "Link dobara bheja" } }
+    FButton(if (p.google) "Account chalu karo" else "Maine link khol diya", busy = busy) { val b = bad(name, shop, phone, city); if (b != null) err = b else run { License.confirm(name, shop, phone, city) } }
+    if (!p.google) LinkText("Link dobara bhejo") { run { License.resend(); msg = "Link dobara bheja" } }
     LinkText("Doosra email ya login") { License.dropPending() }
+    if (p.google) Text("Account chalu karne par aapka naam, dukaan, mobile, shehar, email aur plan ki jaankari app banane wale ke paas jayegi. Bikri, girvi aur grahak ka hisaab isi phone me rehta hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
 }
 
 @Composable

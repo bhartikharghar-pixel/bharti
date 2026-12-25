@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * v156: Naya Order ke dropdown (category, purity) — sideways patti ki jagah. Sabse neeche "+ Nayi ...".
+ * v154: Naya Order ke dropdown (category, purity) — sideways patti ki jagah. Sabse neeche "+ Nayi ...".
  * Aur har item ki photo (📷 / 🖼) + item list ki chhoti photo (dabao = badi).
  */
 @Composable
