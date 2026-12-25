@@ -36,14 +36,15 @@ data = {
  "inventory": {"11": inv(11, "RNG11", "Ring", 5.0), "12": inv(12, "RNG12", "Ring", 4.0), "15": inv(15, "LOOSE-MANI-22K", "Mani", 18.0, pieces=30, type="Loose")},
  "loans": {"92": {"id": 92, "loanNo": 92, "customerId": 1, "custName": "TEST GRAHAK", "custMobile": "9000000001", "description": "Chain", "weight": 12.5, "purity": "22K", "amount": 20000, "ratePercent": 2,
    "date": ago(45), "dueDate": ago(-320), "status": "active", "ledger": [], "payments": [], "topUps": []}},
- "orders": {"900": {"id": "900", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": TODAY + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
+ "orders": {"900": {"id": "900", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(3)[:10] + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
    "invoiceNo": "ORD-INV900", "status": "pending", "category": "Ring", "description": "Purana design", "purity": "22K", "grossWt": 5, "netWt": 5, "stoneWt": 0,
    "orderItems": [{"id": "oi_old", "category": "Ring", "description": "Purana design", "purity": "22K", "metal": "Gold", "grossWt": 5, "stoneWt": 0, "netWt": 5, "rate": 11916, "makingType": "pct", "makingVal": 12, "makingTotal": 7149.6, "baseTotal": 66729.6, "fromStock": False}],
-   "oldGoldItems": [], "payments": [{"date": NOW, "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730}},
+   "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730}},
  "sales": {"21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
    "items": [{"id": 9, "barcode": "CHN9", "category": "Chain", "name": "Chain", "metal": "Gold", "purity": "22K", "grossWt": 8.0, "netWt": 8.0, "weight": 8.0, "rate": 11915.8, "price": 95326, "making": 9532, "total": 104858}],
    "subtotal": 104858, "gstAmount": 3146, "grandTotal": 108004, "paidAmount": 108004, "pendingAmount": 0, "payments": [{"mode": "Cash", "amount": 108004}]}},
- "cashflow": {"31": {"id": 31, "date": ago(1, 10), "type": "IN", "amount": 108004, "mode": "Cash", "category": "Sales", "note": "Bill 122601"}},
+ "cashflow": {"31": {"id": 31, "date": ago(1, 10), "type": "IN", "amount": 108004, "mode": "Cash", "category": "Sales", "note": "Bill 122601"},
+              "32": {"id": 32, "date": ago(3, 11), "type": "IN", "amount": 10000, "mode": "Cash", "category": "Order Advance", "note": "ORD-INV900"}},
 }
 docs("x"); c = sqlite3.connect("p.db")
 for col, m in data.items():
@@ -63,7 +64,12 @@ def home():
         adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
     return "Menu" in texts()
 def menu(l): home(); tap("Menu", last=True, wait=1.2); return tap(l, last=True, wait=3, scroll=3)
-def bar(l): home(); return tap(l, last=True, wait=3)
+def bar(l):
+    """neeche ki patti ka button: sirf screen ke andar, sabse neeche wala (page ke andar usi naam ka khaana na dabe)"""
+    home()
+    m = [b for t, _, b in nodes() if t == l and 0 <= b[0] and b[2] <= 1080 and (b[1] + b[3]) // 2 > 2050 and b[3] <= 2400]
+    if not m: info("neeche patti me nahi mila:", l); return False
+    adb("shell", "input", "tap", *center(max(m, key=lambda b: b[1]))); time.sleep(3); return True
 def has(x): return any(x in t for t in texts())
 def up(): adb("shell", "input", "swipe", "540", "1800", "540", "900", "300"); time.sleep(1)
 def down(): adb("shell", "input", "swipe", "540", "700", "540", "1900", "300"); time.sleep(1)
@@ -94,7 +100,8 @@ if t:
 # ---------- 4. Quick Book + Cash Milan
 section("Quick Book")
 t = menu("Quick Book"); time.sleep(2); shot("quick"); s = texts(); ok("Quick Book khula", t and not crash() and (has("Closing") or has("CLOSING") or has("Kul Jama")), s[:25])
-ok("Quick Book me opening galla 10,000", any("10,000" in x for x in s), [x for x in s if "₹" in x][:15])
+ok("Quick Book me opening galla 10,000", any("galla ₹10,000" in x for x in s), [x for x in s if "₹" in x][:15])
+ok("Quick Book me Jama / Naame barabar (farak ki chetawani nahi)", not any("फ़र्क" in x for x in s), [x for x in s if "फ़र्क" in x or "Kul " in x])
 q = tap("Cash Milan", wait=2.5); shot("cash_milan"); ok("Cash Milan khula", q and has("Day-End Cash Milan"), texts()[:12])
 adb("shell", "input", "keyevent", "4"); time.sleep(1.5)
 for lab in ("Sab", "IN", "OUT", "Khaane"):
@@ -177,8 +184,11 @@ bar("Order"); tap("ORD-INV900", exact=False, wait=3) or tap("TEST GRAHAK", exact
 section("Restart")
 adb("shell", "am", "force-stop", PKG); start(); bhav(); shot("restart")
 ok("restart ke baad bina login andar", "Menu" in texts(), texts()[:10])
-ok("restart ke baad data bacha", docs("inventory").get("11", {}).get("status") == "sold" and len(docs("loans")) >= 2 and docs("settings").get("shop_opening") is not None)
-menu("Quick Book"); time.sleep(2); shot("quick_baad_me"); ok("Quick Book phir khula", not crash() and (has("Closing") or has("CLOSING")), texts()[:15])
+d = docs("inventory"); ok("restart ke baad bill wala stock sold hi", d.get("11", {}).get("status") == "sold", d.get("11", {}).get("status"))
+ok("restart ke baad opening bacha", docs("settings").get("shop_opening") is not None)
+ok("restart ke baad naya girvi + order bache", len(docs("loans")) >= 2 and len(docs("orders")) >= 2, [len(docs("loans")), len(docs("orders"))])
+menu("Quick Book"); time.sleep(2); shot("quick_baad_me"); s = texts(); ok("Quick Book phir khula", not crash() and (has("Closing") or has("CLOSING")), s[:15])
+ok("aaj ke bill + girvi ke baad bhi Jama / Naame barabar", not any("फ़र्क" in x for x in s), [x for x in s if "फ़र्क" in x or "Kul " in x])
 
 # ---------- 10. Logout, galat password, sahi login
 section("Logout / Login")
