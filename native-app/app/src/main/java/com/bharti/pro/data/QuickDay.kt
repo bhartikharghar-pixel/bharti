@@ -139,6 +139,8 @@ object QuickDay {
         val openNet: Double, val openOld: Double, val openMix: Double, val closingNet: Double, val closingOld: Double, val closingMix: Double,
         /** v114: aaj ka sona aaya / gaya (Net, Old, Mix) aur uski lines — quick.html Metal Daybook */
         val metalIn: Triple<Double, Double, Double>, val metalOut: Triple<Double, Double, Double>, val metal: List<MetalLine>, val custom: List<MetalLine>,
+        /** "Farak kahan se?" */
+        val clues: List<MetalMilan.Clue> = emptyList(),
     ) {
         val openingTotal get() = openCash + openBank
     }
@@ -168,7 +170,7 @@ object QuickDay {
         var todayOldIn = 0.0; var todayOldOut = 0.0
         var liveNet = 0.0; var liveMix = 0.0
         D.inventory.forEach { inv ->
-            if (js(inv["status"]) == "stock" && isGold(c, inv)) { if (isMixInv(inv)) liveMix += safeNet(inv) else liveNet += safeNet(inv) }
+            if ((js(inv["status"]) == "stock" || js(inv["status"]) == "order_reserved") && isGold(c, inv)) { if (isMixInv(inv)) liveMix += safeNet(inv) else liveNet += safeNet(inv) }
         }
         fun logMetal(dateV: Any?, amt: Double, pos: Boolean, cat: String) {
             if (amt <= 0 || !truthy(dateV)) return
@@ -195,8 +197,13 @@ object QuickDay {
         val custById = D.customers.associateBy { js(it["id"]) }
         fun custName(id: Any?): String? { val x = custById[js(id)]; return if (x != null) x["name"]?.let { js(it) } else null }
 
+        // Bill cancel / edit: jis din gaya us din OUT, jis din wapas aaya us din IN (MetalMilan = metal-milan.js)
+        val mmInv = D.inventory.associateBy { js(it["id"]) }
+        val mmActive = HashSet<String>(); D.sales.forEach { s -> if (js(s["status"]) != "cancelled") s.list("items").forEach { i -> if (!truthy(i["isOldGold"])) mmActive.add(js(i.or("id", "stockId"))) } }
         for (s in D.sales) {
-            if (js(s["status"]) == "cancelled") continue
+            val isCancelled = js(s["status"]) == "cancelled"
+            val mv = MetalMilan.saleMoves(s, mmInv, mmActive)
+            if (isCancelled && mv.flows.isEmpty() && mv.base.isEmpty()) continue
             val jt = jsOr(s, "jobType", "orderType").lowercase()
             val isOrderBill = jt.contains("repair") || js(s["jobType"]).lowercase().contains("order")
             val cx = custById[js(s["customerId"])]
@@ -204,7 +211,7 @@ object QuickDay {
             val who = cx?.get("name")?.let { js(it) } ?: jsOr(s, "customerName").ifEmpty { "Unknown" }
             val invTag = if (truthy(s["invoiceNo"])) " [${js(s["invoiceNo"])}]" else ""
             val sold = ArrayList<Triple<Doc, Double, Boolean>>()
-            for (item in s.list("items")) {
+            for (item in (if (isCancelled) emptyList() else s.list("items").filter { truthy(it["isOldGold"]) }) + mv.base) {
                 if (truthy(item["isOldGold"])) {
                     val sil = checkIsSilver(c, item["purity"])
                     val wt = pf(item["weight"]); val amt = Math.abs(pf(item["total"]))
@@ -216,7 +223,7 @@ object QuickDay {
                 } else if (isGold(c, item)) {
                     if (js(item["barcode"]).uppercase() == "CUSTOM" && !truthy(item["stockId"]) && !truthy(item["inventoryId"])) {
                         val w = safeNet(item)
-                        if (w > 0 && day(s["date"]) == today) custom.add(MetalLine("", w, false, who + invTag, jsOr(item, "category", "itemName").ifEmpty { "Item" } + (if (truthy(item["purity"])) " (${js(item["purity"])})" else "")))
+                        if (!isCancelled && w > 0 && day(s["date"]) == today) custom.add(MetalLine("", w, false, who + invTag, jsOr(item, "category", "itemName").ifEmpty { "Item" } + (if (truthy(item["purity"])) " (${js(item["purity"])})" else "")))
                         continue
                     }
                     val fromInv = truthy(item["stockId"]) || truthy(item["inventoryId"]) || truthy(item["barcode"]) || truthy(item["fromInventory"]) ||
@@ -236,6 +243,15 @@ object QuickDay {
                     ml(s["date"], if (lang) "MIX" else "NET", w, false, who, badge(i["category"], i["barcode"]) + (if (truthy(i["barcode"])) js(i["barcode"]) + " " else "") +
                         jsOr(i, "category", "itemName").ifEmpty { "Item" } + (if (truthy(i["purity"])) " (${js(i["purity"])})" else "") + "\nSale$invTag")
                 }
+            }
+            if (notRepair) mv.flows.forEach { f ->
+                val i = f.item
+                if (!isGold(c, i) || (js(i["barcode"]).uppercase() == "CUSTOM" && !truthy(i["stockId"]) && !truthy(i["inventoryId"]))) return@forEach
+                if (!(truthy(i["stockId"]) || truthy(i["inventoryId"]) || truthy(i["barcode"]) || truthy(i["fromInventory"]) || truthy(i["itemId"]) || (truthy(i["id"]) && !js(i["id"]).startsWith("qs_item_")))) return@forEach
+                val cat = if (isLangadi(i["barcode"]) || js(i["category"]).uppercase() == "FINE") "MIX" else "NET"; val w = safeNet(i)
+                logMetal(f.d, w, f.isIn, cat)
+                ml(f.d, cat, w, f.isIn, who, badge(i["category"], i["barcode"]) + (if (truthy(i["barcode"])) js(i["barcode"]) + " " else "") + jsOr(i, "category", "itemName").ifEmpty { "Item" } +
+                    (if (truthy(i["purity"])) " (${js(i["purity"])})" else "") + "\n" + (if (f.y == "cancel") "Bill cancel, maal wapas" else if (f.isIn) "Bill badla, maal wapas" else "Bill badla, naya maal gaya") + invTag)
             }
         }
 
@@ -377,6 +393,10 @@ object QuickDay {
                 if (day(ad) == today) ml(ad, if (bar) "MIX" else cat, w, true, (if (bar) "Refinery - " else "") + jsOr(inv, "category", "itemName", "name").ifEmpty { "Inventory" },
                     invDesc(inv, if (bar) "Refined Bar" else if (truthy(inv["source"]) && js(inv["source"]) != "manual") "Add (${js(inv["source"])})" else "Custom Add", w))
             }
+            MetalMilan.itemMoves(inv, start).forEach { m ->
+                logMetal(m.d, m.wt, m.isIn, cat)
+                ml(m.d, cat, m.wt, m.isIn, jsOr(inv, "category", "itemName", "name").ifEmpty { "Inventory" }, invDesc(inv, if (m.y == "wapas") "Hataya maal wapas stock me" else if (m.y == "nikala") "Manual Remove" else "Wazan badla", w))
+            }
             val st = js(inv["status"])
             if ((st == "removed" || st == "extracted") && truthy(inv["removeDate"])) {
                 logMetal(inv["removeDate"], w, false, cat)
@@ -406,7 +426,12 @@ object QuickDay {
             return (n + m - lg) to lg
         }
         val openNet: Double; val openMix: Double
-        if (prevSnap != null && prevSnap["closingNet"] != null) { val pm = snapMetal(prevSnap, prevDate, false); openNet = pm.first + gapNet; openMix = pm.second + gapMix }
+        if (prevSnap != null && prevSnap["closingNet"] != null) {
+            // reservedIn = us lock ke closing me order ke liye rakha maal bhi hai; purane lock me nahi tha
+            val pm = snapMetal(prevSnap, prevDate, false); val want = lockedSnap == null || lockedSnap["reservedIn"] == true; val has = prevSnap["reservedIn"] == true
+            val rs = if (want == has) 0.0 to 0.0 else MetalMilan.reservedAt(D.inventory, c, prevDate); val sg = if (want) 1 else -1
+            openNet = pm.first + gapNet + sg * rs.first; openMix = pm.second + gapMix + sg * rs.second
+        }
         else if (lockedSnap != null) { val pm = snapMetal(lockedSnap, today, true); openNet = pm.first; openMix = pm.second }
         else { openNet = liveNet - todayNetIn + todayNetOut; openMix = liveMix - todayMixIn + todayMixOut }
         val closingNet: Double; val closingMix: Double
@@ -452,7 +477,9 @@ object QuickDay {
 
         return Out(today, locked, prevDate, openCash, openBank, baseIn, baseOut, cIn, cOut, bIn, bOut, closingCash, closingBank,
             openU, closeU, closeUSum, closeGalla, expected, adj, adjSigned, openNet, openOld, openMix, closingNet, closingOld, closingMix,
-            Triple(todayNetIn, todayOldIn, todayMixIn), Triple(todayNetOut, todayOldOut, todayMixOut), metal, custom)
+            Triple(todayNetIn, todayOldIn, todayMixIn), Triple(todayNetOut, todayOldOut, todayMixOut), metal, custom,
+            if (!isRealToday || lockedSnap != null) emptyList() else listOf(todayNetOut + closingNet - openNet - todayNetIn, todayMixOut + closingMix - openMix - todayMixIn).firstOrNull { Math.abs(it) >= 0.0005 }
+                ?.let { MetalMilan.clues(it, start, today, prevDate?.let { p -> rec(h, p) }, D) } ?: emptyList())
     }
 
     /** Lock ke waqt save hone wala snapshot (confirmAndLockCashMilan / autoLockPastDays) */
@@ -467,7 +494,7 @@ object QuickDay {
             "openUchinaList" to o.openUchina, "closeUchinaList" to o.closeUchina,
             "openNet" to o.openNet, "openOld" to o.openOld, "openMix" to o.openMix,
             "closingNet" to o.closingNet, "closingOld" to o.closingOld, "closingMix" to o.closingMix,
-            "metalRule" to 2L, "diff" to diff,
+            "metalRule" to 2L, "reservedIn" to true, "diff" to diff,
         )
     }
 

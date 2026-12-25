@@ -53,7 +53,7 @@ object StockOps {
     suspend fun restore(items: List<Doc>) {
         if (items.isEmpty()) throw IllegalStateException("Kam se kam ek item chuno")
         for (i in items) db.collection("inventory").document(i.str("_docId").ifEmpty { i.str("id") })
-            .bUpdate(mapOf("status" to "stock", "removeCancelled" to true, "removeDate" to "", "removeDocNo" to ""))
+            .bUpdate(mapOf("status" to "stock", "removeCancelled" to true, "removeDate" to "", "removeDocNo" to "", "backLog" to MetalMilan.backLog(i)))
     }
 
     class Step(val title: String, val lines: List<String>, val out: Boolean)

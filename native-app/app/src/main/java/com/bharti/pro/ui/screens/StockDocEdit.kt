@@ -47,7 +47,7 @@ object StockDocJs {
     fun cancelIn(ids: List<String>) = "var ids = ${arr(ids)}; for (var i = 0; i < ids.length; i++) { await updateItem('inventory', ids[i], { status: 'cancelled' }); } BJN.done('');"
 
     /** cancelDocument OUT: hataya maal wapas stock me */
-    fun cancelOut(ids: List<String>) = "var ids = ${arr(ids)}; for (var i = 0; i < ids.length; i++) { await updateItem('inventory', ids[i], { status: 'stock', removeCancelled: true }); } BJN.done('');"
+    fun cancelOut(ids: List<String>) = "var ids = ${arr(ids)}; for (var i = 0; i < ids.length; i++) { var p = { status: 'stock', removeCancelled: true }, o = await getItem('inventory', ids[i]); if (o && typeof bjBackLog === 'function' && (o.status === 'removed' || o.status === 'extracted')) p.backLog = bjBackLog(o, o.netWt || o.grossWt || o.weight); await updateItem('inventory', ids[i], p); } BJN.done('');"
 
     /** saveDocumentChanges: sirf badle item */
     fun save(rows: List<Row>): String {
@@ -56,7 +56,9 @@ object StockDocJs {
 var rows = $a;
 for (var i = 0; i < rows.length; i++) {
   var r = rows[i], nw = Math.max(0, r.gw - r.sw);
-  await updateItem('inventory', r.id, { purity: r.pur, metal: r.met, grossWt: r.gw, stoneWt: r.sw, netWt: nw, fineWt: nw * getPurityFactor(r.pur) });
+  var p = { purity: r.pur, metal: r.met, grossWt: r.gw, stoneWt: r.sw, netWt: nw, fineWt: nw * getPurityFactor(r.pur) }, o = await getItem('inventory', r.id);
+  if (o && typeof bjWtLog === 'function') p.wtLog = bjWtLog(o, parseFloat(o.netWt) || parseFloat(o.weight) || 0, nw);
+  await updateItem('inventory', r.id, p);
 }
 BJN.done('');"""
     }

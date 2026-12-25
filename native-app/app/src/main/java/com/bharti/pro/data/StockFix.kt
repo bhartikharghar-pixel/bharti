@@ -32,6 +32,7 @@ object StockFix {
         val n = Math.max(0.0, r3(g - s)); val nm = name.trim()
         val u = linkedMapOf<String, Any?>("metal" to metal, "category" to cat, "huid" to huid.trim(), "grossWt" to j(g), "stoneWt" to j(s),
             "netWt" to j(n), "fineWt" to j(n * StockWriter.purityFactor(it.str("purity"))))
+        u["wtLog"] = MetalMilan.wtLog(it, n)
         if (nm.isNotEmpty()) { u["name"] = nm; if (it.str("barcode").startsWith("LOOSE")) u["subFolder"] = nm }
         ref.bUpdate(u)
     }
@@ -89,9 +90,9 @@ object StockFix {
             if (r.g <= 0) throw IllegalStateException("Gross wazan likho")
             if (r.s < 0 || r.s >= r.g) throw IllegalStateException("Stone ka wazan gross se kam hona chahiye")
             val ref = db.collection("inventory").document(r.id)
-            if (ref.bGet().data == null) throw IllegalStateException("Item nahi mila")
+            val it = ref.bGet().data ?: throw IllegalStateException("Item nahi mila")
             val n = r3(r.g - r.s)
-            ref.bUpdate(mapOf("purity" to r.pur, "metal" to r.met, "grossWt" to j(r.g), "stoneWt" to j(r.s), "netWt" to j(n), "fineWt" to j(n * StockWriter.purityFactor(r.pur))))
+            ref.bUpdate(mapOf("purity" to r.pur, "metal" to r.met, "grossWt" to j(r.g), "stoneWt" to j(r.s), "netWt" to j(n), "fineWt" to j(n * StockWriter.purityFactor(r.pur)), "wtLog" to MetalMilan.wtLog(it, n)))
         }
     }
 
@@ -108,12 +109,12 @@ object StockFix {
             val now = Instant.now().toString(); val dup = StockRange.tagDup(inv)
             for (x in went) {
                 if (x.str("status") == "removed") {
-                    val u = linkedMapOf<String, Any?>("status" to "stock", "removeCancelled" to true); log(x, 0.0, Calc.itemWt(x), now, docNo, u); ref(x).bUpdate(u)
+                    val u = linkedMapOf<String, Any?>("status" to "stock", "removeCancelled" to true); u["backLog"] = MetalMilan.backLog(x); log(x, 0.0, Calc.itemWt(x), now, docNo, u); ref(x).bUpdate(u)
                 } else if (x.str("status") == "extracted") {
                     if (dup(x)) { ref(x).bUpdate(mapOf("status" to "cancelled", "removeCancelled" to true)); continue }
                     val bc = x.str("barcode").replace(Regex("-EXT-\\d+$"), "")
                     val src = inv.firstOrNull { it.str("barcode") == bc && it.str("purity") == x.str("purity") && it.str("status") == "stock" }
-                    if (src == null) { ref(x).bUpdate(mapOf("status" to "stock", "removeCancelled" to true)); continue } // asli loose ab nahi: alag item bankar wapas
+                    if (src == null) { ref(x).bUpdate(mapOf("status" to "stock", "removeCancelled" to true, "backLog" to MetalMilan.backLog(x))); continue } // asli loose ab nahi: alag item bankar wapas
                     val net = r3(Calc.itemWt(src) + Calc.itemWt(x))
                     val u = linkedMapOf<String, Any?>("grossWt" to j(r3(gross(src) + gross(x))), "netWt" to j(net), "fineWt" to j(r3(net * StockWriter.purityFactor(src.str("purity")))),
                         "pieces" to anyNum(src["pieces"]).toLong() + anyNum(x["pieces"]).toLong())
@@ -124,7 +125,7 @@ object StockFix {
         } else if (inn) {
             if (came.any { it.str("status") in setOf("sold", "removed", "order_reserved") }) throw IllegalStateException(stuck)
             came.forEach { ref(it).bUpdate(mapOf("status" to "cancelled")) }
-        } else went.filter { it.str("status") == "removed" }.forEach { ref(it).bUpdate(mapOf("status" to "stock", "removeCancelled" to true)) }
+        } else went.filter { it.str("status") == "removed" }.forEach { ref(it).bUpdate(mapOf("status" to "stock", "removeCancelled" to true, "backLog" to MetalMilan.backLog(it))) }
     }
     private fun log(d: Doc, before: Double, after: Double, now: String, docNo: String, u: MutableMap<String, Any?>) {
         if (SilverHisaab.isLoose(d)) u["adjustLog"] = FieldValue.arrayUnion(linkedMapOf("date" to now, "before" to j(before), "after" to j(after), "why" to "Tag radd $docNo"))

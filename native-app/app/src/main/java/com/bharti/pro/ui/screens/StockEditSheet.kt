@@ -111,6 +111,7 @@ var nm = ${JSONObject.quote(nm)}, g = $g, s = $st, n = Math.max(0, g - s);
 var pf = (typeof getPurityFactor === 'function') ? getPurityFactor(it.purity) : $fb;
 var p = { metal: ${JSONObject.quote(metal)}, category: ${JSONObject.quote(cat)}, huid: ${JSONObject.quote(huid.trim())}, grossWt: g, stoneWt: s, netWt: n, fineWt: n * pf };
 if (nm) { p.name = nm; if ($loose) p.subFolder = nm; }
+if (typeof bjWtLog === 'function') p.wtLog = bjWtLog(it, parseFloat(it.netWt) || parseFloat(it.weight) || 0, n);
 await updateItem('inventory', id, p);
 BJN.done('');"""
                 scope.launch {

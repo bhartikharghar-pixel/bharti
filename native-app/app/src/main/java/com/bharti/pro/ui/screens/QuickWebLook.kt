@@ -330,6 +330,17 @@ fun QwMetal(fd: QuickDay.Out, merchants: List<Doc>, realToday: Boolean) {
     if (fd.custom.isNotEmpty()) QwNote("Computer stock ke bahar ka maal (custom bika / bahar se diya-liya), stock / tally me nahi joda\n" +
         fd.custom.joinToString("\n") { "${if (it.isIn) "+" else "-"}${g(it.wt)}  ${it.desc} • ${who(it)}" } +
         (if (fd.custom.size > 1) "\nKul gaya: ${g(fd.custom.sumOf { if (it.isIn) -it.wt else it.wt })}" else ""), Color(0xFFFFF8E1), Color(0xFFF9A825), Color(0xFF8A3A00))
+    if (!fd.locked && realToday && !ok) {
+        var kahan by remember(fd.day) { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(box).background(Color(0xFFFFF3E0)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+            T("🔍 Farak kahan se? " + if (kahan) "▴" else "▾", 12.5f, Color(0xFFA13D00), W, Modifier.fillMaxWidth().press { kahan = !kahan }.padding(vertical = 3.dp))
+            if (kahan) {
+                if (fd.clues.isEmpty()) T("Koi shaq wali entry nahi mili. Dekho aaj kisi purani purchase me badlav to nahi kiya.", 11f, Color(0xFF555555), FontWeight.Medium)
+                fd.clues.forEach { x -> T(x.t + (if (x.w > 0) " • " + g(x.w) else ""), 11.5f, Color(0xFF1E293B), W, Modifier.padding(top = 6.dp)); T(x.y, 10.5f, Color(0xFF555555), FontWeight.Medium) }
+                T("Maal sach me dukaan me hai to stock sahi hai. Farak mitane ke liye nayi entry mat daalo.", 10.5f, Color(0xFF8A3A00), FontWeight.Medium, Modifier.padding(top = 7.dp))
+            }
+        }
+    }
     if (!show) return
     MetalCard("Dukaan Stock (Net)  (tag + MIX)", BankC, "NET", fd, fd.openNet, i.first, o.first, fd.closingNet, openSrc, closeSrc, ::who)
     MetalCard("Old Gold", Color(0xFFCE93D8), "OLD", fd, fd.openOld, i.second, o.second, fd.closingOld, openSrc, if (fd.locked) "Lock ke waqt ka" else "Hisab se (purane sone ka alag stock nahi)", ::who)

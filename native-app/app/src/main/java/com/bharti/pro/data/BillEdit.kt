@@ -180,6 +180,7 @@ object BillEdit {
         )
         old["madeIn"]?.let { sale["madeIn"] = it }
         old["salesmanEmail"]?.let { sale["salesmanEmail"] = it }
+        sale["stockEdits"] = MetalMilan.stockEdits(old, cart.map { it.toMap() }) // Quick Book: wapas aaya / naya gaya maal usi din dikhe
         sb.set(ref, sale)
 
         // 5) purana sona dobara (POS Exchange)
