@@ -799,6 +799,7 @@
         html.bj-embed body { padding: 0 !important; overflow: hidden; }
         html.bj-embed .bjx, html.bj-embed #vhBtn, html.bj-embed #bnav, html.bj-embed .bjTab { display: none !important; }
     </style>
+<style>.md-clue-btn{display:block;width:100%;border:0;background:#fff3e0;color:#a13d00;font:inherit;font-weight:800;padding:10px;cursor:pointer}.md-clue{padding:8px 10px;border-top:1px dashed #ddd;font-size:.8rem;overflow-wrap:anywhere}.md-clue span{color:#555}</style>
 </head>
 <body class="hide-empty bk-unlocked">
 
@@ -1484,6 +1485,7 @@
                 <div><span>Nama</span><b id="mdNNet">0.000g</b></div>
             </div>
             <div class="md-diff" id="mdDNet"></div>
+            <div id="mdClues" style="display:none;"></div>
         </div>
         <div class="md-card">
             <div class="md-head" style="border-bottom-color:#ce93d8;">Old Gold</div>
@@ -1602,6 +1604,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=96"></script>
+<script src="metal-milan.js?v=1"></script>
     <script src="bill-no.js?v=1"></script>
 <script src="parchi-group.js?v=2"></script>
     <script src="cust-pick.js?v=1"></script>
@@ -2178,7 +2181,7 @@
                 closingNet: snap.closingNet || 0,
                 closingOld: snap.closingOld || 0,
                 closingMix: snap.closingMix || 0,
-                metalRule: 2,
+                metalRule: 2, reservedIn: true,
                 diff: diff
             };
 
@@ -4830,7 +4833,7 @@
                         closeGallaCash: closeGalla, closeUchinaSum: closeUchina,
                         openUchinaList: snap.openUchinaList || [], closeUchinaList: snap.closeUchinaList || [],
                         openNet: snap.openNet || 0, openOld: snap.openOld || 0, openMix: snap.openMix || 0,
-                        closingNet: snap.closingNet || 0, closingOld: snap.closingOld || 0, closingMix: snap.closingMix || 0, metalRule: 2,
+                        closingNet: snap.closingNet || 0, closingOld: snap.closingOld || 0, closingMix: snap.closingMix || 0, metalRule: 2, reservedIn: true,
                         diff: 0
                     },
                     denoms: {}
@@ -5381,7 +5384,7 @@
             let liveInventoryStockMix = 0;
 
             inventory.forEach(inv => {
-                if (inv.status === 'stock' && isGold(inv)) {
+                if ((inv.status === 'stock' || inv.status === 'order_reserved') && isGold(inv)) { // order ke liye rakha maal bhi dukaan me hai
                     let isMix = isMixInventoryItem(inv);
                     let mWt = getSafeNet(inv); 
                     if (isMix) {
@@ -5414,8 +5417,16 @@
             let posOgTracker = [];
             let customSoldToday = []; // Custom stock: dukaan ka maal jo computer me chadha nahi tha - stock/tally me nahi
 
+            // Bill cancel / edit: jis din gaya us din OUT, jis din wapas aaya us din IN (metal-milan.js)
+            const mmH = { day: toLocalDateStr, isGold, safeNet: getSafeNet, isMix: isMixInventoryItem, num: parseNum };
+            const mmInv = {}; inventory.forEach(i => { mmInv[String(i.id)] = i; });
+            const mmActive = new Set(); sales.forEach(s => { if (s.status !== 'cancelled') (s.items || []).forEach(i => { if (i && !i.isOldGold) mmActive.add(String(i.id || i.stockId || '')); }); });
+
             sales.forEach(s => {
-                if (s.status === 'cancelled') return;
+                const isCancelled = s.status === 'cancelled';
+                const mv = bjMetal.saleMoves(s, mmH, mmInv, mmActive);
+                if (isCancelled && !mv.flows.length && !mv.base.length) return;
+                const saleItems = (isCancelled ? [] : (s.items || []).filter(i => i && i.isOldGold)).concat(mv.base);
                 let isOrderBill = String(s.jobType || s.orderType || '').toLowerCase().includes('repair') || String(s.jobType || '').toLowerCase().includes('order');
                 let c = allCustomers.find(x => String(x.id) === String(s.customerId));
                 let custName = c ? c.name : (s.customerName || 'Unknown');
@@ -5424,8 +5435,8 @@
                 let metalOut = 0, metalOutLangadi = 0;
                 let soldGoldItemsToday = [];
 
-                if (s.items && s.items.length > 0) {
-                    s.items.forEach(item => {
+                if (saleItems.length > 0) {
+                    saleItems.forEach(item => {
                         if (item.isOldGold) {
                             let isSilv = checkIsSilver(item.purity);
                             let wt = parseFloat(item.weight) || 0;
@@ -5447,7 +5458,7 @@
                             }
                         } else if (isGold(item)) {
                             if (String(item.barcode || '').toUpperCase() === 'CUSTOM' && !item.stockId && !item.inventoryId) {
-                                if (isSameDay(s.date, today) && getSafeNet(item) > 0) customSoldToday.push({ cust: custName, inv: s.invoiceNo || '', cat: item.category || item.itemName || 'Item', pur: item.purity || '', wt: getSafeNet(item) });
+                                if (!isCancelled && isSameDay(s.date, today) && getSafeNet(item) > 0) customSoldToday.push({ cust: custName, inv: s.invoiceNo || '', cat: item.category || item.itemName || 'Item', pur: item.purity || '', wt: getSafeNet(item) });
                                 return;
                             }
                             let isFromInventory = item.stockId || item.inventoryId || item.barcode || item.fromInventory || item.itemId || (item.id && !String(item.id).startsWith('qs_item_'));
@@ -5476,6 +5487,14 @@
                         });
                     }
                 }
+                if (!isOrderBill || s.jobType !== 'Repair') mv.flows.forEach(f => {
+                    const item = f.item;
+                    if (!isGold(item) || (String(item.barcode || '').toUpperCase() === 'CUSTOM' && !item.stockId && !item.inventoryId)) return;
+                    if (!(item.stockId || item.inventoryId || item.barcode || item.fromInventory || item.itemId || (item.id && !String(item.id).startsWith('qs_item_')))) return;
+                    const lang = isLangadiBarcode(item.barcode) || String(item.category || '').toUpperCase() === 'FINE', wt = getSafeNet(item);
+                    logMetal(f.d, wt, f.isIn, lang ? 'MIX' : 'NET');
+                    if (f.d === today && wt > 0) pushMetalLog(wt, lang ? 'Mix' : 'Net', custName, `${metalKindBadge(item.category, item.barcode)}${item.barcode || ''} ${item.category || item.itemName || 'Item'}${item.purity ? ` (${item.purity})` : ''}<br><span style="color:#475569;">${f.y === 'cancel' ? 'Bill cancel, maal wapas' : f.isIn ? 'Bill badla, maal wapas' : 'Bill badla, naya maal gaya'}${invTag}</span>`, f.isIn);
+                });
             });
 
             orders.forEach(o => {
@@ -5703,6 +5722,11 @@
                         }
                     }
 
+                    bjMetal.itemMoves(inv, mmH, calcStartDate).forEach(m => {
+                        logMetal(m.d, m.wt, m.isIn, targetCategory);
+                        if (m.d === today) pushMetalLog(m.wt, isMix ? 'Mix' : 'Net', displayName, buildInvMetalDetail(inv, m.y === 'wapas' ? 'Hataya maal wapas stock me' : m.y === 'nikala' ? 'Manual Remove' : 'Wazan badla'), m.isIn);
+                    });
+
                     if ((inv.status === 'removed' || inv.status === 'extracted') && inv.removeDate) {
                         logMetal(inv.removeDate, mWt, false, targetCategory);
                         
@@ -5740,8 +5764,14 @@
                 const lg = langadiAt(which === 'open' ? addDaysStr(dStr, -1) : dStr);
                 return { net: n + m - lg, mix: lg };
             };
+            // reservedIn = us lock ke closing me order ke liye rakha maal bhi hai. Purane lock me nahi tha: opening me jodo, warna nakli farak
+            const resIn = sn => !sn || sn.reservedIn === true;
             let openNet, openMix;
-            if (prevSnap && prevSnap.closingNet != null) { const pm = snapMetal(prevSnap, prevLockInfo.date, 'close'); openNet = pm.net + gapNet; openMix = pm.mix + gapMix; }
+            if (prevSnap && prevSnap.closingNet != null) {
+                const pm = snapMetal(prevSnap, prevLockInfo.date, 'close'), want = resIn(lockedSnap), has = resIn(prevSnap);
+                const rs = want === has ? { net: 0, mix: 0 } : bjMetal.reservedAt(inventory, mmH, prevLockInfo.date), sg = want ? 1 : -1;
+                openNet = pm.net + gapNet + sg * rs.net; openMix = pm.mix + gapMix + sg * rs.mix;
+            }
             else if (lockedSnap) { const pm = snapMetal(lockedSnap, today, 'open'); openNet = pm.net; openMix = pm.mix; }
             else { openNet = liveInventoryStockNet - todayNetIn + todayNetOut; openMix = liveInventoryStockMix - todayMixIn + todayMixOut; }
 
@@ -5869,6 +5899,22 @@
                 if (Math.abs(df) < 0.0005) { dEl.className = 'md-diff ok'; dEl.innerText = '✔ Jama = Nama, hisab barabar'; }
                 else { dEl.className = 'md-diff bad'; dEl.innerText = `⚠️ Farak ${df > 0 ? '+' : ''}${df.toFixed(3)}g — ${df > 0 ? 'stock me zyada hai, koi "aaya" entry chhooti' : 'stock me kam hai, koi "gaya" entry chhooti'}`; }
             });
+
+            try { // Farak kahan se?
+                const bx = document.getElementById('mdClues'), fk = [namaNet - jamaNet, namaMix - jamaMix].find(x => Math.abs(x) >= 0.0005) || 0;
+                if (bx) {
+                    const open = bx.dataset.open === '1' && bx.dataset.day === today;
+                    const show = isRealToday && !lockedSnap && fk !== 0;
+                    bx.style.display = show ? 'block' : 'none'; bx.innerHTML = ''; bx.dataset.day = today; bx.dataset.open = open ? '1' : '';
+                    if (show) {
+                        const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+                        const l = bjMetal.clues({ farak: fk, start: calcStartDate, today, lock: prevLockInfo ? cashMilanHistory[prevLockInfo.date] : null, inventory, sales, purchases, orders, h: mmH });
+                        bx.innerHTML = `<button type="button" class="md-clue-btn" onclick="const b=document.getElementById('mdClues');b.dataset.open=b.dataset.open?'':'1';b.querySelector('.md-clue-list').style.display=b.dataset.open?'block':'none'">🔍 Farak ${fk > 0 ? '+' : ''}${fk.toFixed(3)}g kahan se?</button><div class="md-clue-list" style="display:${open ? 'block' : 'none'}">` +
+                            (l.length ? l.map(x => `<div class="md-clue"><b>${esc(x.t)}</b>${x.w > 0 ? ` • ${x.w.toFixed(3)}g` : ''}<br><span>${esc(x.y)}</span></div>`).join('') : '<div class="md-clue">Koi shaq wali entry nahi mili. Dekho aaj kisi purani purchase me badlav to nahi kiya.</div>') +
+                            '<div class="md-clue"><span>Maal sach me dukaan me hai to stock sahi hai. Farak mitane ke liye nayi entry mat daalo.</span></div></div>';
+                    }
+                }
+            } catch (e) { console.warn('farak clues', e); }
 
             try {
                 const cb = document.getElementById('customStockBox');

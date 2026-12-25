@@ -970,6 +970,7 @@
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="db.js?v=96"></script>
+<script src="metal-milan.js?v=1"></script>
 <script src="silver-product.js?v=1"></script>
 <script src="silver-view.js?v=2"></script>
 <script src="auto-bhav.js?v=1"></script>
@@ -2752,6 +2753,7 @@
         if(proceed) {
             const item = await getItem('inventory', id);
             if(item) {
+                item.backLog = bjBackLog(item, item.netWt || item.grossWt || item.weight);
                 item.status = 'stock';
                 item.removeCancelled = true;
                 item.removeDate = "";
@@ -3524,6 +3526,7 @@ if (remModalType === 'Loose') {
         if(!proceed) return;
 
         for (let item of itemsToRestore) {
+            item.backLog = bjBackLog(item, item.netWt || item.grossWt || item.weight);
             item.status = 'stock';
             item.removeCancelled = true;
             item.removeDate = "";
@@ -3602,7 +3605,7 @@ if (remModalType === 'Loose') {
             const items = allInventory.filter(i => i.removeDocNo === docNo);
             const proceed = await appConfirm(`Are you sure you want to cancel REMOVE document [${docNo}] and RESTORE these items to active stock?\n\nTotal Items: ${items.length}`);
             if(proceed) {
-                for(let item of items) { item.status = 'stock'; item.removeCancelled = true; await updateItem('inventory', item); }
+                for(let item of items) { if (item.status === 'removed' || item.status === 'extracted') item.backLog = bjBackLog(item, item.netWt || item.grossWt || item.weight); item.status = 'stock'; item.removeCancelled = true; await updateItem('inventory', item); }
                 showToast("Items Restored to Stock!", "success");
                 await loadInventory();
                 openDocHistoryModal(); 
@@ -3683,6 +3686,7 @@ if (remModalType === 'Loose') {
                 item.metal = newMet;
                 item.grossWt = newGw;
                 item.stoneWt = newSw;
+                item.wtLog = bjWtLog(item, parseFloat(item.netWt) || parseFloat(item.weight) || 0, newNw);
                 item.netWt = newNw;
                 item.fineWt = newFw;
                 await updateItem('inventory', item);
@@ -3766,7 +3770,9 @@ if (remModalType === 'Loose') {
 
             item.grossWt = parseFloat(document.getElementById('editGross').value) || 0; 
             item.stoneWt = parseFloat(document.getElementById('editStone').value) || 0; 
+            const wtBefore = parseFloat(item.netWt) || parseFloat(item.weight) || 0;
             item.netWt = Math.max(0, item.grossWt - item.stoneWt); 
+            item.wtLog = bjWtLog(item, wtBefore, item.netWt);
             item.fineWt = item.netWt * getPurityFactor(item.purity); 
             await updateItem('inventory', item); 
             closeModal('editModal'); 
