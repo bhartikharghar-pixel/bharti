@@ -12,6 +12,8 @@ Malik ki boli: Hinglish. Design: kaala header + sunehra "BHARTI JEWELLERS" + saf
 - applicationId `com.bharti.jewellers.pro` (purana WebView app `com.bharti.jewellers` alag hai, saath chalta hai).
 - Release build minify hota hai; `proguard-rules.pro` me web bridge aur `android.print` keep hai.
 
+- **Har update ki jaanch (zaroori, malik ki haan 25 Dec 2026):** har badlav se pehle aur baad `smoke-test.yml` ka natija dekho (push par apne aap chalta hai, emulator, nakli data). Nayi FAIL = tumhara badlav; theek karke hi report. Report me likho kya badla aur kya test nahi hua. Poori baat: `tests/SMOKE_TEST.md`.
+
 ## Dhaancha (app/src/main/java/com/bharti/pro)
 - `MainActivity.kt` — login gate, NavHost routes, neeche ki patti (Home, Sales, Order, Girvi, Menu), daayein se sidebar.
 - `data/Repo.kt` — Firebase init, login (Malik email / Salesman `<mobile>@bhartisales.in`), `live(collection)` snapshot flows, `setting(key)`.
