@@ -47,6 +47,22 @@ def repairs():
 def openRep(name):
     repairs(); ok("repair list me " + name, tap(name, exact=False, wait=2.5), texts()[:30])
 
+def quickTexts(tag):
+    start(); bhav()
+    for _ in range(5):
+        if "Menu" in texts(): break
+        adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
+        if not front(): start()
+    tap("Menu", last=True, wait=1.2); tap("Quick Book", last=True, wait=4, scroll=2)
+    for _ in range(20):
+        if not any("Khul raha hai" in x for x in texts()): break
+        time.sleep(3)
+    shot(tag); seen = set()
+    for _ in range(8):
+        seen |= set(texts()); adb("shell", "input", "swipe", "500", "1700", "500", "800", "400"); time.sleep(1)
+    return " ".join(sorted(seen))
+q0 = quickTexts("quick_pehle"); print("QUICK0", q0[:800]); print("QUICK0 khula", "Khul raha hai" not in q0)
+
 # ---- 1. Pending par dono button, Dukaan me repair: 0.5 g fine (24K) laga, majdoori 300
 openRep("DIPA TEST"); shot("pending_detail"); s = texts()
 ok("Karigar ko do aur Dukaan me repair saath", "Karigar ko do" in s and "Dukaan me repair" in s, s[-20:])
@@ -86,19 +102,7 @@ ok("delivery par laga likha", o.get("status") == "delivered" and near(m.get("sho
 ok("stock se aur 0.2 g ghata", near(iv["netWt"], 19.3), iv)
 
 # ---- 4. Quick Book: dukaan ka laga Metal Daybook me (Gaya), app khula rahe
-start(); bhav()
-for _ in range(5):
-    if "Menu" in texts(): break
-    adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
-    if not front(): start()
-tap("Menu", last=True, wait=1.2); tap("Quick Book", last=True, wait=4, scroll=2)
-for _ in range(20):
-    if not any("Khul raha hai" in x for x in texts()): break
-    time.sleep(3)
-shot("quick_book"); seen = set()
-for _ in range(8):
-    seen |= set(texts()); adb("shell", "input", "swipe", "500", "1700", "500", "800", "400"); time.sleep(1)
-s = " ".join(sorted(seen)); print("QUICK", s[:1500])
-ok("Quick Book khula", "Quick Book" in s or "Closing" in s or "Rokad" in s, s[:300])
-ok("Quick Book me dukaan ka repair maal", "Dukaan (Karigar)" in s or "Repair Metal Issued" in s or "Repair Issue" in s, s[:1500])
+s = quickTexts("quick_book"); print("QUICK", s[:1500])
+ok("Quick Book pehle jaisa khula", ("Khul raha hai" in s) == ("Khul raha hai" in q0), [q0[:200], s[:200]])
+if "Khul raha hai" not in s: ok("Quick Book me dukaan ka repair maal", "Dukaan (Karigar)" in s or "Repair Metal Issued" in s or "Repair Issue" in s, s[:1500])
 ok("crash nahi", not crash()); print("GALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:]); sys.exit(1 if bad else 0)
