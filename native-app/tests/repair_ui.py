@@ -50,7 +50,7 @@ def openRep(name):
 # ---- 1. Pending par dono button, Dukaan me repair: 0.5 g fine (24K) laga, majdoori 300
 openRep("DIPA TEST"); shot("pending_detail"); s = texts()
 ok("Karigar ko do aur Dukaan me repair saath", "Karigar ko do" in s and "Dukaan me repair" in s, s[-20:])
-tap("Dukaan me repair", wait=2.5, scroll=2); shot("shop_sheet"); ok("dukaan wala box khula", any("Majdoori" in x for x in texts()), texts()[:20])
+tap("Dukaan me repair", wait=2.5, scroll=2); shot("shop_sheet"); ok("dukaan wala box khula", "Repair ho gaya (Ready)" in texts(), texts()[:20])
 setf(0, "0.5"); time.sleep(1); shot("laga_bhara"); ok("stock list aayi", tap("LOOSE-FINE-24K", exact=False, wait=1.5), texts()[:30])
 s = texts(); ok("tunch apne aap 100", "100" in s, s[:30])
 f = fields(); print("FIELDS", len(f)); setf(len(f) - 2, "300"); setf(len(f) - 1, "Tanka%slagaya"); shot("shop_bhara")
@@ -85,7 +85,18 @@ o = docs("orders")["102"]; m = o["repairMeta"]; iv = docs("inventory")["15"]
 ok("delivery par laga likha", o.get("status") == "delivered" and near(m.get("shopGoldIssued"), .2) and near(m.get("finishedWt"), 5.218) and near(m.get("finalBill"), 2816, .5), m)
 ok("stock se aur 0.2 g ghata", near(iv["netWt"], 19.3), iv)
 
-# ---- 4. Quick Book khule, karigar wala repair waise hi
-start(); bhav(); tap("Menu", last=True, wait=1.2); tap("Quick Book", last=True, wait=4, scroll=2); shot("quick_book"); s = " ".join(texts()); print("QUICK", s[:800])
-ok("Quick Book khula", len(texts()) > 5 and not crash())
+# ---- 4. Quick Book: dukaan ka laga Metal Daybook me (Gaya), app khula rahe
+start(); bhav()
+for _ in range(5):
+    if "Menu" in texts(): break
+    adb("shell", "input", "keyevent", "4"); time.sleep(1.2)
+    if not front(): start()
+tap("Menu", last=True, wait=1.2); tap("Quick Book", last=True, wait=4, scroll=2); shot("quick_book")
+seen = set()
+for _ in range(8):
+    seen |= set(texts()); adb("shell", "input", "swipe", "500", "1700", "500", "800", "400"); time.sleep(1)
+for x in [x for x in list(seen) if x in ("Sab", "Khaane")]: pass
+s = " ".join(sorted(seen)); print("QUICK", s[:1500])
+ok("Quick Book khula", "Quick Book" in s or "Closing" in s or "Rokad" in s, s[:300])
+ok("Quick Book me dukaan ka repair maal", "Dukaan (Karigar)" in s or "Repair Metal Issued" in s or "Repair Issue" in s, s[:1500])
 ok("crash nahi", not crash()); print("GALAT:", bad); print("KUL FAIL", len(bad)); print(adb("logcat", "-d", "-b", "crash").decode()[-2500:]); sys.exit(1 if bad else 0)
