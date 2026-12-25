@@ -255,7 +255,7 @@ object OrderWriter {
         }
         val id = newId()
         val inv = nextInvoice()
-        val firstItemPhoto = OrderItemPhoto.attach(id, items, itemPhotos) // v154: har item ki photo
+        val firstItemPhoto = OrderItemPhoto.attach(id, items, itemPhotos, dueDay.toString()) // v154: har item ki photo
         val job = linkedMapOf<String, Any?>(
             "jobType" to "Order", "metal" to if (sv == items.size) "Silver" else if (sv > 0) "Mix" else "Gold",
             "customerId" to custId, "orderDate" to orderDate, "dueDate" to dueDay.toString() + "T00:00:00.000Z", "designPhoto" to "",

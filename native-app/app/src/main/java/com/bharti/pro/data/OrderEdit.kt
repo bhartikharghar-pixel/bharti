@@ -119,7 +119,7 @@ object OrderEdit {
         val items = itemsIn.map { LinkedHashMap(it) }
         // v154: item ki photo badli / hati (summary me nahi aati, isliye alag ginti)
         val phBefore = o.list("orderItems").map { S(it["photoId"]) + "|" + S(it["photoThumb"]).length }.sorted()
-        val newPh = OrderItemPhoto.attach(S(o["id"]), items, photos)
+        val newPh = OrderItemPhoto.attach(S(o["id"]), items, photos, dueDay.toString())
         val phChanged = phBefore != items.map { S(it["photoId"]) + "|" + S(it["photoThumb"]).length }.sorted()
         if (mkAdj != 0.0) {
             items[0]["makingTotal"] = j(pf(items[0]["makingTotal"]) + mkAdj)

@@ -125,7 +125,7 @@ fun OrderDesignBox(o: Doc, all: List<Doc>, canEdit: Boolean) {
     fun put(uri: Uri) {
         busy = "Photo save ho rahi hai…"
         scope.launch {
-            try { val d = withContext(Dispatchers.IO) { OrderDesignStore.compress(ctx, uri) }; OrderDesignStore.set(o, d); full = null
+            try { val d = withContext(Dispatchers.IO) { com.bharti.pro.data.PhotoPatti.stamp(OrderDesignStore.compress(ctx, uri), com.bharti.pro.data.PhotoPatti.orderLines(o)) }; OrderDesignStore.set(o, d); full = null
                 android.widget.Toast.makeText(ctx, "Design photo badal gayi", android.widget.Toast.LENGTH_SHORT).show() }
             catch (e: Exception) { android.widget.Toast.makeText(ctx, "Photo save nahi hui: " + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() } finally { busy = null }
         }
