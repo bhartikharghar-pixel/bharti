@@ -119,9 +119,19 @@ adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("stock me crash nahi
 # ---------- 6. Girvi: list, khata, naya girvi
 section("Girvi")
 L0 = docs("loans"); CF0 = docs("cashflow")
-t = bar("Girvi"); shot("girvi"); ok("Girvi list khuli", t and has("TEST GRAHAK"), texts()[:25])
+def girvi():
+    """Girvi list tak: neeche ki patti se; na khule to Back (pichhla page upar baitha ho) aur Menu se"""
+    bar("Girvi"); shot("girvi_tab")
+    if has("Naya Girvi"): return True
+    info("Girvi dabane par ye khula:", texts()[:8])
+    for _ in range(2):
+        adb("shell", "input", "keyevent", "4"); time.sleep(1.5)
+        if has("Naya Girvi"): return False
+    menu("Girvi"); return False
+ok("neeche patti me Girvi dabane par Girvi list khuli", girvi(), texts()[:10])
+shot("girvi"); ok("Girvi list khuli (TEST GRAHAK)", has("Naya Girvi") and has("TEST GRAHAK"), texts()[:25])
 tap("TEST GRAHAK", exact=False, wait=2.5); shot("girvi_grahak"); ok("grahak ki girvi khuli", has("#92") or has("Chain"), texts()[:25])
-bar("Girvi"); g = tap("Naya Girvi", wait=2.5); shot("naya_girvi"); ok("Naya Girvi khula", g and has("Girvi Save"), texts()[:20])
+girvi(); g = tap("Naya Girvi", wait=2.5); shot("naya_girvi"); ok("Naya Girvi khula", g and has("Girvi Save"), texts()[:20])
 if g:
     f = fields(); put(f[0], "TEST"); time.sleep(1); tap("TEST GRAHAK", exact=False, last=True, wait=1.5); shot("girvi_grahak_chuna")
     f = fields(); print("GIRVI KHAANE", len(f))
@@ -189,6 +199,15 @@ ok("restart ke baad opening bacha", docs("settings").get("shop_opening") is not 
 ok("restart ke baad naya girvi + order bache", len(docs("loans")) >= 2 and len(docs("orders")) >= 2, [len(docs("loans")), len(docs("orders"))])
 menu("Quick Book"); time.sleep(2); shot("quick_baad_me"); s = texts(); ok("Quick Book phir khula", not crash() and (has("Closing") or has("CLOSING")), s[:15])
 ok("aaj ke bill + girvi ke baad bhi Jama / Naame barabar", not any("फ़र्क" in x for x in s), [x for x in s if "फ़र्क" in x or "Kul " in x])
+
+# ---------- 9b. Patti ke tab: beech me Menu se doosra page khola ho, phir bhi tab apna hi page khole
+section("Patti ke tab")
+def tabcheck(a, mid, b, want):
+    bar(a); menu(mid); time.sleep(1); bar(b); time.sleep(1); bar(a); time.sleep(1.5); s = texts(); shot("tab_" + a + "_" + mid)
+    ok(f"{a} → Menu se {mid} → {b} → phir {a} dabaya to {a} hi khula", any(x == want for x in s), s[:10])
+tabcheck("Girvi", "Quick Book", "Order", "Naya Girvi")
+tabcheck("Order", "Inventory Stock", "Home", "Naya Order")
+tabcheck("Girvi", "Customers", "Sales", "Naya Girvi")
 
 # ---------- 10. Logout, galat password, sahi login
 section("Logout / Login")
