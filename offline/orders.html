@@ -623,7 +623,7 @@
                         </div>
                         <div class="form-group nj-add">
                             <div id="oiItemEstDisplay">Item Est: ₹0</div>
-                            <button type="button" class="btn-primary" onclick="addOrderItem()"><i class="fas fa-plus"></i> Add Item</button>
+                            <button type="button" class="btn-primary" onclick="addOrderItem(true)"><i class="fas fa-plus"></i> Add Item</button>
                         </div>
                     </div>
                 </div>
@@ -2116,7 +2116,21 @@
               document.getElementById('oiItemEstDisplay').innerText = `Item Est: ₹${Math.round(b + g).toLocaleString()}` + (g ? ` (GST ₹${g.toLocaleString()} ke saath)` : ' (bina GST)'); }
         }
 
-        function addOrderItem() {
+        // Galat entry ki chetawani (native app: OrderWarn.kt me bhi yahi niyam). Sirf poochta hai, rokta nahi.
+        // Making: sona 30% / chandi 60% se zyada. Purity: naam me "18 carat" par chuni 22K.
+        function orderItemWarn(desc, purity, silver, goldVal, mkTot, mkType, mkVal) {
+            const w = [], n = x => parseFloat((+x).toFixed(1)), rs = x => '₹' + Math.round(x).toLocaleString('en-IN');
+            const pct = goldVal > 0 ? mkTot / goldVal * 100 : (mkType === 'pct' ? mkVal : 0), lim = silver ? 60 : 30;
+            if (pct > lim + 0.001) w.push(`Making ${n(pct)}% hai (${rs(mkTot)}). Sahi hai?`);
+            if (!silver) {
+                const d = String(desc || '').match(/(?:^|[^\d.])(9|14|18|20|21|22|23|24)\s*(?:k|kt|carat|karat|caret|कैरेट)(?![a-z])/i);
+                const p = String(purity || '').match(/^\s*(\d{1,2})\s*k/i);
+                if (d && p && d[1] !== p[1]) w.push(`Naam me ${d[1]} carat likha hai, par purity ${purity} chuni hai. Sahi hai?`);
+            }
+            return w;
+        }
+
+        function addOrderItem(ask) {
             const cat = document.getElementById('oiCat').value;
             const desc = document.getElementById('oiDesc').value;
             const pur = document.getElementById('oiPurity').value;
@@ -2138,6 +2152,11 @@
             const net = Math.max(0, gross - stone);
             const goldVal = net * rate;
             let mkTot = mkType === 'pct' ? goldVal * (mkVal/100) : net * mkVal;
+
+            if (ask === true) {
+                const w = orderItemWarn(desc, pur, orderMetal === 'Silver', goldVal, mkTot, mkType, mkVal);
+                if (w.length && !confirm('⚠️ Ek baar dekh lo:\n\n' + w.join('\n\n') + '\n\nOK = haan, sahi hai, item jodo\nCancel = wapas, theek karna hai')) return;
+            }
 
             let itemObj = {
                 id: 'oi_' + Date.now() + Math.random(),
