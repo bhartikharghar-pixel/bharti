@@ -629,6 +629,10 @@
                 </div>
             </div>
 
+            <div id="vRepRefFixBox" style="display:none; background:#fff7ed; border:1px solid #fb923c; border-radius:8px; padding:10px; margin-bottom:12px; font-size:0.85rem;">
+                <div id="vRepRefFixText" style="color:#9a3412; font-weight:600; margin-bottom:8px;"></div>
+                <button class="btn-primary" style="background:#ea580c; margin-top:0; padding:9px;" onclick="bjRepRefundFix()">🔧 Wapsi theek karo (ek baar)</button>
+            </div>
             <div id="addPaySection" style="margin-bottom:14px; border-bottom:1px solid #eee; padding-bottom:12px;">
                 <h4 style="margin:0 0 8px 0; font-size:0.86rem;">Receive Additional Advance</h4>
                 <div style="display:flex; gap:8px;">
@@ -795,7 +799,7 @@
                 </div>
                 <div id="billRefundModeBox" class="form-group" style="display:none; margin-top:10px; margin-bottom:0;">
                     <label>Customer ko paisa kaise lautaya?</label>
-                    <select id="billRefundMode"><option value="Cash">Cash (Galla)</option><option value="UPI">UPI / GPay</option></select>
+                    <select id="billRefundMode"><option value="">-- Chuniye --</option><option value="Cash">Cash (Galla) se wapas diya</option><option value="UPI">UPI / GPay se wapas diya</option><option value="ADV">Grahak ke khaate me jama (advance)</option></select>
                 </div>
             </div>
 
@@ -1782,6 +1786,72 @@
                 }
             }
             openModal('viewJobModal');
+            bjRepRefFixCheck(o);
+        }
+
+        // 26 Dec 2026 (ek baar ka sudhaar): repair bill me Kul bill galat (jaise ₹0) hone se jo paisa "Refunded excess advance" ban kar
+        // cashbook me OUT likha gaya, use asli bill ke hisaab se theek karo. Sirf delivered repair, 7 din ke andar ki wapsi.
+        let bjRepRefFix = null;
+        async function bjRepRefFixCheck(o) {
+            bjRepRefFix = null; toggleDisplay('vRepRefFixBox', 'none');
+            try {
+                if (!o || !(o.status === 'delivered' || o.status === 'billed')) return;
+                const meta = o.repairMeta || {};
+                if (meta.refundFixedAt) return;
+                const inv = o.invoiceNo || 'ORD-INVR' + String(o.id).padStart(3, '0');
+                const cf = (await getAllItems('cashflow')) || [];
+                const refs = cf.filter(c => c.type === 'OUT' && c.category === 'Repair Excess Refund' && c.note === `Refunded excess advance for ${inv}`);
+                if (!refs.length) return;
+                if (!refs.some(c => Date.now() - new Date(c.date).getTime() < 7 * 86400000)) return;
+                if (!activeJobData || String(activeJobData.id) !== String(o.id)) return;
+                const refTot = refs.reduce((a, c) => a + (parseFloat(c.amount) || 0), 0);
+                const fbOld = parseFloat(meta.finalBill != null ? meta.finalBill : o.grandTotal) || 0;
+                bjRepRefFix = { o, inv, refs, refTot, fbOld, got: fbOld + refTot };
+                setText('vRepRefFixText', `Is repair ke bill me Kul bill ₹${fbOld.toLocaleString()} likha hai, aur ₹${refTot.toLocaleString()} grahak ko wapas (${refs.map(c => c.mode).join(', ')}) cashbook me Naame hua hai. Agar asli bill alag tha to ye button dabao.`);
+                toggleDisplay('vRepRefFixBox', 'block');
+            } catch (e) { console.error(e); }
+        }
+        async function bjRepRefundFix() {
+            const f = bjRepRefFix; if (!f || isProcessing) return;
+            const { o, inv, refs, refTot, fbOld, got } = f;
+            const ans = prompt(`${inv}: grahak se kul ₹${got.toLocaleString()} mila (advance + bill par liya).\n\nIs repair ka ASLI bill kitna tha? (₹)`, String(got));
+            if (ans === null) return;
+            const X = Math.round(parseFloat(ans));
+            if (!(X > 0)) return showToast("Sahi bill likhiye", "error");
+            const newRef = Math.max(0, got - X), pend = Math.max(0, X - got);
+            if (Math.abs(newRef - refTot) < 0.5 && Math.abs(X - fbOld) < 0.5) return showToast("Kuch badalna nahi hai", "info");
+            const meta = o.repairMeta || {};
+            const metalPart = Math.round(Math.max(0, (meta.finishedWt || 0) - (meta.custOldWt || 0)) * (parseFloat(meta.finalRate) || 0));
+            const lines = [
+                `Kul bill: ₹${fbOld.toLocaleString()} → ₹${X.toLocaleString()} (order aur Sales bill dono me)`,
+                newRef > 0 ? `Wapsi ki entry: ₹${refTot.toLocaleString()} → ₹${newRef.toLocaleString()}` : `Wapsi ki entry ₹${refTot.toLocaleString()} (${refs.map(c => c.mode).join(', ')}) cashbook se hategi`,
+            ];
+            if (pend > 0) lines.push(`Grahak par udhaar baaki: ₹${pend.toLocaleString()}`);
+            if (!confirm(`${inv} me ye badlega:\n\n- ${lines.join('\n- ')}\n\nBank / Cash me jo paisa aaya (Final pay) wo waisa hi rahega.\nOK dabane par hi badlega.`)) return;
+            isProcessing = true;
+            try {
+                // pehle cashbook (din lock ho to yahin ruk jayega, kuch nahi badlega)
+                for (let i = 0; i < refs.length; i++) {
+                    if (i === 0 && newRef > 0) await updateItem('cashflow', { ...refs[0], amount: newRef });
+                    else await deleteItem('cashflow', refs[i].id);
+                }
+                meta.finalBill = X;
+                if (X - metalPart >= 0) meta.finalCustLabour = X - metalPart;
+                meta.refundFixedAt = new Date().toISOString();
+                meta.refundFixNote = `Bill ₹${fbOld} → ₹${X}, wapsi ₹${refTot} → ₹${newRef}`;
+                o.repairMeta = meta; o.grandTotal = X;
+                o.refundedAmount = Math.max(0, (o.refundedAmount || 0) - (refTot - newRef));
+                await updateItem('orders', o);
+                const sales = ((await getAllItems('sales')) || []).filter(x => String(x.orderId) === String(o.id) && x.jobType === 'Repair' && x.invoiceNo === inv && x.status !== 'cancelled');
+                for (const sl of sales) {
+                    const items = (sl.items || []).map((it, k) => k === 0 ? { ...it, total: X, makingAmount: (X - metalPart >= 0 ? X - metalPart : it.makingAmount) } : it);
+                    await updateItem('sales', { ...sl, items, subTotal: X, grandTotal: X, paidAmount: Math.min(X, got), pendingAmount: pend });
+                }
+                showToast("Repair ki wapsi theek ho gayi", "success");
+                closeModal('viewJobModal'); await loadOrders();
+            } catch (e) {
+                console.error(e); showToast("Nahi hua: " + (e && e.message ? e.message : e), "error");
+            } finally { isProcessing = false; }
         }
 
         function updateDueUI(pending, status) {
@@ -2178,14 +2248,14 @@
             document.getElementById('bRepCustWt').innerText = '-' + meta.custOldWt.toFixed(3) + 'g';
             document.getElementById('bRepBillableWt').innerText = shopGoldUsed.toFixed(3) + 'g';
             document.getElementById('bRepRate').value = meta.estRate;
-            document.getElementById('bRepLab').value = meta.estLabour;
+            document.getElementById('bRepLab').value = (meta.atShop && meta.shopLabour > 0) ? meta.shopLabour : meta.estLabour;
             
             const ow = document.getElementById('bRepOutWt');
             if (ow) { ow.value = meta.outWt ? meta.outWt : ''; if (window.BJKanta) BJKanta.reset(ow); }
             calcRepairOutDiff();
             calcRepairBill();
             billingPayments = []; renderBillPayments();
-            if (document.getElementById('billRefundMode')) document.getElementById('billRefundMode').value = 'Cash';
+            if (document.getElementById('billRefundMode')) document.getElementById('billRefundMode').value = '';
             closeModal('viewJobModal'); openModal('billingModal');
         }
 
@@ -2275,6 +2345,23 @@
             const finalCustId = document.getElementById('billCustId').value;
             if(!finalCustId) return showToast("Select customer.", "error");
             const outWtIn = parseFloat((document.getElementById('bRepOutWt') || {}).value) || 0;
+            // 26 Dec 2026: ₹0 bill roko, wapsi bina pooche mat likho
+            {
+                const o0 = activeJobData; const m0 = o0.repairMeta || {};
+                const r0 = parseFloat(document.getElementById('bRepRate').value) || 0;
+                const l0 = parseFloat(document.getElementById('bRepLab').value) || 0;
+                const fb0 = Math.round(Math.max(0, (m0.finishedWt || 0) - (m0.custOldWt || 0)) * r0 + l0);
+                const got0 = (o0.advancePaid || 0) + billingPayments.reduce((a, b) => a + b.amount, 0);
+                if (fb0 <= 0 && got0 > 0) return showToast("Kul bill ₹0 hai. Repair Charge (majdoori) ya bhav bhariye.", "error");
+                if (fb0 <= 0 && !confirm('Kul bill ₹0 hai aur koi paisa nahi liya.\n\nKya ye muft repair hai? OK = haan, bill banao. Cancel = majdoori bharunga.')) return;
+                const ref0 = got0 > fb0 ? got0 - fb0 : 0;
+                if (ref0 > 0) {
+                    const rm0 = (document.getElementById('billRefundMode') || {}).value || '';
+                    if (!rm0) return showToast(`Grahak ko ₹${ref0.toLocaleString()} wapas banta hai. "Customer ko paisa kaise lautaya?" chuniye.`, "error");
+                    const how0 = rm0 === 'ADV' ? 'grahak ke khaate me jama (advance) rahega' : (rm0 === 'UPI' ? 'UPI / GPay se wapas diya (cashbook OUT)' : 'Cash (Galla) se wapas diya (cashbook OUT)');
+                    if (!confirm(`Kul bill: ₹${fb0.toLocaleString()}\nAdvance + abhi liya: ₹${got0.toLocaleString()}\n\nGrahak ko ₹${ref0.toLocaleString()} zyada mila hai: ${how0}.\n\nSahi hai? OK = haan, bill banao.`)) return;
+                }
+            }
             if (outWtIn <= 0 && !confirm('Customer ko dete waqt ka wajan nahi liya.\n\nKante par tolkar "Customer ko dete waqt wajan" me bharna achha rahega, taaki fark record me rahe.\n\nBina wajan ke hi deliver karein?')) return;
 
             isProcessing = true;
@@ -2322,7 +2409,13 @@
                     await addItem('cashflow', { date: new Date().toISOString(), type: 'IN', mode: p.mode, category: 'Repair Final Payment', amount: p.amount, note: `Final pay for ${invoiceNo}` });
                 }
                 if (refundAmount > 0) {
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: (document.getElementById('billRefundMode') || {}).value || 'Cash', category: 'Repair Excess Refund', amount: refundAmount, note: `Refunded excess advance for ${invoiceNo}` });
+                    const rfMode = (document.getElementById('billRefundMode') || {}).value || 'Cash';
+                    if (rfMode === 'ADV') {
+                        const rc = allCustomers.find(c => String(c.id) === String(o.customerId));
+                        await addItem('deposits', { date: new Date().toISOString(), customerId: o.customerId, custName: (rc && rc.name) || o.custName || '', type: 'IN', amount: refundAmount, mode: 'Order Advance', note: `Repair ${invoiceNo} ka zyada advance`, orderId: o.id });
+                    } else {
+                        await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: rfMode, category: 'Repair Excess Refund', amount: refundAmount, note: `Refunded excess advance for ${invoiceNo}` });
+                    }
                 }
 
                 showToast("Repair Billed & Refund Managed!", "success"); 
