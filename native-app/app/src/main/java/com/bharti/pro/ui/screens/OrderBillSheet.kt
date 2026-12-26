@@ -95,7 +95,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
     val extraTot = extras.sumOf { OrderBillWriter.extraTotal(it, rates) }
     var payAmt by remember { mutableStateOf("") }; var payMode by remember { mutableStateOf("Cash") }
     var finalAmt by remember { mutableStateOf("") }; var finalMode by remember { mutableStateOf("Cash") }
-    var refundMode by remember { mutableStateOf("Cash") }
+    var refundMode by remember { mutableStateOf("") } // v165: apne aap Cash nahi
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Pair<String, OrderBillWriter.Locks>?>(null) }
@@ -124,6 +124,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
         err = null
         if (o.str("customerId").isEmpty()) { err = "Order me grahak nahi hai — website se bill banayein"; return }
         if (items.any { it.net <= 0 }) { err = "Har item ka wazan bharein"; return }
+        OrderBillWriter.payError(c, fin, excess, refundMode)?.let { err = it; return }
         busy = true
         scope.launch {
             val l = try { OrderBillWriter.locks() } catch (_: Exception) { OrderBillWriter.Locks(null, null) }
@@ -270,7 +271,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                 color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             if (c.side == "liya" && fin != null) { Spacer(Modifier.height(6.dp)); FChips(listOf("Cash", "UPI"), finalMode) { finalMode = it } }
             if (fin == null) { Spacer(Modifier.height(6.dp)); FLabel("Round off (₹)"); FField(roundOff, { v -> roundOff = v.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "0") }
-            if (c.side == "liya") {
+            if (c.side == "liya" || pays.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 FLabel("Aur payment (alag mode)")
                 pays.forEachIndexed { k, p ->
@@ -285,7 +286,8 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                     Text("+ Jodo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
                         val a = payAmt.toDoubleOrNull() ?: 0.0
                         if (a <= 0) err = "Sahi raqam likhein"
-                        else if (c.grand - c.og - c.adv - c.paid < 0) err = "Is bill me customer ko paisa DENA hai. Jo diya wo upar 'Final diya' me likho."
+                        else if (fin != null && Math.abs(fin) > 0 && c.need - Math.abs(fin) <= 0) err = "Poora paisa \"Final liya\" me likha ja chuka hai. Do jagah mat likho."
+                        else if (c.side == "diya") err = "Is bill me customer ko paisa DENA hai. Jo diya wo upar 'Final diya' me likho."
                         else { pays.add(OrderBillWriter.Pay(payMode, a)); payAmt = "" }
                     })
                 }
@@ -293,9 +295,10 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             }
             if (excess > 0) {
                 Spacer(Modifier.height(10.dp))
-                FLabel("Zyada advance ${Fmt.rs(excess)} — kaise?")
-                FChips(listOf("Cash wapas", "UPI wapas", "Khaate me jama"), when (refundMode) { "UPI" -> "UPI wapas"; "ADV" -> "Khaate me jama"; else -> "Cash wapas" }) {
-                    refundMode = when (it) { "UPI wapas" -> "UPI"; "Khaate me jama" -> "ADV"; else -> "Cash" }
+                FLabel("${Fmt.rs(excess)} zyada hai. Kya kiya?")
+                FChips((if (fin == null) listOf("Bill me jodo") else emptyList()) + listOf("Cash wapas diya", "UPI wapas diya", "Khaate me jama"), when (refundMode) { "UPI" -> "UPI wapas diya"; "ADV" -> "Khaate me jama"; "Cash" -> "Cash wapas diya"; else -> "" }) {
+                    if (it == "Bill me jodo") { roundOff = OrderWriter.jsNum(Math.round(((roundOff.toDoubleOrNull() ?: 0.0) + excess) * 100) / 100.0).toString(); refundMode = "" }
+                    else refundMode = when (it) { "UPI wapas diya" -> "UPI"; "Khaate me jama" -> "ADV"; else -> "Cash" }
                 }
             }
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }

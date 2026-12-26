@@ -21,8 +21,18 @@ class Nav(private val c: NavHostController, private val ctx: Context) {
         else if (c.currentDestination?.route != "newbill") (ctx as? android.app.Activity)?.moveTaskToBack(true)
     }
     /** v93: Bill / History tab jaisa jaana (neeche ki patti ki tarah) */
-    fun tab(route: String) = c.navigate(route) {
-        popUpTo(c.graph.findStartDestination().id) { saveState = true }
+    fun tab(route: String) = c.openTab(route, true)
+}
+
+/**
+ * v165: patti ka tab. Pehla page (jad) hamesha neeche rehta hai, isliye us par jaana = upar ke page hatao. Pehle use bhi "yaad rakha page" se kholte the:
+ * Quick Book / Home ke andar se nav.go("order") se khula Order usi ke naam yaad rehta, aur Quick dabane par dobara Order hi khulta (page nahi badalta tha).
+ */
+fun NavHostController.openTab(route: String, save: Boolean) {
+    val root = graph.findStartDestination()
+    if (route == root.route && popBackStack(route, inclusive = false, saveState = save)) return
+    navigate(route) {
+        popUpTo(root.id) { saveState = save }
         launchSingleTop = true; restoreState = true
     }
 }

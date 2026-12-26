@@ -1,5 +1,6 @@
 package com.bharti.pro
 
+import com.bharti.pro.ui.screens.openTab
 import com.bharti.pro.data.tr
 
 import android.net.Uri
@@ -63,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -157,11 +157,8 @@ private fun AppShell() {
     var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val toTab: (String) -> Unit = { r ->
-        ctl.navigate(r) {
-            // v164: Menu se khula page (jaise Quick Book) patti ke tab ke saath yaad na rahe, warna wahi tab dabane par wo page khulta tha
-            popUpTo(ctl.graph.findStartDestination().id) { saveState = route == "home" || route == "newbill" || tabs.any { it.route == route } }
-            launchSingleTop = true; restoreState = true
-        }
+        // v164: Menu se khula page (jaise Quick Book) patti ke tab ke saath yaad na rahe. v165: pehle page par jaana Nav.kt openTab me
+        ctl.openTab(r, route == "home" || route == "newbill" || tabs.any { it.route == route })
     }
     // v90: Sales dabate hi pehle Naya Bill; History swipe se (SwipeTabs.kt)
     val goTab: (String) -> Unit = { r ->

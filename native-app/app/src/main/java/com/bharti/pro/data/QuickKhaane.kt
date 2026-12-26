@@ -21,6 +21,12 @@ object QuickKhaane {
     private fun f3(v: Double) = jsFixed3(v)
     private fun jsFixed3(v: Double): String = java.math.BigDecimal(v).setScale(3, java.math.RoundingMode.HALF_UP).toPlainString()
     private fun rsRound(v: Double) = "₹" + Fmt.indian(Math.floor(v + 0.5).toLong())
+    /** v165: refund kis order ka, kyun (quick.html refundWhy) */
+    private fun refundWhy(cat: String, note: Any?): String {
+        val n = Regex("ORD-[A-Za-z0-9-]+", RegexOption.IGNORE_CASE).find(js(note))?.value ?: ""
+        val w = if (cat.contains("cancel")) "cancel hua" else if (cat.contains("excess")) "zyada paisa wapas" else ""
+        return listOf(n, w).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else ": $it" }
+    }
     private fun lower(v: Any?) = (if (truthy(v)) js(v) else "").lowercase()
 
     data class Metal(val v: Double, val label: String) { val text get() = (if (v > 0) "+" else "") + f3(v) + "g " + label }
@@ -636,7 +642,7 @@ object QuickKhaane {
             val isOrd = cat.contains("order") || note.contains("ord-")
             val isRep = cat.contains("repair") || note.contains("repair") || note.contains("rep-")
             val isDep = cat.contains("deposit")
-            if (isOrd) { if (type == "IN") push("Order In", amt, entity, if (cat.contains("final")) "Order Bill" else "Order Adv", spl, true) else push("Other Out", amt, entity, "Order Refund", spl, false); continue }
+            if (isOrd) { if (type == "IN") push("Order In", amt, entity, if (cat.contains("final")) "Order Bill" else "Order Adv", spl, true) else push("Other Out", amt, entity, "Order Refund" + refundWhy(cat, c["note"]), spl, false); continue }
             if (isRep) { if (type == "IN") push("Repair In", amt, entity, "Repair Jama", spl, true) else push("Repair Out", amt, entity, "Repair Refund", spl, false); continue }
             if (isDep) { if (type == "IN") push("Other In", amt, entity, "Cust Deposit", spl, true) else push("Other Out", amt, entity, "Deposit Return", spl, false); continue }
             val udWord = cat.contains("udhari") || note.contains("udhari") || cat.contains("outstanding") || note.contains("outstanding") || cat.contains("due") || note.contains("due")
