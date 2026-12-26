@@ -121,7 +121,7 @@ t = menu("Inventory Stock"); shot("stock"); ok("Stock khula", t and has("Ring"),
 tap("Ring", last=True, wait=2.5); shot("stock_ring"); ok("Ring ki list", has("RNG11") and has("RNG12"), texts()[:25])
 tap("RNG12", exact=False, wait=2.5); shot("stock_item"); ok("item detail khula", not crash() and (has("Item badlo") or has("Barcode") or has("RNG12")), texts()[:20])
 home(); menu("Inventory Stock"); n = tap("+ Naya item", wait=2.5); shot("stock_naya_item"); ok("+ Naya item khula", n and not crash() and len(fields()) >= 2, texts()[:20])
-# v167: tag number khaane ke andar (RIN = category ke 3 akshar; purane RNG11/RNG12 alag hain)
+# v169: tag number khaane ke andar (RIN = category ke 3 akshar; purane RNG11/RNG12 alag hain)
 if not tap("Category chuno", wait=2): print("JAANKARI: chips wali category")
 tap("Ring", last=True, wait=2); adb("shell", "input", "tap", *center(fields()[0])); time.sleep(.6); adb("shell", "input", "keyevent", "123"); adb("shell", "input", "keyevent", "67"); adb("shell", "input", "text", "3"); time.sleep(.5); hide(); up(); shot("naya_item_tag"); s = texts(); ok("har piece me tag number", [x for x in s if x.startswith("RIN0")] == ["RIN001", "RIN002", "RIN003"], s[-30:])
 for tg, v in (("RIN001", "4.5"), ("RIN002", "3.82"), ("RIN003", "5.11")): # jis khaane ke end me ye tag likha hai, usi me wazan
