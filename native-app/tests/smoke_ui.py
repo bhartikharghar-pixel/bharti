@@ -123,9 +123,11 @@ tap("RNG12", exact=False, wait=2.5); shot("stock_item"); ok("item detail khula",
 home(); menu("Inventory Stock"); n = tap("+ Naya item", wait=2.5); shot("stock_naya_item"); ok("+ Naya item khula", n and not crash() and len(fields()) >= 2, texts()[:20])
 # v167: tag number khaane ke andar (RIN = category ke 3 akshar; purane RNG11/RNG12 alag hain)
 if not tap("Category chuno", wait=2): print("JAANKARI: chips wali category")
-tap("Ring", last=True, wait=2); f = fields(); put(f[0], "3"); time.sleep(1); up(); shot("naya_item_tag"); s = texts(); ok("har piece me tag number", all(x in s for x in ("RIN001", "RIN002", "RIN003")), s[-30:])
-f = [b for b in fields()][-6:]; w = [f[0], f[2], f[4]]
-for b, v in zip(w, ("4.5", "3.82", "5.11")): put(b, v)
+tap("Ring", last=True, wait=2); adb("shell", "input", "tap", *center(fields()[0])); time.sleep(.6); adb("shell", "input", "keyevent", "123"); adb("shell", "input", "keyevent", "67"); adb("shell", "input", "text", "3"); time.sleep(.5); hide(); up(); shot("naya_item_tag"); s = texts(); ok("har piece me tag number", [x for x in s if x.startswith("RIN0")] == ["RIN001", "RIN002", "RIN003"], s[-30:])
+for tg, v in (("RIN001", "4.5"), ("RIN002", "3.82"), ("RIN003", "5.11")): # jis khaane ke end me ye tag likha hai, usi me wazan
+    nd = nodes(); y = [(b[1] + b[3]) // 2 for t, _, b in nd if t == tg]; m = sorted(b for _, c, b in nd if c.endswith("EditText") and y and b[1] <= y[0] <= b[3])
+    if m: put(m[0], v)
+    print("KHAANA", tg, v, y, m, texts()[-12:])
 shot("naya_item_bhara"); I0 = set(docs("inventory")); tap("Stock me jodo", wait=2.5, scroll=2)
 if has("Haan, jodo"): tap("Haan, jodo", wait=2.5)
 shot("naya_item_save"); nw = sorted((x["barcode"], float(x["grossWt"])) for k, x in docs("inventory").items() if k not in I0)
