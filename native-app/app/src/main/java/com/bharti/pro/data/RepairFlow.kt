@@ -211,6 +211,7 @@ object RepairFlow {
         val fb = Math.round(used * rate + lab).toDouble() // = billTotal(o, rate, lab)
         val totalRecv = pf(o["advancePaid"]) + newly
         val refund = if (totalRecv > fb) totalRecv - fb else 0.0
+        if (fb <= 0 && totalRecv > 0) throw IllegalStateException("Kul bill ₹0 hai. Majduri ya bhav bhariye.") // v163
         val now = Instant.now().toString()
         if (outWt > 0) {
             m0["outWt"] = j(Math.round(outWt * 1000) / 1000.0); m0["outWtAt"] = now; m0["outWtKanta"] = false
@@ -235,9 +236,13 @@ object RepairFlow {
             val id = newId()
             db.collection("cashflow").document(id).bSet(linkedMapOf("date" to cfd, "type" to "IN", "mode" to md, "category" to "Repair Final Payment", "amount" to j(a), "note" to "Final pay for $inv", "id" to id))
         }
-        if (refund > 0) {
+        if (refund > 0 && refundMode == "ADV") { // v163: khaate me jama (website repairs.html jaisa, order bill ka ADV)
             val id = newId()
-            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to cfd, "type" to "OUT", "mode" to refundMode, "category" to "Repair Excess Refund", "amount" to j(refund), "note" to "Refunded excess advance for $inv", "id" to id))
+            db.collection("deposits").document(id).bSet(linkedMapOf("date" to (locks.rec?.let { lockIso(it.target) } ?: now), "customerId" to cid, "custName" to o.str("custName"),
+                "type" to "IN", "amount" to j(refund), "mode" to "Order Advance", "note" to "Repair $inv ka zyada advance", "orderId" to o["id"], "id" to id))
+        } else if (refund > 0) {
+            val id = newId()
+            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to cfd, "type" to "OUT", "mode" to refundMode.ifEmpty { "Cash" }, "category" to "Repair Excess Refund", "amount" to j(refund), "note" to "Refunded excess advance for $inv", "id" to id))
         }
     }
 }

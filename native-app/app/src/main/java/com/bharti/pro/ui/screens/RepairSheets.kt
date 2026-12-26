@@ -236,11 +236,12 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
     var outWt by remember { mutableStateOf(if (QuickDay.pf(meta["outWt"]) > 0) RepairFlow.js(QuickDay.pf(meta["outWt"])) else "") }
     val pays = remember { mutableStateListOf<Pair<String, Double>>() }
     var pAmt by remember { mutableStateOf("") }; var pMode by remember { mutableStateOf("Cash") }
-    var refMode by remember { mutableStateOf("Cash") }
+    var refMode by remember { mutableStateOf("") } // v163: apne aap Cash nahi
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<RepairFlow.Locks?>(null) }
     var askWt by remember { mutableStateOf(false) }
+    var askBill by remember { mutableStateOf<String?>(null) } // v163 RepairBillCheck
     val lateEq = if (late != null && late.w > 0 && late.t > 0) com.bharti.pro.data.RepairShop.eq(o, late.w, late.t) else 0.0
     val total = if (lateEq > 0) Math.round((RepairFlow.shopUsed(o) + jsFixed3(lateEq)) * (rate.toDoubleOrNull() ?: 0.0) + (lab.toDoubleOrNull() ?: 0.0)).toDouble()
         else RepairFlow.billTotal(o, rate.toDoubleOrNull() ?: 0.0, lab.toDoubleOrNull() ?: 0.0)
@@ -265,6 +266,7 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
         }
     }
     LockAsk(ask, { ask = null }) { val l = ask!!; ask = null; save(l) }
+    RepBillAsk(askBill, { askBill = null }) { askBill = null; if ((outWt.toDoubleOrNull() ?: 0.0) <= 0) askWt = true else go() }
     if (askWt) AlertDialog(onDismissRequest = { askWt = false },
         confirmButton = { TextButton({ askWt = false; go() }) { Text("Bina wazan deliver", color = C.Ink) } },
         dismissButton = { TextButton({ askWt = false }) { Text("Wazan bharunga", color = C.Text2) } },
@@ -312,7 +314,7 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             FChips(listOf("Cash", "UPI", "Card"), pMode) { pMode = it }
-            if (rem < 0) { Spacer(Modifier.height(8.dp)); FLabel("Wapas kaise diya"); FChips(listOf("Cash", "UPI"), refMode) { refMode = it } }
+            if (rem < 0) { Spacer(Modifier.height(8.dp)); FLabel("Grahak ko ${Fmt.rs(-rem)} wapas kaise diya?"); FChips(listOf("Cash", "UPI", "Khaate me jama"), if (refMode == "ADV") "Khaate me jama" else refMode) { refMode = if (it == "Khaate me jama") "ADV" else it } }
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(14.dp))
             FButton("Bill karo aur grahak ko do", brush = C.greenBrush, textColor = Color.White, busy = busy) {
@@ -320,6 +322,9 @@ fun RepBillSheet(o: Doc, custName: String, onClose: () -> Unit) {
                 if (o["customerId"] == null || o.str("customerId").isEmpty()) { err = "Grahak nahi juda"; return@FButton }
                 if ((pAmt.toDoubleOrNull() ?: 0.0) > 0) { err = "Likha hua paisa pehle \"+ Jodo\" karein"; return@FButton }
                 if (late != null) lagaError(o, late)?.let { err = it; return@FButton }
+                val got = adv + pays.sumOf { it.second }; val refund = Math.max(0.0, got - total)
+                RepairBillCheck.error(total, got, refund, refMode)?.let { err = it; return@FButton }
+                RepairBillCheck.ask(total, got, refund, refMode)?.let { askBill = it; return@FButton }
                 if ((outWt.toDoubleOrNull() ?: 0.0) <= 0) askWt = true else go()
             }
             Text("Receipt print: bill ke baad is repair ko kholkar.", color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))

@@ -22,9 +22,11 @@ data = {"settings": {
   "gold_rates": {"key": "gold_rates", "value": {"rate24k": "130000", "rate22k": "119158", "rate18k": "97500", "rateSilver": "180000", "rateSilver925": "166500", "updatedAt": NOW}},
   "category_modes": {"key": "category_modes", "value": {"Fine": "bulk", "MIX": "bulk"}},
   "bill_print_format": {"key": "bill_print_format", "value": {"common": {"shopName": "Test Jewellers", "cityPin": "Pune - 411001"}}}},
- "customers": {"1": {"id": 1, "name": "DIPA TEST", "mobile": "9000000001"}, "2": {"id": 2, "name": "RAJU TEST", "mobile": "9000000002"}},
+ "customers": {"1": {"id": 1, "name": "DIPA TEST", "mobile": "9000000001"}, "2": {"id": 2, "name": "RAJU TEST", "mobile": "9000000002"}, "3": {"id": 3, "name": "SONU TEST", "mobile": "9000000003"}},
  "inventory": {"15": {"id": 15, "barcode": "LOOSE-FINE-24K", "category": "Fine", "name": "Fine", "metal": "Gold", "purity": "24K", "grossWt": 20.0, "stoneWt": 0, "netWt": 20.0, "fineWt": 20.0, "pieces": 1, "status": "stock", "addedDate": ago(20)}},
- "orders": {"101": rep(101, "ORD-INVR101", 1, 10.0), "102": rep(102, "ORD-INVR102", 2, 5.0, 200)}}
+ "orders": {"101": rep(101, "ORD-INVR101", 1, 10.0), "102": rep(102, "ORD-INVR102", 2, 5.0, 200), "103": rep(103, "ORD-INVR103", 3, 4.0)}}
+# v163: karigar se aaya Ready repair, majdoori khaali (ORD-INVR004 jaisa)
+data["orders"]["103"].update({"status": "ready", "karigarName": "Ramesh"}); data["orders"]["103"]["repairMeta"].update({"finishedWt": 4.0})
 docs("x"); c = sqlite3.connect("p.db")
 for col, m in data.items():
     for i, j in m.items(): c.execute("insert or replace into docs values(?,?,?)", (col, i, json.dumps(j, ensure_ascii=False)))
@@ -100,6 +102,26 @@ for w in ("Haan, agle din", "Bina wazan deliver"): tap(w, wait=2.5)
 o = docs("orders")["102"]; m = o["repairMeta"]; iv = docs("inventory")["15"]
 ok("delivery par laga likha", o.get("status") == "delivered" and near(m.get("shopGoldIssued"), .2) and near(m.get("finishedWt"), 5.218) and near(m.get("finalBill"), 2816, .5), m)
 ok("stock se aur 0.2 g ghata", near(iv["netWt"], 19.3), iv)
+
+# ---- 3b. v163: Kul bill ₹0 par paisa = bill nahi; zyada paisa = wapsi ka tarika chuno + poochho
+def seeAll():
+    seen = set(texts())
+    for _ in range(3): adb("shell", "input", "swipe", "500", "1700", "500", "900", "400"); time.sleep(.8); seen |= set(texts())
+    for _ in range(4): adb("shell", "input", "swipe", "500", "900", "500", "1700", "400"); time.sleep(.6)
+    return " ".join(seen)
+openRep("SONU TEST"); tap("Bill karo", wait=2.5, scroll=2); shot("bill3_sheet")
+setf(3, "700"); tap("+ Jodo", wait=1); tap("Bill karo aur grahak ko do", wait=2.5, scroll=2); shot("bill3_zero"); s = seeAll()
+ok("Kul bill 0 par bill ruka", "Kul bill ₹0 hai" in s and not [x for x in docs("sales").values() if str(x.get("orderId")) == "103"], s[:700])
+setf(1, "500"); tap("Bill karo aur grahak ko do", wait=2.5, scroll=2); s = seeAll()
+ok("wapsi ka tarika poocha", "wapas kaise diya" in s.lower() and "chuniye" in s and docs("orders")["103"].get("status") == "ready", s[:700])
+tap("Khaate me jama", wait=1, scroll=2); tap("Bill karo aur grahak ko do", wait=2.5, scroll=2); shot("bill3_ask"); s = " ".join(texts())
+ok("bill se pehle hisaab dikhaya", "Bill se pehle dekh lo" in s and "₹200" in s, s[:700])
+tap("Haan, bill banao", wait=2.5)
+for w in ("Bina wazan deliver", "Haan, agle din"): tap(w, wait=2.5)
+time.sleep(2); o = docs("orders")["103"]; dp = list(docs("deposits").values()); cf = list(docs("cashflow").values())
+ok("bill 500 bana, delivered", o.get("status") == "delivered" and near(o["repairMeta"].get("finalBill"), 500, .5), o.get("repairMeta"))
+ok("zyada 200 khaate me jama", len(dp) == 1 and near(dp[0].get("amount"), 200, .5) and dp[0].get("mode") == "Order Advance" and str(dp[0].get("customerId")) == "3", dp)
+ok("cashbook me wapsi nahi, sirf 700 aaya", not [x for x in cf if x.get("category") == "Repair Excess Refund"] and [x for x in cf if x.get("category") == "Repair Final Payment" and near(x.get("amount"), 700, .5)], cf)
 
 # ---- 4. Quick Book: dukaan ka laga Metal Daybook me (Gaya), app khula rahe
 s = quickTexts("quick_book"); print("QUICK", s[:1500])
