@@ -121,6 +121,15 @@ t = menu("Inventory Stock"); shot("stock"); ok("Stock khula", t and has("Ring"),
 tap("Ring", last=True, wait=2.5); shot("stock_ring"); ok("Ring ki list", has("RNG11") and has("RNG12"), texts()[:25])
 tap("RNG12", exact=False, wait=2.5); shot("stock_item"); ok("item detail khula", not crash() and (has("Item badlo") or has("Barcode") or has("RNG12")), texts()[:20])
 home(); menu("Inventory Stock"); n = tap("+ Naya item", wait=2.5); shot("stock_naya_item"); ok("+ Naya item khula", n and not crash() and len(fields()) >= 2, texts()[:20])
+# v167: tag number khaane ke andar (RIN = category ke 3 akshar; purane RNG11/RNG12 alag hain)
+if not tap("Category chuno", wait=2): print("JAANKARI: chips wali category")
+tap("Ring", last=True, wait=2); f = fields(); put(f[0], "3"); time.sleep(1); up(); shot("naya_item_tag"); s = texts(); ok("har piece me tag number", all(x in s for x in ("RIN001", "RIN002", "RIN003")), s[-30:])
+f = [b for b in fields()][-6:]; w = [f[0], f[2], f[4]]
+for b, v in zip(w, ("4.5", "3.82", "5.11")): put(b, v)
+shot("naya_item_bhara"); I0 = set(docs("inventory")); tap("Stock me jodo", wait=2.5, scroll=2)
+if has("Haan, jodo"): tap("Haan, jodo", wait=2.5)
+shot("naya_item_save"); nw = sorted((x["barcode"], float(x["grossWt"])) for k, x in docs("inventory").items() if k not in I0)
+ok("jo tag dikha wahi bana", nw == [("RIN001", 4.5), ("RIN002", 3.82), ("RIN003", 5.11)], nw); ok("save ke baad tag likha", has("RIN001"), texts()[:12]); tap("Baad me", wait=1.5)
 adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("stock me crash nahi", not crash())
 
 # ---------- 5b. Nayi Purchase: product / category ka search wala dropdown (v166)

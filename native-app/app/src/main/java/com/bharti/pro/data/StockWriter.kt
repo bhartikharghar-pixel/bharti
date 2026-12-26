@@ -59,6 +59,16 @@ object StockWriter {
         return code
     }
 
+    /**
+     * v167: Naya item form me dikhane ke liye agle tag (save jaisa hi hisaab). filled = us piece ka wazan likha hai.
+     * Khaali chhoda piece (jiske baad wala bhara ho) save me jodta nahi, isliye uska tag "" aur number aage nahi badhta. Chandi ka number samay se banta hai: khaali.
+     */
+    fun nextTags(cat: String, silver: Boolean, filled: List<Boolean>, inv: List<Doc>): List<String> {
+        if (cat.isEmpty() || silver) return filled.map { "" }
+        val taken = inv.map { it.str("barcode") }.toMutableList(); val last = filled.lastIndexOf(true)
+        return filled.mapIndexed { k, f -> if (!f && k < last) "" else safeBarcode(cat, taken) }
+    }
+
     /** SIL-<3 akshar>-<Date.now ke aakhri 4><piece>; pehle se ho to aage ank */
     internal fun silBarcode(prefix: String, k: Int, taken: MutableList<String>): String {
         var b: String; var x = 0
