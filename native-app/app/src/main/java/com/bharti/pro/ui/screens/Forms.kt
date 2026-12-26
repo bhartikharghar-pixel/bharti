@@ -85,7 +85,7 @@ fun FChips(opts: List<String>, sel: String, scroll: Boolean = false, onSel: (Str
 @Composable
 fun FField(
     value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
-    number: Boolean = false, digitsOnly: Boolean = false, password: Boolean = false, enabled: Boolean = true, prefix: String? = null,
+    number: Boolean = false, digitsOnly: Boolean = false, password: Boolean = false, enabled: Boolean = true, prefix: String? = null, end: String = "",
 ) {
     Row(
         modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(if (enabled) C.Field else C.StrokeSoft)
@@ -105,6 +105,7 @@ fun FField(
                 cursorBrush = SolidColor(C.Gold), modifier = Modifier.fillMaxWidth(),
             )
         }
+        if (end.isNotEmpty()) { Spacer(Modifier.width(6.dp)); Text(end, color = C.GoldDeep, style = MaterialTheme.typography.labelSmall, maxLines = 1) } // v167: khaane ke end me chhota text
     }
 }
 

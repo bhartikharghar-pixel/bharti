@@ -112,13 +112,18 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
     val tS = if (multi) ps.sumOf { it.toDoubleOrNull() ?: 0.0 } else stone.toDoubleOrNull() ?: 0.0
     val net = Math.max(0.0, tG - tS)
 
+    // v167: har piece ke khaane me uska agla tag
+    val tagOn = !(silver && prod.isNotBlank()) && !(if (catType.isNotEmpty()) catType != CatSetup.TAG else bulk)
+    val fill = if (multi) pg.map { (it.toDoubleOrNull() ?: 0.0) > 0 } else listOf(true)
+    val nextTags = remember(cat, silver, tagOn, fill, inv) { if (tagOn) StockWriter.nextTags(cat, silver, fill, inv) else emptyList() }
+
     tagIds?.let { ids -> TagPrintSheet(ids, nav) { tagIds = null; onClose() } }
     printIds?.let { ids ->
         AlertDialog(onDismissRequest = { printIds = null; onClose() },
             confirmButton = { TextButton({ printIds = null; tagIds = ids }) { Text("Tag print karo", color = C.Ink) } },
             dismissButton = { TextButton({ printIds = null; onClose() }) { Text("Baad me", color = C.Text2) } },
             title = { Text("${ids.size} item stock me jud gaye") },
-            text = { Text("Tag abhi print karein? TSC printer phone se USB OTG cable par juda ho to seedha chhapega.") }, containerColor = C.Card)
+            text = { Text(ids.mapNotNull { id -> inv.firstOrNull { it.str("id") == id }?.str("barcode") }.joinToString(", ").let { if (it.isEmpty()) "" else "Tag: $it\n\n" } + "Tag abhi print karein? TSC printer phone se USB OTG cable par juda ho to seedha chhapega.") }, containerColor = C.Card)
     }
 
     fun save(sure: Boolean = false) {
@@ -201,7 +206,7 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!wtOnly) Column(Modifier.weight(0.7f)) { FLabel("Piece"); FField(pieces, { pieces = it }, "1", digitsOnly = true) }
                 if (!multi) {
-                    Column(Modifier.weight(1f)) { FLabel("Gross (g)"); FField(gross, { gross = it }, "0.000", number = true) }
+                    Column(Modifier.weight(1f)) { FLabel("Gross (g)"); FField(gross, { gross = it }, "0.000", number = true, end = nextTags.firstOrNull() ?: "") }
                     Column(Modifier.weight(1f)) { FLabel("Stone (g)"); FField(stone, { stone = it }, "0", number = true) }
                 }
             }
@@ -209,7 +214,7 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
                 Spacer(Modifier.height(8.dp)); FLabel("Har piece ka wazan (har piece ka alag tag banega)")
                 pg.indices.forEach { k ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        FField(pg[k], { pg[k] = it }, "Piece ${k + 1} gross", Modifier.weight(1f), number = true)
+                        FField(pg[k], { pg[k] = it }, "Piece ${k + 1} gross", Modifier.weight(1.25f), number = true, end = nextTags.getOrNull(k) ?: "")
                         FField(ps[k], { ps[k] = it }, "Stone", Modifier.weight(0.8f), number = true)
                     }
                 }
