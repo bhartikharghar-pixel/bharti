@@ -185,7 +185,7 @@ fun PurchaseSlipScreen(nav: Nav) {
                             if (metal == "Silver") { SilverProductChips(l.prod, invP.docs) { p, box -> l.prod = p; if (box != null) l.cat = box }; Spacer(Modifier.height(4.dp)) } // v103
                             val cur = l.cat
                             if (cur == null) Text(if (l.box.isNotEmpty()) "\"Box ${l.box}\" wali category nahi mili — neeche chuno" else "Category (box) chuno", color = C.Red, style = MaterialTheme.typography.bodySmall)
-                            FChips(cats.map { if (it == "MIX") "MIX maal" else it }, cur?.let { if (it == "MIX") "MIX maal" else it } ?: "", scroll = true) { l.cat = if (it == "MIX maal") "MIX" else it }
+                            PurchaseCatDrop(cats, cur ?: "", invP.docs) { l.cat = it } // v166
                             val mode = PurchaseWriter.categoryMode(cur ?: "MIX", cm, gc, sc)
                             if (mode == "bulk") Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                                 Text("Nag (pata ho to)", color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))

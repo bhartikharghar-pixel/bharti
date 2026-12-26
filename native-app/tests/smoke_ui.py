@@ -28,6 +28,8 @@ NOW = ago(0); TODAY = NOW[:10]
 def inv(i, bc, cat, g, **k): return {"id": i, "barcode": bc, "category": cat, "name": cat, "metal": "Gold", "purity": "22K", "grossWt": g, "stoneWt": 0, "netWt": g, "fineWt": round(g * .9166, 3), "pieces": 1, "status": "stock", "type": "Tagged", "addedDate": ago(20), **k}
 data = {
  "settings": {
+  "silver_products": {"key": "silver_products", "value": ["Bichhiya", "Payal", "Silver Plate Katori Chamach"]}, "product_box": {"key": "product_box", "value": {"Payal": "S box 21"}},
+  "silver_categories": {"key": "silver_categories", "value": ["S box 1", "S box 10", "S box 2", "S box 21"]},
   "gold_rates": {"key": "gold_rates", "value": {"rate24k": "130000", "rate22k": "119158", "rate18k": "97500", "rateSilver": "180000", "rateSilver925": "166500", "updatedAt": NOW}},
   "gold_categories": {"key": "gold_categories", "value": ["Ring", "Chain", "Mani", "Fine"]},
   "category_modes": {"key": "category_modes", "value": {"Fine": "bulk", "MIX": "bulk", "Mani": "bulk"}},
@@ -120,6 +122,18 @@ tap("Ring", last=True, wait=2.5); shot("stock_ring"); ok("Ring ki list", has("RN
 tap("RNG12", exact=False, wait=2.5); shot("stock_item"); ok("item detail khula", not crash() and (has("Item badlo") or has("Barcode") or has("RNG12")), texts()[:20])
 home(); menu("Inventory Stock"); n = tap("+ Naya item", wait=2.5); shot("stock_naya_item"); ok("+ Naya item khula", n and not crash() and len(fields()) >= 2, texts()[:20])
 adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("stock me crash nahi", not crash())
+
+# ---------- 5b. Nayi Purchase: product / category ka search wala dropdown (v166)
+section("Purchase dropdown")
+menu("Purchase"); p = tap("Nayi Purchase", exact=False, last=True, wait=2.5) or tap("Purchase", exact=False, last=True, wait=2.5); shot("nayi_purchase"); print("PURCHASE", texts()[:25])
+if not tap("Silver", wait=1.5): tap("Chaandi", wait=1.5)
+d = tap("Product chuno", wait=2, scroll=2); shot("product_list"); s = texts(); ok("product ki poori list", d and all(x in s for x in ("Payal", "Bichhiya", "Silver Plate Katori Chamach")) and "S box 21" in s, s[-25:])
+f = fields(); put(f[-1], "pay"); shot("product_search"); s = texts(); ok("product search", "Payal" in s and "Bichhiya" not in s, s[-12:])
+tap("Payal", last=True, wait=2); shot("product_chuna"); s = texts(); ok("product + box chun gaya", "Payal" in s and "S box 21" in s, s)
+c = tap("S box 21", last=True, wait=2); shot("category_list"); s = texts(); ok("category list 1, 2, 10 ke kram me", c and "Category chuno" in s and [x for x in s if x in ("S box 1", "S box 2", "S box 10")][-3:] == ["S box 1", "S box 2", "S box 10"], s[-25:])
+tap("S box 2", last=True, wait=2); ok("category badli", "S box 2" in texts() and "Category chuno" not in texts(), texts()[:40])
+tap("Payal", last=True, wait=2); f = fields(); put(f[-1], "Kandora"); tap('+ Naya product "Kandora"', wait=2.5); shot("naya_product"); ok("naya product juda", "Kandora" in (docs("settings").get("silver_products", {}).get("value") or []) and "Kandora" in texts(), docs("settings").get("silver_products"))
+ok("purchase me crash nahi", not crash())
 
 # ---------- 6. Girvi: list, khata, naya girvi
 section("Girvi")

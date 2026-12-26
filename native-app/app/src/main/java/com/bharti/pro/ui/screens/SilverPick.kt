@@ -16,10 +16,13 @@ import com.bharti.pro.data.Calc
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.SilverBox
+import com.bharti.pro.data.bGet
+import com.bharti.pro.data.bSet
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.launch
 
 /**
  * v103: Chaandi ki kharidi me product chuno, box (category) apne aap.
@@ -33,6 +36,16 @@ object SilverPick {
         val mine = box.filter { it.str("product").equals(product, true) }.map { it.str("category") }.toSet()
         if (mine.isNotEmpty()) return mine.minByOrNull { c -> box.filter { it.str("category") == c }.sumOf { Calc.itemWt(it) } }
         return map?.get(product)?.toString()?.takeIf { it.isNotBlank() }
+    }
+
+    /** v166: naya product list me jodo (website silver-product.js newProduct jaisa); pehle se ho to wahi naam */
+    suspend fun addProduct(name: String): String {
+        val f = name.trim().replaceFirstChar { it.uppercase() }
+        val ref = Repo.db.collection("settings").document("silver_products")
+        val now = (ref.bGet().get("value") as? List<*>).orEmpty().map { it.toString() }
+        now.firstOrNull { it.equals(f, true) }?.let { return it }
+        ref.bSet(mapOf("key" to "silver_products", "value" to now + f), SetOptions.merge())
+        return f
     }
 
     /** Purchase save hone ke baad: product ka box yaad rakho */
@@ -49,11 +62,25 @@ fun SilverProductChips(selected: String, inv: List<Doc>, onPick: (String, String
     val mapV by remember { Repo.setting("product_box") }.collectAsStateWithLifecycle()
     val products = (prodV as? List<*>).orEmpty().map { it.toString() }
     if (products.isEmpty()) return
+    // v166: patti ki jagah search wala dropdown
+    var open by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope(); val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun pick(p: String) { open = false; if (p.isEmpty()) onPick("", null) else onPick(p, SilverPick.boxFor(p, inv, mapV as? Map<*, *>)) }
+    if (open) {
+        val boxes = remember(products, inv, mapV) { products.associateWith { SilverPick.boxFor(it, inv, mapV as? Map<*, *>) ?: "" } }
+        val use = remember(inv) { inv.filter { it.str("product").isNotBlank() }.groupingBy { it.str("product") }.eachCount() }
+        PickListSheet("Product chuno", "Product ya box dhoondho", products, selected, use, sub = { boxes[it] ?: "" }, none = "Bina product", newWord = "Naya product",
+            onNew = if (Repo.isSalesman) null else { n ->
+                if (!busy) { busy = true
+                    scope.launch {
+                        try { pick(SilverPick.addProduct(n)) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Product nahi juda: " + Repo.friendly(e), android.widget.Toast.LENGTH_LONG).show() } finally { busy = false }
+                    } }
+            }, onPick = { pick(it) }, onClose = { open = false })
+    }
     Column {
         FLabel("Product (box apne aap chun jayega)")
-        FChips(listOf("—") + products, selected.ifBlank { "—" }, scroll = true) { p ->
-            if (p == "—") onPick("", null) else onPick(p, SilverPick.boxFor(p, inv, mapV as? Map<*, *>))
-        }
+        DropBox(selected, "Product chuno") { open = true }
         val auto = SilverPick.boxFor(selected, inv, mapV as? Map<*, *>)
         if (selected.isNotBlank() && auto == null)
             Text("\"$selected\" naya product hai: neeche ek baar box chuno, aage se yaad rahega.", color = C.Orange,

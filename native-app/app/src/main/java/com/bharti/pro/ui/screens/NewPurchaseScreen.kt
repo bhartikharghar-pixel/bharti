@@ -282,7 +282,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                     if (metal == "Silver") { SilverProductChips(prod, inv.docs) { p, box -> prod = p; if (box != null) cat = box }; Spacer(Modifier.height(8.dp)) } // v103
                     FLabel("Category")
                     val cats = PurchaseWriter.categories(metal, gc, sc)
-                    FChips(cats.map { if (it == "MIX") "MIX maal" else it }, if (cat == "MIX") "MIX maal" else cat, scroll = true) { cat = if (it == "MIX maal") "MIX" else it }
+                    PurchaseCatDrop(cats, cat, inv.docs) { cat = it } // v166
                     Text(if (mode == "bulk") "Bulk / Loose stock (ek LOOSE tag me judega)" else "Har piece ka alag barcode", color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
                     Spacer(Modifier.height(8.dp))
                     val names = remember(inv.docs, cat) {
