@@ -60,13 +60,25 @@ object SilverPick {
 fun SilverProductChips(selected: String, inv: List<Doc>, onPick: (String, String?) -> Unit) {
     val prodV by remember { Repo.setting("silver_products") }.collectAsStateWithLifecycle()
     val mapV by remember { Repo.setting("product_box") }.collectAsStateWithLifecycle()
-    val products = (prodV as? List<*>).orEmpty().map { it.toString() }
+    val listed = (prodV as? List<*>).orEmpty().map { it.toString().trim() }.filter { it.isNotEmpty() }
+    // 26 Dec (malik: "sabhi product nahi dikhte"): settings ki list + stock ke maal par laga har product (purana / website / box jodo wala bhi)
+    val products = remember(listed, inv) {
+        val seen = HashSet<String>(); val out = ArrayList<String>()
+        (listed + inv.map { it.str("product").trim() }).forEach { n -> if (n.isNotEmpty() && seen.add(n.lowercase())) out += n }
+        out
+    }
     if (products.isEmpty()) return
     // v166: patti ki jagah search wala dropdown
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope(); val ctx = androidx.compose.ui.platform.LocalContext.current
-    fun pick(p: String) { open = false; if (p.isEmpty()) onPick("", null) else onPick(p, SilverPick.boxFor(p, inv, mapV as? Map<*, *>)) }
+    fun pick(p: String) {
+        open = false
+        if (p.isEmpty()) { onPick("", null); return }
+        onPick(p, SilverPick.boxFor(p, inv, mapV as? Map<*, *>))
+        // stock me tha par list me nahi: list me bhi jod do (website ke dropdown me bhi aaye)
+        if (!Repo.isSalesman && listed.none { it.equals(p, true) }) scope.launch { try { SilverPick.addProduct(p) } catch (_: Exception) { } }
+    }
     if (open) {
         val boxes = remember(products, inv, mapV) { products.associateWith { SilverPick.boxFor(it, inv, mapV as? Map<*, *>) ?: "" } }
         val use = remember(inv) { inv.filter { it.str("product").isNotBlank() }.groupingBy { it.str("product") }.eachCount() }
