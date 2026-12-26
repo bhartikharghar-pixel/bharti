@@ -178,10 +178,20 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
                 CatDrop(cat, modes, types) { pickCat = true }
             } else {
             FLabel(if (silver && prod.isNotBlank()) "Box (chunna zaroori nahi)" else "Category")
-            FChips(cats.map { if (it == "MIX") "Mixed / Untagged" else it }, if (cat == "MIX") "Mixed / Untagged" else cat, scroll = true) { cat = if (it == "Mixed / Untagged") "MIX" else it }
+            // 26 Dec (malik): category / purity / design patti ki jagah search wala dropdown
+            var dCat by remember { mutableStateOf(false) }
+            val cName = { c: String -> if (c == "MIX") "Mixed / Untagged" else c }
+            DropBox(if (cat.isEmpty()) "" else cName(cat), "Category chuno") { dCat = true }
+            if (dCat) { val use = remember(inv) { inv.groupingBy { it.str("category") }.eachCount() }
+                PickListSheet("Category chuno", "Category dhoondho", cats, cat, use, cName, onPick = { cat = it; dCat = false }, onClose = { dCat = false }) }
             }
             Spacer(Modifier.height(10.dp)); FLabel("Purity")
-            FChips(purs.map { it.second }, purs.firstOrNull { it.first == purity }?.second ?: "", scroll = true) { l -> purs.firstOrNull { it.second == l }?.let { purity = it.first } }
+            var dPur by remember { mutableStateOf(false) }
+            val pName = { k: String -> purs.firstOrNull { it.first == k }?.second ?: k }
+            DropBox(if (purity.isEmpty()) "" else pName(purity), "Purity chuno") { dPur = true }
+            if (dPur) { val use = remember(inv) { inv.groupingBy { it.str("purity") }.eachCount() }
+                PickListSheet("Purity chuno", "Purity dhoondho", purs.map { it.first }, purity, use, pName, first = purs.take(3).map { it.first },
+                    onPick = { if (it.isNotEmpty()) purity = it; dPur = false }, onClose = { dPur = false }) }
             if (cat.isNotEmpty() && !(silver && prod.isNotBlank())) {
                 if (!cs || cat == "Other") { Spacer(Modifier.height(10.dp)); FLabel("Stock kaisa") }
                 if (!cs || cat == "Other") FChips(listOf("Alag-alag tag", "Loose / Bulk"), if (bulk) "Loose / Bulk" else "Alag-alag tag") { bulk = it == "Loose / Bulk" || cat == "MIX" }
@@ -191,9 +201,11 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
                 }
                 if (!bulk || useFolder) {
                     Spacer(Modifier.height(8.dp)); FLabel("Sub-category / design")
-                    FChips(listOf("Koi nahi") + subs + "+ Nayi", when (sub) { "" -> "Koi nahi"; "+" -> "+ Nayi"; else -> sub }, scroll = true) {
-                        sub = when (it) { "Koi nahi" -> ""; "+ Nayi" -> "+"; else -> it }
-                    }
+                    var dSub by remember { mutableStateOf(false) }
+                    DropBox(when (sub) { "" -> ""; "+" -> "+ Nayi: " + newSub; else -> sub }, "Koi nahi") { dSub = true }
+                    if (dSub) { val use = remember(inv, cat) { inv.filter { it.str("category") == cat }.groupingBy { it.str("name").replace(Regex("\\s+\\d+$"), "").trim() }.eachCount() }
+                        PickListSheet("Sub-category / design", "Design dhoondho", subs, if (sub == "+") "" else sub, use, none = "Koi nahi", newWord = "Nayi sub-category",
+                            onNew = { n -> sub = "+"; newSub = n; dSub = false }, onPick = { sub = it; dSub = false }, onClose = { dSub = false }) }
                     if (sub == "+") { Spacer(Modifier.height(6.dp)); FField(newSub, { newSub = it }, "Nayi sub-category ka naam") }
                 }
             }
