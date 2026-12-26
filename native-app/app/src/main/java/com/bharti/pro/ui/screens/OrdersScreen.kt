@@ -165,6 +165,7 @@ fun OrdersScreen(nav: Nav, bottomPad: PaddingValues, repairOnly: Boolean = false
                     Spacer(Modifier.height(6.dp))
                 }
                 OrderMoneyLines(o)
+                if (o["excessRefund"] != null) OrderRefundFixBox(o)
                 if (o["isDeleted"] != true) OrderPrintButtons(o, orders.docs, cname(o), cmob(o)) { nav.go("billprint/$it") }
                 if (!Repo.isSalesman && o.str("jobType") != "Repair") OrderEditHooks(orders.docs.firstOrNull { it.str("_docId") == o.str("_docId") } ?: o, nav, { histFor = it }, { delFor = it; open = null })
                 val canPay = !Repo.isSalesman && o.str("status") !in setOf("billed", "delivered", "cancelled", "deleted") && o["isDeleted"] != true

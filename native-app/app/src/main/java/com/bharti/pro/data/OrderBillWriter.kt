@@ -155,13 +155,22 @@ object OrderBillWriter {
         val adv = pf(o["advancePaid"]) + sibAdv
         val paid = pays.sumOf { it.amount }
         val rawNet = raw - ogV - adv - paid
-        val side = if (rawNet < 0) "diya" else "liya"
+        val side = if (raw - ogV - adv < 0) "diya" else "liya" // v165: abhi liya paisa zyada hone se khaana chupchap "Final diya" na bane
         val ro = if (finalAmt != null) {
             val f = Math.abs(finalAmt)
             val r = if (side == "diya") (ogV + adv + paid - f - raw) else (ogV + adv + paid + f - raw)
             Math.round(r * 100) / 100.0
         } else roundOffTyped
-        return Calc(main, pure, gst, raw, ogV, adv, paid, ro, raw + ro, side, jsRound(Math.abs(rawNet)))
+        return Calc(main, pure, gst, raw, ogV, adv, paid, ro, raw + ro, side, jsRound(if (side == "liya") Math.max(0.0, rawNet) else Math.abs(rawNet)))
+    }
+
+    /** v165: bill save se pehle. null = theek. Wajah: ₹1,100 "+ Jodo" aur "Final" dono me likha, app ne ₹1,100 Cash wapas likh diya */
+    fun payError(c: Calc, finalAmt: Double?, excess: Double, refundMode: String): String? {
+        val f = Math.abs(finalAmt ?: 0.0)
+        if (c.side == "liya" && f > 0 && c.paid > 0 && c.need <= 0) return "Paisa do jagah likha hai: ${Fmt.rs(c.paid)} \"+ Jodo\" me aur ${Fmt.rs(f)} \"Final liya\" me. Ek jagah se hatao."
+        if (c.side == "diya" && c.paid > 0) return "Is bill me grahak ko paisa dena banta hai, par ${Fmt.rs(c.paid)} liya hua bhi likha hai. \"Aur payment\" me se wo hatao."
+        if (excess > 0 && refundMode.isEmpty()) return "${Fmt.rs(excess)} zyada hai. Neeche chuno: bill me jodo, wapas diya, ya khaate me jama."
+        return null
     }
 
     data class Locks(val rec: OfficeWriter.DayLock?, val cash: Writer.Lock?)

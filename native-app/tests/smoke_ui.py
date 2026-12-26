@@ -39,12 +39,17 @@ data = {
  "orders": {"900": {"id": "900", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(3)[:10] + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
    "invoiceNo": "ORD-INV900", "status": "pending", "category": "Ring", "description": "Purana design", "purity": "22K", "grossWt": 5, "netWt": 5, "stoneWt": 0,
    "orderItems": [{"id": "oi_old", "category": "Ring", "description": "Purana design", "purity": "22K", "metal": "Gold", "grossWt": 5, "stoneWt": 0, "netWt": 5, "rate": 11916, "makingType": "pct", "makingVal": 12, "makingTotal": 7149.6, "baseTotal": 66729.6, "fromStock": False}],
-   "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730}},
- "sales": {"21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
+   "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730},
+  "901": {"id": "901", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(2)[:10] + "T00:00:00.000Z", "invoiceNo": "ORD-INV901", "status": "billed", "billedSaleId": "91", "category": "Ring", "description": "Galat wapsi",
+   "purity": "22K", "netWt": 1, "orderItems": [], "payments": [{"date": NOW, "amount": 1100, "mode": "Cash", "stage": "billing"}], "advancePaid": 0, "grandTotal": 0, "roundOff": -1080, "excessRefund": {"amount": 1100, "mode": "Cash", "date": NOW}}},
+ "sales": {"91": {"id": "91", "invoiceNo": "ORD-INV901", "date": NOW, "customerId": "1", "jobType": "Order", "orderId": "901", "orderIds": ["901"], "status": "completed", "items": [], "subTotal": 1080, "roundOff": -1080, "grandTotal": 0, "paidAmount": 0, "pendingAmount": 0,
+   "orderPayments": [{"mode": "Cash", "amount": 1100, "stage": "billing"}, {"mode": "Cash", "amount": -1100, "stage": "billing"}]}, "21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
    "items": [{"id": 9, "barcode": "CHN9", "category": "Chain", "name": "Chain", "metal": "Gold", "purity": "22K", "grossWt": 8.0, "netWt": 8.0, "weight": 8.0, "rate": 11915.8, "price": 95326, "making": 9532, "total": 104858}],
    "subtotal": 104858, "gstAmount": 3146, "grandTotal": 108004, "paidAmount": 108004, "pendingAmount": 0, "payments": [{"mode": "Cash", "amount": 108004}]}},
  "cashflow": {"31": {"id": 31, "date": ago(1, 10), "type": "IN", "amount": 108004, "mode": "Cash", "category": "Sales", "note": "Bill 122601"},
-              "32": {"id": 32, "date": ago(3, 11), "type": "IN", "amount": 10000, "mode": "Cash", "category": "Order Advance", "note": "ORD-INV900"}},
+              "32": {"id": 32, "date": ago(3, 11), "type": "IN", "amount": 10000, "mode": "Cash", "category": "Order Advance", "note": "ORD-INV900"},
+              "33": {"id": "33", "date": NOW, "type": "IN", "amount": 1100, "mode": "Cash", "category": "Order Final Payment", "note": "Final pay for ORD-INV901", "orderId": "901"},
+              "34": {"id": "34", "date": NOW, "type": "OUT", "amount": 1100, "mode": "Cash", "category": "Order Excess Refund", "note": "Zyada advance wapas: ORD-INV901", "orderId": "901", "refId": "901", "customerId": "1"}},
 }
 docs("x"); c = sqlite3.connect("p.db")
 for col, m in data.items():
@@ -208,6 +213,21 @@ def tabcheck(a, mid, b, want):
 tabcheck("Girvi", "Quick Book", "Order", "Naya Girvi")
 tabcheck("Order", "Inventory Stock", "Home", "Naya Order")
 tabcheck("Girvi", "Customers", "Sales", "Naya Girvi")
+# v165: pehle page (Home) ke andar ke button se khula Order: phir patti ka Home dabao to Home hi khule (Quick Book pehla page ho to bhi yahi raasta)
+bar("Order"); bar("Home"); time.sleep(1); h0 = texts(); ok("Order tab se Home khula", has("Naya bill"), h0[:12])
+for k in (1, 2):
+    c = tap("Order", wait=3); on = has("Naya Order"); bar("Home"); time.sleep(1.5); shot(f"home_se_order_wapas_{k}")
+    ok(f"Home ke Order button se Order, phir patti ka Home = Home ({k})", c and on and has("Naya bill") and not has("Naya Order"), [on, texts()[:10]])
+
+section("Order bill ki galat wapsi")
+menu("Quick Book"); time.sleep(2); up(); shot("refund_quick"); print("REFUND LINE", [x for x in texts() if "Refund" in x])
+bar("Order"); tap("Billed", exact=False, wait=2); t = tap("ORD-INV901", exact=False, wait=3); shot("wapsi_order")
+b = tap("Wapsi theek karo", wait=2, scroll=4); shot("wapsi_dabba"); ok("Wapsi theek karo khula", t and b and has("kaise aaya tha"), texts()[-20:])
+if b:
+    tap("UPI", last=True, wait=1); shot("wapsi_upi"); tap("Haan, theek karo", wait=4); shot("wapsi_baad"); cf = docs("cashflow"); o = docs("orders")["901"]; sl = docs("sales")["91"]
+    ok("wapsi ki entry hati", "34" not in cf); ok("paisa UPI me gaya", cf.get("33", {}).get("mode") == "UPI", cf.get("33"))
+    ok("order ka bill 1,100", float(o.get("grandTotal", 0)) == 1100 and float(o.get("roundOff", 0)) == 20 and not o.get("excessRefund"), [o.get("grandTotal"), o.get("roundOff"), o.get("excessRefund")])
+    ok("sale ka bill 1,100", float(sl.get("grandTotal", 0)) == 1100 and float(sl.get("paidAmount", 0)) == 1100 and len(sl.get("orderPayments", [])) == 1, [sl.get("grandTotal"), sl.get("paidAmount"), sl.get("orderPayments")])
 
 # ---------- 10. Logout, galat password, sahi login
 section("Logout / Login")
