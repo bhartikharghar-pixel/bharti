@@ -158,7 +158,8 @@ private fun AppShell() {
     var askLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val toTab: (String) -> Unit = { r ->
         ctl.navigate(r) {
-            popUpTo(ctl.graph.findStartDestination().id) { saveState = true }
+            // v164: Menu se khula page (jaise Quick Book) patti ke tab ke saath yaad na rahe, warna wahi tab dabane par wo page khulta tha
+            popUpTo(ctl.graph.findStartDestination().id) { saveState = route == "home" || route == "newbill" || tabs.any { it.route == route } }
             launchSingleTop = true; restoreState = true
         }
     }

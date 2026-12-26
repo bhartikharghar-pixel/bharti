@@ -18,8 +18,8 @@ Ye har Claude ke liye hai (dono Claude ek hi `native-app` branch par kaam karte 
 4. Report me likho: kya badla, smoke me kya pass/fail, aur kya test nahi hua (neeche ki list).
 5. Naya page ya bada feature jodo to `tests/smoke_ui.py` me uski chhoti jaanch bhi jodo (page khule + ek save + data me dikhe).
 
-## Abhi pehle se FAIL (25 Dec 2026, v159 par)
-- **Patti ke tab: Girvi dabane par Quick Book khulta hai** — jab Quick Book Menu se khola ho aur usi par se doosra tab dabaya ho. v114 (22 Dec) se, jab Quick Book par neeche ki patti aayi. Wajah: `MainActivity.toTab` me `popUpTo(start) { saveState = true }` + `restoreState = true`, to Quick Book Girvi ke back stack me bach jata hai. Theek karna malik ki haan ke baad.
+## Pehle mili gadbad
+- 25 Dec 2026 (v159-v162): Menu se Quick Book khol kar doosra tab dabaya, phir Girvi dabane par Quick Book khulta tha (v114 se). v164 me theek: `MainActivity.toTab` me `saveState` sirf tab wale page se.
 
 ## Kya jaanchta hai
 | Hissa | Kya |
