@@ -775,6 +775,12 @@
                 </div>
             </div>
             <input type="hidden" id="vId">
+            <div id="vOrdRefBox" style="display:none; background:#fff7ed; border:1px solid #fb923c; border-radius:10px; padding:10px; margin:10px 0; font-size:0.85rem;">
+                <div id="vOrdRefText" style="color:#9a3412; font-weight:600; margin-bottom:8px;"></div>
+                <select id="vOrdRefWay" style="width:100%; margin-bottom:6px;"><option value="BILL">Bill me jodo (round off)</option><option value="ADV">Customer ke khaate me jama</option></select>
+                <div id="vOrdRefInWrap"><label id="vOrdRefInLbl" for="vOrdRefIn"></label><select id="vOrdRefIn" style="width:100%; margin-bottom:6px;"><option value="">Jaisa hai</option><option value="Cash">Cash</option><option value="UPI">UPI</option></select></div>
+                <button type="button" onclick="bjOrdRefFix()" style="width:100%; padding:10px; border:0; border-radius:8px; background:#c2410c; color:#fff; font-weight:700; cursor:pointer;">Wapsi theek karo</button>
+            </div>
 
             <div class="tracker">
                 <div class="tracker-step" id="step1"><div class="tracker-icon"><i class="fas fa-file-alt"></i></div><div class="tracker-text">Order liya</div></div>
@@ -1239,8 +1245,10 @@
                     <div id="billFinalHint" style="font-size:0.8rem; color:#555; margin-top:4px;"></div>
                 </div>
                 <div id="billRefundBox" class="form-group" style="display:none; margin:10px 0 0; background:#fff8e1; border:1px solid #ffe0b2; border-radius:8px; padding:8px;">
-                    <label style="color:#e65100;">Zyada advance ka kya karna hai?</label>
+                    <label id="billRefundLabel" style="color:#e65100;">Zyada advance ka kya karna hai?</label>
+                    <button type="button" id="billRoundBtn" onclick="billExcessToRound()" style="width:100%; margin-bottom:6px; padding:9px; border:1px solid #a5d6a7; border-radius:8px; background:#e8f5e9; color:#1b5e20; font-weight:700; cursor:pointer;">Bill me jodo (round off)</button>
                     <select id="billRefundMode" style="width:100%; max-width:100%;">
+                        <option value="">-- Chuniye --</option>
                         <option value="Cash">Wapas diya: Cash (Galla)</option>
                         <option value="UPI">Wapas diya: UPI / GPay</option>
                         <option value="ADV">Wapas nahi, customer ke khaate me jama (advance)</option>
@@ -2927,6 +2935,73 @@
 
             voActions(o);
             openModal('viewJobModal');
+            bjOrdRefCheck(o);
+        }
+
+        // 26 Dec 2026: bill me galti se likhi "Zyada advance wapas" theek karo (native app: OrderRefundFix.kt, dono saath badlo)
+        let bjOrdRef = null;
+        const bjCfOf = (list, o, cat, type) => list.filter(c => c.category === cat && c.type === type && String(c.orderId) === String(o.id));
+        async function bjOrdRefCheck(o) {
+            bjOrdRef = null;
+            const box = document.getElementById('vOrdRefBox'); if (!box) return;
+            box.style.display = 'none';
+            try {
+                const ex = o.excessRefund;
+                if (!ex || ex.mode === 'ADV' || !(ex.amount > 0) || !o.billedSaleId || !['billed', 'delivered'].includes(o.status)) return;
+                const cf = (await getAllItems('cashflow')) || [];
+                const outs = bjCfOf(cf, o, 'Order Excess Refund', 'OUT'), ins = bjCfOf(cf, o, 'Order Final Payment', 'IN');
+                if (outs.length !== 1 || Math.abs((parseFloat(outs[0].amount) || 0) - ex.amount) > 0.5) return;
+                if (!(Date.now() - new Date(outs[0].date).getTime() < 7 * 86400000)) return;
+                if (!activeJobData || String(activeJobData.id) !== String(o.id)) return;
+                bjOrdRef = { o, out: outs[0], inn: ins.length === 1 ? ins[0] : null, amt: ex.amount };
+                document.getElementById('vOrdRefText').innerText = `Is bill me customer ko ₹${ex.amount.toLocaleString('en-IN')} (${ex.mode}) wapas likha hai. Wapas diya hi nahi tha?`;
+                const im = document.getElementById('vOrdRefIn'), wrap = document.getElementById('vOrdRefInWrap');
+                wrap.style.display = bjOrdRef.inn ? 'block' : 'none';
+                if (bjOrdRef.inn) {
+                    document.getElementById('vOrdRefInLbl').innerText = `Customer ka ₹${(+bjOrdRef.inn.amount).toLocaleString('en-IN')} kaise aaya tha?`;
+                    im.value = ['Cash', 'UPI'].includes(bjOrdRef.inn.mode) ? bjOrdRef.inn.mode : '';
+                }
+                box.style.display = 'block';
+            } catch (e) { console.warn('order refund check', e); }
+        }
+        async function bjOrdRefFix() {
+            const f = bjOrdRef; if (!f || f.busy) return;
+            const toBill = document.getElementById('vOrdRefWay').value === 'BILL', mode = f.inn ? document.getElementById('vOrdRefIn').value : '', oldMode = f.inn ? f.inn.mode : '';
+            const chg = !!(f.inn && mode && mode !== f.inn.mode), rs = v => '₹' + (+v).toLocaleString('en-IN'), r2 = v => Math.round(v * 100) / 100, n = v => parseFloat(v) || 0;
+            const o = f.o, amt = f.amt, inv = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
+            const l = [`${rs(amt)} wapsi ki entry cashbook se hategi`, toBill ? `Bill: ${rs(n(o.grandTotal))} → ${rs(r2(n(o.grandTotal) + amt))}` : `${rs(amt)} customer ke khaate me jama`];
+            if (chg) l.push(`${rs(f.inn.amount)} aaya: ${f.inn.mode} → ${mode}`);
+            if (!confirm(`${inv} me ye badlega:\n\n- ${l.join('\n- ')}\n\nSahi hai?`)) return;
+            f.busy = true;
+            try {
+                const ord = await getItem('orders', o.id), sale = await getItem('sales', o.billedSaleId);
+                if (!ord || !ord.excessRefund || ord.excessRefund.mode === 'ADV' || !sale || sale.status === 'cancelled') throw new Error('Ye pehle hi theek ho chuka hai ya bill cancel hai');
+                await deleteItem('cashflow', f.out.id); // din lock ho to yahin ruk jayega
+                if (chg) await updateItem('cashflow', { id: f.inn.id, mode });
+                const fix = list => {
+                    let done = !chg, cut = false; const out = [];
+                    (list || []).forEach(p => {
+                        const a = n(p.amount);
+                        if (!cut && p.stage === 'billing' && Math.abs(a + amt) < 0.5) { cut = true; if (!toBill) out.push({ ...p, mode: 'Advance', note: 'Zyada advance: khaate me jama' }); }
+                        else if (!done && p.stage === 'billing' && Math.abs(a - n(f.inn.amount)) < 0.5) { done = true; out.push({ ...p, mode }); }
+                        else out.push(p);
+                    });
+                    return out;
+                };
+                const iso = new Date().toISOString();
+                const ou = { id: ord.id, payments: fix(ord.payments), refundFixedAt: iso, refundFixNote: `Galat wapsi ${amt} (${f.out.mode}) hatayi: ${toBill ? 'bill me joda' : 'khaate me jama'}${chg ? `, paisa ${oldMode} se ${mode}` : ''}` };
+                const su = { id: sale.id, orderPayments: fix(sale.orderPayments) };
+                if (toBill) {
+                    ou.grandTotal = r2(n(ord.grandTotal) + amt); ou.roundOff = r2(n(ord.roundOff) + amt); ou.excessRefund = null;
+                    su.grandTotal = r2(n(sale.grandTotal) + amt); su.roundOff = r2(n(sale.roundOff) + amt); su.paidAmount = r2(n(sale.paidAmount) + amt);
+                } else {
+                    ou.excessRefund = { amount: amt, mode: 'ADV', date: iso };
+                    const c = (allCustomers || []).find(x => String(x.id) === String(sale.customerId));
+                    await addItem('deposits', { date: iso, customerId: sale.customerId, custName: (c && c.name) || '', type: 'IN', amount: amt, mode: 'Order Advance', note: `Order ${inv} ka zyada advance`, orderId: ord.id });
+                }
+                await updateItem('orders', ou); await updateItem('sales', su);
+                showToast('Wapsi theek ho gayi', 'success'); closeModal('viewJobModal'); await loadOrders();
+            } catch (e) { console.error(e); alert('Nahi hua: ' + (e && e.message ? e.message : e)); } finally { f.busy = false; }
         }
 
         // ===== Order notes (sirf dukaan ke liye, receipt / karigar slip par nahi chhapte) =====
@@ -4386,7 +4461,7 @@
             renderBillEditableOldGoldItems();
 
             document.getElementById('billMakingAdj').value = 0;
-            document.getElementById('billRoundOff').value = o.roundOff || 0;
+            document.getElementById('billRoundOff').readOnly = false; document.getElementById('billRoundOff').value = o.roundOff || 0;
             document.getElementById('billOtherCharge').value = o.otherCharge || 0;
             document.getElementById('billDiscount').value = o.discount || 0; 
 
@@ -4397,7 +4472,7 @@
             renderBillAdvance(o);
 
             billingPayments = []; extraBillingItems = []; 
-            document.getElementById('billRefundMode').value = 'Cash';
+            document.getElementById('billRefundMode').value = '';
             document.getElementById('billFinalAmt').value = '';
             document.getElementById('billExtraSearchInput').value = '';
             document.getElementById('selectedBillExtraInvId').value = '';
@@ -4707,7 +4782,7 @@
             const advForFinal = billTotalAdv(o);
             const paidForFinal = billingPayments.reduce((a, b) => a + b.amount, 0);
             const rawNet = rawGrand - ogForFinal - advForFinal - paidForFinal; // round off ke bina: + lena, - dena
-            const finalSide = rawNet < 0 ? 'diya' : 'liya';
+            const finalSide = rawNet + paidForFinal < 0 ? 'diya' : 'liya'; // 26 Dec: abhi liya paisa zyada hone se khaana chupchap 'Final diya' na bane
             const finalRaw = document.getElementById('billFinalAmt').value;
             const finalTyped = finalRaw !== '' && !isNaN(parseFloat(finalRaw));
             const roundEl = document.getElementById('billRoundOff');
@@ -4716,10 +4791,13 @@
                 const ro = finalSide === 'diya' ? (ogForFinal + advForFinal + paidForFinal - F - rawGrand) : (ogForFinal + advForFinal + paidForFinal + F - rawGrand);
                 roundEl.value = Math.round(ro * 100) / 100;
                 roundEl.readOnly = true; roundEl.style.background = '#eee';
-            } else { roundEl.readOnly = false; roundEl.style.background = ''; }
+            } else {
+                if (roundEl.readOnly) roundEl.value = ''; // Final khaali kiya: uska apne aap bana round off bhi hatao
+                roundEl.readOnly = false; roundEl.style.background = '';
+            }
             {
                 const lbl = document.getElementById('billFinalLabel'), hint = document.getElementById('billFinalHint'), box = document.getElementById('billFinalBox');
-                const need = Math.round(Math.abs(rawNet));
+                const need = Math.round(finalSide === 'liya' ? Math.max(0, rawNet) : Math.abs(rawNet));
                 document.getElementById('billFinalPayMode').style.display = finalSide === 'liya' ? '' : 'none';
                 if (finalSide === 'diya') {
                     lbl.innerText = 'Final diya ₹ (customer ko)'; lbl.style.color = '#e65100';
@@ -4752,7 +4830,14 @@
 
             const netEl = document.getElementById('bOrdNet');
             const netLbl = document.getElementById('bOrdNetLabel');
-            document.getElementById('billRefundBox').style.display = netDue < 0 ? 'block' : 'none';
+            {
+                const finLiya = finalTyped && finalSide === 'liya' ? Math.abs(parseFloat(finalRaw)) || 0 : 0;
+                const excess = Math.round(Math.max(0, adv + totalOldGold + paidForFinal + finLiya - newGrandTotal)); // confirmFinalBill ka excessRefund
+                window.__bjBillPay = { side: finalSide, need: Math.round(Math.max(0, rawNet)), paid: paidForFinal, finLiya, excess, finalTyped };
+                document.getElementById('billRefundBox').style.display = excess > 0 ? 'block' : 'none';
+                document.getElementById('billRefundLabel').innerText = `₹${excess.toLocaleString('en-IN')} zyada hai. Kya kiya?`;
+                document.getElementById('billRoundBtn').style.display = finalTyped ? 'none' : 'block';
+            }
             if (netDue < 0) {
                 netLbl.innerText = "Refund Payable:";
                 netEl.innerText = "₹" + Math.abs(netDue).toLocaleString();
@@ -4766,15 +4851,31 @@
             renderBillPayments();
         }
 
+        // Zyada aaya paisa bill me hi jodo (round off)
+        function billExcessToRound() {
+            const x = window.__bjBillPay; if (!x || !(x.excess > 0) || x.finalTyped) return;
+            const r = document.getElementById('billRoundOff');
+            r.value = Math.round(((parseFloat(r.value) || 0) + x.excess) * 100) / 100;
+            document.getElementById('billRefundMode').value = '';
+            calcBillingAdjustment();
+        }
+        // Save se pehle: null = theek (native app: OrderBillWriter.payError)
+        function billPayError() {
+            const x = window.__bjBillPay || {}, rs = v => '₹' + Math.round(v).toLocaleString('en-IN');
+            if (x.side === 'liya' && x.finLiya > 0 && x.paid > 0 && x.need <= 0) return `Paisa do jagah likha hai: ${rs(x.paid)} neeche payment me aur ${rs(x.finLiya)} "Final liya" me.\n\nEk jagah se hatao.`;
+            if (x.side === 'diya' && x.paid > 0) return `Is bill me customer ko paisa DENA banta hai, par ${rs(x.paid)} liya hua bhi likha hai.\n\nNeeche payment me se wo hatao.`;
+            if (x.excess > 0 && !document.getElementById('billRefundMode').value) return `${rs(x.excess)} zyada hai.\n\nChuno: bill me jodo, wapas diya, ya customer ke khaate me jama.`;
+            return null;
+        }
+
         function addBillPayment() {
             const amt = parseFloat(document.getElementById('billPayAmt').value);
             const mode = document.getElementById('billPayMode').value;
             if(!amt || amt <= 0) return showToast("Enter a valid payment amount", "error");
             {
-                const gt = parseFloat(document.getElementById('billUpdatedGrandTotal').value) || 0;
-                const og = billEditOldGoldItems.reduce((sum, x) => sum + (parseFloat(x.value) || 0), 0);
-                const already = billingPayments.reduce((a, b) => a + b.amount, 0);
-                if (gt - og - billTotalAdv(activeJobData) - already < 0) {
+                const x = window.__bjBillPay || {};
+                if (x.side === 'liya' && x.finLiya > 0 && x.need - x.finLiya <= 0) { alert('Poora paisa "Final liya" me likha ja chuka hai. Do jagah mat likho.'); return; }
+                if (x.side === 'diya') {
                     alert("Is bill me customer ko paisa DENA hai, lena nahi.\n\nYe khana customer se liye paise ka hai. Jo paisa customer ko diya, woh upar 'Final diya ₹' me likho.");
                     return;
                 }
@@ -4830,6 +4931,7 @@
             if(!finalCustId) return showToast("Select customer.", "error");
 
             calcBillingAdjustment(); // Final liya/diya ka round off taaza
+            { const pe = billPayError(); if (pe) { alert(pe); return; } }
             let finalLiyaPay = null;
             {
                 const fr = document.getElementById('billFinalAmt').value;
@@ -4936,7 +5038,8 @@
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
             // Refund Payable: advance (+ purana sona) bill se zyada. Galla sahi rahe isliye OUT likhna hai, ya khaate me jama
             const excessRefund = Math.round(Math.max(0, totalCashReceived + (parseFloat(o.oldGoldValue) || 0) - o.grandTotal));
-            const excessMode = (document.getElementById('billRefundMode') || {}).value || 'Cash';
+            const excessMode = (document.getElementById('billRefundMode') || {}).value || '';
+            if (excessRefund > 0 && !excessMode) throw new Error('Zyada paise ka kya kiya, wo chuna nahi');
             if (excessRefund > 0) {
                 const exMsg = excessMode === 'ADV'
                     ? `Refund Payable ₹${excessRefund.toLocaleString('en-IN')}.\n\nYe paisa wapas NAHI diya, customer ke khaate me jama (advance) rahega.\n\nSahi hai to OK, badalna hai to Cancel.`
