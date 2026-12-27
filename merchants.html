@@ -675,6 +675,23 @@
                     <option value="Cheque">Cheque</option>
                 </select>
             </div>
+
+            <!-- Payment dete hi bhav kaato: ye paisa usi waqt sone/chaandi me (ratecut.html Paisa → Sona jaisa) -->
+            <div class="form-group" id="payCutGroup" style="display:none; background:#fffbeb; padding:12px 14px; border-radius:10px; border:1px solid #fcd34d;">
+                <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin:0; color:#92400e;">
+                    <input type="checkbox" id="payCutOn" onchange="payCutToggle()" style="width:20px; height:20px; margin:0; flex:none;">
+                    <span>🔄 Isi waqt bhav kaato <small style="font-weight:normal; color:#a16207;">(ye paisa <span id="payCutMetalName">sone</span> me badlo)</small></span>
+                </label>
+                <div id="payCutBox" style="display:none; margin-top:10px;">
+                    <div style="display:grid; grid-template-columns:1.4fr 1fr; gap:10px;">
+                        <div><label>Bhav ₹/g</label><input type="number" id="payCutRate" placeholder="e.g. 12800" step="0.01"></div>
+                        <div id="payCutBasisWrap"><label>Bhav kis ka?</label>
+                            <select id="payCutBasis"><option value="99.5">99.5</option><option value="pure">Pure (99.9)</option></select>
+                        </div>
+                    </div>
+                    <div id="payCutCalc" style="margin-top:8px; font-size:0.88rem; font-weight:700; color:#92400e;"></div>
+                </div>
+            </div>
             
             <div class="form-group" id="inventoryGoldGroup" style="background:#f8fafc; padding:15px; border-radius:10px; border:1px solid #e2e8f0; display:none;">
                 <label style="color:var(--active-red);"><i class="fas fa-box-open"></i> Give Metal From Inventory (Optional)</label>
@@ -1679,6 +1696,10 @@
             document.getElementById('payGold').style.background = '#f8fafc';
             document.getElementById('payGoldType').value = 'unfixed';
             document.getElementById('payGoldRate').value = '';
+            document.getElementById('payCutOn').checked = false;
+            document.getElementById('payCutRate').value = '';
+            document.getElementById('payCutBasis').value = '99.5';
+            document.getElementById('payCutBox').style.display = 'none';
 
             setPayType(lockDir === 'IN' ? 'IN' : 'OUT');
             document.getElementById('payDirWrap').style.display = lockDir ? 'none' : '';
@@ -1709,11 +1730,52 @@
         let _payPrevBound = false;
         function payPreviewBind() {
             if (_payPrevBound) return; _payPrevBound = true;
-            ['payAmount', 'payGold', 'payPurity', 'payGoldRate'].forEach(i => { const el = document.getElementById(i); if (el) el.addEventListener('input', payPreview); });
-            ['payGoldType', 'payInventorySelect', 'payModeSelect'].forEach(i => { const el = document.getElementById(i); if (el) el.addEventListener('change', payPreview); });
+            ['payAmount', 'payGold', 'payPurity', 'payGoldRate', 'payCutRate'].forEach(i => { const el = document.getElementById(i); if (el) el.addEventListener('input', payPreview); });
+            ['payGoldType', 'payInventorySelect', 'payModeSelect', 'payCutBasis'].forEach(i => { const el = document.getElementById(i); if (el) el.addEventListener('change', payPreview); });
             ['payTypeOut', 'payTypeIn', 'mtog-gold', 'mtog-silver'].forEach(i => { const el = document.getElementById(i); if (el) el.addEventListener('click', () => setTimeout(payPreview, 0)); });
         }
+        // ─── Payment par bhav kata (paisa → sona/chaandi) ───
+        function payCutAutoRate() {
+            const r = goldRates || {};
+            if (document.getElementById('payMetalType').value === 'Silver') { const g = (parseFloat(r.rateSilver) || 0) / 1000; return g > 0 ? Math.round(g * 100) / 100 : ''; }
+            const g = (parseFloat(r.rate24k) || 0) / 10; if (g <= 0) return '';
+            return Math.round(document.getElementById('payCutBasis').value === '99.5' ? g * 0.995 : g);
+        }
+        function payCutToggle() {
+            const on = document.getElementById('payCutOn').checked;
+            document.getElementById('payCutBox').style.display = on ? 'block' : 'none';
+            if (on && !document.getElementById('payCutRate').value) document.getElementById('payCutRate').value = payCutAutoRate();
+            payPreview();
+        }
+        // null = bhav nahi kaatna. Hisaab ratecut.html saveCashToGoldCut jaisa: 99.5 ka bhav ÷ 0.995 = pure bhav, fine = paisa ÷ pure bhav
+        function payCutCalc() {
+            const grp = document.getElementById('payCutGroup');
+            if (!grp || grp.style.display === 'none' || !document.getElementById('payCutOn').checked) return null;
+            const silv = document.getElementById('payMetalType').value === 'Silver';
+            const amt = Math.round(parseFloat(document.getElementById('payAmount').value) || 0);
+            const rate = parseFloat(document.getElementById('payCutRate').value) || 0;
+            const basis = silv ? 'pure' : document.getElementById('payCutBasis').value;
+            const pure = rate > 0 ? (basis === '99.5' ? rate / 0.995 : rate) : 0;
+            const fine = pure > 0 ? parseFloat((amt / pure).toFixed(3)) : 0;
+            return { amt, rate, basis, pure, fine, silv, at995: basis === '99.5' && rate > 0 ? amt / rate : 0 };
+        }
+        function payCutRefresh() {
+            const grp = document.getElementById('payCutGroup'); if (!grp) return;
+            const amt = parseFloat(document.getElementById('payAmount').value) || 0;
+            const silv = document.getElementById('payMetalType').value === 'Silver';
+            grp.style.display = amt > 0 && !window.BJ_SALESMAN ? 'block' : 'none';
+            document.getElementById('payCutBasisWrap').style.display = silv ? 'none' : '';
+            document.getElementById('payCutMetalName').innerText = silv ? 'chaandi' : 'sone';
+            const c = payCutCalc(), el = document.getElementById('payCutCalc');
+            if (!c) { el.innerHTML = ''; return; }
+            if (c.rate <= 0) { el.innerHTML = '<span style="color:#dc2626;">Bhav daalo</span>'; return; }
+            const mN = silv ? 'Chandi' : 'Sona';
+            el.innerHTML = `₹${c.amt.toLocaleString('en-IN')} ÷ ₹${c.rate.toLocaleString('en-IN')}${c.basis === '99.5' ? ' (99.5)' : ''} = <span style="color:#0f172a;">${c.fine.toFixed(3)} g fine ${mN}</span>`
+                + (c.basis === '99.5' ? `<br><small style="font-weight:500;">(= ${c.at995.toFixed(3)} g @ 99.5 · khaate me fine 99.9 me judta hai)</small>` : '');
+        }
+
         function payPreview() {
+            payCutRefresh();
             const box = document.getElementById('payPreview'); if (!box) return;
             const dir = document.getElementById('payDirection').value;
             const amt = parseFloat(document.getElementById('payAmount').value) || 0;
@@ -1724,7 +1786,8 @@
             if (amt <= 0 && fine <= 0) { box.style.display = 'none'; return; }
             const mName = metal === 'Silver' ? 'Chandi' : 'Sona';
             const parts = [];
-            if (amt > 0) parts.push('₹' + Math.round(amt).toLocaleString('en-IN') + ' ' + (document.getElementById('payModeSelect').value || 'Cash'));
+            const cut = payCutCalc();
+            if (amt > 0) parts.push('₹' + Math.round(amt).toLocaleString('en-IN') + ' ' + (document.getElementById('payModeSelect').value || 'Cash') + (cut && cut.fine > 0 ? ` <b>→ bhav kata = ${cut.fine.toFixed(3)} g ${mName}</b>` : ''));
             if (fine > 0) parts.push(fine.toFixed(3) + ' g ' + mName + (fixed ? ` (bhav ₹${rate}/g = ₹${Math.round(fine * rate).toLocaleString('en-IN')})` : ''));
             const party = document.getElementById('payName').innerText || 'Party';
             let txt = dir === 'IN' ? `⬇ ${party} se AAYA (Jama): ${parts.join(' + ')}` : `⬆ ${party} ko GAYA (Nama): ${parts.join(' + ')}`;
@@ -1733,6 +1796,7 @@
                 const mult = dir === 'OUT' ? -1 : 1;
                 let c = k.c + (amt + (fixed ? Math.round(fine * rate) : 0)) * mult, g = k.g, sv = k.s;
                 if (!fixed) { if (metal === 'Silver') sv += fine * mult; else g += fine * mult; }
+                if (cut && cut.fine > 0) { c -= cut.amt * mult; if (metal === 'Silver') sv += cut.fine * mult; else g += cut.fine * mult; } // paisa sone me badla
                 const cat = k.cat || 'Both';
                 const b = [`${khFmt(c, true).n} ${khFmt(c, true).d}`];
                 if (cat !== 'Silver') b.push(`Sona ${khFmt(g).n} ${khFmt(g).d}`);
@@ -1857,17 +1921,25 @@
                     showToast("Enter Amount or Metal weight", "error");
                     return;
                 }
+                const cut = payCutCalc();
+                if (cut) {
+                    if (cut.amt <= 0 || cut.rate <= 0 || cut.fine <= 0) { showToast("Bhav kaatne ke liye paisa aur bhav dono daalo", "error"); return; }
+                    if (selectedPurchaseId) { showToast("Bill ke against payment me bhav nahi kata jata. 'On Account' chuno.", "error"); return; }
+                    const mN = metal === 'Silver' ? 'Chandi' : 'Sona';
+                    if (!confirm(`Paisa ${direction === 'OUT' ? 'diya' : 'liya'} aur usi waqt bhav kata?\n\n₹${cut.amt.toLocaleString('en-IN')} ÷ ₹${cut.rate.toLocaleString('en-IN')}${cut.basis === '99.5' ? ' (99.5)' : ''} = ${cut.fine.toFixed(3)} g fine ${mN}\n${direction === 'OUT' ? 'Vyapari ke khaate me itna ' + mN + ' aapka (Lena) judega' : 'Vyapari ke khaate me itna ' + mN + ' unka (Dena) judega'}, paise ka baaki nahi badlega.`)) return;
+                }
 
                 const merchObj = allMerchants.find(x => String(x.id) === String(id));
                 const merchName = merchObj ? merchObj.name : 'Merchant';
 
+                const payDate = new Date().toISOString();
                 const payDocId = await addItem('merchant_payments', {
                     merchantId: id, merchantName: merchName, purchaseId: selectedPurchaseId, amount: amt, cash: amt, gold: gold, metal: metal,
                     goldType: goldType, rate: rate, paymentType: direction,
                     inventoryId: inventoryId, inventoryBarcode: inventoryBarcode,
                     purity: transferPurity, purityPercent: purityPct,
                     wasPending: isPendingTransfer, originalGrossWt: transferredGrossWt, 
-                    date: new Date().toISOString(), mode: payMode
+                    date: payDate, mode: payMode
                 });
 
                 const mult = direction === 'OUT' ? -1 : 1;
@@ -1922,6 +1994,30 @@
                     }
                 }
 
+                // Bhav kata: ratecut.html "Paisa → Sona" wala hi record (Rate Cut history, khaata, Quick Book me dikhe)
+                // s = 1: paisa diya, ab vyapari aapko itna sona dega. s = -1: paisa liya, ab aapko itna sona dena hai
+                let cutS = 0;
+                if (cut && payDocId) {
+                    cutS = direction === 'OUT' ? 1 : -1;
+                    const silv = metal === 'Silver', cutPurity = silv ? 'Silver 999' : '24K';
+                    const cutDate = new Date(new Date(payDate).getTime() + 1000).toISOString();
+                    const sfx = ` [${cut.basis === '99.5' ? '99.5' : 'Pure'} @ ₹${cut.rate}]`;
+                    const rcPurId = await addItem('purchases', {
+                        merchantId: id, date: cutDate, type: 'Rate Cut (Settlement)', cutMode: 'cash_to_gold', metal: metal,
+                        category: `Rate Cut Amount→${silv ? 'Silver' : 'Gold'} (${cutPurity})${sfx} · Payment ke saath`,
+                        totalFineWeight: -cutS * cut.fine, dueAmount: cutS * cut.amt, paidAmount: 0, totalAmount: cutS * cut.amt,
+                        itemDetails: [], payId: payDocId
+                    });
+                    const rcId = await addItem('rate_cuts', {
+                        merchantId: id, metal: metal, weight: cutS * cut.fine, purity: cutPurity,
+                        rate: parseFloat(cut.pure.toFixed(2)), enteredRate: cut.rate, rateBasis: cut.basis,
+                        amount: cutS * cut.amt, date: cutDate, status: 'active', cutMode: 'cash_to_gold', payId: payDocId
+                    });
+                    await updateItem('merchant_payments', payDocId, { bhavCut: {
+                        purchaseId: rcPurId, rateCutId: rcId, fine: cut.fine, amount: cut.amt, rate: cut.rate,
+                        pureRate: parseFloat(cut.pure.toFixed(2)), basis: cut.basis, metal: metal, s: cutS } });
+                }
+
                 const merchantData = await getItem('merchants', id);
                 if (merchantData) {
                     merchantData.balance = (parseFloat(merchantData.balance) || 0) + (actualCashImpact * mult);
@@ -1930,10 +2026,18 @@
                     } else {
                         merchantData.goldBalance = (parseFloat(merchantData.goldBalance) || 0) + (actualGoldImpact * mult);
                     }
+                    if (cutS) {
+                        merchantData.balance += cutS * cut.amt;
+                        if (Math.abs(merchantData.balance) < 0.5) merchantData.balance = 0;
+                        const mk = metal === 'Silver' ? 'silverBalance' : 'goldBalance';
+                        let nm = (parseFloat(merchantData[mk]) || 0) - cutS * cut.fine;
+                        if (Math.abs(nm) < 0.001) nm = 0;
+                        merchantData[mk] = parseFloat(nm.toFixed(3));
+                    }
                     await updateItem('merchants', merchantData.id, merchantData);
                 }
 
-                showToast("Settlement Recorded successfully!", "success");
+                showToast(cutS ? `Payment + bhav kata: ₹${cut.amt.toLocaleString('en-IN')} = ${cut.fine.toFixed(3)} g` : "Settlement Recorded successfully!", "success");
                 closeModal('payModal');
                 await loadMerchants();
 
@@ -2556,7 +2660,18 @@
                         if (p.metal === 'Silver') m.silverBalance = (parseFloat(m.silverBalance) || 0) - metalImpact * mult;
                         else m.goldBalance = (parseFloat(m.goldBalance) || 0) - metalImpact * mult;
                     }
+                    const bc = p.bhavCut; // payment ke saath kata bhav bhi ulta
+                    if (bc && bc.s) {
+                        m.balance = m.balance - bc.s * (parseFloat(bc.amount) || 0);
+                        if (m.cashBalance !== undefined) m.cashBalance = m.balance;
+                        const mk = bc.metal === 'Silver' ? 'silverBalance' : 'goldBalance';
+                        m[mk] = parseFloat(((parseFloat(m[mk]) || 0) + bc.s * (parseFloat(bc.fine) || 0)).toFixed(3));
+                    }
                     await updateItem('merchants', m.id, m);
+                }
+                if (p.bhavCut) {
+                    if (p.bhavCut.purchaseId) { try { await deleteItem('purchases', p.bhavCut.purchaseId); } catch (e) { console.warn('bhav kata purchase', e); } }
+                    if (p.bhavCut.rateCutId) { try { await deleteItem('rate_cuts', p.bhavCut.rateCutId); } catch (e) { console.warn('bhav kata rate_cut', e); } }
                 }
 
                 // 5) Cashflow line aur khud entry hatao
