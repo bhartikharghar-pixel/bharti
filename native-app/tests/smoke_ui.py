@@ -158,7 +158,7 @@ def golds(): return str((docs("settings").get("gold_categories") or {}).get("val
 def catset(): home(); menu("Inventory Stock"); tap("+ Naya item", wait=2.5); tap("Category set karo", exact=False, wait=2.5)
 home(); menu("Inventory Stock"); time.sleep(2)
 for k in range(4): # Stock > Category: rang wali patti ka aakhri button
-    c = [b for x, _, b in nodes() if x == "Category"]; print("PATTI", k, c, [(x, b) for x, _, b in nodes() if x in ("Remove", "History", "Tag Print", "Excel")])
+    c = [b for x, _, b in nodes() if x == "Category" and b[1] < 700]; print("PATTI", k, c, [(x, b) for x, _, b in nodes() if x in ("Remove", "History", "Tag Print", "Excel")])
     if c and c[0][2] - c[0][0] > 60: adb("shell", "input", "tap", *center(c[0])); time.sleep(3); break
     r = [b for x, _, b in nodes() if x in ("Remove", "History", "Tag Print")]
     if r: adb("shell", "input", "swipe", "850", str((r[0][1] + r[0][3]) // 2), "150", str((r[0][1] + r[0][3]) // 2), "500"); time.sleep(1.5)
