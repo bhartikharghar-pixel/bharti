@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -68,7 +67,8 @@ fun CustKhataScreen(nav: Nav) {
     val sales by remember { Repo.live("sales") }.collectAsStateWithLifecycle()
     val dep by remember { Repo.live("deposits") }.collectAsStateWithLifecycle()
     var q by remember { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf("Nama (Lena)") } // v177: upar Nama / Jama switch
+    val ctx0 = LocalContext.current
+    var look by remember { mutableStateOf(GirviLook.get(ctx0, "bj_khata_look")) } // v178: Card ya Jama-Nama (Khata), sab khaton par, phone yaad rakhe
     var openId by remember { mutableStateOf<String?>(null) }
     var newAdv by remember { mutableStateOf(false) }
     var oldKh by remember { mutableStateOf(false) }
@@ -79,16 +79,11 @@ fun CustKhataScreen(nav: Nav) {
         if (!loading && !corrDone && !Repo.isSalesman) { corrDone = true; try { CustKhata.applyCorrections(sales.docs, dep.docs) } catch (_: Exception) {} }
     }
     val all = remember(cust.docs, sales.docs, dep.docs) { CustKhata.calc(cust.docs, sales.docs, dep.docs) }
-    // v177: Nama = jinka udhar baaki (bada pehle), Jama = jinka advance pada hai. Naam / mobile dhoondho to sab grahak (clear bhi).
-    val shown = remember(all, q, tab) { val t = q.trim().lowercase()
-        if (t.isNotEmpty()) all.filter { it.c.str("name").lowercase().contains(t) || it.c.str("mobile").contains(t) }
-        else if (tab == "Jama (Dena)") all.filter { it.net > 0.5 }.sortedByDescending { it.net }
-        else all.filter { it.net < -0.5 }.sortedBy { it.net } }
-    val counts = remember(all) { mapOf("Nama (Lena)" to all.count { it.net < -0.5 }, "Jama (Dena)" to all.count { it.net > 0.5 }) }
+    val shown = remember(all, q) { val t = q.trim().lowercase(); all.filter { t.isEmpty() || it.c.str("name").lowercase().contains(t) || it.c.str("mobile").contains(t) } }
     val dues = all.sumOf { if (it.net < 0) -it.net else 0.0 }
     val advs = all.sumOf { if (it.net > 0) it.net else 0.0 }
 
-    openId?.let { id -> all.firstOrNull { it.id == id }?.let { KhataSheet(it) { openId = null } } ?: run { openId = null } }
+    openId?.let { id -> all.firstOrNull { it.id == id }?.let { KhataSheet(it, look == "Khata") { openId = null } } ?: run { openId = null } }
     if (newAdv) AdvanceSheet(cust.docs, all) { newAdv = false }
     if (oldKh) OldKhataSheet(cust.docs) { oldKh = false }
 
@@ -102,11 +97,11 @@ fun CustKhataScreen(nav: Nav) {
                     Stat(Modifier.weight(1f), "UDHAR (LENA)", Fmt.rs(dues), C.Red)
                     Stat(Modifier.weight(1f), "ADVANCE (DENA)", Fmt.rs(advs), C.Green)
                 }
-                Seg(listOf("Nama (Lena)", "Jama (Dena)"), tab, { tab = it }, counts = counts)
+                Seg(listOf("Card", "Jama-Nama"), if (look == "Khata") "Jama-Nama" else "Card", { look = if (it == "Jama-Nama") "Khata" else "Card"; GirviLook.set(ctx0, look, "bj_khata_look") })
                 SearchBox(q, { q = it }, "Naam ya mobile")
             }
             if (loading) { ShimmerList(); return@Column }
-            if (shown.isEmpty()) { Empty(Icons.Rounded.CurrencyRupee, if (q.isNotBlank()) "Koi khata nahi" else if (tab == "Jama (Dena)") "Kisi ka advance nahi" else "Koi udhar baaki nahi"); return@Column }
+            if (shown.isEmpty()) { Empty(Icons.Rounded.CurrencyRupee, "Koi khata nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
                 items(shown, key = { it.c.str("_docId") }) { k ->
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { openId = k.id }) {
@@ -130,7 +125,7 @@ fun CustKhataScreen(nav: Nav) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun KhataSheet(k: CustKhata.K, onClose: () -> Unit) {
+private fun KhataSheet(k: CustKhata.K, bahi: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var showAll by remember { mutableStateOf(false) }
@@ -162,13 +157,14 @@ private fun KhataSheet(k: CustKhata.K, onClose: () -> Unit) {
                 Line2(if (k.net > 0.5) "Jama (Advance)" else if (k.net < -0.5) "Udhar (Due)" else "Clear", Fmt.rs(Math.abs(k.net)), if (k.net > 0.5) C.Green else if (k.net < -0.5) C.Red else C.Text)
             }
             Spacer(Modifier.height(10.dp))
-            Text("Jama / Nama khaata", color = C.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            if (!bahi) Text("Jama / Nama khaata", color = C.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             if (rows.isEmpty()) Text("Koi entry nahi hai.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
             if (cut > 0) Text(if (showAll) "Purani clear entries chhupao" else "$hide purani entries clear hain (₹0 ho chuka). Dikhao", color = C.Blue, style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.press { showAll = !showAll }.padding(vertical = 6.dp))
             if (rows.isNotEmpty() && hide >= rows.size) Text("Hisab clear hai — ₹0 baki.", color = C.Green, style = MaterialTheme.typography.bodySmall)
+            if (bahi) CustKhataBahi(k, rows.drop(hide)) // v178: Girvi jaisa Jama | Nama bahi
             var run = 0.0; var tJ = 0.0; var tN = 0.0
-            rows.forEachIndexed { i, r ->
+            if (!bahi) rows.forEachIndexed { i, r ->
                 run += r.jama - r.nama
                 if (i < hide) return@forEachIndexed
                 tJ += r.jama; tN += r.nama
@@ -184,7 +180,7 @@ private fun KhataSheet(k: CustKhata.K, onClose: () -> Unit) {
                     }
                 }
             }
-            if (rows.isNotEmpty()) {
+            if (!bahi && rows.isNotEmpty()) {
                 val net = tJ - tN
                 Line2("Total Jama (+)", Fmt.rs(tJ), C.Green); Line2("Total Nama (−)", Fmt.rs(tN), C.Red)
                 Line2("Net", if (net > 0.5) "Grahak ka ${Fmt.rs(net)} jama (dena hai)" else if (net < -0.5) "Grahak se ${Fmt.rs(-net)} lena hai" else "Barabar (₹0)", if (net > 0.5) C.Green else if (net < -0.5) C.Red else C.Text, bold = true)
