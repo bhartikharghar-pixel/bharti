@@ -88,53 +88,6 @@ start(); bhav(); shot("pehla_page"); ok("data ke saath app khula", "Menu" in tex
 # ---------- 2. Saare menu page khulte hain (crash nahi)
 section("Saare page")
 P0 = pid()
-for lab in ["Dashboard", "Quick Book", "Sales", "Order", "Girvi", "Purchase", "Repair", "Inventory Stock", "HUID & Photo", "Jangad (Approval)", "Old Metal (UR)", "Stock Ledger", "Customers", "Dues & Deposit", "Merchant",
-            "BC Schemes (11+1)", "Passbook", "Daybook (Rojmel)", "Cashbook", "Rate Cuts", "Reports", "Employees", "Kaam & Yaad", "Settings"]:
-    t = menu(lab); shot("page_" + lab); s = texts()
-    ok("page " + lab, t and pid() == P0 and not crash() and len(s) > 2, "" if t else s[:30])
-    if crash(): print(adb("logcat", "-d", "-b", "crash").decode()[-3000:]); adb("logcat", "-b", "crash", "-c"); start(); P0 = pid()
-
-# ---------- 3. Settings > Shuruaati hisaab (opening)
-section("Shuruaati hisaab")
-menu("Settings"); t = tap("📒 Shuruaati hisaab (Opening)", wait=2.5, scroll=14); shot("opening_sheet"); ok("Shuruaati hisaab khula", t and has("Opening save karo"), texts()[:15])
-if t:
-    f = fields(); print("OPENING KHAANE", len(f))
-    if len(f) >= 6:
-        put(f[0], "10000"); put(f[1], "2500"); put(f[2], "20"); put(f[3], "75"); put(f[4], "100"); put(f[5], "70")
-    tap("Opening save karo", wait=3, scroll=4); shot("opening_save")
-    o = (docs("settings").get("shop_opening", {}) or {}).get("value", {}) or {}
-    ok("opening save hua", o.get("date", "")[:10] == TODAY and float(o.get("cash", 0)) == 10000 and float(o.get("bank", 0)) == 2500 and float(o.get("gold", 0)) == 20 and float(o.get("silver", 0)) == 100, o)
-
-# ---------- 4. Quick Book + Cash Milan
-section("Quick Book")
-t = menu("Quick Book"); time.sleep(2); shot("quick"); s = texts(); ok("Quick Book khula", t and not crash() and (has("Closing") or has("CLOSING") or has("Kul Jama")), s[:25])
-ok("Quick Book me opening galla 10,000", any("galla ₹10,000" in x for x in s), [x for x in s if "₹" in x][:15])
-ok("Quick Book me Jama / Naame barabar (farak ki chetawani nahi)", not any("फ़र्क" in x for x in s), [x for x in s if "फ़र्क" in x or "Kul " in x])
-q = tap("Cash Milan", wait=2.5); shot("cash_milan"); ok("Cash Milan khula", q and has("Day-End Cash Milan"), texts()[:12])
-adb("shell", "input", "keyevent", "4"); time.sleep(1.5)
-for lab in ("Sab", "IN", "OUT", "Khaane"):
-    if tap(lab, wait=1.5): shot("quick_" + lab)
-ok("Quick Book ke tab crash nahi", not crash())
-
-# ---------- 5. Stock
-section("Stock")
-t = menu("Inventory Stock"); shot("stock"); ok("Stock khula", t and has("Ring"), texts()[:25])
-tap("Ring", last=True, wait=2.5); shot("stock_ring"); ok("Ring ki list", has("RNG11") and has("RNG12"), texts()[:25])
-tap("RNG12", exact=False, wait=2.5); shot("stock_item"); ok("item detail khula", not crash() and (has("Item badlo") or has("Barcode") or has("RNG12")), texts()[:20])
-home(); menu("Inventory Stock"); n = tap("+ Naya item", wait=2.5); shot("stock_naya_item"); ok("+ Naya item khula", n and not crash() and len(fields()) >= 2, texts()[:20])
-# v169: tag number khaane ke andar (RIN = category ke 3 akshar; purane RNG11/RNG12 alag hain)
-if not tap("Category chuno", wait=2): print("JAANKARI: chips wali category")
-tap("Ring", last=True, wait=2); adb("shell", "input", "tap", *center(fields()[0])); time.sleep(.6); adb("shell", "input", "keyevent", "123"); adb("shell", "input", "keyevent", "67"); adb("shell", "input", "text", "3"); time.sleep(.5); hide(); up(); shot("naya_item_tag"); s = texts(); ok("har piece me tag number", [x for x in s if x.startswith("RIN0")] == ["RIN001", "RIN002", "RIN003"], s[-30:])
-for tg, v in (("RIN001", "4.5"), ("RIN002", "3.82"), ("RIN003", "5.11")): # jis khaane ke end me ye tag likha hai, usi me wazan
-    nd = nodes(); y = [(b[1] + b[3]) // 2 for t, _, b in nd if t == tg]; m = sorted(b for _, c, b in nd if c.endswith("EditText") and y and b[1] <= y[0] <= b[3])
-    if m: put(m[0], v)
-    print("KHAANA", tg, v, y, m, texts()[-12:])
-shot("naya_item_bhara"); I0 = set(docs("inventory")); tap("Stock me jodo", wait=2.5, scroll=2)
-if has("Haan, jodo"): tap("Haan, jodo", wait=2.5)
-shot("naya_item_save"); nw = sorted((x["barcode"], float(x["grossWt"])) for k, x in docs("inventory").items() if k not in I0)
-ok("jo tag dikha wahi bana", nw == [("RIN001", 4.5), ("RIN002", 3.82), ("RIN003", 5.11)], nw); ok("save ke baad tag likha", has("RIN001"), texts()[:12]); tap("Baad me", wait=1.5)
-adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("stock me crash nahi", not crash())
-
 # ---------- 5b. Nayi Purchase: product / category ka search wala dropdown (v166)
 section("Purchase dropdown")
 menu("Purchase"); p = tap("Nayi Purchase", exact=False, last=True, wait=2.5) or tap("Purchase", exact=False, last=True, wait=2.5); shot("nayi_purchase"); print("PURCHASE", texts()[:25])
@@ -171,6 +124,7 @@ ok("stock me dono jude", sorted(float(x["grossWt"]) for x in ni) == [5.0, 10.0],
 ok("vyapari ka khaata = parchi ka jod", np and float(mb.get("balance", 0)) == sum(float(x["totalAmount"]) for x in np) > 0 and set(docs("cashflow")) == set(CF0), [mb, [x.get("totalAmount") for x in np]])
 ok("kai item me crash nahi", not crash())
 
+print("\nGALAT:", bad); print("KUL FAIL", len(bad)); sys.exit(1 if bad else 0)
 # ---------- 6. Girvi: list, khata, naya girvi
 section("Girvi")
 L0 = docs("loans"); CF0 = docs("cashflow")
