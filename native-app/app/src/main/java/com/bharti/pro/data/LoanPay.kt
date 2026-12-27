@@ -114,14 +114,15 @@ object LoanPay {
     }
 
     /** Lautata hai true = loan poora band. cash/bank yahan tak zyada-wala kaat kar aaye hon. */
-    suspend fun pay(docId: String, day: LocalDate, cash: Double, bank: Double, disc: Int, relWt: Double, willClose: Boolean, lock: Writer.Lock?): Boolean = pakka { pay0(docId, day, cash, bank, disc, relWt, willClose, lock) } // v116
-    private suspend fun pay0(docId: String, day: LocalDate, cash: Double, bank: Double, disc: Int, relWt: Double, willClose: Boolean, lock: Writer.Lock?): Boolean {
+    suspend fun pay(docId: String, day: LocalDate, cash: Double, bank: Double, disc: Int, relWt: Double, willClose: Boolean, lock: Writer.Lock?, oldBook: Boolean = false): Boolean = pakka { pay0(docId, day, cash, bank, disc, relWt, willClose, lock, oldBook) } // v116
+    private suspend fun pay0(docId: String, day: LocalDate, cash: Double, bank: Double, disc: Int, relWt: Double, willClose: Boolean, lock: Writer.Lock?, oldBook: Boolean): Boolean {
         val ref = db.collection("loans").document(docId)
         val l = LoanEngine.copy(ref.bGet().data ?: throw IllegalStateException("Error: Loan record not found."))
         val start = Fmt.parse(l["date"])?.toLocalDate()
         if (start != null && day.isBefore(start)) throw IllegalStateException("Jama Date loan shuru hone ki date (${start.dayOfMonth}/${start.monthValue}/${start.year}) se pehle ki nahi ho sakti!")
         val iso = dayIso(day)
-        val p = payMap(payIso(l, day), cash, bank, if (Repo.isSalesman) 0 else disc)
+        val p = if (oldBook) OldBook.loanPay(payIso(l, day), cash + bank).also { if (disc > 0) it["discountDays"] = disc.toLong() } // v171: purani book, cashbook me nahi
+            else payMap(payIso(l, day), cash, bank, if (Repo.isSalesman) 0 else disc)
         smWho()?.let { (nm, em) -> p["by"] = nm; p["byEmail"] = em }
         pays(l).add(p)
         LoanEngine.recalc(l)
@@ -131,6 +132,7 @@ object LoanPay {
         l.remove("_docId")
         ref.bSet(l, SetOptions.merge())
 
+        if (oldBook) return l["status"] == "closed"
         val no = if (truthy(l["loanNo"])) QuickDay.js(l["loanNo"]) else docId
         val show = day.atStartOfDay(ZoneId.of("UTC")).withZoneSameInstant(zone).toLocalDate().format(showFmt)
         val cfDate = lock?.let { it.target.atTime(0, 5).atZone(zone).toInstant().toString() } ?: iso

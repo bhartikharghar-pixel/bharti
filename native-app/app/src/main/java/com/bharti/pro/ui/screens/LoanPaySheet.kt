@@ -56,6 +56,7 @@ fun LoanPaySheet(l: Doc, title: String, onClose: () -> Unit) {
     var disc by remember { mutableStateOf("") }; var relWt by remember { mutableStateOf("") }
     var tAmt by remember { mutableStateOf("") }; var tMode by remember { mutableStateOf("Cash") }
     var err by remember { mutableStateOf<String?>(null) }
+    var oldBook by remember { mutableStateOf(false) } // v171
     var busy by remember { mutableStateOf(false) }
     // ek ke baad ek puchhne wale sawal; har "Haan" agla kadam
     var ask by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -69,13 +70,14 @@ fun LoanPaySheet(l: Doc, title: String, onClose: () -> Unit) {
         busy = true
         scope.launch {
             try {
-                val closed = LoanPay.pay(l.str("_docId"), day, cc, bb, dd, if (sm) 0.0 else (relWt.toDoubleOrNull() ?: 0.0), willClose, lock)
-                android.widget.Toast.makeText(ctx, if (closed) "🎉 Loan A/C #${LoanTools.no(l)} poora Clear (Settled) ho gaya!" else "✅ ${Fmt.rs(cc + bb)} Jama ho gaya, Cashbook me bhi", android.widget.Toast.LENGTH_LONG).show()
+                val closed = LoanPay.pay(l.str("_docId"), day, cc, bb, dd, if (sm) 0.0 else (relWt.toDoubleOrNull() ?: 0.0), willClose, lock, oldBook)
+                android.widget.Toast.makeText(ctx, if (closed) "🎉 Loan A/C #${LoanTools.no(l)} poora Clear (Settled) ho gaya!" else if (oldBook) "✅ ${Fmt.rs(cc + bb)} purani book ka jama likh diya, daybook me nahi" else "✅ ${Fmt.rs(cc + bb)} Jama ho gaya, Cashbook me bhi", android.widget.Toast.LENGTH_LONG).show()
                 onClose()
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Jama nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
     fun withLock(cc: Double, bb: Double, willClose: Boolean) {
+        if (oldBook) { finish(cc, bb, willClose, null); return } // cashbook me jaata hi nahi
         busy = true
         scope.launch {
             val lk = try { Writer.checkLock(day) } catch (_: Exception) { null }
@@ -87,6 +89,7 @@ fun LoanPaySheet(l: Doc, title: String, onClose: () -> Unit) {
     fun saveJama() {
         err = null
         if (total <= 0) { err = "Cash ya Bank rakam sahi daalo."; return }
+        if (oldBook && day.isAfter(LocalDate.now())) { err = "Purane jama ki tareekh aaj ke baad ki nahi ho sakti"; return }
         val start = Fmt.parse(l["date"])?.toLocalDate()
         if (start != null && day.isBefore(start)) { err = "Jama Date loan shuru hone ki date (${Fmt.date(l["date"])}) se pehle ki nahi ho sakti!"; return }
         if (sm) {
@@ -143,6 +146,8 @@ fun LoanPaySheet(l: Doc, title: String, onClose: () -> Unit) {
             if (tab == "Jama") {
                 if (sm) Text("Jama date: aaj (salesman sirf aaj ki date me, sirf Cash)", color = C.Text3, style = MaterialTheme.typography.bodySmall)
                 else DateBtn("Jama date", day, { day = it })
+                if (!sm) { FChips(listOf("Abhi aaya paisa", "📒 Purani book"), if (oldBook) "📒 Purani book" else "Abhi aaya paisa") { oldBook = it.startsWith("📒") }
+                    if (oldBook) Text("Ye paisa pehle aa chuka hai: sirf girvi ke khaate me likhega. Daybook, galla, bank me nahi jayega.", color = C.Orange, style = MaterialTheme.typography.bodySmall) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) { FLabel("Cash"); FField(cash, { cash = it }, "0", number = true, prefix = "₹") }
                     if (!sm) Column(Modifier.weight(1f)) { FLabel("Bank / UPI"); FField(bank, { bank = it }, "0", number = true, prefix = "₹") }

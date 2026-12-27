@@ -230,14 +230,14 @@ fun OldLoansSheet(onClose: () -> Unit) {
     val custs by remember { Repo.live("customers") }.collectAsStateWithLifecycle()
     var cust by remember { mutableStateOf<Doc?>(null) }
     var q by remember { mutableStateOf("") }
-    class R { var day by mutableStateOf<LocalDate?>(null); var desc by mutableStateOf(""); var wt by mutableStateOf(""); var amt by mutableStateOf(""); var rate by mutableStateOf("2") }
+    class R { var day by mutableStateOf<LocalDate?>(null); var desc by mutableStateOf(""); var wt by mutableStateOf(""); var amt by mutableStateOf(""); var rate by mutableStateOf("2"); val jama = mutableStateListOf<OldJamaRow>() }
     val rows = remember { mutableStateListOf(R()) }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     AppSheet(onDismissRequest = { if (!busy) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 20.dp).navigationBarsPadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CardTitle("📒 Purani diary ki girvi")
-            Text("Diary me likhi purani girvi app me chadhao. Cashbook me inka koi asar nahi hoga.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
+            Text("Diary me likhi purani girvi app me chadhao: rakam poori likho, aur uspe jo paisa aa chuka hai wo \"+ Purana jama\" me. Daybook / galla me kuch nahi jayega.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
             val c = cust
             if (c != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Selected: ${c.str("name")} (${c.str("mobile")})", color = C.Text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -263,6 +263,7 @@ fun OldLoansSheet(onClose: () -> Unit) {
                         FField(r.amt, { r.amt = it }, "Rakam", Modifier.weight(1.2f), number = true, prefix = "₹")
                         FField(r.rate, { r.rate = it }, "Byaaj %", Modifier.weight(0.8f), number = true)
                     }
+                    OldJamaRows(r.jama, "is girvi par jo paisa aa chuka hai") // v171
                 }
             }
             Text("+ Aur girvi", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { rows.add(R()) })
@@ -272,10 +273,11 @@ fun OldLoansSheet(onClose: () -> Unit) {
                 val cc = cust ?: run { err = "Pehle ek Customer select karein!"; return@FButton }
                 if (rows.any { it.day == null }) { err = "Sabhi loans mein Date daalna zaroori hai!"; return@FButton }
                 if (rows.any { (it.amt.toDoubleOrNull() ?: 0.0) <= 0 }) { err = "Sabhi loans mein valid Amount daalna zaroori hai!"; return@FButton }
+                rows.firstNotNullOfOrNull { oldJamaErr(it.jama) }?.let { e -> err = e; return@FButton }
                 busy = true
                 scope.launch {
                     try {
-                        val nos = LoanTools.saveOld(cc.str("id"), rows.map { LoanTools.OldRow(it.day!!, it.desc, it.wt.toDoubleOrNull() ?: 0.0, it.amt.toDoubleOrNull() ?: 0.0, it.rate.toDoubleOrNull() ?: 2.0) })
+                        val nos = LoanTools.saveOld(cc.str("id"), rows.map { LoanTools.OldRow(it.day!!, it.desc, it.wt.toDoubleOrNull() ?: 0.0, it.amt.toDoubleOrNull() ?: 0.0, it.rate.toDoubleOrNull() ?: 2.0, oldJamaList(it.jama)) })
                         toast(ctx, "✅ ${nos.size} purane loan ban gaye (#${nos.joinToString(", #")}). Cashbook me koi asar nahi.")
                         onClose()
                     } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }

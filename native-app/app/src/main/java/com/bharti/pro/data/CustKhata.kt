@@ -24,7 +24,8 @@ object CustKhata {
     fun corrLeft(d: Map<String, Any?>) = Math.max(0.0, pf(d["amount"]) - pf(d["appliedToBills"]))
     fun billNo(b: Map<String, Any?>) = b.str("invoiceNo").ifEmpty { "INV-" + b.str("id").takeLast(4).uppercase() }
 
-    class K(val c: Doc, val totalDue: Double, val totalAdvance: Double, val deposits: List<Doc>, val bills: List<Doc>) {
+    class K(val c: Doc, val totalDue: Double, val totalAdvance: Double, val deposits: List<Doc>, val bills: List<Doc>,
+            /** v171: purani book ka jama (bill _docId, payment) */ val oldPays: List<Pair<String, Map<String, Any?>>> = emptyList()) {
         val net get() = totalAdvance - totalDue
         val id get() = c.str("id")
     }
@@ -48,7 +49,8 @@ object CustKhata {
                 }
             }
             val net = adv - due
-            if (due > 0 || adv > 0 || net != 0.0 || ds.isNotEmpty()) out.add(K(c, due, adv, ds, pend.sortedBy { ts(it["date"]) }))
+            val old = (sByC[id] ?: emptyList()).filter { truthy(it["isOldKhataEntry"]) }.flatMap { s -> s.list("payments").filter { OldBook.isOld(it) }.map { s.str("_docId") to it } }.sortedBy { ts(it.second["date"]) }
+            if (due > 0 || adv > 0 || net != 0.0 || ds.isNotEmpty() || old.isNotEmpty()) out.add(K(c, due, adv, ds, pend.sortedBy { ts(it["date"]) }, old))
         }
         return out.sortedWith { a, b ->
             when {
@@ -180,16 +182,19 @@ object CustKhata {
     }
 
     /** saveBulkOldBalance: DUE = purana baaki (bill), ADV = purana jama */
-    suspend fun oldBalance(c: Doc, type: String, amount: Double, day: LocalDate, note: String) = pakka { oldBalance0(c, type, amount, day, note) } // v116
-    private suspend fun oldBalance0(c: Doc, type: String, amount: Double, day: LocalDate, note: String) {
+    suspend fun oldBalance(c: Doc, type: String, amount: Double, day: LocalDate, note: String, jama: List<OldBook.Jama> = emptyList()) = pakka { oldBalance0(c, type, amount, day, note, jama) } // v116
+    private suspend fun oldBalance0(c: Doc, type: String, amount: Double, day: LocalDate, note: String, jama: List<OldBook.Jama>) {
         if (amount <= 0) throw IllegalStateException("Sahi raqam likhein")
+        if (jama.any { it.amt <= 0 }) throw IllegalStateException("Har purane jama ki raqam daalo")
+        if (jama.any { it.day.isAfter(LocalDate.now()) }) throw IllegalStateException("Purane jama ki tareekh aaj ke baad ki nahi ho sakti")
+        if (jama.sumOf { it.amt } > amount + 0.005) throw IllegalStateException("Purana jama ${Fmt.rs(jama.sumOf { it.amt })} kul udhari ${Fmt.rs(amount)} se zyada hai. Upar poori udhari likho (jo shuru me thi), baaki app khud nikaalega.")
         val date = dayIso(day)
         if (type == "DUE") {
             val id = newId()
             val m = linkedMapOf<String, Any?>("customerId" to numId(c.str("id")), "date" to date, "invoiceNo" to "OLD-DUE-" + System.currentTimeMillis().toString().takeLast(4),
                 "status" to "completed", "grandTotal" to j(amount), "pendingAmount" to j(amount), "paidAmount" to 0L, "items" to emptyList<Any>(), "isOldKhataEntry" to true, "note" to note)
             OfficeWriter.recordLock(localDayOf(date))?.let { m["date"] = lockIso(it.target) }
-            m["id"] = id
+            m["id"] = id; OldBook.addToBill(m, jama)
             db.collection("sales").document(id).bSet(m)
         } else deposit(linkedMapOf("customerId" to numId(c.str("id")), "date" to date, "type" to "IN", "amount" to j(amount), "mode" to "Old Balance (Manual)", "note" to note, "isOldKhataEntry" to true))
     }

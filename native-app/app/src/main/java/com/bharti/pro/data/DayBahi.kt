@@ -89,11 +89,12 @@ object DayBahi {
     fun moneyType(mode: Any?) = DayCash.moneyType(mode?.toString() ?: "")
 
     fun compute(
-        cFlows: List<Doc>, sales: List<Doc>, purchases: List<Doc>, oldGold: List<Doc>, loans: List<Doc>, mPayments: List<Doc>,
+        cFlows: List<Doc>, salesAll: List<Doc>, purchases: List<Doc>, oldGold: List<Doc>, loansAll: List<Doc>, mPayments: List<Doc>,
         customers: List<Doc>, merchants: List<Doc>, schemes: List<Doc>, deposits: List<Doc>, orders: List<Doc>,
         day: String, rates: Map<String, Any?>, goldCats: List<String>, silvCats: List<String>,
         opening: ShopOpening.O? = ShopOpening.cur,
     ): Out {
+        val sales = OldBook.sales(salesAll); val loans = OldBook.loans(loansAll) // v171: purani book ka hisaab daybook me nahi
         val sil: (Any?) -> Boolean = { isSilver(it, rates, goldCats, silvCats) }
         val rIn = LinkedHashMap<String, Group>(); val rOut = LinkedHashMap<String, Group>()
         fun add(side: String, id: String, title: String, cash: Double, metal: Double, tx: Tx?, merge: Boolean = false) {

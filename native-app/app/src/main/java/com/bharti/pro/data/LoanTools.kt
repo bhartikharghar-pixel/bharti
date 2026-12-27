@@ -107,7 +107,7 @@ object LoanTools {
     }
 
     // ---------------- purani diary ki girvi (saveBulkOldLoans) ----------------
-    class OldRow(val day: LocalDate, val desc: String, val wt: Double, val amt: Double, val rate: Double)
+    class OldRow(val day: LocalDate, val desc: String, val wt: Double, val amt: Double, val rate: Double, val jama: List<OldBook.Jama> = emptyList())
     private val monFmt = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale("en", "IN"))
     private fun jsAddMonths(t: LocalDateTime, n: Int): LocalDateTime {
         val base = t.withDayOfMonth(1).plusMonths(n.toLong())
@@ -119,6 +119,25 @@ object LoanTools {
         return Math.max(0, m)
     }
 
+    /** v171: purana jama jodkar byaaj / muddal girvi page wale hisaab se */
+    private fun withJama(doc: Map<String, Any?>, jama: List<OldBook.Jama>): Map<String, Any?> {
+        if (jama.isEmpty()) return doc
+        val l = LoanEngine.copy(doc)
+        l["payments"] = jama.sortedBy { it.day }.map { OldBook.loanPay(LoanPay.payIso(l, it.day), it.amt) }.toMutableList()
+        LoanEngine.recalc(l)
+        return l
+    }
+    private fun checkOld(r: OldRow) {
+        if (r.jama.isEmpty()) return
+        val nm = "${r.desc.ifBlank { "Girvi" }} (${Fmt.rs(r.amt)})"
+        r.jama.forEach { x -> if (x.amt <= 0) throw IllegalStateException("$nm: ${Fmt.date(x.day)} ke purane jama ki raqam daalo")
+            if (x.day.isBefore(r.day)) throw IllegalStateException("$nm: purana jama ${Fmt.date(x.day)} ka hai, par girvi uske baad ki hai")
+            if (x.day.isAfter(LocalDate.now())) throw IllegalStateException("$nm: purane jama ki tareekh aaj ke baad ki nahi ho sakti") }
+        val t = withJama(linkedMapOf("amount" to j(r.amt), "ratePercent" to j(if (r.rate > 0) r.rate else 2.0), "date" to r.day.toString() + "T00:00:00.000Z", "status" to "active", "topUps" to emptyList<Any>()), r.jama)
+        t.list("payments").firstOrNull { pf(it["totalAmount"]) - pf(it["interestPaid"]) - pf(it["principalPaid"]) >= 1 }?.let {
+            throw IllegalStateException("$nm: ${Fmt.date(it["date"])} ka jama ${Fmt.rs(pf(it["totalAmount"]))} us din ke kul baaki se zyada hai. Raqam ya tareekh dekho.") }
+    }
+
     /** Lautata hai banaye gaye loan no. (cashbook me koi entry nahi) */
     suspend fun saveOld(custId: String, rows: List<OldRow>): List<Long> = pakka { saveOld0(custId, rows) } // v116
     private suspend fun saveOld0(custId: String, rows: List<OldRow>): List<Long> {
@@ -127,6 +146,7 @@ object LoanTools {
         if (rows.any { it.amt <= 0 }) throw IllegalStateException("Sabhi loans mein valid Amount daalna zaroori hai!")
         var maxNo = db.collection("loans").bGet().documents.maxOfOrNull { anyNum(it.get("loanNo")).toLong() } ?: 0L
         val now = LocalDateTime.now()
+        for (r in rows) checkOld(r) // v171: pehle sab dekho, phir likho
         val out = ArrayList<Long>()
         for (r in rows) {
             // new Date("YYYY-MM-DD") = UTC aadhi raat; yahan ka samay us pal ka
@@ -150,11 +170,12 @@ object LoanTools {
             }
             maxNo++
             val id = newId()
-            db.collection("loans").document(id).bSet(linkedMapOf<String, Any?>(
+            val doc = linkedMapOf<String, Any?>(
                 "customerId" to custId, "description" to r.desc.ifBlank { "Purana Gold Loan" }, "weight" to j(r.wt), "purity" to "22",
                 "itemPhoto" to "", "photo" to "", "amount" to j(r.amt), "ratePercent" to j(rate), "durationVal" to 6L, "durationUnit" to "Months",
                 "date" to startIso, "dueDate" to LoanEngine.iso(due), "status" to "active", "ledger" to ledger, "topUps" to emptyList<Any>(), "payments" to emptyList<Any>(),
-                "loanNo" to maxNo, "id" to id))
+                "loanNo" to maxNo, "id" to id, "oldBook" to true)
+            db.collection("loans").document(id).bSet(withJama(doc, r.jama))
             out.add(maxNo)
         }
         return out

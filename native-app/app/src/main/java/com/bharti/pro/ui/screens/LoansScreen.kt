@@ -338,7 +338,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
                     item { SectionTitle("Jama (${pays.size})") }
                     item {
                         Glass(Modifier.fillMaxWidth()) {
-                            pays.sortedBy { it.str("date") }.forEach { p -> KV("${Fmt.date(p["date"])} • ${com.bharti.pro.data.LoanEngine.payMode(p)}", Fmt.rs(p.num("totalAmount")), C.Green) }
+                            pays.sortedBy { it.str("date") }.forEach { p -> if (com.bharti.pro.data.OldBook.isOld(p)) OldJamaLine(p, p.num("totalAmount")) { com.bharti.pro.data.OldBook.delLoanPay(l.str("_docId"), p) } else KV("${Fmt.date(p["date"])} • ${com.bharti.pro.data.LoanEngine.payMode(p)}", Fmt.rs(p.num("totalAmount")), C.Green) }
                         }
                     }
                 }

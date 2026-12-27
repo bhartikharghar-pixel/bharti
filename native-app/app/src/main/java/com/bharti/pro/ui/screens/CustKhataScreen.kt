@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.CustKhata
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Fmt
+import com.bharti.pro.data.OldBook
 import com.bharti.pro.data.Repo
 import com.bharti.pro.data.str
 import com.bharti.pro.ui.components.Empty
@@ -181,10 +182,16 @@ private fun KhataSheet(k: CustKhata.K, onClose: () -> Unit) {
             }
             if (!Repo.isSalesman) {
                 Spacer(Modifier.height(12.dp))
+                if (k.oldPays.isNotEmpty()) { // v171
+                    Text("📒 Purani book me aaya paisa (daybook me nahi)", color = C.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    k.oldPays.forEach { (id, p) -> OldJamaLine(p, com.bharti.pro.data.QuickDay.pf(p["amount"])) { OldBook.delBillPay(id, p) } }
+                    Spacer(Modifier.height(10.dp))
+                }
                 Text("Paisa mila (purane bill pehle, bacha advance)", color = C.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 FField(amt, { amt = it }, "Raqam", number = true, prefix = "₹")
                 Spacer(Modifier.height(6.dp))
-                FChips(MODES, mode, scroll = true) { mode = it }
+                FChips(MODES + "📒 Purani book", mode, scroll = true) { mode = it }
+                if (mode.startsWith("📒")) Text("Ye paisa pehle aa chuka hai: sirf purani udhari kam hogi. Daybook, galla, bank me nahi jayega.", color = C.Orange, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(6.dp))
                 DateBtn("Tareekh", day, { day = it })
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
@@ -194,7 +201,7 @@ private fun KhataSheet(k: CustKhata.K, onClose: () -> Unit) {
                     if (a <= 0) { err = "Sahi raqam likhein"; return@FButton }
                     err = null; busy = true
                     scope.launch {
-                        try { CustKhata.payment(k, a, mode, day); android.widget.Toast.makeText(ctx, "₹${Fmt.rs(a).removePrefix("₹")} jama ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
+                        try { if (mode.startsWith("📒")) { if (day.isAfter(LocalDate.now())) throw IllegalStateException("Purane jama ki tareekh aaj ke baad ki nahi ho sakti"); OldBook.payBills(k.bills, a, day) } else CustKhata.payment(k, a, mode, day); android.widget.Toast.makeText(ctx, "₹${Fmt.rs(a).removePrefix("₹")} jama ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
                         catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
                     }
                 }
@@ -326,6 +333,7 @@ private fun OldKhataSheet(custs: List<Doc>, onClose: () -> Unit) {
     var amt by remember { mutableStateOf("") }
     var day by remember { mutableStateOf(LocalDate.now()) }
     var note by remember { mutableStateOf("") }
+    val jama = remember { androidx.compose.runtime.mutableStateListOf<OldJamaRow>() } // v171
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
@@ -340,13 +348,18 @@ private fun OldKhataSheet(custs: List<Doc>, onClose: () -> Unit) {
             FField(amt, { amt = it }, "Raqam", number = true, prefix = "₹"); Spacer(Modifier.height(6.dp))
             DateBtn("Tareekh", day, { day = it }); Spacer(Modifier.height(6.dp))
             FField(note, { note = it }, "Note (jaise: purani diary se)")
+            if (type.startsWith("Purana baaki")) { Spacer(Modifier.height(8.dp)); OldJamaRows(jama, "is udhari me jo paisa aa chuka hai")
+                val s = jama.sumOf { it.amt.toDoubleOrNull() ?: 0.0 }; val t = amt.toDoubleOrNull() ?: 0.0
+                if (s > 0) Text("Kul ${Fmt.rs(t)} − jama ${Fmt.rs(s)} = baaki ${Fmt.rs(t - s)}", color = if (s > t) C.Red else C.GoldDeep, style = MaterialTheme.typography.titleSmall) }
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
             Spacer(Modifier.height(10.dp))
             FButton("Purana khata save karo", busy = busy) {
                 val cc = c ?: run { err = "Grahak chuniye"; return@FButton }
+                val due = type.startsWith("Purana baaki")
+                if (due) oldJamaErr(jama)?.let { e -> err = e; return@FButton }
                 busy = true; err = null
                 scope.launch {
-                    try { CustKhata.oldBalance(cc, if (type.startsWith("Purana baaki")) "DUE" else "ADV", amt.toDoubleOrNull() ?: 0.0, day, note)
+                    try { CustKhata.oldBalance(cc, if (type.startsWith("Purana baaki")) "DUE" else "ADV", amt.toDoubleOrNull() ?: 0.0, day, note, if (due) oldJamaList(jama) else emptyList())
                         android.widget.Toast.makeText(ctx, "Purana khata save ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose() }
                     catch (e: Exception) { err = if (e is IllegalStateException) e.message else Repo.friendly(e) } finally { busy = false }
                 }

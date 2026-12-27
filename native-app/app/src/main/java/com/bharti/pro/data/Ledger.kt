@@ -256,9 +256,9 @@ object Rep {
             if (isExp(c)) { val a = abs(n(c["amount"])); r.exp += a; val kk = cat.ifEmpty { "Other" }; r.expCat[kk] = (r.expCat[kk] ?: 0.0) + a }
         }
         for (l in d.loans) {
-            if (test(dk(l["date"]))) r.loanGiven += n(l["amount"])
+            if (l["oldBook"] != true && test(dk(l["date"]))) r.loanGiven += n(l["amount"]) // v171: purani book alag
             l.list("topUps").forEach { t -> if (test(dk(t["date"]))) r.loanGiven += n(t["amount"]) }
-            l.list("payments").forEach { p -> if (test(dk(p["date"]))) { r.byaaj += abs(n(p["interestPaid"])); r.loanBack += abs(n(p["principalPaid"])) } }
+            l.list("payments").forEach { p -> if (!OldBook.isOld(p) && test(dk(p["date"]))) { r.byaaj += abs(n(p["interestPaid"])); r.loanBack += abs(n(p["principalPaid"])) } }
         }
         return r
     }

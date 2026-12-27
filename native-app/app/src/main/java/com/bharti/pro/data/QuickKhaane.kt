@@ -103,10 +103,10 @@ object QuickKhaane {
     }
 
     class In(
-        val cashflow: List<Doc>, val sales: List<Doc>, val purchases: List<Doc>, val oldGold: List<Doc>, val mPayments: List<Doc>,
-        val orders: List<Doc>, val loans: List<Doc>, val schemes: List<Doc>, val jangads: List<Doc>, val customers: List<Doc>, val merchants: List<Doc>,
+        val cashflow: List<Doc>, sales: List<Doc>, val purchases: List<Doc>, val oldGold: List<Doc>, val mPayments: List<Doc>,
+        val orders: List<Doc>, loans: List<Doc>, val schemes: List<Doc>, val jangads: List<Doc>, val customers: List<Doc>, val merchants: List<Doc>,
         val ctx: QuickDay.Ctx, val customSilverPurities: List<Map<String, Any?>>,
-    )
+    ) { val sales = OldBook.sales(sales); val loans = OldBook.loans(loans) } // v171: purani book alag
 
     @Suppress("UNCHECKED_CAST")
     private fun L(v: Any?): List<Map<String, Any?>> = (v as? List<*>)?.mapNotNull { it as? Map<String, Any?> } ?: emptyList()
