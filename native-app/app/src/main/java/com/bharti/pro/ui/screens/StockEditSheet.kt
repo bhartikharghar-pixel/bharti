@@ -51,9 +51,10 @@ fun StockEditSheet(item: Doc, onClose: () -> Unit) {
     val rates = ratesV as? Map<*, *>
     val isSilv0 = if (item.str("metal").isNotBlank()) item.str("metal").uppercase() == "SILVER" else com.bharti.pro.data.Calc.isSilver(item)
     var metal by remember { mutableStateOf(if (isSilv0) "Silver" else "Gold") }
-    val cats = remember(gcV, scV, modesV, metal, item) {
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
+    val cats = remember(gcV, scV, modesV, metal, item, hidV) {
         val base = if (metal == "Silver") (scV as? List<*>)?.map { it.toString() } ?: ES else (gcV as? List<*>)?.map { it.toString() } ?: EG
-        val l = (base + "Other" + "MIX").distinct().toMutableList()
+        val l = (com.bharti.pro.data.CatHide.shown(metal, base, hidV, item.str("category")) + "Other" + "MIX").distinct().toMutableList()
         val c = item.str("category"); if (c.isNotBlank() && c !in l) l.add(0, c)
         if (Cloud.OFFLINE) StockFix.cats(item, l, modesV as? Map<*, *>) else l
     }

@@ -69,10 +69,11 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
 
     var metal by remember { mutableStateOf("Gold") }
     val silver = metal == "Silver"
-    val cats = remember(gcV, scV, silver) {
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
+    val cats = remember(gcV, scV, silver, hidV) {
         val g = (gcV as? List<*>)?.map { it.toString() } ?: BASE_GOLD
         val s = (scV as? List<*>)?.map { it.toString() } ?: BASE_SILVER
-        (if (silver) s else (if (g.any { it.lowercase() == "fine" }) g else g + "Fine")) + listOf("Other", "MIX")
+        com.bharti.pro.data.CatHide.shown(metal, if (silver) s else (if (g.any { it.lowercase() == "fine" }) g else g + "Fine"), hidV) + listOf("Other", "MIX")
     }
     var cat by remember { mutableStateOf("") }
     var prod by remember { mutableStateOf("") } // v105: chaandi product

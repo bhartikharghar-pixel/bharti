@@ -59,9 +59,10 @@ fun TagMakeSheet(item: Doc, nav: Nav, onClose: () -> Unit) {
     val modes = modesV as? Map<*, *>
     val silv = Calc.isSilver(item)
     fun individual(c: String): Boolean { val u = c.uppercase(); if (u == "MIX" || u.contains("LOOSE") || u.contains("BULK")) return false; if (Cloud.OFFLINE && StockWriter.isBulk(c, modes)) return false; return (modes?.get(c)?.toString() ?: "individual") == "individual" }
-    val cats = remember(gcV, scV, modesV) {
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
+    val cats = remember(gcV, scV, modesV, hidV) {
         val base = if (silv) (scV as? List<*>)?.map { it.toString() } ?: TS else (gcV as? List<*>)?.map { it.toString() } ?: TG
-        base.filter { individual(it) } + "Other"
+        com.bharti.pro.data.CatHide.shown(if (silv) "Silver" else "Gold", base, hidV, item.str("category")).filter { individual(it) } + "Other"
     }
     var cat by remember { mutableStateOf(item.str("category").takeIf { it != "MIX" && it in cats && it != "Other" } ?: cats.firstOrNull() ?: "Other") }
     val subs = remember(subsV, inv.docs, cat) {

@@ -35,7 +35,7 @@ object SilverPick {
         val box = inv.filter { SilverBox.isBoxItem(it) }
         val mine = box.filter { it.str("product").equals(product, true) }.map { it.str("category") }.toSet()
         if (mine.isNotEmpty()) return mine.minByOrNull { c -> box.filter { it.str("category") == c }.sumOf { Calc.itemWt(it) } }
-        return map?.get(product)?.toString()?.takeIf { it.isNotBlank() }
+        return map?.get(product)?.toString()?.takeIf { it.isNotBlank() && !com.bharti.pro.data.CatHide.isHidden("Silver", it, com.bharti.pro.data.Repo.setting(com.bharti.pro.data.CatHide.KEY).value) }
     }
 
     /** v166: naya product list me jodo (website silver-product.js newProduct jaisa); pehle se ho to wahi naam */

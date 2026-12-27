@@ -84,7 +84,8 @@ fun PurchaseSlipScreen(nav: Nav) {
         val making get() = Math.round(w * (mpg.toDoubleOrNull() ?: 0.0) * 100) / 100.0
     }
     val lines = remember { mutableStateListOf<L>().also { l -> pre.lines.forEach { l.add(L(it)) } } }
-    val cats = PurchaseWriter.categories(metal, gc, sc)
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
+    val cats = com.bharti.pro.data.CatHide.shown(metal, PurchaseWriter.categories(metal, gc, sc), hidV)
     LaunchedEffect(mer.docs.size) { if (!matched && mer.docs.isNotEmpty()) { matched = true; merch = PurchaseSlip.matchMerchant(pre, mer.docs) } }
     LaunchedEffect(cats.size, metal) { lines.forEach { l -> if (l.cat == null || l.cat !in cats) l.cat = PurchaseSlip.categoryFor(l.box, cats) } }
 

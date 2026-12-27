@@ -407,14 +407,16 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     var err by remember { mutableStateOf<String?>(null) }
     val purities = if (silver) OrderWriter.silverPurities(rates) else OrderWriter.goldPurities(rates)
     // v154: category / purity dropdown + nayi; har item ki photo
+    // ✏️ editOrderItemRow: item wapas box me (apne aap bhav / making na badle)
+    val hold = remember { booleanArrayOf(false) }
     val ccV by remember { Repo.setting(com.bharti.pro.data.OrderCats.KEY) }.collectAsStateWithLifecycle()
     val baseCats = if (silver) SILVER_CATS else GOLD_CATS
-    val cats = com.bharti.pro.data.OrderCats.list(baseCats, ccV, metal)
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
+    val cats = com.bharti.pro.data.CatHide.shown(metal, com.bharti.pro.data.OrderCats.list(baseCats, ccV, metal), hidV)
+    LaunchedEffect(cats.size) { if (!hold[0] && cat !in cats && cat == baseCats.first()) cat = cats.first() }
     var addCat by remember { mutableStateOf(false) }; var addPur by remember { mutableStateOf(false) }
     var photo by remember { mutableStateOf("") }                       // nayi photo
     var keep by remember { mutableStateOf<Pair<String, String>?>(null) } // order badlo: pehle se judi (photoId, photoThumb)
-    // ✏️ editOrderItemRow: item wapas box me (apne aap bhav / making na badle)
-    val hold = remember { booleanArrayOf(false) }
     LaunchedEffect(prefill) {
         val i = prefill?.second ?: return@LaunchedEffect
         hold[0] = true
@@ -438,7 +440,7 @@ private fun ItemForm(rates: Map<String, Any?>, prefill: Pair<Int, Map<String, An
     }
     LaunchedEffect(metal) {
         if (hold[0]) return@LaunchedEffect
-        cat = if (silver) SILVER_CATS.first() else GOLD_CATS.first()
+        cat = cats.first()
         purity = if (silver) "Silver 92.5" else "22K"
         mkVal = if (silver) "25" else "12"
     }

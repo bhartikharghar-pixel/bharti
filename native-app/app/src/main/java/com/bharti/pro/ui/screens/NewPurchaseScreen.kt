@@ -82,6 +82,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
     val gcV by remember { Repo.setting("gold_categories") }.collectAsStateWithLifecycle()
     val scV by remember { Repo.setting("silver_categories") }.collectAsStateWithLifecycle()
     val cmV by remember { Repo.setting("category_modes") }.collectAsStateWithLifecycle()
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
     val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
     val gc = (gcV as? List<*>)?.map { it.toString() }
     val sc = (scV as? List<*>)?.map { it.toString() }
@@ -400,7 +401,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                     if (allowed.size > 1 && !inCart) { FChips(listOf("Sona", "Chaandi"), if (metal == "Gold") "Sona" else "Chaandi") { setMetal(if (it == "Sona") "Gold" else "Silver") }; Spacer(Modifier.height(8.dp)) }
                     if (metal == "Silver") { SilverProductChips(prod, inv.docs) { p, box -> prod = p; if (box != null) cat = box }; Spacer(Modifier.height(8.dp)) } // v103
                     FLabel("Category")
-                    val cats = PurchaseWriter.categories(metal, gc, sc)
+                    val cats = com.bharti.pro.data.CatHide.shown(metal, PurchaseWriter.categories(metal, gc, sc), hidV, cat)
                     PurchaseCatDrop(cats, cat, inv.docs) { cat = it } // v166
                     Text(if (mode == "bulk") "Bulk / Loose stock (ek LOOSE tag me judega)" else "Har piece ka alag barcode", color = C.Text3, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
                     Spacer(Modifier.height(8.dp))

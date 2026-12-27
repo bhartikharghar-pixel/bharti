@@ -117,6 +117,8 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
     val ctV by remember { Repo.setting("category_types") }.collectAsStateWithLifecycle()
     val cpV by remember { Repo.setting("category_purity") }.collectAsStateWithLifecycle()
     val rtV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
+    var askHide by remember { mutableStateOf<String?>(null) }
     val ccV by remember { Repo.setting(com.bharti.pro.data.CatCode.KEY) }.collectAsStateWithLifecycle(); val codes = ccV as? Map<*, *> // v174
     var code by remember { mutableStateOf("") }; var codeOwn by remember { mutableStateOf(false) }
     val modes = cmV as? Map<*, *>; val types = ctV as? Map<*, *>; val conf = cpV as? Map<*, *>; val rates = rtV as? Map<*, *>
@@ -156,6 +158,11 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
         pName = ""; pPct = ""; pOpen = false
     }
 
+    askHide?.let { c ->
+        AlertDialog(onDismissRequest = { askHide = null }, containerColor = C.Card, text = { Text(com.bharti.pro.data.CatHide.hideMsg(c)) },
+            confirmButton = { TextButton({ askHide = null; work { com.bharti.pro.data.CatHide.set(metal, c, true); edit = null; toast("\"$c\" chhup gayi") } }) { Text("Haan, chhupao", color = C.Ink) } },
+            dismissButton = { TextButton({ askHide = null }) { Text("Nahi", color = C.Text2) } })
+    }
     askDel?.let { c ->
         AlertDialog(onDismissRequest = { askDel = null }, containerColor = C.Card, text = { Text("\"$c\" category hata dein?") },
             confirmButton = { TextButton({ askDel = null; work { CatSetup.delete(metal, c); edit = null; toast("\"$c\" hata di") } }) { Text("Haan, hatao", color = C.Red) } },
@@ -172,7 +179,7 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
                 FButton("Nayi category banao") { open("") }
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
                 Spacer(Modifier.height(12.dp)); FLabel(if (metal == "Silver") "Chaandi ki category" else "Sone ki category")
-                cats.forEach { c ->
+                com.bharti.pro.data.CatHide.shown(metal, cats, hidV).forEach { c ->
                     val t = CatSetup.ty(CatSetup.typeOf(c, modes, types))
                     val lock = CatSetup.fixedBulk(c) || CatSetup.itemsOf(c, inv).isNotEmpty()
                     Row(Modifier.fillMaxWidth().press { open(c) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -182,6 +189,14 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
                         }
                         Text(if (lock) "🔒" else "›", color = C.Text3, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
                     }
+                }
+                val hid = cats.filter { com.bharti.pro.data.CatHide.isHidden(metal, it, hidV) }
+                if (hid.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp)); FLabel("Chhupi hui")
+                hid.forEach { c -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(c, color = C.Text3, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text("Wapas dikhao", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { work { com.bharti.pro.data.CatHide.set(metal, c, false); toast("\"$c\" wapas dikhegi") } }.padding(horizontal = 8.dp, vertical = 6.dp))
+                } }
                 }
                 Spacer(Modifier.height(14.dp)); FLabel("Purity")
                 all.forEach { p ->
@@ -243,7 +258,10 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
                         if (e.isEmpty()) onMade(c)
                     }
                 }
-                if (e.isNotEmpty() && !CatSetup.fixedBulk(e) && CatSetup.itemsOf(e, inv).isEmpty()) Text("Category hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterHorizontally).press { askDel = e }.padding(12.dp))
+                if (e.isNotEmpty() && !CatSetup.fixedBulk(e)) Text("Category hatao", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterHorizontally).press { work {
+                    val l = CatSetup.look(metal, e)
+                    when (l.kind) { com.bharti.pro.data.CatHide.Kind.LIVE -> err = com.bharti.pro.data.CatHide.liveMsg(e, l.n); com.bharti.pro.data.CatHide.Kind.HIDE -> askHide = e; com.bharti.pro.data.CatHide.Kind.DELETE -> askDel = e }
+                } }.padding(12.dp))
             }
         }
     }

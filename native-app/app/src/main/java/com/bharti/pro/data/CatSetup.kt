@@ -144,7 +144,7 @@ object CatSetup {
             val u = cat.uppercase()
             if (u == "MIX" || u == "OTHER" || u == "FINE" || u.contains("MIXED")) throw IllegalStateException("\"$cat\" naam app ka apna hai, doosra naam likho")
             if (u.contains("LOOSE") || u.contains("BULK")) throw IllegalStateException("Naam me Loose / Bulk mat likho, neeche type chuno")
-            if (list.any { same(it, cat) }) throw IllegalStateException("\"$cat\" category pehle se hai")
+            if (list.any { same(it, cat) }) throw IllegalStateException(if (CatHide.isHidden(metal, cat, read(CatHide.KEY))) "\"$cat\" pehle se hai par chhupi hui hai. Category ki list me neeche \"Wapas dikhao\" dabao." else "\"$cat\" category pehle se hai")
             val o = catList(other, read(catKey(other))).firstOrNull { same(it, cat) }
             if (o != null && typeOf(o, modes, types) != type)
                 throw IllegalStateException("${if (other == "Silver") "Chaandi" else "Sona"} me \"$o\" pehle se \"${ty(typeOf(o, modes, types)).title}\" hai. Dono ka type ek hi rahega, ya naam alag rakho.")
@@ -175,11 +175,19 @@ object CatSetup {
         cat
     }
 
+    /** naam doosri dhaatu ki list me bhi hai */
+    suspend fun inBoth(metal: String, cat: String): Boolean { val o = if (metal == "Silver") "Gold" else "Silver"; return catList(o, doc(catKey(o)).bGet().get("value")).any { same(it, cat) } }
+    /** v175: hatane se pehle dekho — do baar likhi ho to seedha hatao */
+    suspend fun look(metal: String, cat: String): CatHide.Look =
+        if (catList(metal, doc(catKey(metal)).bGet().get("value")).count { same(it, cat) } > 1) CatHide.Look(CatHide.Kind.DELETE) else CatHide.look(metal, cat, inBoth(metal, cat))
     suspend fun delete(metal: String, cat: String) {
         if (fixedBulk(cat)) throw IllegalStateException("\"$cat\" app ki apni category hai")
         val list0 = catList(metal, doc(catKey(metal)).bGet().get("value"))
         // do baar likhi category me se ek hatane se maal par asar nahi
-        if (list0.count { same(it, cat) } <= 1 && categoryUsed(cat)) throw IllegalStateException("\"$cat\" ka maal stock / bill / order me hai, isliye yeh nahi hategi")
+        if (list0.count { same(it, cat) } <= 1) CatHide.look(metal, cat, inBoth(metal, cat)).let { // v175
+            if (it.kind == CatHide.Kind.LIVE) throw IllegalStateException(CatHide.liveMsg(cat, it.n))
+            if (it.kind == CatHide.Kind.HIDE) throw IllegalStateException("\"$cat\" ka purana hisaab hai, isliye delete nahi hogi. List se chhupa sakte ho.")
+        }
         pakka {
             val list = catList(metal, read(catKey(metal))); val i = list.indexOf(cat)
             val cc = CatCode.read()

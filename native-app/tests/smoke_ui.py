@@ -151,6 +151,20 @@ shot("cat_wazan"); print("WAZAN", y, m, texts()[-14:]); I0 = set(docs("inventory
 if has("Haan, jodo"): print("HAAN", tap("Haan, jodo", wait=4)); shot("cat_haan"); print("BAAD", texts()[:14])
 nw = [x["barcode"] for k, x in docs("inventory").items() if k not in I0]; ok("tag RNS001 bana", nw == ["RNS001"], nw); tap("Baad me", wait=1.5); adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("category me crash nahi", not crash())
 
+# ---------- 5a2. Category hatana / chhupana (v175): Rings me maal hai, Chain bik chuki, Khali khaali
+section("Category hatao")
+def hidden(): return {k for k, v in ((docs("settings").get("category_hidden") or {}).get("value") or {}).items() if v is True}
+def golds(): return str((docs("settings").get("gold_categories") or {}).get("value"))
+def catset(): home(); menu("Inventory Stock"); tap("Category", wait=2.5)
+catset(); tap("Rings", last=True, wait=2); tap("Category hatao", wait=3.5, scroll=6); shot("cat_hatao_maal"); s = texts()
+ok("stock me maal ho to nahi hati", any("1 item stock me hain" in x for x in s) and "Rings" in golds(), s[-20:])
+catset(); tap("Nayi category banao", wait=2); put(fields()[0], "Khali"); hide(); tap("Har piece ka alag tag", last=True, wait=1.5); tap("Category save karo", wait=3, scroll=6)
+a = "Khali" in golds(); catset(); tap("Khali", last=True, wait=2, scroll=3); tap("Category hatao", wait=3.5, scroll=6); shot("cat_hatao_khali"); q = tap("Haan, hatao", wait=3); ok("khaali category hat gayi", a and q and "Khali" not in golds(), [a, q, golds()])
+catset(); tap("Chain", last=True, wait=2); tap("Category hatao", wait=3.5, scroll=6); shot("cat_chhupao"); s = texts(); q = tap("Haan, chhupao", wait=3); shot("cat_chhupi")
+ok("biki hui category chhupi, naam list me raha", q and any("purana hisaab hai" in x for x in s) and hidden() == {"Gold|Chain"} and "Chain" in golds(), [s[-12:], hidden(), golds()])
+home(); menu("Inventory Stock"); tap("+ Naya item", wait=2.5); tap("Category chuno", wait=2); s = texts(); shot("cat_chhupi_naya_item"); ok("Naya item me chhupi nahi dikhti", "Ring" in s and "Chain" not in s, s[-25:])
+catset(); scrollto("Wapas dikhao"); q = tap("Wapas dikhao", wait=3); shot("cat_wapas"); ok("wapas dikhao", q and hidden() == set(), hidden()); home(); ok("category hatao me crash nahi", not crash())
+
 # ---------- 5b. Nayi Purchase: product / category ka search wala dropdown (v166)
 section("Purchase dropdown")
 menu("Purchase"); p = tap("Nayi Purchase", exact=False, last=True, wait=2.5) or tap("Purchase", exact=False, last=True, wait=2.5); shot("nayi_purchase"); print("PURCHASE", texts()[:25])

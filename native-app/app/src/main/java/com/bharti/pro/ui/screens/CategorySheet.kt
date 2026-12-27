@@ -53,6 +53,8 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
     var tab by remember { mutableStateOf(if (silverStart) "Silver" else "Gold") }
     var name by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("individual") }
+    val hidV by remember { Repo.setting(com.bharti.pro.data.CatHide.KEY) }.collectAsStateWithLifecycle() // v175
+    var askHide by remember { mutableStateOf<String?>(null) }
     val ccV by remember { Repo.setting(com.bharti.pro.data.CatCode.KEY) }.collectAsStateWithLifecycle(); val codes = ccV as? Map<*, *> // v174
     var code by remember { mutableStateOf("") }; var codeOwn by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -66,9 +68,15 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
     suspend fun put(key: String, v: Any) { Repo.db.collection("settings").document(key).set(mapOf("key" to key, "value" to v), SetOptions.merge()).await() }
     fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_LONG).show()
 
+    fun work(f: suspend () -> Unit) { if (busy) return; busy = true; scope.launch { try { f() } catch (e: Exception) { toast("Nahi hua: " + Repo.friendly(e)) } finally { busy = false } } }
+    askHide?.let { c ->
+        AlertDialog(onDismissRequest = { askHide = null }, containerColor = C.Card, text = { Text(com.bharti.pro.data.CatHide.hideMsg(c)) },
+            confirmButton = { TextButton({ askHide = null; work { com.bharti.pro.data.CatHide.set(tab, c, true); toast("\"$c\" chhup gayi") } }) { Text("Haan, chhupao", color = C.Ink) } },
+            dismissButton = { TextButton({ askHide = null }) { Text("Nahi", color = C.Text2) } })
+    }
     askDel?.let { idx ->
         val c = cats.getOrNull(idx)
-        if (c == null) askDel = null else AlertDialog(onDismissRequest = { askDel = null }, containerColor = C.Card, text = { Text("Remove Category '$c'?") },
+        if (c == null) askDel = null else AlertDialog(onDismissRequest = { askDel = null }, containerColor = C.Card, text = { Text("\"$c\" category hata dein?") },
             confirmButton = { TextButton({
                 askDel = null; busy = true
                 scope.launch {
@@ -90,14 +98,23 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             if (tab == "Gold") CatRow("MIX", "Default", "Kharida mix maal (tag baad me)", null)
             cats.forEachIndexed { idx, c ->
+                if (com.bharti.pro.data.CatHide.isHidden(tab, c, hidV)) return@forEachIndexed
                 if (tab == "Gold" && isDefault(c)) CatRow(c, "Default", "99.5 / 99.9 - Langadi khaane me", null)
                 else CatRow(c, if (modeOf(c) == "bulk") "Bulk" else "Unique", null) {
                     if (busy) return@CatRow
-                    val dup = cats.count { it.lowercase() == c.lowercase() }
-                    val used = inv.any { it.str("category").isNotBlank() && it.str("category").lowercase() == c.lowercase() }
-                    if (used && dup <= 1) toast("Is category ka maal stock / hisaab me hai, isliye ye category delete nahi ho sakti.")
-                    else askDel = idx
+                    work {
+                        val l = com.bharti.pro.data.CatSetup.look(tab, c)
+                        when (l.kind) { com.bharti.pro.data.CatHide.Kind.LIVE -> toast(com.bharti.pro.data.CatHide.liveMsg(c, l.n)); com.bharti.pro.data.CatHide.Kind.HIDE -> askHide = c; com.bharti.pro.data.CatHide.Kind.DELETE -> askDel = idx }
+                    }
                 }
+            }
+            val hid = cats.filter { com.bharti.pro.data.CatHide.isHidden(tab, it, hidV) }
+            if (hid.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp)); FLabel("Chhupi hui")
+                hid.forEach { c -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(c, color = C.Text3, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text("Wapas dikhao", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { work { com.bharti.pro.data.CatHide.set(tab, c, false); toast("\"$c\" wapas dikhegi") } }.padding(horizontal = 8.dp, vertical = 6.dp))
+                } }
             }
             Spacer(Modifier.height(14.dp))
             FLabel("Nayi category")
@@ -109,7 +126,7 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
             FButton(if (busy) "Ho raha hai…" else "Add", busy = busy) {
                 val v = name.trim(); if (v.isEmpty() || busy) return@FButton
                 val f = v.substring(0, 1).uppercase() + v.substring(1).lowercase()
-                if (cats.any { it.lowercase() == f.lowercase() }) { toast("Yeh category pehle se maujood hai! Dobara nahi bana sakte."); return@FButton }
+                if (cats.any { it.lowercase() == f.lowercase() }) { toast(if (cats.any { it.lowercase() == f.lowercase() && com.bharti.pro.data.CatHide.isHidden(tab, it, hidV) }) "\"$f\" pehle se hai par chhupi hui hai. Neeche \"Wapas dikhao\" dabao." else "Yeh category pehle se maujood hai! Dobara nahi bana sakte."); return@FButton }
                 busy = true
                 scope.launch {
                     try {
