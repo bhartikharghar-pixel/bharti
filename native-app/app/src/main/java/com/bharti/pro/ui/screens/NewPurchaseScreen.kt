@@ -29,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +39,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bharti.pro.data.Doc
 import com.bharti.pro.data.Fmt
+import com.bharti.pro.data.LooseKey
+import com.bharti.pro.data.PItem
+import com.bharti.pro.data.ParchiTag
+import com.bharti.pro.data.PurchaseItems
+import com.bharti.pro.data.PurchaseSlip
 import com.bharti.pro.data.PurchaseWriter
 import com.bharti.pro.data.QuickDay
 import com.bharti.pro.data.Repo
@@ -46,7 +53,6 @@ import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.SearchBox
 import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.TopBar
-import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.press
 import com.bharti.pro.ui.theme.C
 import kotlinx.coroutines.launch
@@ -121,8 +127,47 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
     var warnAsk by remember { mutableStateOf(false) } // v140: edit par loose chetawani
     var warnOk by remember { mutableStateOf(false) }
 
-    fun refillRate() { rate = jsNumStr(PurchaseWriter.autoRate(purity, base995, rates)) }
+    // ---- v170: ek parchi me kai item ("+ Item add karo") ----
+    val pbV by remember { Repo.setting("product_box") }.collectAsStateWithLifecycle()
+    val prodV by remember { Repo.setting("silver_products") }.collectAsStateWithLifecycle()
+    val cart = remember { mutableStateListOf<PItem>() }
+    var at by remember { mutableStateOf(-1) } // ✏️ wale item ki jagah
+    var umk by remember { mutableStateOf("") } // bhav fix nahi: making ₹ (paise khaate me)
+    var noStock by remember { mutableStateOf(false) }
+    class Frozen(val rows: List<PurchaseItems.Row>, val id: String, val tagged: Boolean, val umk: Double) { var mkDone = false }
+    var frozen by remember { mutableStateOf<Frozen?>(null) } // pehle Save par hisaab pakka; ruk jaye to sirf bache hue judein
+    var askExit by remember { mutableStateOf(false) }
+    val wheres = remember { mutableStateListOf<LooseKey.Where>() }
+    var showWhere by remember { mutableStateOf(false) }
+    val scr = rememberScrollState()
+    var itemY by remember { mutableStateOf(0) }
+    val inCart = cart.isNotEmpty() || at >= 0
+
+    fun refillRate() { if (inCart && (rate.toDoubleOrNull() ?: 0.0) > 0) return // parchi ka bhav agle item par bhi wahi
+        rate = jsNumStr(PurchaseWriter.autoRate(purity, base995, rates)) }
     LaunchedEffect(ratesV) { if (!rateInit && ratesV != null && editId == null) { rateInit = true; refillRate() } }
+    // 📷 parchi ki photo: vyapari, bhav aur har line seedha list me
+    val pre = remember { if (editId == null) PurchaseSlip.pending.also { PurchaseSlip.pending = null } else null }
+    var preDone by remember { mutableStateOf(pre == null) }
+    LaunchedEffect(ratesV != null, prodV != null) {
+        if (!preDone && pre != null && ratesV != null) {
+            preDone = true; rateInit = true
+            metal = if (pre.silver) "Silver" else "Gold"; pre.date?.let { date = it }
+            val pl = PurchaseWriter.purities(metal, rates); purity = pl.firstOrNull() ?: purity; touch = "100"
+            rate = if (pre.ratePerG > 0) jsNumStr(pre.ratePerG) else jsNumStr(PurchaseWriter.autoRate(purity, false, rates))
+            val cs = PurchaseWriter.categories(metal, gc, sc); val pr = (prodV as? List<*>).orEmpty().map { it.toString() }
+            pre.lines.forEach { s ->
+                val mk = if (s.makingPerG > 0) Math.round(s.weight * s.makingPerG * 100) / 100.0 else s.makingAmt
+                val pd = if (pre.silver) pr.firstOrNull { s.name.contains(it, true) }.orEmpty() else ""
+                cart.add(PItem(PurchaseSlip.categoryFor(s.box, cs).orEmpty(), pd, s.name.takeIf { pd.isEmpty() }.orEmpty(), purity, "100", "", 1, s.weight, 0.0, emptyList(), emptyList(), "0", true, mk, 0.0, mk))
+            }
+        }
+    }
+    LaunchedEffect(gcV, scV, preDone) { // box ka naam settings aane ke baad mile to khaali category bhar do
+        if (pre != null && preDone && cart.size == pre.lines.size) { val cs = PurchaseWriter.categories(metal, gc, sc)
+            for (k in cart.indices) if (cart[k].cat.isEmpty()) PurchaseSlip.categoryFor(pre.lines[k].box, cs)?.let { cart[k] = cart[k].copy(cat = it) } }
+    }
+    LaunchedEffect(mer.docs.size) { if (pre != null && merch == null && mer.docs.isNotEmpty()) merch = PurchaseSlip.matchMerchant(pre, mer.docs) }
     // ---- Edit: purani purchase se bharo (editPurchase jaisa) ----
     val purchL by remember { Repo.live("purchases") }.collectAsStateWithLifecycle()
     val editDoc = editId?.let { id -> purchL.docs.firstOrNull { it.str("_docId") == id } }
@@ -193,7 +238,32 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
     val c = PurchaseWriter.calc(gTot, sTot, touchV, wast.toDoubleOrNull() ?: 0.0, wastPct, slipFine.toDoubleOrNull() ?: 0.0, unfixed,
         rate.toDoubleOrNull() ?: 0.0, base995, silver, making.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, gstOn, gstPct.toDoubleOrNull() ?: 0.0, slipAmt.toDoubleOrNull() ?: 0.0)
     val paidT = (cash.toDoubleOrNull() ?: 0.0) + (bank.toDoubleOrNull() ?: 0.0)
-    val due = c.bill - (paidT + Math.max(0.0, disc.toDoubleOrNull() ?: 0.0))
+    // v170: khula hua item + list = poori parchi ka hisaab
+    fun catOf(i: PItem) = i.cat.ifEmpty { if (metal == "Silver" && i.prod.isNotBlank()) SilverPick.boxFor(i.prod, inv.docs, pbV as? Map<*, *>).orEmpty() else "" }
+    fun bulkOf(i: PItem) = PurchaseWriter.categoryMode(catOf(i), cm, gc, sc) == "bulk"
+    fun inOf(i: PItem): PurchaseItems.In {
+        val tv = i.touch.toDoubleOrNull()?.takeIf { it >= 0 } ?: PurchaseWriter.defaultTouch(i.purity, rates)
+        val x = PurchaseWriter.calc(i.gross, i.stone, tv, i.wast.toDoubleOrNull() ?: 0.0, i.wastPct, 0.0, true, 0.0, false, silver, 0.0, 0.0, false, 0.0, 0.0)
+        return PurchaseItems.In(x.fine, i.making, i.other)
+    }
+    val rate100 = (rate.toDoubleOrNull() ?: 0.0).let { if (!silver && base995) it / 0.995 else it }
+    val head = PurchaseItems.Head(unfixed, rate100, gstOn, gstPct.toDoubleOrNull() ?: 0.0, slipFine.toDoubleOrNull() ?: 0.0, slipAmt.toDoubleOrNull() ?: 0.0,
+        disc.toDoubleOrNull() ?: 0.0, cash.toDoubleOrNull() ?: 0.0, bank.toDoubleOrNull() ?: 0.0)
+    val cur = PItem(cat, if (metal == "Silver") prod else "", subCat.trim(), purity, touch, mark.trim(), n, gTot, sTot, if (multi) pg.take(n).toList() else emptyList(), if (multi) ps.take(n).toList() else emptyList(),
+        wast, wastPct, making.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, umk.toDoubleOrNull() ?: 0.0)
+    val all = if (frozen == null && inCart && gTot > 0) cart + cur else cart.toList()
+    val rows = frozen?.rows ?: if (inCart) PurchaseItems.plan(all.map { inOf(it) }, head) else emptyList()
+    fun loadItem(i: PItem) {
+        cat = i.cat.ifEmpty { catOf(i).ifEmpty { "MIX" } }; prod = i.prod; subCat = i.subCat; purity = i.purity; touch = i.touch; mark = i.mark
+        pg.clear(); ps.clear(); pieces = i.pieces.toString()
+        if (i.pieces > 1) for (k in 0 until i.pieces) { pg.add(i.pg.getOrElse(k) { "" }); ps.add(i.ps.getOrElse(k) { "0" }) }
+        gross = if (i.gross > 0 && i.pg.isEmpty()) jsNumStr(i.gross) else ""; stone = if (i.pg.isEmpty()) jsNumStr(i.stone) else "0"
+        wast = i.wast; wastPct = i.wastPct; making = jsNumStr(i.making); other = jsNumStr(i.other); umk = if (i.umk > 0) jsNumStr(i.umk) else ""
+    }
+    /** Agla item: purity / touch / wastage wahi rahe, baaki khaali */
+    fun clearItem() = loadItem(cur.copy(cat = "MIX", prod = "", subCat = "", mark = "", pieces = 1, gross = 0.0, stone = 0.0, pg = emptyList(), ps = emptyList(), making = 0.0, other = 0.0, umk = 0.0))
+    fun toItem() { scope.launch { scr.animateScrollTo(itemY) } }
+    val due = (if (inCart) rows.sumOf { it.bill } else c.bill) - (paidT + Math.max(0.0, disc.toDoubleOrNull() ?: 0.0))
 
     fun save(l: PurchaseWriter.Locks) {
         val m = merch ?: return
@@ -211,9 +281,54 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
+    /** v170: kai item ki parchi: har item apni purchase (PurchaseWriter.save), sab par ek parchiId */
+    fun saveCart(l: PurchaseWriter.Locks) {
+        val m = merch ?: return; val f = frozen ?: return
+        busy = true; err = null
+        scope.launch {
+            try {
+                for (k in cart.indices) {
+                    val i = cart[k]; val o = f.rows[k]
+                    if (i.saved != null) continue
+                    val ct = catOf(i); val md = PurchaseWriter.categoryMode(ct, cm, gc, sc)
+                    LooseKey.last = null; LooseKey.product = i.prod
+                    ParchiTag.next = if (f.tagged) ParchiTag.Tag(f.id, f.id.takeLast(6), noStock, if (unfixed) null else o.gst, false, if (unfixed) null else o.bill, if (unfixed) null else o.sys) else null
+                    val no = PurchaseWriter.save(PurchaseWriter.In(m, metal, type, date.toString(), billNo.trim(), ct, i.subCat, i.purity, i.touch, i.mark, i.pieces,
+                        i.gross, i.stone, i.pg.map { it.toDoubleOrNull() ?: 0.0 }, i.ps.map { it.toDoubleOrNull() ?: 0.0 }, i.wast.toDoubleOrNull() ?: 0.0, if (i.wastPct) "pct" else "gm",
+                        rate.toDoubleOrNull() ?: 0.0, base995, i.making, i.other, gstOn, gstPct.toDoubleOrNull() ?: 0.0,
+                        if (head.slipFine > 0) o.fine else 0.0, if (!unfixed && head.slipAmt > 0) o.bill else 0.0, o.cash, o.bank, o.disc, md), rates, l)
+                    cart[k] = i.copy(cat = ct, saved = no)
+                    LooseKey.last?.let { wheres += it }
+                    if (i.prod.isNotBlank() && !noStock) try { SilverPick.remember(i.prod, ct) } catch (_: Exception) {}
+                }
+                if (f.umk > 0 && !f.mkDone) { // bhav fix nahi: making ka paisa alag line se paise khaate me
+                    LooseKey.last = null; LooseKey.product = ""
+                    ParchiTag.next = ParchiTag.Tag(f.id, f.id.takeLast(6), true, null, makingOnly = true)
+                    PurchaseWriter.save(PurchaseWriter.In(m, metal, "Fixed", date.toString(), billNo.trim(), "Making (Bhav fix nahi)", "", cart.first().purity, "", "", 1, 0.0, 0.0, listOf(0.0), listOf(0.0), 0.0, "pct",
+                        0.0, false, f.umk, 0.0, false, 0.0, 0.0, f.umk, 0.0, 0.0, 0.0, "bulk"), rates, l)
+                    f.mkDone = true
+                }
+                android.widget.Toast.makeText(ctx, if (cart.size > 1) "Parchi save ho gayi: ${cart.size} item" else "${cart.first().saved} save ho gayi", android.widget.Toast.LENGTH_LONG).show()
+                if (!noStock && cart.size > 1 && wheres.isNotEmpty()) showWhere = true else nav.back()
+            } catch (e: Exception) {
+                ParchiTag.next = null
+                err = (if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e)) +
+                    (if (cart.any { it.saved != null }) "\n\n✓ wale item save ho chuke hain. Dobara Save dabao: sirf bache hue isi parchi me judenge." else "")
+                if (cart.none { it.saved != null }) frozen = null // kuch save nahi hua: form wapas khula
+            } finally { busy = false }
+        }
+    }
+    if (showWhere) PurchaseWhereDialog(wheres.toList(), metal == "Silver", nav) { showWhere = false; nav.back() }
+    val left = cart.count { it.saved == null } + if (at >= 0) 1 else 0
+    val back: () -> Unit = { if (!busy) { if (left > 0 && !showWhere) askExit = true else nav.back() } }
+    androidx.activity.compose.BackHandler(enabled = inCart && !showWhere) { back() }
+    if (askExit) AlertDialog(onDismissRequest = { askExit = false }, containerColor = C.Card, title = { Text("$left item save nahi hue") },
+        text = { Text(if (frozen != null) "Band karoge to ye item chhoot jayenge. ✓ wale save rahenge." else "Band karoge to add kiye hue item hat jayenge.") },
+        confirmButton = { TextButton({ askExit = false; nav.back() }) { Text("Band karo", color = C.Red) } },
+        dismissButton = { TextButton({ askExit = false }) { Text("Ruko", color = C.Ink) } })
     ask?.let { l ->
         AlertDialog(onDismissRequest = { ask = null },
-            confirmButton = { TextButton({ ask = null; save(l) }) { Text("Haan, agle din", color = C.Ink) } },
+            confirmButton = { TextButton({ ask = null; if (frozen != null) saveCart(l) else save(l) }) { Text("Haan, agle din", color = C.Ink) } },
             dismissButton = { TextButton({ ask = null }) { Text("Nahi", color = C.Red) } },
             title = { Text("Din lock hai") },
             text = { Text(listOfNotNull(l.rec?.let { "${it.why}\nPurchase ${Fmt.date(it.target.toString())} ki date par." }, l.cash?.let { "${it.why}\nCashbook entry ${Fmt.date(it.target.toString())} par." }).joinToString("\n\n")) },
@@ -225,7 +340,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
         scope.launch {
             val l = try { PurchaseWriter.locks(date, paidT > 0) } catch (_: Exception) { PurchaseWriter.Locks(null, null) }
             busy = false
-            if (l.rec != null || l.cash != null) ask = l else save(l)
+            if (l.rec != null || l.cash != null) ask = l else if (frozen != null) saveCart(l) else save(l)
         }
     }
     if (warnAsk) AlertDialog(onDismissRequest = { warnAsk = false }, containerColor = C.Card, title = { Text("Dhyan do") },
@@ -235,10 +350,12 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar(if (editId != null) "Purchase badlo" else "Nayi Purchase", if (editId != null) "PUR-" + (editDoc?.str("purchaseNo")?.ifEmpty { null } ?: editDoc?.str("id") ?: "") else "Vyapari se maal", onBack = nav::back) { if (editId == null) HeaderBtn(label = "📋 Kai line") { nav.go("kailine") } } // v112
-            Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(12.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TopBar(if (editId != null) "Purchase badlo" else "Nayi Purchase", if (editId != null) "PUR-" + (editDoc?.str("purchaseNo")?.ifEmpty { null } ?: editDoc?.str("id") ?: "") else "Vyapari se maal", onBack = back)
+            Column(Modifier.fillMaxSize().imePadding().verticalScroll(scr).padding(12.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 editWarn?.let { Text(it, color = C.Orange, style = MaterialTheme.typography.bodySmall) } // v140
-                if (slipNote) Text("Ye kai line parchi ki line hai. Hisaab badla, isliye parchi ka purana ₹ hata diya: kul naye wazan / bhav se bana hai.", color = C.Orange, style = MaterialTheme.typography.bodySmall)
+                if (slipNote) Text("Ye kai item wali parchi ka item hai. Hisaab badla, isliye parchi ka purana ₹ hata diya: kul naye wazan / bhav se bana hai.", color = C.Orange, style = MaterialTheme.typography.bodySmall)
+                if (frozen == null) { // v170: save ke beech ruke to upar ka form band
+                if (pre != null) Text("📷 Parchi par: ${pre.vendor.ifBlank { "?" }}" + (if (pre.mobile.isNotBlank()) " • ${pre.mobile}" else "") + "\nNeeche list me har item dekh lo, phir save karo.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
                 Glass(Modifier.fillMaxWidth()) {
                     FLabel("Vyapari")
                     val m = merch
@@ -257,8 +374,9 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                         val q = mq.trim().lowercase()
                         mer.docs.filter { q.isEmpty() || it.str("name").lowercase().contains(q) || it.str("mobile").contains(q) }.sortedBy { it.str("name").lowercase() }.take(if (q.isEmpty()) 8 else 20).forEach { r ->
                             Row(Modifier.fillMaxWidth().press {
-                                merch = r; mq = ""
                                 val al = when (r.str("category")) { "Gold" -> listOf("Gold"); "Silver" -> listOf("Silver"); else -> listOf("Gold", "Silver") }
+                                if (metal !in al && inCart) { err = "${r.str("name")} sirf ${r.str("category")} ka vyapari hai, list me ${if (metal == "Gold") "sona" else "chaandi"} hai"; return@press }
+                                merch = r; mq = ""
                                 if (metal !in al) setMetal(al[0])
                             }.padding(vertical = 7.dp)) {
                                 Text(r.str("name"), color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -277,8 +395,9 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                     Seg(listOf("Fixed (₹)", "Unfixed (maal baaki)"), if (unfixed) "Unfixed (maal baaki)" else "Fixed (₹)", { type = if (it.startsWith("Fixed")) "Fixed" else "Unfixed" })
                 }
 
-                Glass(Modifier.fillMaxWidth()) {
-                    if (allowed.size > 1) { FChips(listOf("Sona", "Chaandi"), if (metal == "Gold") "Sona" else "Chaandi") { setMetal(if (it == "Sona") "Gold" else "Silver") }; Spacer(Modifier.height(8.dp)) }
+                Glass(Modifier.fillMaxWidth().onGloballyPositioned { itemY = it.positionInParent().y.toInt() }) {
+                    if (inCart) { Text("Item ${(if (at >= 0) at else cart.size) + 1}", color = C.Text, style = MaterialTheme.typography.titleSmall); Spacer(Modifier.height(6.dp)) }
+                    if (allowed.size > 1 && !inCart) { FChips(listOf("Sona", "Chaandi"), if (metal == "Gold") "Sona" else "Chaandi") { setMetal(if (it == "Sona") "Gold" else "Silver") }; Spacer(Modifier.height(8.dp)) }
                     if (metal == "Silver") { SilverProductChips(prod, inv.docs) { p, box -> prod = p; if (box != null) cat = box }; Spacer(Modifier.height(8.dp)) } // v103
                     FLabel("Category")
                     val cats = PurchaseWriter.categories(metal, gc, sc)
@@ -329,8 +448,7 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                     }
                     Spacer(Modifier.height(8.dp))
                     PRow("Net", "${f3(c.net)} g"); PRow("Shuddh (touch ${jsNumStr(touchV)}%)", "${f3(c.pure)} g"); PRow("Fine (wastage ke saath)", "${f3(c.fine)} g", C.GoldDeep, true)
-                    Spacer(Modifier.height(4.dp))
-                    FField(slipFine, { slipFine = it }, "Vyapari ki parchi ka fine (alag ho to)", number = true)
+                    if (unfixed && editId == null) { Spacer(Modifier.height(6.dp)); FField(umk, { umk = it }, "Making ₹ (ho to; paise khaate me judega)", number = true, prefix = "₹") } // v170
                 }
 
                 if (!unfixed) Glass(Modifier.fillMaxWidth()) {
@@ -355,32 +473,86 @@ fun NewPurchaseScreen(nav: Nav, editId: String? = null) {
                         Column(Modifier.weight(1f)) { FChips(listOf("GST nahi", "GST"), if (gstOn) "GST" else "GST nahi") { gstOn = it == "GST" } }
                     }
                     if (gstOn) { Spacer(Modifier.height(6.dp)); FField(gstPct, { gstPct = it }, "GST %", number = true) }
-                    Spacer(Modifier.height(6.dp))
-                    FField(slipAmt, { slipAmt = it }, "Vyapari ki parchi ka total ₹ (alag ho to)", number = true, prefix = "₹")
-                    val sa = Math.round(slipAmt.toDoubleOrNull() ?: 0.0)
-                    if (sa > 0) { val d = sa - c.system; Text("App: ${Fmt.rs(c.system)} · Parchi: ${Fmt.rs(sa.toDouble())} · Farak ${if (d >= 0) "+" else "−"}${Fmt.rs(Math.abs(d))}", color = C.Text3, style = MaterialTheme.typography.labelSmall) }
-                    Spacer(Modifier.height(6.dp))
-                    if (gstOn) PRow("GST", Fmt.rs(c.gst))
-                    PRow("Kul bill", Fmt.rs(c.bill), C.Ink, true)
+                }
+                } // frozen == null
+
+                // ---- v170: + Item add karo, aur neeche list (Sale jaisa) ----
+                if (editId == null) Glass(Modifier.fillMaxWidth()) {
+                    if (frozen == null) {
+                        Text(if (at >= 0) "✓ Item wapas list me daalo" else "+ Item add karo", color = C.GoldDeep, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Field).press {
+                                val e = PurchaseItems.check(cur, cat, mode == "bulk", noStock)
+                                if (e != null) err = e else { err = null; if (at >= 0) { cart.add(at.coerceAtMost(cart.size), cur); at = -1 } else cart.add(cur); clearItem(); toItem()
+                                    android.widget.Toast.makeText(ctx, "${cart.size} item list me. Agla item bharo, ya neeche Save.", android.widget.Toast.LENGTH_SHORT).show() }
+                            }.padding(vertical = 12.dp))
+                        Spacer(Modifier.height(8.dp))
+                        FChips(listOf("📦 Stock me jama", "🧾 Sirf hisaab"), if (noStock) "🧾 Sirf hisaab" else "📦 Stock me jama") { noStock = it.startsWith("🧾") }
+                        if (noStock) Text("Maal pehle se stock me hai: sirf vyapari ka hisaab judega, stock nahi badhega.", color = C.Orange, style = MaterialTheme.typography.labelSmall)
+                    }
+                    cart.forEachIndexed { k, i ->
+                        val rk = rows.getOrNull(k); val ct = catOf(i); val nm = i.prod.ifEmpty { i.subCat }; val mk = if (unfixed) i.umk else i.making + i.other
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text((if (i.saved != null) "✓ " else "") + "${k + 1}. " + (if (nm.isNotEmpty()) "$nm ($ct)" else ct) + " ${i.purity}" + (if (i.pieces > 1) " • ${i.pieces} pcs" else ""), color = if (i.saved != null) C.Green else C.Text, style = MaterialTheme.typography.titleSmall)
+                                Text("${f3(i.gross)} g" + (if (i.stone > 0) " (stone ${f3(i.stone)})" else "") + " • fine ${f3(rk?.fine ?: 0.0)} g" + (if (mk > 0) " • making ${Fmt.rs(mk)}" else "") + (if (unfixed) "" else " • ${Fmt.rs(rk?.bill ?: 0.0)}"), color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                                if (ct.isEmpty()) Text("Category chuno: ✏️ dabao", color = C.Orange, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (frozen == null) {
+                                Text("✏️", modifier = Modifier.press { if (gTot > 0) err = "Pehle khula hua item add karo, phir ye badlo" else { err = null; cart.removeAt(k); at = k; loadItem(i); toItem() } }.padding(10.dp))
+                                Text("🗑", modifier = Modifier.press { cart.removeAt(k); if (at > k) at-- }.padding(10.dp))
+                            }
+                        }
+                    }
+                    if (cart.isNotEmpty()) {
+                        if (all.size > cart.size) Text("+ upar khula item: ${f3(cur.gross)} g (Save par ye bhi judega)", color = C.Orange, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
+                        PRow("Kul ${all.size} item: ${f3(all.sumOf { it.gross })} g", "fine ${f3(rows.sumOf { it.fine })} g", C.GoldDeep, true)
+                    }
                 }
 
                 Glass(Modifier.fillMaxWidth()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (frozen == null) FField(slipFine, { slipFine = it }, "Vyapari ki parchi ka fine (alag ho to)", number = true)
+                    if (!unfixed) {
+                        val sysT = if (inCart) rows.sumOf { it.sys } else c.system
+                        if (frozen == null) { Spacer(Modifier.height(6.dp)); FField(slipAmt, { slipAmt = it }, "Vyapari ki parchi ka total ₹ (alag ho to)", number = true, prefix = "₹") }
+                        val sa = Math.round(slipAmt.toDoubleOrNull() ?: 0.0)
+                        if (sa > 0) { val d = sa - sysT; Text("App: ${Fmt.rs(sysT)} · Parchi: ${Fmt.rs(sa.toDouble())} · Farak ${if (d >= 0) "+" else "−"}${Fmt.rs(Math.abs(d))}", color = C.Text3, style = MaterialTheme.typography.labelSmall) }
+                        Spacer(Modifier.height(6.dp))
+                        if (gstOn) PRow("GST", Fmt.rs(if (inCart) rows.sumOf { it.gst } else c.gst))
+                        PRow("Kul bill", Fmt.rs(if (inCart) rows.sumOf { it.bill } else c.bill), C.Ink, true)
+                    }
+                    if (frozen == null) Spacer(Modifier.height(6.dp))
+                    if (frozen == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FField(cash, { cash = it }, if (unfixed) "Advance Cash ₹" else "Cash diya ₹", Modifier.weight(1f), number = true, prefix = "₹")
                         FField(bank, { bank = it }, if (unfixed) "Advance Bank/UPI ₹" else "Bank/UPI diya ₹", Modifier.weight(1f), number = true, prefix = "₹")
                     }
                     if (!unfixed) {
                         Spacer(Modifier.height(6.dp))
-                        FField(disc, { disc = it }, "Vyapari ne chhoda (discount) ₹", number = true, prefix = "₹")
+                        if (frozen == null) FField(disc, { disc = it }, "Vyapari ne chhoda (discount) ₹", number = true, prefix = "₹")
                         Spacer(Modifier.height(6.dp))
                         PRow("Baaki (vyapari ko dena)", Fmt.rs(due), if (due > 0) C.Red else C.Green, true)
-                    } else PRow("Vyapari ke khaate me fine judega", "${f3(c.effFine)} g", C.GoldDeep, true)
+                    } else PRow("Vyapari ke khaate me fine judega", "${f3(if (inCart) rows.sumOf { it.fine } else c.effFine)} g", C.GoldDeep, true)
                 }
 
                 err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall) }
-                FButton("Purchase save karo", busy = busy) {
+                FButton(if (frozen != null) "Bache hue $left item save karo" else if (inCart) "Parchi save karo (${all.size} item)" else "Purchase save karo", busy = busy) {
                     err = null
                     if (merch == null) { err = "Vyapari chuniye"; return@FButton }
+                    if (editId == null && (frozen != null || inCart || noStock || (unfixed && (umk.toDoubleOrNull() ?: 0.0) > 0))) { // v170: kai item
+                        if (frozen == null) {
+                            if (at >= 0 && gTot <= 0) { err = "Item ${at + 1} badal rahe ho: uska wazan bharo aur list me daalo"; return@FButton }
+                            if (gTot <= 0 && (subCat.isNotBlank() || cur.making > 0 || cur.umk > 0 || sTot > 0)) { err = "Upar khule item ka wazan bharo, ya uske khaane khaali karo"; return@FButton }
+                            val list = cart.toMutableList(); if (gTot > 0) { if (at >= 0) list.add(at.coerceAtMost(list.size), cur) else list.add(cur) }
+                            if (list.isEmpty()) { err = "Sahi wazan bhariye"; return@FButton }
+                            if (!unfixed && rate100 <= 0) { err = "Fixed purchase ke liye sahi bhav bhariye"; return@FButton }
+                            if (metal !in allowed) { err = "${merch?.str("name")} sirf ${merch?.str("category")} ka vyapari hai"; return@FButton }
+                            list.forEachIndexed { k, i -> PurchaseItems.check(i, catOf(i), bulkOf(i), noStock)?.let { e -> err = "Item ${k + 1}: $e"; return@FButton } }
+                            val u = if (unfixed) Math.round(list.sumOf { it.umk }).toDouble() else 0.0
+                            val rw = PurchaseItems.plan(list.map { inOf(it) }, head)
+                            clearItem(); at = -1; cart.clear(); cart.addAll(list)
+                            frozen = Frozen(rw, ParchiTag.newId(), list.size > 1 || noStock || u > 0, u)
+                        }
+                        goSave(); return@FButton
+                    }
                     if (gTot <= 0) { err = "Sahi wazan bhariye"; return@FButton }
                     if (!unfixed && (rate.toDoubleOrNull() ?: 0.0) <= 0) { err = "Fixed purchase ke liye sahi bhav bhariye"; return@FButton }
                     if (editWarn != null && !warnOk) { warnAsk = true; return@FButton } // v140

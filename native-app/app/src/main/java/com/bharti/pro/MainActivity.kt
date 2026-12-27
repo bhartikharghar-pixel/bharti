@@ -201,7 +201,6 @@ private fun AppShell() {
             composable("editorder/{id}") { com.bharti.pro.ui.screens.NewOrderScreen(nav, Uri.decode(it.arguments?.getString("id") ?: "")) }
             composable("newpurchase") { com.bharti.pro.ui.screens.NewPurchaseScreen(nav) }
             composable("purchaseslip") { com.bharti.pro.ui.screens.PurchaseSlipScreen(nav) }
-            composable("kailine") { com.bharti.pro.ui.screens.KaiLineScreen(nav) } // v112
             composable("billformat") { com.bharti.pro.ui.screens.BillFormatScreen(nav) }
             if (com.bharti.pro.data.Cloud.OFFLINE) composable("shopinfo") { com.bharti.pro.data.Cloud.ShopInfo(false, nav::back) }
             composable("custkhata") { com.bharti.pro.ui.screens.CustKhataScreen(nav) }

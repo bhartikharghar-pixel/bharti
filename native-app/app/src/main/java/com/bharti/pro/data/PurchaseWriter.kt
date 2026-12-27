@@ -127,14 +127,14 @@ object PurchaseWriter {
         val finalName = x.subCat.ifEmpty { x.cat }
         if (!unfixed && rateVal <= 0 && !mkOnly) throw IllegalStateException("Fixed purchase ke liye sahi bhav bhariye")
         val c = calc(x.gross, x.stone, touch, x.wast, x.wastMode == "pct", x.slipFine, unfixed, x.rateEntered, x.base995, silv, x.making, x.other, x.gstOn, x.gstPct, x.slipAmt)
-        val totalBill = if (unfixed) 0.0 else c.bill
+        val totalBill = if (unfixed) 0.0 else ptag?.bill ?: c.bill // v170: poori parchi me se is item ka hissa
         val gstAmt = if (unfixed) 0.0 else c.gst
         val applyGst = !unfixed && x.gstOn
         val gstPct = if (applyGst) x.gstPct else 0.0
         val paidCash = Math.max(0.0, x.paidCash); val paidBank = Math.max(0.0, x.paidBank); val paid = paidCash + paidBank
         val disc = if (unfixed) 0.0 else Math.max(0.0, Math.round(x.discount).toDouble())
         val slipAmtVal = if (unfixed) 0.0 else Math.round(x.slipAmt).toDouble()
-        val systemAmt = if (unfixed) 0.0 else c.system
+        val systemAmt = if (unfixed) 0.0 else ptag?.system ?: c.system
         var due = if (unfixed) 0.0 else totalBill - paid - disc
         // Edit: baad me vyapari khaate se is purchase par jo paisa diya, wo bhi jama rahe
         var keepPurchaseNo: Any? = null

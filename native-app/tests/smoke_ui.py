@@ -34,6 +34,7 @@ data = {
   "gold_categories": {"key": "gold_categories", "value": ["Ring", "Chain", "Mani", "Fine"]},
   "category_modes": {"key": "category_modes", "value": {"Fine": "bulk", "MIX": "bulk", "Mani": "bulk"}},
   "bill_print_format": {"key": "bill_print_format", "value": {"common": {"shopName": "Test Jewellers", "cityPin": "Pune - 411001"}}}},
+ "merchants": {"501": {"id": 501, "name": "TEST VYAPARI", "category": "Both", "mobile": "9000000501", "balance": 0, "goldBalance": 0, "silverBalance": 0}},
  "customers": {"1": {"id": 1, "name": "TEST GRAHAK", "mobile": "9000000001", "city": "Test"}},
  "inventory": {"11": inv(11, "RNG11", "Ring", 5.0), "12": inv(12, "RNG12", "Ring", 4.0), "15": inv(15, "LOOSE-MANI-22K", "Mani", 18.0, pieces=30, type="Loose")},
  "loans": {"92": {"id": 92, "loanNo": 92, "customerId": 1, "custName": "TEST GRAHAK", "custMobile": "9000000001", "description": "Chain", "weight": 12.5, "purity": "22K", "amount": 20000, "ratePercent": 2,
@@ -145,6 +146,30 @@ c = tap("S box 21", last=True, wait=2); shot("category_list"); s = texts(); ok("
 tap("S box 2", last=True, wait=2); ok("category badli", "S box 2" in texts() and "Category chuno" not in texts(), texts()[:40])
 tap("Payal", last=True, wait=2); f = fields(); put(f[-1], "Kandora"); tap('+ Naya product "Kandora"', wait=2.5); shot("naya_product"); ok("naya product juda", "Kandora" in (docs("settings").get("silver_products", {}).get("value") or []) and "Kandora" in texts(), docs("settings").get("silver_products"))
 ok("purchase me crash nahi", not crash())
+
+# ---------- 5c. Nayi Purchase: ek parchi me kai item (v170)
+section("Purchase kai item")
+def wazan(v):
+    """Pcs | Gross | Stone wali line (ek line me teen khaane): beech wala"""
+    for _ in range(7):
+        f = [b for b in fields() if 250 < b[1] and b[3] < 2150]
+        for b in f:
+            r = sorted(x for x in f if abs(x[1] - b[1]) < 8)
+            if len(r) == 3: put(r[1], v); return True
+        adb("shell", "input", "swipe", "750", "1500", "750", "1000", "400"); time.sleep(.8)
+    return False
+PU0 = docs("purchases"); IN0 = docs("inventory"); CF0 = docs("cashflow")
+menu("Purchase"); tap("Nayi Purchase", exact=False, last=True, wait=2.5) or tap("Purchase", exact=False, last=True, wait=2.5)
+ok("Kai line button hata", not has("Kai line"), texts()[:12]); v = tap("TEST VYAPARI", wait=2); w1 = wazan("10"); shot("kai_item1")
+a1 = tap("+ Item add karo", wait=3.5, scroll=6); shot("kai_item1_add"); s = texts(); ok("item 1 list me gaya", v and w1 and a1 and "Item 2" in s, s)
+c = tap("MIX", exact=False, wait=2) and tap("Chain", last=True, wait=2); w2 = wazan("5"); shot("kai_item2"); a2 = tap("+ Item add karo", wait=3.5, scroll=6)
+for _ in range(6): up()
+shot("kai_item_list"); s = texts(); ok("list me 2 item aur kul", c and w2 and a2 and any(x.startswith("1. MIX") for x in s) and any(x.startswith("2. Chain") for x in s) and any("Kul 2 item: 15.000 g" in x for x in s), s)
+sv = tap("Parchi save karo (2 item)", wait=5, scroll=3); shot("kai_item_save"); np = [x for k, x in docs("purchases").items() if k not in PU0]; ni = [x for k, x in docs("inventory").items() if k not in IN0]; mb = docs("merchants").get("501", {})
+ok("ek parchi, 2 purchase", sv and len(np) == 2 and len({x.get("parchiId") for x in np}) == 1 and np[0].get("parchiId") and sorted((x["category"], float(x["totalWeight"])) for x in np) == [("Chain", 5.0), ("MIX", 10.0)], np)
+ok("stock me dono jude", sorted(float(x["grossWt"]) for x in ni) == [5.0, 10.0], ni)
+ok("vyapari ka khaata = parchi ka jod", np and float(mb.get("balance", 0)) == sum(float(x["totalAmount"]) for x in np) > 0 and set(docs("cashflow")) == set(CF0), [mb, [x.get("totalAmount") for x in np]])
+ok("kai item me crash nahi", not crash())
 
 # ---------- 6. Girvi: list, khata, naya girvi
 section("Girvi")
