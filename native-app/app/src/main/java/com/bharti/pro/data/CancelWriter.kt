@@ -78,11 +78,12 @@ object CancelWriter {
     suspend fun moveRecv(items: List<Doc>, o: Doc): List<String> = pakka { moveRecv0(items, o) } // v116
     private suspend fun moveRecv0(items: List<Doc>, o: Doc): List<String> {
         val moved = mutableListOf<String>()
+        val codes = CatCode.read() // v174
         for (inv in items) {
             val cat = inv.str("category").ifEmpty { "Other" }
             val prefix = if (cat.uppercase() == "MIX") "MIX" else if (cat.length >= 3) cat.substring(0, 3).uppercase() else cat.uppercase()
             val silv = inv.str("barcode").uppercase().startsWith("SIL") || inv.str("metal").lowercase() == "silver" || OrderWriter.isSilverPurity(inv.str("purity"))
-            val bc = if (silv) "SIL-$prefix-${System.currentTimeMillis().toString().takeLast(4)}${moved.size}" else RepairFlow.nextBarcode(prefix)
+            val bc = if (silv) "SIL-$prefix-${System.currentTimeMillis().toString().takeLast(4)}${moved.size}" else RepairFlow.nextBarcode(CatCode.of(cat, codes))
             val name = inv.str("name").replace(Regex("^Custom:\\s*"), "").ifEmpty { cat }
             db.collection("inventory").document(inv.str("_docId").ifEmpty { inv.str("id") }).bSet(linkedMapOf(
                 "barcode" to bc, "oldBarcode" to inv.str("barcode"), "source" to "cancel_order", "cancelledOrderId" to o.str("id"),

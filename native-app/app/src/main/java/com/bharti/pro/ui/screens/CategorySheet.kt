@@ -53,6 +53,8 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
     var tab by remember { mutableStateOf(if (silverStart) "Silver" else "Gold") }
     var name by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf("individual") }
+    val ccV by remember { Repo.setting(com.bharti.pro.data.CatCode.KEY) }.collectAsStateWithLifecycle(); val codes = ccV as? Map<*, *> // v174
+    var code by remember { mutableStateOf("") }; var codeOwn by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var askDel by remember { mutableStateOf<Int?>(null) }
     fun gold(): MutableList<String> { val l = ((gcV as? List<*>)?.map { it.toString() } ?: CG).toMutableList(); if (l.none { it.lowercase() == "fine" }) l.add("Fine"); return l }
@@ -73,6 +75,7 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
                     try {
                         val l = if (tab == "Gold") gold() else silv(); l.removeAt(idx)
                         put(if (tab == "Gold") "gold_categories" else "silver_categories", l)
+                        if (tab == "Gold" && c !in l && com.bharti.pro.data.CatCode.saved(c, codes).isNotEmpty()) com.bharti.pro.data.CatCode.put(c, "") // v174
                     } catch (e: Exception) { toast("Nahi hua: " + Repo.friendly(e)) } finally { busy = false }
                 }
             }) { Text("Haan, hatao", color = C.Red) } },
@@ -98,10 +101,11 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(14.dp))
             FLabel("Nayi category")
-            FField(name, { name = it }, "Category ka naam")
+            FField(name, { name = it; if (it.isBlank()) codeOwn = false; if (!codeOwn) code = com.bharti.pro.data.CatCode.clean(it) }, "Category ka naam")
             Spacer(Modifier.height(6.dp))
             FChips(listOf("Unique Item", "Bulk / Loose Item"), if (mode == "bulk") "Bulk / Loose Item" else "Unique Item") { mode = if (it.startsWith("Bulk")) "bulk" else "individual" }
             Spacer(Modifier.height(10.dp))
+            if (tab == "Gold" && mode != "bulk") CatCodeField(name, code, gold() + silv(), codes, inv) { code = it; codeOwn = it.isNotEmpty() }
             FButton(if (busy) "Ho raha hai…" else "Add", busy = busy) {
                 val v = name.trim(); if (v.isEmpty() || busy) return@FButton
                 val f = v.substring(0, 1).uppercase() + v.substring(1).lowercase()
@@ -109,9 +113,15 @@ fun CategorySheet(inv: List<Doc>, silverStart: Boolean, onClose: () -> Unit) {
                 busy = true
                 scope.launch {
                     try {
+                        if (tab == "Gold") { // v174: taaza akshar dekh kar (doosre phone ne abhi banayi ho)
+                            val now = com.bharti.pro.data.CatCode.read(); val every = gold() + silv()
+                            val cc = if (mode == "bulk") com.bharti.pro.data.CatCode.suggest(f, every, now, inv) else code
+                            if (mode != "bulk") com.bharti.pro.data.CatCode.why(cc, f, every, now, inv)?.let { toast(it); return@launch }
+                            if (cc.isNotEmpty()) com.bharti.pro.data.CatCode.put(f, cc)
+                        }
                         if (tab == "Gold") put("gold_categories", gold().apply { add(f) }) else put("silver_categories", silv().apply { add(f) })
                         put("category_modes", modes().apply { this[f] = mode })
-                        name = ""
+                        name = ""; code = ""; codeOwn = false
                     } catch (e: Exception) { toast("Nahi hua: " + Repo.friendly(e)) } finally { busy = false }
                 }
             }

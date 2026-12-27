@@ -132,7 +132,7 @@ object CatSetup {
     private fun nice(n: String) = n.trim().replace(Regex("\\s+"), " ").let { it.substring(0, 1).uppercase() + it.substring(1).lowercase() }
 
     /** Nayi category (old = "") ya purani ka type / purity badlo. all = saari purity (aage banne wali bhi). Lautata hai category ka naam. */
-    suspend fun save(metal: String, old: String, name: String, type: String, purs: List<String>, def: String, all: Boolean = false): String = pakka {
+    suspend fun save(metal: String, old: String, name: String, type: String, purs: List<String>, def: String, all: Boolean = false, code: String = ""): String = pakka {
         if (old.isEmpty() && name.isBlank()) throw IllegalStateException("Category ka naam likho")
         if (purs.isEmpty()) throw IllegalStateException("Kam se kam ek purity chuno")
         val cat = old.ifEmpty { nice(name) }
@@ -148,6 +148,17 @@ object CatSetup {
             val o = catList(other, read(catKey(other))).firstOrNull { same(it, cat) }
             if (o != null && typeOf(o, modes, types) != type)
                 throw IllegalStateException("${if (other == "Silver") "Chaandi" else "Sona"} me \"$o\" pehle se \"${ty(typeOf(o, modes, types)).title}\" hai. Dono ka type ek hi rahega, ya naam alag rakho.")
+        }
+        // v174: nayi sone ki category ke tag ke akshar; same ho to mana. Bina tag wali ko chupchaap khaali akshar (baad me tag wali ban sakti hai)
+        if (metal != "Silver" && (old.isEmpty() || code.isNotEmpty())) {
+            val inv = Repo.db.collection("inventory").bGet().documents.map { it.data ?: emptyMap<String, Any?>() }
+            val every = list + catList(other, read(catKey(other))); val codes = CatCode.read()
+            val cc = if (old.isEmpty() && type != TAG) CatCode.suggest(cat, every, codes, inv) else code
+            if (old.isNotEmpty() && itemsOf(cat, inv).isNotEmpty()) { if (cc != CatCode.of(cat, codes)) throw IllegalStateException("\"$cat\" me maal chadh chuka hai, isliye tag ke akshar nahi badlenge") }
+            else if (cc.isNotEmpty() || type == TAG) {
+                CatCode.why(cc, cat, every, codes, inv)?.let { throw IllegalStateException(it) }
+                CatCode.put(cat, cc)
+            }
         }
         if (!fixedBulk(cat)) {
             if (type != cur || old.isEmpty()) {
@@ -171,7 +182,9 @@ object CatSetup {
         if (list0.count { same(it, cat) } <= 1 && categoryUsed(cat)) throw IllegalStateException("\"$cat\" ka maal stock / bill / order me hai, isliye yeh nahi hategi")
         pakka {
             val list = catList(metal, read(catKey(metal))); val i = list.indexOf(cat)
+            val cc = CatCode.read()
             if (i >= 0) { list.removeAt(i); write(catKey(metal), list) }
+            if (metal != "Silver" && list.none { it == cat } && CatCode.saved(cat, cc).isNotEmpty()) CatCode.put(cat, "") // v174: akshar khaali
             val conf = mp(read("category_purity")); if (conf.remove(purKey(metal, cat)) != null) writeAll("category_purity", conf)
             val other = if (metal == "Silver") "Gold" else "Silver"
             if (list.none { it == cat } && catList(other, read(catKey(other))).none { it == cat }) {

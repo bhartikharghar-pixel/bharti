@@ -115,7 +115,8 @@ fun NewStockSheet(nav: Nav, inv: List<Doc>, onClose: () -> Unit) {
     // v167: har piece ke khaane me uska agla tag
     val tagOn = !(silver && prod.isNotBlank()) && !(if (catType.isNotEmpty()) catType != CatSetup.TAG else bulk)
     val fill = if (multi) pg.map { (it.toDoubleOrNull() ?: 0.0) > 0 } else listOf(true)
-    val nextTags = remember(cat, silver, tagOn, fill, inv) { if (tagOn) StockWriter.nextTags(cat, silver, fill, inv) else emptyList() }
+    val codesV by remember { Repo.setting(com.bharti.pro.data.CatCode.KEY) }.collectAsStateWithLifecycle() // v174
+    val nextTags = remember(cat, silver, tagOn, fill, inv, codesV) { if (tagOn) StockWriter.nextTags(cat, silver, fill, inv, codesV as? Map<*, *>) else emptyList() }
 
     tagIds?.let { ids -> TagPrintSheet(ids, nav) { tagIds = null; onClose() } }
     printIds?.let { ids ->

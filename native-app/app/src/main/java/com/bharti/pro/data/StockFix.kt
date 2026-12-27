@@ -47,13 +47,14 @@ object StockFix {
         if (sum <= 0) throw IllegalStateException("Sahi wazan likho")
         if (sum > have + 0.01) throw IllegalStateException("Itna maal nahi hai, bacha ${String.format(java.util.Locale.US, "%.3f", have)} g")
         val taken = db.collection("inventory").bGet().documents.map { d -> d.getString("barcode") ?: "" }.toMutableList()
+        val codes = CatCode.read() // v174
         val now = Instant.now().toString(); val doc = "EXT-" + StockWriter.newId()
         val pur = it.str("purity"); val pf = StockWriter.purityFactor(pur)
         val silv = Calc.isSilver(it); val metal = if (silv) "Silver" else "Gold"
         val out = ArrayList<String>()
         ws.forEachIndexed { k, g ->
             val id = StockWriter.newId().toString()
-            val bc = if (silv) StockWriter.silBarcode(cat.take(3).uppercase(), k, taken) else StockWriter.safeBarcode(cat, taken)
+            val bc = if (silv) StockWriter.silBarcode(cat.take(3).uppercase(), k, taken) else StockWriter.safeBarcode(cat, taken, codes)
             val m = linkedMapOf<String, Any?>("barcode" to bc, "category" to cat, "name" to sub.ifBlank { cat }, "purity" to pur, "metal" to metal,
                 "grossWt" to j(g), "netWt" to j(g), "fineWt" to j(g * pf), "pieces" to 1L, "status" to "stock", "source" to "extraction",
                 "addedDate" to now, "docNo" to doc, "image" to "", "imageUrl" to "", "photoRef" to photo.isNotEmpty(), "photoThumb" to thumb, "photoSig" to "", "id" to id)

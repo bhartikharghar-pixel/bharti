@@ -50,8 +50,8 @@ object StockWriter {
         return modes?.get(cat) == "bulk"
     }
 
-    internal fun safeBarcode(cat: String, taken: MutableList<String>): String {
-        val prefix = if (cat == "MIX") "MIX" else if (cat.length >= 3) cat.substring(0, 3).uppercase() else cat.uppercase()
+    internal fun safeBarcode(cat: String, taken: MutableList<String>, codes: Map<*, *>?): String {
+        val prefix = CatCode.of(cat, codes) // v174
         var mx = 0
         taken.forEach { b -> if (b.startsWith(prefix)) Regex("^\\d+").find(b.substring(prefix.length))?.value?.toIntOrNull()?.let { if (it > mx) mx = it } }
         val code = prefix + (mx + 1).toString().padStart(3, '0')
@@ -63,10 +63,10 @@ object StockWriter {
      * v167: Naya item form me dikhane ke liye agle tag (save jaisa hi hisaab). filled = us piece ka wazan likha hai.
      * Khaali chhoda piece (jiske baad wala bhara ho) save me jodta nahi, isliye uska tag "" aur number aage nahi badhta. Chandi ka number samay se banta hai: khaali.
      */
-    fun nextTags(cat: String, silver: Boolean, filled: List<Boolean>, inv: List<Doc>): List<String> {
+    fun nextTags(cat: String, silver: Boolean, filled: List<Boolean>, inv: List<Doc>, codes: Map<*, *>? = null): List<String> {
         if (cat.isEmpty() || silver) return filled.map { "" }
         val taken = inv.map { it.str("barcode") }.toMutableList(); val last = filled.lastIndexOf(true)
-        return filled.mapIndexed { k, f -> if (!f && k < last) "" else safeBarcode(cat, taken) }
+        return filled.mapIndexed { k, f -> if (!f && k < last) "" else safeBarcode(cat, taken, codes) }
     }
 
     /** SIL-<3 akshar>-<Date.now ke aakhri 4><piece>; pehle se ho to aage ank */
@@ -94,6 +94,7 @@ object StockWriter {
         // beech me doosre phone ne maal daala to nishan badla milega aur poora kaam taaze stock par dobara chalega.
         val mark = db.collection("settings").document("stock_add_mark")
         mark.bGet()
+        val codes = CatCode.read() // v174
         val all = db.collection("inventory").bGet().documents.map { d -> (d.data ?: emptyMap()) + ("_docId" to d.id) }
         val taken = all.map { it.str("barcode") }.toMutableList()
         val now = Instant.now().toString()
@@ -162,7 +163,7 @@ object StockWriter {
         if (list.isEmpty() || list.any { it.gross <= 0 }) throw IllegalStateException("Sahi wazan likhiye")
         list.forEachIndexed { k, p ->
             val one = i.pieces <= 1
-            val barcode = if (silv) silBarcode(prefix, if (one) -1 else k, taken) else safeBarcode(cat, taken)
+            val barcode = if (silv) silBarcode(prefix, if (one) -1 else k, taken) else safeBarcode(cat, taken, codes)
             val n = if (one) Math.max(0.0, p.gross - p.stone) else p.gross - p.stone
             val id = newId().toString()
             val item = linkedMapOf<String, Any?>(

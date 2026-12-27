@@ -117,6 +117,8 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
     val ctV by remember { Repo.setting("category_types") }.collectAsStateWithLifecycle()
     val cpV by remember { Repo.setting("category_purity") }.collectAsStateWithLifecycle()
     val rtV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
+    val ccV by remember { Repo.setting(com.bharti.pro.data.CatCode.KEY) }.collectAsStateWithLifecycle(); val codes = ccV as? Map<*, *> // v174
+    var code by remember { mutableStateOf("") }; var codeOwn by remember { mutableStateOf(false) }
     val modes = cmV as? Map<*, *>; val types = ctV as? Map<*, *>; val conf = cpV as? Map<*, *>; val rates = rtV as? Map<*, *>
 
     var metal by remember { mutableStateOf(onlyMetal ?: startMetal) }
@@ -145,6 +147,7 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
         val (l, d) = CatSetup.pursOf(metal, c, rates, conf)
         edit = c; name = c; err = null; pOpen = false; pName = ""; pPct = ""
         type = if (c.isEmpty()) "" else CatSetup.typeOf(c, modes, types)
+        codeOwn = false; code = com.bharti.pro.data.CatCode.saved(c, codes)
         purs.clear(); purs.addAll((if (c.isEmpty()) l.filter { it.std || it.name == "20K" } else l).map { it.key }); def = d
     }
     fun addPur() = work {
@@ -194,7 +197,7 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
             } else {
                 Text(if (e.isEmpty()) "Nayi category (${if (metal == "Silver") "Chaandi" else "Sona"})" else e, color = C.Text, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(10.dp))
-                if (e.isEmpty()) { FLabel("Naam"); FField(name, { name = it }, "Jaise Bichhiya"); Spacer(Modifier.height(12.dp)) }
+                if (e.isEmpty()) { FLabel("Naam"); FField(name, { name = it; if (it.isBlank()) codeOwn = false; if (!codeOwn) code = com.bharti.pro.data.CatCode.clean(it) }, "Jaise Bichhiya"); Spacer(Modifier.height(12.dp)) }
                 FLabel("Yeh maal kaise bikta hai?")
                 val can = when { e.isEmpty() -> CatSetup.TYPES.map { it.key }.toSet(); CatSetup.fixedBulk(e) -> setOf(type); else -> CatSetup.allowed(e, CatSetup.typeOf(e, modes, types), inv) }
                 CatSetup.TYPES.forEach { t ->
@@ -214,7 +217,12 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
                     }
                 }
                 Text(if (can.size == 1) "Isme maal chadh chuka hai, isliye type nahi badlega." else "Pehla item chadhne ke baad type nahi badlega.", color = C.Text3, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(12.dp)); FLabel("Isme kaunsi purity aati hai?")
+                // v174: tag ke akshar. Purani category (jiske akshar yahan set nahi) aur maal chadhi hui: sirf dikhte hain
+                val codeEdit = metal != "Silver" && type == CatSetup.TAG && (e.isEmpty() || (com.bharti.pro.data.CatCode.saved(e, codes).isNotEmpty() && CatSetup.itemsOf(e, inv).isEmpty()))
+                Spacer(Modifier.height(12.dp))
+                if (codeEdit) CatCodeField(if (e.isEmpty()) name else e, code, cats + CatSetup.catList("Silver", scV), codes, inv) { code = it; codeOwn = it.isNotEmpty() }
+                else if (metal != "Silver" && type == CatSetup.TAG && e.isNotEmpty()) { FLabel("Tag ke akshar"); Text("🔒 " + com.bharti.pro.data.CatCode.of(e, codes), color = C.Text2, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(12.dp)) }
+                FLabel("Isme kaunsi purity aati hai?")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     live.forEach { p -> OneChip((if (p.key in purs) "✓ " else "") + p.label, p.key in purs) { if (p.key in purs) { purs.remove(p.key); if (def == p.key) def = purs.firstOrNull().orEmpty() } else { purs.add(p.key); if (def.isEmpty()) def = p.key } } }
                 }
@@ -230,7 +238,7 @@ fun CatSetupSheet(inv: List<Doc>, onlyMetal: String?, startMetal: String = "Gold
                     if (e.isEmpty() && name.isBlank()) { err = "Category ka naam likho"; return@FButton }
                     if (type.isEmpty()) { err = "Chuno ki yeh maal kaise bikta hai"; return@FButton }
                     work {
-                        val c = CatSetup.save(metal, e, name, type, live.filter { it.key in purs }.map { it.key }, def, live.all { it.key in purs })
+                        val c = CatSetup.save(metal, e, name, type, live.filter { it.key in purs }.map { it.key }, def, live.all { it.key in purs }, if (codeEdit) code else "")
                         toast("\"$c\" save ho gayi"); edit = null
                         if (e.isEmpty()) onMade(c)
                     }

@@ -208,7 +208,7 @@ object PurchaseWriter {
             val mkPP = x.making / pieces; val otPP = x.other / pieces
             val wpct = x.wastMode == "pct"
             val wastPP = if (wpct) x.wast else x.wast / pieces
-            val prefix = if (silv) "S$catPrefix" else catPrefix
+            val prefix = if (silv) "S$catPrefix" else CatCode.of(x.cat, CatCode.read()) // v174
             var mx = 0
             invDocs.forEach { i -> val b = i.str("barcode"); if (b.isNotEmpty() && b.uppercase().startsWith(prefix.uppercase())) parseIntJs(b.substring(prefix.length))?.let { if (it > mx) mx = it } }
             for (i in 0 until pieces) {

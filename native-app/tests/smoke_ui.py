@@ -135,6 +135,22 @@ shot("naya_item_save"); nw = sorted((x["barcode"], float(x["grossWt"])) for k, x
 ok("jo tag dikha wahi bana", nw == [("RIN001", 4.5), ("RIN002", 3.82), ("RIN003", 5.11)], nw); ok("save ke baad tag likha", has("RIN001"), texts()[:12]); tap("Baad me", wait=1.5)
 adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("stock me crash nahi", not crash())
 
+# ---------- 5a. Nayi category: tag ke akshar (v174). RIN = Ring ka, RNG = purane tag (RNG11) ke, isliye RNS sujhana chahiye
+section("Category tag akshar")
+home(); menu("Inventory Stock"); tap("+ Naya item", wait=2.5); tap("Category set karo", exact=False, wait=2); tap("Nayi category banao", wait=2)
+put(fields()[0], "Rings"); hide(); tap("Har piece ka alag tag", last=True, wait=1.5); shot("cat_akshar_same"); s = texts()
+ok("same akshar par mana", any('RIN pehle se "Ring" ka hai' in x for x in s) and "RNS rakho" in s, s[-30:])
+tap("Category save karo", wait=2.5, scroll=6); st = docs("settings"); ok("same akshar se category nahi bani", "Rings" not in str((st.get("gold_categories") or {}).get("value")), (st.get("gold_categories") or {}).get("value")); shot("cat_akshar_mana")
+if not tap("RNS rakho", wait=1.5): up(); tap("RNS rakho", wait=1.5)
+shot("cat_akshar_rns"); tap("Category save karo", wait=3, scroll=6); st = docs("settings")
+ok("nayi category RNS ke saath bani", ((st.get("category_codes") or {}).get("value") or {}).get("Rings") == "RNS" and "Rings" in str((st.get("gold_categories") or {}).get("value")), st.get("category_codes"))
+s = texts(); shot("cat_akshar_item"); ok("Naya item me RNS001", "RNS001" in s, s[-30:])
+nd = nodes(); y = [(b[1] + b[3]) // 2 for t, _, b in nd if t == "RNS001"]; m = sorted(b for _, c, b in nd if c.endswith("EditText") and y and b[1] <= y[0] <= b[3])
+if m: put(m[0], "2.5")
+hide(); I0 = set(docs("inventory")); tap("Stock me jodo", wait=2.5, scroll=4)
+if has("Haan, jodo"): tap("Haan, jodo", wait=2.5)
+nw = [x["barcode"] for k, x in docs("inventory").items() if k not in I0]; ok("tag RNS001 bana", nw == ["RNS001"], nw); tap("Baad me", wait=1.5); adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("category me crash nahi", not crash())
+
 # ---------- 5b. Nayi Purchase: product / category ka search wala dropdown (v166)
 section("Purchase dropdown")
 menu("Purchase"); p = tap("Nayi Purchase", exact=False, last=True, wait=2.5) or tap("Purchase", exact=False, last=True, wait=2.5); shot("nayi_purchase"); print("PURCHASE", texts()[:25])
