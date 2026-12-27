@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +51,7 @@ import com.bharti.pro.ui.components.HeaderBtn
 import com.bharti.pro.ui.components.Pill
 import com.bharti.pro.ui.components.ScreenBg
 import com.bharti.pro.ui.components.SearchBox
+import com.bharti.pro.ui.components.Seg
 import com.bharti.pro.ui.components.ShimmerList
 import com.bharti.pro.ui.components.TopBar
 import com.bharti.pro.ui.components.press
@@ -66,6 +68,7 @@ fun CustKhataScreen(nav: Nav) {
     val sales by remember { Repo.live("sales") }.collectAsStateWithLifecycle()
     val dep by remember { Repo.live("deposits") }.collectAsStateWithLifecycle()
     var q by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf("Nama (Lena)") } // v177: upar Nama / Jama switch
     var openId by remember { mutableStateOf<String?>(null) }
     var newAdv by remember { mutableStateOf(false) }
     var oldKh by remember { mutableStateOf(false) }
@@ -76,7 +79,12 @@ fun CustKhataScreen(nav: Nav) {
         if (!loading && !corrDone && !Repo.isSalesman) { corrDone = true; try { CustKhata.applyCorrections(sales.docs, dep.docs) } catch (_: Exception) {} }
     }
     val all = remember(cust.docs, sales.docs, dep.docs) { CustKhata.calc(cust.docs, sales.docs, dep.docs) }
-    val shown = remember(all, q) { val t = q.trim().lowercase(); all.filter { t.isEmpty() || it.c.str("name").lowercase().contains(t) || it.c.str("mobile").contains(t) } }
+    // v177: Nama = jinka udhar baaki (bada pehle), Jama = jinka advance pada hai. Naam / mobile dhoondho to sab grahak (clear bhi).
+    val shown = remember(all, q, tab) { val t = q.trim().lowercase()
+        if (t.isNotEmpty()) all.filter { it.c.str("name").lowercase().contains(t) || it.c.str("mobile").contains(t) }
+        else if (tab == "Jama (Dena)") all.filter { it.net > 0.5 }.sortedByDescending { it.net }
+        else all.filter { it.net < -0.5 }.sortedBy { it.net } }
+    val counts = remember(all) { mapOf("Nama (Lena)" to all.count { it.net < -0.5 }, "Jama (Dena)" to all.count { it.net > 0.5 }) }
     val dues = all.sumOf { if (it.net < 0) -it.net else 0.0 }
     val advs = all.sumOf { if (it.net > 0) it.net else 0.0 }
 
@@ -94,10 +102,11 @@ fun CustKhataScreen(nav: Nav) {
                     Stat(Modifier.weight(1f), "UDHAR (LENA)", Fmt.rs(dues), C.Red)
                     Stat(Modifier.weight(1f), "ADVANCE (DENA)", Fmt.rs(advs), C.Green)
                 }
+                Seg(listOf("Nama (Lena)", "Jama (Dena)"), tab, { tab = it }, counts = counts)
                 SearchBox(q, { q = it }, "Naam ya mobile")
             }
             if (loading) { ShimmerList(); return@Column }
-            if (shown.isEmpty()) { Empty(Icons.Rounded.CurrencyRupee, "Koi khata nahi"); return@Column }
+            if (shown.isEmpty()) { Empty(Icons.Rounded.CurrencyRupee, if (q.isNotBlank()) "Koi khata nahi" else if (tab == "Jama (Dena)") "Kisi ka advance nahi" else "Koi udhar baaki nahi"); return@Column }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.navigationBarsPadding()) {
                 items(shown, key = { it.c.str("_docId") }) { k ->
                     Glass(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp), onClick = { openId = k.id }) {

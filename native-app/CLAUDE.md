@@ -178,6 +178,7 @@ Do Claude ek hi branch par: har kaam se pehle aur push se pehle `git pull --reba
 - v174: nayi SONE ki category banate time "Tag ke akshar" (settings/category_codes, `data/CatCode.kt`, website `cat-code.js`). Same akshar kisi category / tag ke ho to mana + sujhaav. Purani category ka niyam wahi (pehle 3 akshar); chaandi ke SIL- tag nahi chhede. Tag banane wali har jagah `CatCode.of(cat, codes)` lo, `take(3)` nahi.
 - v175: category hatana (`data/CatHide.kt`, website `cat-code.js` look/isHidden): stock me maal = roko; purana hisaab = list se chhupao (settings/category_hidden {"Gold|Ring": true}), wapas dikhao; warna delete. Naam gold_/silver_categories me hi rahta hai (purane hisaab me sona / chaandi usi se). Category chunne wali nayi jagah me `CatHide.shown(...)` lagao.
 - v176: **Dues & Deposit kholte hi seedha poora khata** (malik ki haan 27 Dec): route "dues" ab `CustKhataScreen` kholta hai (sheershak "Dues & Deposit", upar UDHAR (LENA) / ADVANCE (DENA)). Purana beech wala `DuesScreen` (MiscScreens.kt) ab kahin se nahi khulta, chhoda hai. "custkhata" route wahi.
+- v177: Poora khata (Dues & Deposit) me upar **Nama (Lena) / Jama (Dena)** switch (malik ki haan 27 Dec, `CustKhataScreen.kt`): Nama = net udhar wale (bada pehle), Jama = net advance wale; search me naam / mobile = sab grahak, clear bhi.
 
 ## Niyam
 - Koi bhi likhne wala kaam website ke code (`sales.html` saveSale, `index.html` saveUniversalEntry, `db.js` addItem) se hubahu milao — field naam, id, category text, day-lock. Asli dukaan ka hisaab hai.
