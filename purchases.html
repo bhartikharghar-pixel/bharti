@@ -373,7 +373,6 @@
         </div>
 
         <div class="fab" onclick="openModal()"><i class="fas fa-plus"></i></div>
-        <div onclick="BJKaiLine.open()" title="Nayi Parchi (kai line)" style="position:fixed;right:22px;bottom:150px;z-index:90;background:#475569;color:#fff;border-radius:999px;padding:12px 16px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.25);cursor:pointer;">🧾 Kai line</div>
     </div>
 
     <!-- PURCHASE ENTRY MODAL -->
@@ -394,7 +393,7 @@
                 <input type="hidden" id="oldInvId">
 
                 <!-- 1. SUPPLIER INFO -->
-                <div class="form-section">
+                <div class="form-section" id="bjHeadSec">
                     <div class="sec-label"><i class="fas fa-user-tag"></i> Supplier & Bill Info</div>
                     <div class="form-group">
                         <label>Merchant * <span style="float:right; color:var(--info-blue); cursor:pointer;" onclick="promptNewMerchant()">+ Add New</span></label>
@@ -425,8 +424,8 @@
                 </div>
 
                 <!-- 2. ITEM DETAILS -->
-                <div class="form-section">
-                    <div class="sec-label"><i class="fas fa-gem"></i> Item Details</div>
+                <div class="form-section" id="bjItemSec">
+                    <div class="sec-label"><i class="fas fa-gem"></i> Item Details<span id="bjItemTitle"></span></div>
                     
                     <div class="grid-2">
                         <div class="form-group">
@@ -550,8 +549,23 @@
                     </div>
                 </div>
 
+                <!-- 27 Dec: ek parchi me kai item (purchase-items.js) -->
+                <div class="form-section" id="bjItemBox">
+                    <div id="bjAddRow">
+                        <div class="form-group" id="bjUnfixMakingRow" style="display:none;">
+                            <label>Making ₹ (ho to; vyapari ke paise khaate me judega)</label>
+                            <input type="number" id="bjUnfixMaking" step="1" placeholder="0">
+                        </div>
+                        <button type="button" id="bjAddBtn" onclick="BJItems.add()" style="width:100%; padding:11px; border:1.5px dashed #a16207; border-radius:10px; background:#fffbeb; color:#92400e; font-weight:700; font-family:inherit; font-size:0.92rem; cursor:pointer;">+ Item add karo</button>
+                        <label style="display:flex; align-items:center; gap:7px; margin:10px 0 0; cursor:pointer; font-weight:500;">
+                            <input type="checkbox" id="bjNoStock" style="width:16px; height:16px;"> Maal pehle se stock me hai (sirf vyapari ka hisaab)
+                        </label>
+                    </div>
+                    <div id="bjItemList" style="margin-top:8px; font-size:0.88rem; color:#1e293b;"></div>
+                </div>
+
                 <!-- 4. SUMMARY & SPLIT PAYMENT -->
-                <div class="summary-box">
+                <div class="summary-box" id="bjSumBox">
                     <div class="sum-row">
                         <span>Pure Content (<span id="dispAppliedTouch">91.66</span>%):</span>
                         <span id="dispPureWt">0.000 g</span>
@@ -612,7 +626,7 @@
                     <input type="hidden" id="finalFineWeight">
                 </div>
 
-                <button id="btnSavePurchase" class="btn-main" onclick="savePurchase()"><i class="fas fa-save"></i> Save Purchase</button>
+                <button id="btnSavePurchase" class="btn-main" onclick="BJItems.save()"><i class="fas fa-save"></i> Save Purchase</button>
             </div>
         </div>
     </div>
@@ -644,7 +658,7 @@
     <script src="db.js?v=96"></script>
     <script src="silver-product.js?v=2"></script>
     <script src="parchi-group.js?v=2"></script>
-    <script src="kai-line.js?v=3"></script>
+    <script src="purchase-items.js?v=1"></script>
     <script src="auto-bhav.js?v=1"></script>
     <script src="android-bridge.js?v=4"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -682,6 +696,7 @@
         }
 
         function closeModal(modalId = 'entryModal') {
+            if (modalId === 'entryModal' && window.BJItems && !BJItems.canClose()) return; // add kiye item galti se na jayein
             document.getElementById(modalId).style.display = 'none';
         }
 
@@ -787,6 +802,7 @@
         function closeImageViewer() { document.getElementById('imageViewerModal').style.display = 'none'; }
 
         function openModal() {
+            if (window.BJItems) BJItems.reset();
             document.getElementById('entryModal').style.display = 'flex';
             document.getElementById('modalTitle').innerHTML = '<i class="fas fa-shopping-cart"></i> New Purchase';
             rateBase = '100';
@@ -828,6 +844,7 @@
 
         // Vyapari sirf Gold / sirf Silver ka ho to Metal me wahi aaye (Both par dono)
         function applyMerchantMetal(keepMetal) {
+            if (!keepMetal && window.BJItems && BJItems.count()) keepMetal = BJItems.metal(); // add kiye item ka dhatu na badle
             const sel = document.getElementById('itemMetal');
             const m = findMerchantById(document.getElementById('merchantSelect').value);
             const cat = m ? (m.category || 'Both') : 'Both';
@@ -1062,6 +1079,7 @@
                 document.getElementById('finalBillAmount').value = 0;
                 document.getElementById('finalGstAmount').value = 0;
             }
+            if (window.BJItems) BJItems.paint();
             calcBalance();
         }
 
@@ -1119,7 +1137,8 @@
             let ratePerGram = isSilver ? (currentGoldRates.rateSilver / 1000) : (currentGoldRates.rate24k / 10);
             if (!isSilver && rateBase === '99.5') ratePerGram = ratePerGram * 0.995;
             document.getElementById('rateLabel').innerText = isSilver ? 'Silver Rate (₹/g)' : 'Gold Rate (₹/g)';
-            document.getElementById('metalRate').value = parseFloat((ratePerGram || 0).toFixed(2));
+            const rEl = document.getElementById('metalRate');
+            if (!(window.BJItems && BJItems.count() && parseFloat(rEl.value) > 0)) rEl.value = parseFloat((ratePerGram || 0).toFixed(2)); // parchi ka bhav agle item par bhi wahi
             calcTotals();
         }
 
@@ -1467,6 +1486,7 @@
                 }
 
                 allInventoryData = (await getAllItems('inventory')) || [];
+                if (window.__bjQuiet) return; // kai item: aakhir me ek hi baar (purchase-items.js)
                 await loadMerchants();
                 showToast(editId ? "Purchase Updated!" : "Purchase Saved & Synced!", "success");
                 closeModal('entryModal');
