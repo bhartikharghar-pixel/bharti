@@ -146,9 +146,9 @@ shot("cat_akshar_rns"); tap("Category save karo", wait=3, scroll=6); st = docs("
 ok("nayi category RNS ke saath bani", ((st.get("category_codes") or {}).get("value") or {}).get("Rings") == "RNS" and "Rings" in str((st.get("gold_categories") or {}).get("value")), st.get("category_codes"))
 s = texts(); shot("cat_akshar_item"); ok("Naya item me RNS001", "RNS001" in s, s[-30:])
 nd = nodes(); y = [(b[1] + b[3]) // 2 for t, _, b in nd if t == "RNS001"]; m = sorted(b for _, c, b in nd if c.endswith("EditText") and y and b[1] <= y[0] <= b[3])
-if m: put(m[0], "2.5")
-hide(); I0 = set(docs("inventory")); tap("Stock me jodo", wait=2.5, scroll=4)
-if has("Haan, jodo"): tap("Haan, jodo", wait=2.5)
+if len(m) > 1: put(m[1], "2.5") # ek piece: isi line me Piece, Gross, Stone; Gross beech wala
+shot("cat_wazan"); print("WAZAN", y, m, texts()[-14:]); I0 = set(docs("inventory")); j = tap("Stock me jodo", wait=2.5, scroll=2); shot("cat_jodo"); print("JODO", j, texts()[:14])
+if has("Haan, jodo"): print("HAAN", tap("Haan, jodo", wait=4)); shot("cat_haan"); print("BAAD", texts()[:14])
 nw = [x["barcode"] for k, x in docs("inventory").items() if k not in I0]; ok("tag RNS001 bana", nw == ["RNS001"], nw); tap("Baad me", wait=1.5); adb("shell", "input", "keyevent", "4"); time.sleep(1.5); ok("category me crash nahi", not crash())
 
 # ---------- 5b. Nayi Purchase: product / category ka search wala dropdown (v166)
