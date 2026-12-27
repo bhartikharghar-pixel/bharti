@@ -287,12 +287,12 @@ def jama92(v):
 def hatao(txt):
     """Cashbook me txt wali entry ka 🗑"""
     menu("Cashbook"); time.sleep(1.5); f = [b for b in fields()]; put(f[0], txt) if f else None; time.sleep(1); return tap("🗑 Hatao", wait=2.5)
-k1 = jama92("810"); h = hatao("Loan"); shot("cashbook_hatao"); s = texts()
+k1 = jama92("810"); h = hatao("Loan%sPayment"); shot("cashbook_hatao"); s = texts()
 ok("hatane se pehle hisaab dikha", bool(k1) and h and any("Girvi #92: baaki" in x for x in s) and has("📒 Purani book ka tha"), s[-25:])
 f = fields(); put(f[-1], "9999") if f else None; tap("📒 Purani book ka tha", wait=2.5); ok("galat PIN roka", k1 and k1[0] in docs("cashflow"), texts()[-15:])
 f = fields(); put(f[-1], "1234") if f else None; tap("📒 Purani book ka tha", wait=4); shot("cashbook_purani"); lp = docs("loans").get("92", {}).get("payments", [])
 ok("purani book: rokad se nikla, khaate me raha", k1 and k1[0] not in docs("cashflow") and [(float(x["totalAmount"]), x.get("oldBook")) for x in lp] == [(810.0, True)], lp)
-k2 = jama92("910"); h = hatao("Loan"); f = fields(); put(f[-1], "1234") if f else None; tap("🗑 Hatao", last=True, wait=4); lp = docs("loans").get("92", {}).get("payments", [])
+k2 = jama92("910"); h = hatao("Loan%sPayment"); f = fields(); put(f[-1], "1234") if f else None; tap("🗑 Hatao", last=True, wait=4); lp = docs("loans").get("92", {}).get("payments", [])
 ok("jama hata: rokad + girvi dono", k2 and h and k2[0] not in docs("cashflow") and [float(x["totalAmount"]) for x in lp] == [810.0], [k2, lp, texts()[-15:]])
 ok("cashbook hatao me crash nahi", not crash())
 
