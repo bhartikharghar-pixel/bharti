@@ -86,12 +86,12 @@ fun CustKhataScreen(nav: Nav) {
 
     ScreenBg {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Grahak Khata", "Udhar / Jama ka poora milan", onBack = nav::back) {
+            TopBar("Dues & Deposit", "Udhar / Jama ka poora milan", onBack = nav::back) {
                 if (!Repo.isSalesman) { HeaderBtn(label = "+ Advance") { newAdv = true }; HeaderBtn(label = "Purana") { oldKh = true } }
             }
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat(Modifier.weight(1f), "BAZAAR ME UDHAR", Fmt.rs(dues), C.Red)
+                    Stat(Modifier.weight(1f), "UDHAR (LENA)", Fmt.rs(dues), C.Red)
                     Stat(Modifier.weight(1f), "ADVANCE (DENA)", Fmt.rs(advs), C.Green)
                 }
                 SearchBox(q, { q = it }, "Naam ya mobile")

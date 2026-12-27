@@ -212,7 +212,7 @@ private fun AppShell() {
             composable("schemes") { com.bharti.pro.ui.screens.SchemesScreen(nav) }
             composable("staff") { com.bharti.pro.ui.screens.StaffScreen(nav) }
             composable("kaam") { com.bharti.pro.ui.screens.KaamScreen(nav) }
-            composable("dues") { com.bharti.pro.ui.screens.DuesScreen(nav) }
+            composable("dues") { com.bharti.pro.ui.screens.CustKhataScreen(nav) } // v176: Dues & Deposit kholte hi seedha poora khata
             composable("cashbook") { com.bharti.pro.ui.screens.BarPad("cashbook") { com.bharti.pro.ui.screens.CashbookScreen(nav) } }
             composable("jangad") { com.bharti.pro.ui.screens.JangadScreen(nav) }
             composable("purchases") { com.bharti.pro.ui.screens.PurchasesScreen(nav) }

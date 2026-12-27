@@ -290,7 +290,7 @@ scrollto("Sab save karo"); tap("Sab save karo", wait=4); shot("purani_girvi_save
 ok("purani girvi + purana jama", p and pj and len(nl) == 1 and nl[0].get("oldBook") is True and float(nl[0]["amount"]) == 20000 and [float(x["totalAmount"]) for x in nl[0]["payments"]] == [5000] and float(nl[0]["payments"][0]["principalPaid"]) == 4600, nl or texts()[:30])
 ok("purani girvi cashbook me nahi", set(docs("cashflow")) == set(CF1))
 # purani udhari ke khaate se
-menu("Dues & Deposit"); tap("Poora khata", wait=2.5); k = tap("TEST GRAHAK", wait=2.5); q = scrollto("📒 Purani book") or scrollto("Payment save karo"); shot("khata_mode")
+menu("Dues & Deposit"); time.sleep(1.5); ok("Dues & Deposit seedha poora khata", has("Naam ya mobile") and not has("Poora khata"), texts()[:20]); k = tap("TEST GRAHAK", wait=2.5); q = scrollto("📒 Purani book") or scrollto("Payment save karo"); shot("khata_mode")
 if not has("📒 Purani book"):
     m = [b for t, _, b in nodes() if t == "Bank Transfer"]
     if m: adb("shell", "input", "swipe", "900", center(m[0])[1], "100", center(m[0])[1], "300"); time.sleep(1)
