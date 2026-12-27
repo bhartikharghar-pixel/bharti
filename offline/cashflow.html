@@ -731,6 +731,9 @@
     <div id="toast"><i class="fas fa-check-circle"></i> Message Saved!</div>
     <script src="db.js"></script>
 <script src="shop-opening.js?v=1"></script>
+    <script src="loan-engine.js?v=2"></script>
+    <script src="old-book.js?v=1"></script>
+    <script src="cash-hatao.js?v=1"></script>
     <script src="android-bridge.js?v=4"></script>
     <script src="kaam-badge.js?v=3"></script>
     <script src="voice-kharcha.js?v=3"></script>
@@ -1073,6 +1076,8 @@
                 let safeDate = f.date ? String(f.date) : new Date().toISOString();
                 
                 addLedgerEntry(safeDate, ref, party, category, f.note || f.category, f.mode, cashIn, cashOut, 0, 0, 0, 0, isManual, f.id, isGirvi);
+                const cfRow = masterLedger.find(t => t.ref === (f.mode === 'Udhari' && ref !== '-' ? ref + ' (Udhari)' : ref) && getSafeDate(t.date) === getSafeDate(safeDate)); // 🗑 PIN ke saath (cash-hatao.js)
+                if (cfRow) (cfRow.cfIds = cfRow.cfIds || []).push(f.id);
             });
 
             // 2. METAL LOGIC
@@ -1395,7 +1400,7 @@
                 else if(t.cashIn > 0) cashImpactStr = `<span class="val-positive">+₹${t.cashIn.toLocaleString()}</span>`;
                 else if(t.cashOut > 0) cashImpactStr = `<span class="val-negative">-₹${t.cashOut.toLocaleString()}</span>`;
 
-                let delBtn = t.isDeletable ? `<i class="fas fa-trash-alt" style="color:#ef4444; cursor:pointer; font-size:1.1rem; transition:0.2s;" onmouseover="this.style.color='#b91c1c'" onmouseout="this.style.color='#ef4444'" onclick="deleteManualTx('${t.id}')" title="Delete Entry"></i>` : `<i class="fas fa-lock" style="color:#cbd5e1;" title="Auto-Generated System Entry"></i>`;
+                let delBtn = (t.cfIds && t.cfIds.length) ? `<i class="fas fa-trash-alt" style="color:#ef4444; cursor:pointer; font-size:1.1rem; transition:0.2s;" onmouseover="this.style.color='#b91c1c'" onmouseout="this.style.color='#ef4444'" onclick="CashHatao.open([${t.cfIds.map(x => `'${x}'`).join(',')}])" title="Delete Entry"></i>` : `<i class="fas fa-lock" style="color:#cbd5e1;" title="Auto-Generated System Entry"></i>`;
                 
                 let girviWarning = t.isGirvi ? `<i class="fas fa-shield-alt" style="color:#f59e0b; margin-left:5px;" title="Collateral/Girvi"></i>` : '';
 
@@ -2198,6 +2203,14 @@
                     } else haath.push('- Customer ka deposit Deposits page par haath se hatayein.');
                 }
 
+                // 4a. Khata page ka advance / wapas (deposits me wahi pal, wahi raqam)
+                if (cat === 'Customer Deposit (Jama)' || cat === 'Deposit Return (Nikal)') {
+                    handled = true;
+                    const dep = ((await getAllItems('deposits').catch(() => [])) || []).find(d => d && d.type === tx.type && getSafeNum(d.amount) === amt && d.date && Math.abs(new Date(d.date) - new Date(tx.date)) < 5000);
+                    if (dep) { depRow = dep; jude.push(tx.type === 'IN' ? 'customer ka advance' : 'advance wapas ki entry'); }
+                    else haath.push('- Customer ka advance Dues & Deposit page par haath se theek karein.');
+                }
+
                 // 4b. Customer ko udhari diya (refId -> deposits DUE_CORRECTION)
                 if (cat === 'Customer Udhari Given' && tx.refId) {
                     handled = true;
@@ -2225,6 +2238,7 @@
                 let msg = jude.length ? `Ye entry aur iska jude hue hisaab (${jude.join(' / ')}) bhi hat jayega.` : 'Ye entry delete karein?';
                 if (haath.length) msg += `\n\nDhyan dein:\n${haath.join('\n')}`;
                 if (!confirm(msg)) return;
+                if (!(await CashHatao.askPin())) return;
 
                 // Pehle judi cheezein, aakhir me ye entry (beech me ruke to dobara try safe rahe)
                 for (const f of salesFix) {
