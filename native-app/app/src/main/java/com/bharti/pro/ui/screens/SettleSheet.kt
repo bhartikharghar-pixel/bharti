@@ -72,6 +72,7 @@ fun SettleSheet(m: Doc, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<Pair<OfficeWriter.DayLock?, Writer.Lock?>?>(null) }
+    val cutSt = remember { PayCutState() } // v172: isi waqt bhav kaato
 
     val w = wt.toDoubleOrNull() ?: 0.0
     val pct = (pur.toDoubleOrNull() ?: 100.0).let { if (it < 0) 100.0 else if (it > 100) 100.0 else it }
@@ -80,13 +81,16 @@ fun SettleSheet(m: Doc, onClose: () -> Unit) {
     val r = rate.toDoubleOrNull() ?: 0.0
     val stock = if (dir == "OUT") SettleWriter.stockFor(inv.docs, m.str("id"), metal) else emptyList()
     val plist = SettleWriter.purchasesFor(purch.docs, m)
+    val cutShow = a > 0 && !Repo.isSalesman
+    val cutC = if (cutShow && cutSt.on) cutSt.calc(a, metal == "Silver") else null
 
     fun save(rl: OfficeWriter.DayLock?, cl: Writer.Lock?) {
         busy = true; err = null
         scope.launch {
             try {
-                SettleWriter.save(m, SettleWriter.In(dir, a, mode, metal, w, pct, fixed, r, item, purId), rl, cl)
-                android.widget.Toast.makeText(ctx, "Hisaab darj ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose()
+                val cut = if (cutShow) cutSt.cut() else null
+                com.bharti.pro.data.PayCut.settle(m, SettleWriter.In(dir, a, mode, metal, w, pct, fixed, r, item, purId), rl, cl, cut)
+                android.widget.Toast.makeText(ctx, if (cut != null && cutC != null) "Payment + bhav kata: ${s3(cutC.fine)} g" else "Hisaab darj ho gaya", android.widget.Toast.LENGTH_SHORT).show(); onClose()
             } catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Save nahi hua: " + Repo.friendly(e) } finally { busy = false }
         }
     }
@@ -112,6 +116,7 @@ fun SettleSheet(m: Doc, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             if (cat == "Both") { FChips(listOf("Sona", "Chaandi"), if (metal == "Gold") "Sona" else "Chaandi") { metal = if (it == "Sona") "Gold" else "Silver"; item = null }; Spacer(Modifier.height(6.dp)) }
+            if (cutShow) { PayCutBox(cutSt, a, metal == "Silver"); Spacer(Modifier.height(8.dp)) }
             if (dir == "OUT") {
                 FLabel("Stock se do (ya khaali = haath se wazan)")
                 val sel = item
@@ -154,9 +159,11 @@ fun SettleSheet(m: Doc, onClose: () -> Unit) {
             }
             if (a > 0 || fine > 0) {
                 Spacer(Modifier.height(10.dp))
-                val parts = listOfNotNull(if (a > 0) "${Fmt.rs(Math.round(a).toDouble())} $mode" else null,
+                val mN = if (metal == "Silver") "Chandi" else "Sona"
+                val parts = listOfNotNull(if (a > 0) "${Fmt.rs(Math.round(a).toDouble())} $mode" + (if (cutC != null && cutC.fine > 0) " → bhav kata = ${s3(cutC.fine)} g $mN" else "") else null,
                     if (fine > 0) "${s3(fine)} g ${if (metal == "Silver") "Chandi" else "Sona"}" + (if (fixed) " (bhav ₹${nn(r)}/g = ${Fmt.rs(Math.round(fine * r).toDouble())})" else "") else null)
-                Text((if (dir == "IN") "⬇ ${m.str("name")} se AAYA (Jama): " else "⬆ ${m.str("name")} ko GAYA (Nama): ") + parts.joinToString(" + "),
+                Text((if (dir == "IN") "⬇ ${m.str("name")} se AAYA (Jama): " else "⬆ ${m.str("name")} ko GAYA (Nama): ") + parts.joinToString(" + ") +
+                    "\nIske baad: " + payAfterLine(m, dir, a, if (fixed && fine > 0) Math.round(fine * r).toDouble() else 0.0, metal, if (fixed) 0.0 else fine, cutC?.fine ?: 0.0),
                     color = if (dir == "IN") Color(0xFF059669) else C.Red, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Field).padding(10.dp))
             }
@@ -166,6 +173,10 @@ fun SettleSheet(m: Doc, onClose: () -> Unit) {
                 err = null
                 if (a <= 0 && fine <= 0) { err = "Paisa ya wazan bhariye"; return@FButton }
                 if (fixed && fine > 0 && r <= 0) { err = "Fixed ke liye bhav bhariye"; return@FButton }
+                if (cutC != null) {
+                    if (cutC.rate <= 0 || cutC.fine <= 0) { err = "Bhav kaatne ke liye bhav daalo"; return@FButton }
+                    if (purId.isNotEmpty()) { err = "Bill ke against payment me bhav nahi kata jata. \"Khaate me (general)\" chuno."; return@FButton }
+                }
                 busy = true
                 scope.launch {
                     val rl = try { OfficeWriter.recordLock() } catch (_: Exception) { null }

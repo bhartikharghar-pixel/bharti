@@ -36,6 +36,7 @@ Ye har Claude ke liye hai (dono Claude ek hi `native-app` branch par kaam karte 
 | Naya Order | category / purity dropdown, photo button, item jodo, grahak, save, purana order wahi |
 | Patti ke tab | beech me Menu se doosra page khola ho, phir bhi tab apna hi page khole |
 | Restart | app band karke data bacha, bina login andar |
+| Payment par bhav kata | Sona / Chaandi hisaab aur Paisa Diya me "Isi waqt bhav kaato": aaj ka bhav bhara, 1 g fine, payment + Rate Cut record, paisa wahi, sona badla |
 | Quick Book hisaab | opening + girvi + bill ke baad Jama / Naame me farak ki chetawani na aaye |
 
 ## Jo yahan test nahi hota (asli phone par malik dekhe)

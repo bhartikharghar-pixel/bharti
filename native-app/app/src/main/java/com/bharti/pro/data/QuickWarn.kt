@@ -49,7 +49,7 @@ object QuickWarn {
             val rate = if (fine > 0) Math.round(amt / fine).toDouble() else 0.0
             val nm = merchants.firstOrNull { it.str("id") == p.str("merchantId") }?.str("name") ?: "Merchant"
             val time = QuickKhaane.timeOf(p)
-            "$nm: ${String.format(java.util.Locale.US, "%.3f", fine)} g × ${rs(rate)}/g = ${rs(amt)} (${if (p.str("cutMode") == "cash_to_gold") "Paisa → Sona" else "Sona → Paisa"}${if (time.isNotEmpty()) ", $time" else ""})"
+            "$nm: ${String.format(java.util.Locale.US, "%.3f", fine)} g × ${rs(rate)}/g = ${rs(amt)} (${if (p.str("cutMode") == "cash_to_gold") (if (p.str("metal") == "Silver") "Paisa → Chandi" else "Paisa → Sona") else "Sona → Paisa"}${if (time.isNotEmpty()) ", $time" else ""})"
         }
 
     class Sm(val name: String, var cash: Double, var other: Double, var n: Int)

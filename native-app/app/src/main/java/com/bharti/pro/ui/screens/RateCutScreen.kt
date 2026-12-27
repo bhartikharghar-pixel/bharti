@@ -122,7 +122,7 @@ fun RateCutScreen(nav: Nav) {
                                     color = C.Text3, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                 Spacer(Modifier.height(3.dp))
                                 when {
-                                    c2g -> Pill("Paisa → Sona", C.Blue)
+                                    c2g -> Pill(if (c.str("metal") == "Silver") "Paisa → Chandi" else "Paisa → Sona", C.Blue)
                                     c.num("weight") >= 0 -> Pill("Dukaan ko dena tha", C.Red)
                                     else -> Pill("Karigar ko dena tha", C.Green)
                                 }
