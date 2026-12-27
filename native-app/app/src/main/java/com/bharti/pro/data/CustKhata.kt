@@ -49,7 +49,7 @@ object CustKhata {
                 }
             }
             val net = adv - due
-            val old = (sByC[id] ?: emptyList()).filter { truthy(it["isOldKhataEntry"]) }.flatMap { s -> s.list("payments").filter { OldBook.isOld(it) }.map { s.str("_docId") to it } }.sortedBy { ts(it.second["date"]) }
+            val old = (sByC[id] ?: emptyList()).flatMap { s -> s.list("payments").filter { OldBook.isOld(it) }.map { s.str("_docId") to it } }.sortedBy { ts(it.second["date"]) }
             if (due > 0 || adv > 0 || net != 0.0 || ds.isNotEmpty() || old.isNotEmpty()) out.add(K(c, due, adv, ds, pend.sortedBy { ts(it["date"]) }, old))
         }
         return out.sortedWith { a, b ->

@@ -14,6 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.bharti.pro.data.CashLink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,36 +40,59 @@ import kotlinx.coroutines.launch
 
 private fun toastL(ctx: android.content.Context, m: String) = android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show()
 
-/** Cashbook (cashflow.html deleteManualTx): sirf haath wali entry par 🗑 */
+/** v173: Cashbook ki har entry par 🗑: kya badlega dikhao, Security PIN, phir rokad + khaata ek saath (data/CashLink.kt) */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CashbookDelete(doc: Doc) {
-    if (Repo.isSalesman || !CashDelete.cashbookDeletable(doc)) return
+fun CashbookDelete(doc: Doc, nav: Nav) {
+    if (Repo.isSalesman || !CashLink.shows(doc)) return
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
-    var plan by remember { mutableStateOf<CashDelete.Plan?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    Text(if (busy) "..." else "🗑 Hatao", color = C.Red, style = MaterialTheme.typography.labelMedium, modifier = Modifier.press {
+    val id = doc.str("_docId").ifEmpty { doc.str("id") }
+    var look by remember(id) { mutableStateOf<CashLink.Look?>(null) }
+    var busy by remember(id) { mutableStateOf(false) }
+    Text(if (busy && look == null) "..." else "🗑 Hatao", color = C.Red, style = MaterialTheme.typography.labelMedium, modifier = Modifier.press {
         if (busy) return@press
         busy = true
         scope.launch {
-            try {
-                val p = CashDelete.cashbookPlan(doc.str("_docId").ifEmpty { doc.str("id") })
-                if (p == null) toastL(ctx, "Entry nahi mili (shayad pehle hi hat chuki)") else plan = p
-            } catch (e: Exception) { toastL(ctx, if (e is IllegalStateException) e.message ?: "" else "Jaanch nahi hui: " + Repo.friendly(e)) } finally { busy = false }
+            try { look = CashLink.look(id) }
+            catch (e: Exception) { toastL(ctx, if (e is IllegalStateException) e.message ?: "" else "Jaanch nahi hui: " + Repo.friendly(e)) } finally { busy = false }
         }
     })
-    plan?.let { p ->
-        AlertDialog(onDismissRequest = { if (!busy) plan = null }, containerColor = C.Card,
-            title = { Text("${Fmt.rs(doc.num("amount"))} • ${doc.str("category")}") },
-            text = { Text(p.message) },
-            confirmButton = { TextButton({
-                if (busy) return@TextButton
-                busy = true
-                scope.launch {
-                    try { CashDelete.cashbookRun(p); toastL(ctx, if (p.jude.isNotEmpty()) "Entry aur juda hisaab hat gaya" else "Entry hat gayi"); plan = null }
-                    catch (e: Exception) { toastL(ctx, "Delete nahi hua. Dobara try karein. (" + Repo.friendly(e) + ")") } finally { busy = false }
+    look?.let { o ->
+        var pin by remember { mutableStateOf("") }; var err by remember { mutableStateOf<String?>(null) }
+        fun run(old: Boolean) {
+            if (busy) return
+            if (pin.isBlank()) { err = "Security PIN daalo"; return }
+            busy = true; err = null
+            scope.launch {
+                try { CashLink.apply(id, old, pin.trim()); toastL(ctx, if (old) "Rokad se nikal gaya, khaate me purani book ke naam se hai" else "Entry hat gayi, juda hisaab bhi theek"); look = null }
+                catch (e: Exception) { err = if (e is IllegalStateException) e.message else "Nahi hua: " + Repo.friendly(e); if (err?.contains("PIN dalein") == true) pin = "" } finally { busy = false }
+            }
+        }
+        AppSheet(onDismissRequest = { if (!busy) look = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
+            Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
+                Text("${Fmt.rs(Math.abs(o.tx.num("amount")))} • ${o.tx.str("category")}", color = C.Text, style = MaterialTheme.typography.titleMedium)
+                Text("${Fmt.date(o.tx["date"])} • ${o.tx.str("note")}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(10.dp))
+                if (o.del) Text("Hatane par:", color = C.Text, style = MaterialTheme.typography.titleSmall)
+                o.lines.forEach { Text((if (o.del) "• " else "") + it, color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 3.dp)) }
+                o.warn.forEach { Text("⚠️ $it", color = C.Orange, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+                if (o.del) {
+                    Spacer(Modifier.height(10.dp)); FField(pin, { pin = it.take(8) }, "Security PIN", digitsOnly = true, password = true)
+                    err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+                    Spacer(Modifier.height(10.dp)); FButton("🗑 Hatao", brush = androidx.compose.ui.graphics.SolidColor(C.Red), textColor = androidx.compose.ui.graphics.Color.White, busy = busy) { run(false) }
+                    if (o.old) { Spacer(Modifier.height(8.dp)); FButton("📒 Purani book ka tha", busy = busy) { run(true) }
+                        Text("Khaate me jama rahega, sirf rokad se niklega.", color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
                 }
-            }) { Text(if (busy) "..." else "Haan, hatao", color = C.Red) } },
-            dismissButton = { TextButton({ if (!busy) plan = null }) { Text("Nahi", color = C.Text2) } })
+                o.open?.let { t -> Spacer(Modifier.height(10.dp)); FButton(t.label) { look = null
+                    when (t.kind) {
+                        "loan" -> nav.go("loan/${t.id}")
+                        "sale" -> nav.go(if (t.id.isEmpty()) "sales" else "sale/${t.id}")
+                        "order", "repairs" -> { if (t.id.isNotEmpty()) OrderOpen.id.value = t.id; nav.go(t.kind) }
+                        "merchant" -> nav.go(if (t.id.isEmpty()) "merchants" else "merchant/${t.id}")
+                        else -> nav.go(t.kind)
+                    } } }
+            }
+        }
     }
 }
 

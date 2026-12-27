@@ -261,6 +261,25 @@ o = tap("📒 Purani book", last=True, wait=1.2); b = box_after("Paisa mila (pur
 scrollto("Payment save karo"); shot("khata_purani_book"); tap("Payment save karo", wait=4); s1 = docs("sales").get("801", {})
 ok("purani udhari me jama", k and o and float(s1.get("pendingAmount", 0)) == 6000 and float(s1.get("paidAmount", 0)) == 4000 and s1.get("payments", [{}])[0].get("oldBook") is True, s1); ok("udhari ka purana jama cashbook me nahi", set(docs("cashflow")) == set(CF1)); ok("purani book me crash nahi", not crash())
 
+# ---------- 6c. Cashbook se hatao (v173): PIN, rokad + khaata ek saath
+section("Cashbook hatao")
+def jama92(v):
+    """girvi #92 par asli cash jama"""
+    girvi(); tap("TEST GRAHAK", exact=False, wait=2.5); has("Jama / Chhudao") or tap("Chain", exact=False, wait=2.5)
+    tap("Jama / Chhudao", wait=2.5); b = box_after("Cash"); put(b, v) if b else None
+    scrollto("Record Jama"); tap("Record Jama", wait=2.5); tap("Haan, agle din par", wait=2.5); return [k for k, x in docs("cashflow").items() if x.get("category") == "Loan Payment" and float(x["amount"]) == float(v)]
+def hatao(txt):
+    """Cashbook me txt wali entry ka 🗑"""
+    menu("Cashbook"); time.sleep(1.5); f = [b for b in fields()]; put(f[0], txt) if f else None; time.sleep(1); return tap("🗑 Hatao", wait=2.5)
+k1 = jama92("810"); h = hatao("Loan"); shot("cashbook_hatao"); s = texts()
+ok("hatane se pehle hisaab dikha", bool(k1) and h and any("Girvi #92: baaki" in x for x in s) and has("📒 Purani book ka tha"), s[-25:])
+f = fields(); put(f[-1], "9999") if f else None; tap("📒 Purani book ka tha", wait=2.5); ok("galat PIN roka", k1 and k1[0] in docs("cashflow"), texts()[-15:])
+f = fields(); put(f[-1], "1234") if f else None; tap("📒 Purani book ka tha", wait=4); shot("cashbook_purani"); lp = docs("loans").get("92", {}).get("payments", [])
+ok("purani book: rokad se nikla, khaate me raha", k1 and k1[0] not in docs("cashflow") and [(float(x["totalAmount"]), x.get("oldBook")) for x in lp] == [(810.0, True)], lp)
+k2 = jama92("910"); h = hatao("Loan"); f = fields(); put(f[-1], "1234") if f else None; tap("🗑 Hatao", last=True, wait=4); lp = docs("loans").get("92", {}).get("payments", [])
+ok("jama hata: rokad + girvi dono", k2 and h and k2[0] not in docs("cashflow") and [float(x["totalAmount"]) for x in lp] == [810.0], [k2, lp, texts()[-15:]])
+ok("cashbook hatao me crash nahi", not crash())
+
 # ---------- 7. Naya Bill (stock ki ring, cash)
 section("Naya Bill")
 S0 = docs("sales")

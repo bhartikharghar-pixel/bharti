@@ -156,6 +156,13 @@ object CashDelete {
             if (dep != null && sameId(dep["id"], tx["refId"]) && sameId(dep["customerId"], tx["customerId"]) && num(dep["amount"]) == amt) { p.depRow = dep; jude.add("customer deposit") }
             else haath.add("- Customer ka deposit Deposits page par haath se hatayein.")
         }
+        if (cat == "Customer Deposit (Jama)" || cat == "Deposit Return (Nikal)") { // v173: Grahak khata ka advance / wapas (deposits me wahi pal, wahi raqam)
+            handled = true
+            val t0 = Fmt.parse(tx["date"])
+            val dep = db.collection("deposits").bGet().documents.map { d -> HashMap<String, Any?>(d.data ?: emptyMap()).also { it["_docId"] = d.id } }.firstOrNull { d ->
+                val t1 = Fmt.parse(d["date"]); d["type"] == tx["type"] && num(d["amount"]) == amt && t0 != null && t1 != null && Math.abs(java.time.Duration.between(t0, t1).toMillis()) < 5000 }
+            if (dep != null) { p.depRow = dep; jude.add(if (tx["type"] == "IN") "customer ka advance" else "advance wapas ki entry") } else haath.add("- Customer ka advance Dues & Deposit page par haath se theek karein.")
+        }
         if (cat == "Customer Udhari Given" && truthy(tx["refId"])) {
             handled = true
             val ud = get("deposits", tx["refId"])

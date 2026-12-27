@@ -107,7 +107,7 @@ fun CashbookScreen(nav: Nav) {
                         TxRow(x, showBal = true)
                         androidx.compose.foundation.layout.Row(Modifier.padding(start = 37.dp, bottom = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(Fmt.date(x.doc["date"]), color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            CashbookDelete(x.doc)
+                            CashbookDelete(x.doc, nav)
                         }
                     }
                 }
