@@ -112,6 +112,7 @@ object KhataDelete {
         }
 
         // 5) cashflow line aur entry
+        PayCut.undo(p) // v172: payment ke saath kata bhav bhi ulta
         for (c in linked) try { db.collection("cashflow").document(c.str("_docId")).bDelete() } catch (_: Exception) {}
         pRef.bDelete()
     }

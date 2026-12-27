@@ -171,6 +171,37 @@ ok("stock me dono jude", sorted(float(x["grossWt"]) for x in ni) == [5.0, 10.0],
 ok("vyapari ka khaata = parchi ka jod", np and float(mb.get("balance", 0)) == sum(float(x["totalAmount"]) for x in np) > 0 and set(docs("cashflow")) == set(CF0), [mb, [x.get("totalAmount") for x in np]])
 ok("kai item me crash nahi", not crash())
 
+# ---------- 5d. Vyapari payment par isi waqt bhav kata (v172): paisa usi waqt sone me
+section("Payment par bhav kata")
+def reput(b, v):
+    adb("shell", "input", "tap", *center(b)); time.sleep(.6); adb("shell", "input", "keyevent", "123")
+    for _ in range(12): adb("shell", "input", "keyevent", "67")
+    adb("shell", "input", "text", v); time.sleep(.4); hide()
+def cutcheck(tag, before, cat):
+    m1 = docs("merchants").get("501", {}); np = [x for k, x in docs("merchant_payments").items() if k not in MP0]; nr = [x for k, x in docs("purchases").items() if k not in PU0]
+    bc = (np[0].get("bhavCut") or {}) if len(np) == 1 else {}
+    ok(tag + ": payment ke saath bhav kata", len(np) == 1 and float(bc.get("fine", 0)) == 1.0 and float(bc.get("amount", 0)) == 10000, np)
+    ok(tag + ": Rate Cut record (Paisa → Sona)", len(nr) == 1 and nr[0].get("type") == "Rate Cut (Settlement)" and nr[0].get("cutMode") == "cash_to_gold" and float(nr[0].get("totalFineWeight", 0)) == -1.0 and float(nr[0].get("totalAmount", 0)) == 10000, nr)
+    ok(tag + ": paisa wahi, sona 1 g Lena", abs(float(m1.get("balance", 0)) - float(before.get("balance", 0))) < 0.5 and abs(float(m1.get("goldBalance", 0)) - (float(before.get("goldBalance", 0)) - 1.0)) < 0.0005, [before, m1])
+    ok(tag + ": cashbook me paisa gaya", any(x.get("type") == "OUT" and float(x.get("amount", 0)) == 10000 and x.get("category") == cat for k, x in docs("cashflow").items() if k not in CF0), cat)
+MP0 = docs("merchant_payments"); PU0 = docs("purchases"); CF0 = docs("cashflow"); M0 = docs("merchants").get("501", {})
+menu("Merchant"); t = tap("TEST VYAPARI", wait=3); shot("vyapari_detail")
+o = tap("Sona / Chaandi hisaab (aaya / gaya)", wait=2.5, scroll=3); f = fields()
+if f: put(f[0], "10000")
+k = tap("🔄 Isi waqt bhav kaato", wait=1.5); shot("paycut_on"); s = texts(); ok("Sona / Chaandi hisaab me bhav kaato khula, aaj ka bhav bhara", t and o and k and "12935" in s, s[:30])
+f = fields()
+if len(f) > 1: reput(f[1], "10000")
+tap("Pure", wait=1.2); shot("paycut_bhara"); s = texts(); ok("1.000 g fine dikha + Iske baad", any("= 1.000 g fine Sona" in x for x in s) and any("Iske baad" in x for x in s), s[-20:])
+tap("Khaate me darj karo", wait=4, scroll=4); shot("paycut_save"); cutcheck("Sona / Chaandi hisaab", M0, "Merchant Settlement")
+MP0 = docs("merchant_payments"); PU0 = docs("purchases"); CF0 = docs("cashflow"); M0 = docs("merchants").get("501", {})
+home(); menu("Merchant"); tap("TEST VYAPARI", wait=3); d = tap("Paisa Diya", wait=2.5); f = fields()
+if f: put(f[0], "10000")
+k = tap("🔄 Isi waqt bhav kaato", wait=1.5, scroll=3); f = fields(); print("PAISA DIYA KHAANE", len(f), texts()[:25])
+if len(f) > 1: reput(f[1], "10000")
+tap("Pure", wait=1.2); shot("paisa_diya_cut"); ok("Paisa Diya me bhav kaato", d and k and any("= 1.000 g fine Sona" in x for x in texts()), texts()[-20:])
+tap("Save Entry", wait=4, scroll=4); shot("paisa_diya_save"); cutcheck("Paisa Diya", M0, "Vyapari Payment")
+ok("bhav kata me crash nahi", not crash())
+
 # ---------- 6. Girvi: list, khata, naya girvi
 section("Girvi")
 L0 = docs("loans"); CF0 = docs("cashflow")

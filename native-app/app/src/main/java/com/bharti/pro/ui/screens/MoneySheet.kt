@@ -83,6 +83,12 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var lockAsk by remember { mutableStateOf<Writer.Lock?>(null) }
+    val cutSt = remember { PayCutState() } // v172: vyapari ko paisa dete hi bhav kaato
+    var cutMetal by remember { mutableStateOf("Gold") }
+    val cutCat = cust?.str("category")?.ifEmpty { null } ?: "Both"
+    val cutMetalNow = if (cutCat == "Silver") "Silver" else if (cutCat == "Gold") "Gold" else cutMetal
+    val cutShow = reason.startsWith("Vyapari") && cust != null && !Repo.isSalesman && (amt.toDoubleOrNull() ?: 0.0) > 0
+    val cutC = if (cutShow && cutSt.on) cutSt.calc(amt.toDoubleOrNull() ?: 0.0, cutMetalNow == "Silver") else null
     val cats = remember(cf.docs) {
         (DEFAULT_EXP + cf.docs.filter { Calc.isExpense(it) }.map { it.str("category").trim() }.filter { it.isNotBlank() })
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.distinct().take(14)
@@ -100,7 +106,9 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
                         val failed = Writer.customerIn(c.str("id"), c.str("name"), a, cash, reason == "Customer Deposit", note.trim(), preSaleId, lock, keepAdvance = true)
                         if (failed.isNotEmpty()) android.widget.Toast.makeText(ctx, "Cash entry ho gayi, par ${failed.joinToString()} me nahi chadha", android.widget.Toast.LENGTH_LONG).show()
                     }
-                    "Vyapari se", "Vyapari ko" -> { val c = cust!!; Writer.vyapari(c.str("id"), c.str("name"), reason == "Vyapari se", a, cash, note.trim(), lock) }
+                    "Vyapari se", "Vyapari ko" -> { val c = cust!!
+                        if (cutC != null) com.bharti.pro.data.PayCut.vyapari(c, reason == "Vyapari se", a, cash, note.trim(), lock, cutMetalNow, cutSt.cut())
+                        else Writer.vyapari(c.str("id"), c.str("name"), reason == "Vyapari se", a, cash, note.trim(), lock) }
                     "Staff Salary" -> { val c = cust!!; Writer.staff(c.str("id"), c.str("name"), a, cash, note.trim(), lock) }
                     "Customer Udhari Diya" -> { val c = cust!!; Writer.customerOut(c.str("id"), c.str("name"), a, cash, note.trim(), lock) }
                     "Kharcha" -> Writer.simple(false, a, cash, cat, note.trim(), lock)
@@ -122,6 +130,7 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
         if (a <= 0) { err = "Sahi raqam daaliye"; return }
         if (reason == "Others" && note.isBlank()) { err = "Others ke liye Narration likhna zaroori hai"; return }
         if (needsParty(reason) && cust == null) { err = "${partyLabel(reason)} chuniye"; return }
+        if (cutC != null && (cutC.rate <= 0 || cutC.fine <= 0)) { err = "Bhav kaatne ke liye bhav daalo"; return }
         busy = true
         scope.launch {
             val lock = Writer.checkLock()
@@ -212,6 +221,15 @@ fun MoneySheet(dirIn: Boolean, nav: Nav, preCust: com.bharti.pro.data.Doc? = nul
                 Spacer(Modifier.height(12.dp))
                 Label("Payment Mode")
                 Chips(listOf("Cash (Galla)", "Bank / UPI"), if (cash) "Cash (Galla)" else "Bank / UPI") { cash = it.startsWith("Cash") }
+            }
+            if (cutShow) {
+                Spacer(Modifier.height(12.dp))
+                if (cutCat == "Both" && cutSt.on) { FChips(listOf("Sona", "Chaandi"), if (cutMetal == "Gold") "Sona" else "Chaandi") { cutMetal = if (it == "Sona") "Gold" else "Silver" }; Spacer(Modifier.height(6.dp)) }
+                PayCutBox(cutSt, amt.toDoubleOrNull() ?: 0.0, cutMetalNow == "Silver")
+                cutC?.takeIf { it.fine > 0 }?.let { k -> cust?.let { c ->
+                    Text("Iske baad: " + payAfterLine(c, if (dirIn) "IN" else "OUT", amt.toDoubleOrNull() ?: 0.0, 0.0, cutMetalNow, 0.0, k.fine),
+                        color = C.Text2, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                } }
             }
             if (reason == "Kharcha") {
                 Spacer(Modifier.height(12.dp))

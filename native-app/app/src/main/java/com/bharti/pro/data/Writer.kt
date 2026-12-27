@@ -264,7 +264,7 @@ object Writer {
 
     /** Vyapari ko diya / se mila (index.html merchant_in / merchant_out) */
     suspend fun vyapari(mId: String, mName: String, dirIn: Boolean, amount: Double, cash: Boolean, note: String, lock: Lock?) = pakka { vyapari0(mId, mName, dirIn, amount, cash, note, lock) } // v116
-    private suspend fun vyapari0(mId: String, mName: String, dirIn: Boolean, amount: Double, cash: Boolean, note: String, lock: Lock?) {
+    private suspend fun vyapari0(mId: String, mName: String, dirIn: Boolean, amount: Double, cash: Boolean, note: String, lock: Lock?): String { // v172: payment id (bhav kata ke liye)
         val db = Repo.db
         val d = dateFor(lock); val mode = if (cash) "Cash" else "Bank Transfer"; val t = if (dirIn) "IN" else "OUT"
         val mpId = newId()
@@ -280,6 +280,7 @@ object Writer {
         put(hashMapOf("date" to d, "type" to t, "mode" to mode, "category" to "Vyapari Payment", "amount" to amount,
             "merchantId" to mId, "merchantName" to mName, "partyName" to mName, "refId" to mpId,
             "note" to if (note.isNotBlank()) "$mName - $note" else "Vyapari ${if (dirIn) "Received from" else "Paid to"} $mName", "isManual" to true))
+        return mpId
     }
 
     /** Customer ko udhari diya (index.html customer_out) */

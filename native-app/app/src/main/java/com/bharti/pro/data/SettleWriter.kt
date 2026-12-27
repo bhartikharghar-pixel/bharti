@@ -59,7 +59,7 @@ object SettleWriter {
              val fixed: Boolean, val rate: Double, val inv: Doc?, val purchaseId: String)
 
     suspend fun save(m: Doc, x: In, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) = pakka { save0(m, x, rec, cash) } // v116
-    private suspend fun save0(m: Doc, x: In, rec: OfficeWriter.DayLock?, cash: Writer.Lock?) {
+    private suspend fun save0(m: Doc, x: In, rec: OfficeWriter.DayLock?, cash: Writer.Lock?): String { // v172: payment id (bhav kata ke liye)
         val id = m.str("id")
         val pct = x.purityPct.let { if (it.isNaN() || it < 0) 100.0 else if (it > 100) 100.0 else it }
         val gold = jsFixed(x.wt * (pct / 100), 3)
@@ -118,5 +118,6 @@ object SettleWriter {
             val fk = if (x.metal == "Silver") "silverBalance" else "goldBalance"
             mr.bSet(mapOf("balance" to j(pf(md["balance"]) + cashImp * mult), fk to j(pf(md[fk]) + goldImp * mult)), SetOptions.merge())
         }
+        return pid
     }
 }
