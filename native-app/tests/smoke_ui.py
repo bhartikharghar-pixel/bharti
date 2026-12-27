@@ -45,7 +45,7 @@ data = {
    "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730},
   "901": {"id": "901", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(2)[:10] + "T00:00:00.000Z", "invoiceNo": "ORD-INV901", "status": "billed", "billedSaleId": "91", "category": "Ring", "description": "Galat wapsi",
    "purity": "22K", "netWt": 1, "orderItems": [], "payments": [{"date": NOW, "amount": 1100, "mode": "Cash", "stage": "billing"}], "advancePaid": 0, "grandTotal": 0, "roundOff": -1080, "excessRefund": {"amount": 1100, "mode": "Cash", "date": NOW}}},
- "sales": {"91": {"id": "91", "invoiceNo": "ORD-INV901", "date": NOW, "customerId": "1", "jobType": "Order", "orderId": "901", "orderIds": ["901"], "status": "completed", "items": [], "subTotal": 1080, "roundOff": -1080, "grandTotal": 0, "paidAmount": 0, "pendingAmount": 0,
+ "sales": {"801": {"id": 801, "customerId": 1, "date": ago(200), "invoiceNo": "OLD-DUE-1234", "status": "completed", "grandTotal": 10000, "pendingAmount": 10000, "paidAmount": 0, "items": [], "isOldKhataEntry": True, "note": "purani diary"}, "91": {"id": "91", "invoiceNo": "ORD-INV901", "date": NOW, "customerId": "1", "jobType": "Order", "orderId": "901", "orderIds": ["901"], "status": "completed", "items": [], "subTotal": 1080, "roundOff": -1080, "grandTotal": 0, "paidAmount": 0, "pendingAmount": 0,
    "orderPayments": [{"mode": "Cash", "amount": 1100, "stage": "billing"}, {"mode": "Cash", "amount": -1100, "stage": "billing"}]}, "21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
    "items": [{"id": 9, "barcode": "CHN9", "category": "Chain", "name": "Chain", "metal": "Gold", "purity": "22K", "grossWt": 8.0, "netWt": 8.0, "weight": 8.0, "rate": 11915.8, "price": 95326, "making": 9532, "total": 104858}],
    "subtotal": 104858, "gstAmount": 3146, "grandTotal": 108004, "paidAmount": 108004, "pendingAmount": 0, "payments": [{"mode": "Cash", "amount": 108004}]}},
@@ -195,6 +195,40 @@ if g:
     nl = [v for k, v in docs("loans").items() if k not in L0]; ncf = [v for k, v in docs("cashflow").items() if k not in CF0]
     ok("naya girvi bana", len(nl) == 1 and float(nl[0].get("amount", 0)) == 15000 and nl[0].get("status") == "active", [[x.get("loanNo"), x.get("amount"), x.get("description")] for x in nl])
     ok("girvi ka paisa cashbook me", any(x.get("type") == "OUT" and abs(float(x.get("amount", 0)) - 15000) < 1 for x in ncf), [[x.get("type"), x.get("amount"), x.get("category")] for x in ncf])
+
+# ---------- 6b. Purani book ka jama (v171): khaate me, cashbook me nahi
+section("Purani book")
+CF1 = docs("cashflow"); L1 = docs("loans")
+def scrollto(x, n=8):
+    for _ in range(n):
+        if [b for t, _, b in nodes() if t == x and b[3] < 2230 and b[3] > b[1]]: return True
+        adb("shell", "input", "swipe", "750", "1500", "750", "1000", "400"); time.sleep(.8)
+    return False
+def box_after(label):
+    """label ke neeche wala pehla khaana"""
+    nd = nodes(); y = [b[3] for t, _, b in nd if t == label]; m = sorted((b for _, c, b in nd if c.endswith("EditText") and y and b[1] >= y[-1] - 10), key=lambda b: (b[1], b[0])); return m[0] if m else None
+girvi(); tap("TEST GRAHAK", exact=False, wait=2.5); tap("Chain", exact=False, wait=2.5) if not has("Jama / Chhudao") else None
+j = tap("Jama / Chhudao", wait=2.5); o = tap("📒 Purani book", wait=1.2); shot("girvi_purani_book"); ok("girvi jama me Purani book", j and o and has("Daybook, galla, bank me nahi"), texts()[:30])
+b = box_after("Cash"); put(b, "700") if b else None
+scrollto("Record Jama"); tap("Record Jama", wait=4); shot("girvi_purani_save"); lp = docs("loans").get("92", {}).get("payments", [])
+ok("girvi me purana jama likha", len(lp) == 1 and lp[0].get("oldBook") is True and float(lp[0]["totalAmount"]) == 700 and lp[0].get("mode") == "Purani book" and float(lp[0]["interestPaid"]) > 0, lp)
+ok("cashbook me kuch nahi gaya", set(docs("cashflow")) == set(CF1)); scrollto("🗑"); shot("girvi_purana_line"); tap("🗑", wait=1.5); tap("Hatao", last=True, wait=3); ok("purana jama hataya", docs("loans").get("92", {}).get("payments") == [] and docs("loans")["92"].get("status") == "active", docs("loans").get("92", {}).get("payments"))
+# nayi purani girvi + jama
+girvi(); p = tap("📒 Purani", wait=2.5); f = fields(); put(f[0], "TEST"); time.sleep(1); tap("TEST GRAHAK", exact=False, last=True, wait=1.5)
+tap("Girvi ki date", wait=1.5); tap("Theek", wait=1.2); f = fields(); print("PURANI GIRVI KHAANE", len(f))
+if len(f) >= 4: put(f[2], "20000")
+pj = scrollto("+ Purana jama (is girvi par jo paisa aa chuka hai)") and tap("+ Purana jama (is girvi par jo paisa aa chuka hai)", wait=1.2); tap("Tareekh chuno", wait=1.5); tap("Theek", wait=1.2); f = fields(); put(f[-1], "5000"); shot("purani_girvi_jama")
+scrollto("Sab save karo"); tap("Sab save karo", wait=4); shot("purani_girvi_save"); nl = [v for k, v in docs("loans").items() if k not in L1]
+ok("purani girvi + purana jama", p and pj and len(nl) == 1 and nl[0].get("oldBook") is True and float(nl[0]["amount"]) == 20000 and [float(x["totalAmount"]) for x in nl[0]["payments"]] == [5000] and float(nl[0]["payments"][0]["principalPaid"]) == 4600, nl or texts()[:30])
+ok("purani girvi cashbook me nahi", set(docs("cashflow")) == set(CF1))
+# purani udhari ke khaate se
+menu("Dues & Deposit"); tap("Poora khata", wait=2.5); k = tap("TEST GRAHAK", wait=2.5); q = scrollto("📒 Purani book") or scrollto("Payment save karo"); shot("khata_mode")
+if not has("📒 Purani book"):
+    m = [b for t, _, b in nodes() if t == "Bank Transfer"]
+    if m: adb("shell", "input", "swipe", "900", center(m[0])[1], "100", center(m[0])[1], "300"); time.sleep(1)
+o = tap("📒 Purani book", last=True, wait=1.2); b = box_after("Paisa mila (purane bill pehle, bacha advance)"); put(b, "4000") if b else None
+scrollto("Payment save karo"); shot("khata_purani_book"); tap("Payment save karo", wait=4); s1 = docs("sales").get("801", {})
+ok("purani udhari me jama", k and o and float(s1.get("pendingAmount", 0)) == 6000 and float(s1.get("paidAmount", 0)) == 4000 and s1.get("payments", [{}])[0].get("oldBook") is True, s1); ok("udhari ka purana jama cashbook me nahi", set(docs("cashflow")) == set(CF1)); ok("purani book me crash nahi", not crash())
 
 # ---------- 7. Naya Bill (stock ki ring, cash)
 section("Naya Bill")
