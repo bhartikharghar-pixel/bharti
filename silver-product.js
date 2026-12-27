@@ -32,7 +32,7 @@
             const tot = c => items.filter(i => i.category === c).reduce((a, i) => a + wt(i), 0);
             return mine.sort((a, b) => tot(a) - tot(b))[0];
         }
-        return (pbox[prod] && silverCats().includes(pbox[prod])) ? pbox[prod] : '';
+        return (pbox[prod] && silverCats().includes(pbox[prod]) && !(window.BJCode && BJCode.isHidden('Silver', pbox[prod]))) ? pbox[prod] : '';
     }
 
     /** Box me is product ka loose item; box me koi product nahi to bina product wala purana item; doosre product ka box ho to null */
