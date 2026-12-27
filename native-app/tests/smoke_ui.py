@@ -155,15 +155,14 @@ nw = [x["barcode"] for k, x in docs("inventory").items() if k not in I0]; ok("ta
 section("Category hatao")
 def hidden(): return {k for k, v in ((docs("settings").get("category_hidden") or {}).get("value") or {}).items() if v is True}
 def golds(): return str((docs("settings").get("gold_categories") or {}).get("value"))
-def catset():
-    """Stock > Category (patti me sarka kar)"""
-    home(); menu("Inventory Stock")
-    for _ in range(4):
-        m = [b for x, _, b in nodes() if x == "Category" and b[2] - b[0] > 90 and b[0] >= 0 and b[2] <= 1078]
-        if m: adb("shell", "input", "tap", *center(m[0])); time.sleep(2.5); break
-        y = [b for x, _, b in nodes() if x in ("History", "Tag Print", "Excel", "Tracking")]
-        if y: adb("shell", "input", "swipe", "900", str((y[0][1] + y[0][3]) // 2), "300", str((y[0][1] + y[0][3]) // 2), "300"); time.sleep(1)
-    shot("catset"); print("CATSET", "Nayi category banao" in texts(), texts()[:16])
+def catset(): home(); menu("Inventory Stock"); tap("+ Naya item", wait=2.5); tap("Category set karo", exact=False, wait=2.5)
+home(); menu("Inventory Stock"); time.sleep(2)
+for k in range(4): # Stock > Category: rang wali patti ka aakhri button
+    c = [b for x, _, b in nodes() if x == "Category"]; print("PATTI", k, c, [(x, b) for x, _, b in nodes() if x in ("Remove", "History", "Tag Print", "Excel")])
+    if c and c[0][2] - c[0][0] > 60: adb("shell", "input", "tap", *center(c[0])); time.sleep(3); break
+    r = [b for x, _, b in nodes() if x in ("Remove", "History", "Tag Print")]
+    if r: adb("shell", "input", "swipe", "850", str((r[0][1] + r[0][3]) // 2), "150", str((r[0][1] + r[0][3]) // 2), "500"); time.sleep(1.5)
+shot("patti_category"); ok("Stock > Category khula", "Nayi category banao" in texts(), texts()[:40])
 catset(); tap("Rings", last=True, wait=2); tap("Category hatao", wait=3.5, scroll=6); shot("cat_hatao_maal"); s = texts()
 ok("stock me maal ho to nahi hati", any("1 item stock me hain" in x for x in s) and "Rings" in golds(), s[-20:])
 catset(); tap("Nayi category banao", wait=2); put(fields()[0], "Khali"); hide(); tap("Har piece ka alag tag", last=True, wait=1.5); tap("Category save karo", wait=3, scroll=6)
