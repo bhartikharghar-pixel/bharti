@@ -639,6 +639,9 @@
                     </div>
                 </div>
 
+                <label class="owner-only" style="display:flex; align-items:center; gap:8px; margin:0 0 10px; background:#f5f3ff; border:1px dashed #a78bfa; border-radius:8px; padding:8px 10px; cursor:pointer; font-size:0.8rem; color:#5b21b6; font-weight:700;">
+                    <input type="checkbox" id="payOldBook" style="width:17px; height:17px; margin:0; flex:none;"> 📒 Purani book ka paisa (pehle aa chuka hai, daybook / galla me nahi jayega)
+                </label>
                 <div class="owner-only" style="margin-bottom:10px; background:#fff7ed; border:1px dashed #fdba74; border-radius:8px; padding:6px 10px; min-width:0;">
                     <label for="payRelWt" style="margin:0 0 3px; display:block; font-size:0.78rem; color:#c2410c; font-weight:700;">⚖️ Girvi wapas dete waqt wajan (g) <span style="font-weight:600; color:#9a3412;">— sirf poora chukane par</span></label>
                     <input type="number" id="payRelWt" step="0.01" inputmode="decimal" placeholder="Rakhte waqt ka wajan upar likha hai" oninput="relWtDiffNote('payRelWt','payRelWtNote')" data-kanta style="margin:0;">
@@ -675,6 +678,7 @@
     </div>
 
     <script src="db.js"></script>
+    <script src="old-book.js?v=1"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="auto-bhav.js?v=1"></script>
     <script src="thermal-print.js?v=5"></script>
@@ -2112,6 +2116,7 @@
                 }
                 
                 currentLoanId = l.id;
+                document.getElementById('payOldBook').checked = false;
                 const c = allCustomers.find(x => String(x.id) === String(l.customerId)); 
                 
                 document.getElementById('vLoanIdHeader').innerText = l.loanNo || l.id;
@@ -2264,6 +2269,7 @@
                         let modes = [];
                         if(p.cashAmount > 0) modes.push(`Cash: ₹${p.cashAmount.toLocaleString()}`);
                         if(p.bankAmount > 0) modes.push(`Bank: ₹${p.bankAmount.toLocaleString()}`);
+                        if(p.oldBook) modes.push(`📒 Purani book${SM() ? '' : ` <a class="no-print" onclick="deleteOldJama('${l.id}', ${pIdx})" style="color:#c62828; cursor:pointer; font-weight:700; margin-left:6px;">🗑 Hatao</a>`}`);
                         
                         __bh4 += `
                             <li class="ledger-row" style="flex-direction:column; align-items:flex-start; background:#f1f8e9;">
@@ -2653,6 +2659,7 @@
             let bankAmt = SM() ? 0 : (parseFloat(document.getElementById('payBank').value) || 0);
             let payAmt = cashAmt + bankAmt;
             const payDateVal = SM() ? smToday() : document.getElementById('payDate').value;
+            const oldBook = !SM() && document.getElementById('payOldBook').checked; // purani book: cashflow nahi
 
             if(payAmt <= 0) return alert("Please enter valid Cash or Bank amount.");
             if(!payDateVal) return alert("Please select Jama (Payment) Date.");
@@ -2703,7 +2710,7 @@
                     willClose = test2.status === 'closed' && l.status !== 'closed';
                     if (willClose && relWtIn <= 0 && !confirm('Is jama se loan poora band ho jayega (girvi wapas).\n\nGirvi wapas dete waqt ka wajan nahi liya. Kante par tolkar "Girvi wapas dete waqt wajan" me bharna achha rahega.\n\nBina wajan ke hi band karein? (Wajan baad me bhi daal sakte ho)')) return;
                 }
-                l.payments.push({ 
+                l.payments.push(oldBook ? Object.assign(BJOld.loanPay(payIso, payAmt), discDaysIn > 0 ? { discountDays: discDaysIn } : {}) : { 
                     date: payIso, 
                     totalAmount: payAmt, 
                     cashAmount: cashAmt, 
@@ -2720,14 +2727,14 @@
                 try { const rw = document.getElementById('payRelWt'); if (rw) { rw.value = ''; if (window.BJKanta) BJKanta.reset(rw); } relWtDiffNote('payRelWt', 'payRelWtNote'); } catch (e) {}
 
                 const formattedPayDate = payDateObj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-                if(cashAmt > 0) {
+                if(cashAmt > 0 && !oldBook) {
                     await addItem('cashflow', {
                         date: payDateObj.toISOString(), type: 'IN', mode: 'Cash',
                         category: 'Loan Payment', amount: cashAmt, note: `Cash Jama (${formattedPayDate}) for Loan #${l.loanNo || currentLoanId}`,
                         customerId: l.customerId
                     });
                 }
-                if(bankAmt > 0) {
+                if(bankAmt > 0 && !oldBook) {
                     await addItem('cashflow', {
                         date: payDateObj.toISOString(), type: 'IN', mode: 'Bank',
                         category: 'Loan Payment', amount: bankAmt, note: `Bank Jama (${formattedPayDate}) for Loan #${l.loanNo || currentLoanId}`,
@@ -2739,12 +2746,13 @@
                     alert(`🎉 Loan A/C #${l.loanNo || currentLoanId} poora Clear (Settled) ho gaya hai aur History (Closed) tab me chala gaya hai!`);
                     closeModal('viewModal');
                 } else {
-                    alert(`✅ ₹${payAmt.toLocaleString()} Jama Recorded on ${formattedPayDate} & Cashbook Updated!`);
+                    alert(`✅ ₹${payAmt.toLocaleString()} ${oldBook ? 'purani book ka jama likh diya (' + formattedPayDate + '). Daybook me nahi gaya.' : 'Jama Recorded on ' + formattedPayDate + ' & Cashbook Updated!'}`);
                 }
 
                 if (!SM()) await loadCashBalance(); 
                 await loadLoans(); 
-                if (confirm('Customer ko jama receipt chhaapein?')) { try { await printJamaReceipt(l.id, l.payments.length - 1); } catch (e) { console.warn(e); } }
+                document.getElementById('payOldBook').checked = false;
+                if (!oldBook && confirm('Customer ko jama receipt chhaapein?')) { try { await printJamaReceipt(l.id, l.payments.length - 1); } catch (e) { console.warn(e); } }
                 if (l.status !== 'closed') {
                     openLedger(currentLoanId); 
                 }
@@ -2819,6 +2827,23 @@
         // Bulk Entry UI Functions
         let bulkRowIndex = 0;
 
+        // purani book ka galat likha jama hatao: sirf girvi ka hisaab, cashbook me tha hi nahi
+        async function deleteOldJama(id, idx) {
+            try {
+                const l = await getItem('loans', id), shown = ((allLoans.find(x => String(x.id) === String(id)) || {}).payments || [])[idx];
+                if (!l || !shown || !shown.oldBook) return;
+                const k = (l.payments || []).findIndex(p => p.oldBook && p.date === shown.date && Number(p.totalAmount) === Number(shown.totalAmount));
+                if (k < 0) return alert('Ye jama nahi mila. Page refresh karke dekho.');
+                if (!confirm(`Purani book ka jama ₹${Number(shown.totalAmount).toLocaleString('en-IN')} (${new Date(shown.date).toLocaleDateString('en-IN')}) hata dein?\n\nByaaj aur muddal dobara gine jayenge. Daybook me kuch nahi badlega.`)) return;
+                l.payments.splice(k, 1);
+                recalculateLoanLedger(l);
+                if (l.status !== 'closed') l.closeDate = null;
+                await updateItem('loans', l);
+                await loadLoans();
+                openLedger(id);
+            } catch (e) { console.error(e); alert('Nahi hata. Internet dekh kar dobara karo.'); }
+        }
+
         function openBulkModal() {
             document.getElementById('bulkOldLoanModal').style.display = 'flex';
             document.getElementById('bulkSelectedCustId').value = '';
@@ -2865,6 +2890,10 @@
                             <i class="fas fa-camera"></i>
                         </button>
                         <img id="bulkPrev_${idx}" src="" style="display:none; width:36px; height:36px; object-fit:cover; border-radius:6px; margin-top:4px; border:1px solid #C5A059;">
+                    </div>
+                    <div style="flex-basis:100%;">
+                        <div id="bulkJama_${idx}" class="bulk-jama"></div>
+                        <button type="button" onclick="BJOld.addRow('bulkJama_${idx}')" style="margin-top:6px; background:#f1f8e9; color:#2e7d32; border:1px dashed #66bb6a; border-radius:8px; padding:8px 12px; cursor:pointer; font-weight:700; font-size:0.8rem;">+ Purana jama (is girvi par jo paisa aa chuka hai)</button>
                     </div>
                 </div>
             `;
@@ -2920,6 +2949,9 @@
                 if(!dateStr) return alert("Sabhi loans mein Date daalna zaroori hai!");
                 if(amt <= 0) return alert("Sabhi loans mein valid Amount daalna zaroori hai!");
 
+                const jama = BJOld.readRows(row.querySelector('.bulk-jama'), dateStr);
+                if (typeof jama === 'string') return alert(jama);
+
                 const startDate = new Date(dateStr);
                 let dueDate = new Date(startDate);
                 dueDate.setMonth(dueDate.getMonth() + 6);
@@ -2951,8 +2983,16 @@
                         status: 'active'
                     }],
                     topUps: [], 
-                    payments: []
+                    payments: jama.map(j => BJOld.loanPay(new Date(j.day).toISOString(), j.amt)),
+                    oldBook: true
                 });
+                if (jama.length) { // byaaj / muddal girvi page wale hisaab se hi
+                    const ln = loansToSave[loansToSave.length - 1];
+                    recalculateLoanLedger(ln);
+                    const x = ln.payments.find(p => p.totalAmount - (p.interestPaid + p.principalPaid) >= 1);
+                    if (x) return alert(`${desc || 'Girvi'} (₹${amt.toLocaleString('en-IN')}): ${new Date(x.date).toLocaleDateString('en-IN')} ka jama ₹${x.totalAmount.toLocaleString('en-IN')} us din ke kul baaki se zyada hai. Raqam ya tareekh dekho.`);
+                    if (ln.status === 'closed' && !confirm(`${desc || 'Girvi'} (₹${amt.toLocaleString('en-IN')}): itne jama se ye girvi poori chuk jayegi aur band (History) me jayegi. Theek hai?`)) return;
+                }
             }
 
             let maxLoanNo = 0;
@@ -2969,7 +3009,7 @@
                 for(let loan of loansToSave) {
                     maxLoanNo++;
                     loan.loanNo = maxLoanNo;
-                    syncLoanLedger(loan);
+                    if (!loan.payments.length) syncLoanLedger(loan);
                     const bId = await addItem('loans', loan);
                     if (loan.itemPhoto) {
                         try { const lp = { id: bId }; await setLoanImg(lp, loan.itemPhoto); if (lp.photoRef) await db.collection('loans').doc(String(bId)).update({ itemPhoto: '', photo: '', photoRef: true, photoThumb: lp.photoThumb }); } catch (e) { console.warn(e); }

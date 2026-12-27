@@ -284,6 +284,7 @@
                     </div>
                     
                     <div class="bill-list" id="kBillList"></div>
+                    <div id="kOldJama" style="font-size:0.82rem; color:#ddd;"></div>
 
                     <div style="margin-top:auto; padding-top:20px; border-top:1px dashed #555;">
                         <div style="font-size:0.9rem; color:#ccc; margin-bottom:5px; font-weight:bold;">COLLECT PAYMENT</div>
@@ -293,8 +294,10 @@
                             <div class="pay-chip" onclick="setPayMode(this, 'UPI')">UPI</div>
                             <div class="pay-chip" onclick="setPayMode(this, 'Bank Transfer')">Bank Transfer</div>
                             <div class="pay-chip" onclick="setPayMode(this, 'Card')">Card</div>
+                            <div class="pay-chip" onclick="setPayMode(this, 'Purani book')">📒 Purani book</div>
                         </div>
 
+                        <div id="kOldNote" style="display:none; color:#fde68a; font-size:0.8rem; margin-bottom:10px;">Purani book me pehle aa chuka paisa: sirf purani udhari (Purana khata) kam hogi. Daybook, galla, bank me nahi jayega.</div>
                         <div class="form-group" style="margin-bottom: 15px;">
                             <label style="color:#aaa;">Amount Received (₹)</label>
                             <input type="number" id="kPayAmt" style="background:rgba(255,255,255,0.1); border:1px solid #555; color:white; font-size:1.2rem; font-weight:bold;" placeholder="Enter Amount">
@@ -368,6 +371,11 @@
                     <label>Description / Note</label>
                     <input type="text" id="bulkNote" placeholder="e.g. Purani diary ka hisab" value="Purani diary ka old balance">
                 </div>
+            </div>
+
+            <div id="bulkOldJamaSec">
+                <div id="bulkOldJama"></div>
+                <button type="button" onclick="BJOld.addRow('bulkOldJama')" style="margin-top:6px; background:#f1f8e9; color:#2e7d32; border:1px dashed #66bb6a; border-radius:8px; padding:9px 12px; cursor:pointer; font-weight:700; font-size:0.82rem;">+ Purana jama (is udhari me jo paisa aa chuka hai)</button>
             </div>
 
             <button class="btn btn-success" id="btnSaveBulk" onclick="saveBulkOldBalance()" style="margin-top:15px;">
@@ -486,6 +494,7 @@
 
     <!-- Scripts -->
     <script src="db.js"></script>
+    <script src="old-book.js?v=1"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="android-bridge.js?v=4"></script>
     <script src="kaam-badge.js?v=3"></script>
@@ -618,7 +627,7 @@
                 if (netBalance > 0) marketAdvances += netBalance;
 
                 // Even if balance is 0, if they have history we can show them, but mainly keep active dues
-                if (totalDue > 0 || totalAdvance > 0 || netBalance !== 0 || custDeposits.length > 0) {
+                if (totalDue > 0 || totalAdvance > 0 || netBalance !== 0 || custDeposits.length > 0 || custSales.some(s => s.isOldKhataEntry && (s.payments || []).some(p => p && p.oldBook))) {
                     khataData.push({
                         ...c,
                         totalDue: totalDue,
@@ -746,6 +755,7 @@
             }
 
             renderLedger(k);
+            renderOldJama(k);
 
             const bList = document.getElementById('kBillList');
             bList.innerHTML = '';
@@ -861,6 +871,48 @@
             document.querySelectorAll('.pay-chip').forEach(c => c.classList.remove('active'));
             el.classList.add('active');
             currentPayMode = mode;
+            const nt = document.getElementById('kOldNote'); if (nt) nt.style.display = mode === BJOld.MODE ? 'block' : 'none';
+        }
+
+        // --- PURANI BOOK KA JAMA (old-book.js): sirf Purana khata wale bill par, cashflow nahi ---
+        async function oldBookPayment(amt) {
+            const day = document.getElementById('kPayDate').value;
+            if (!day) return alert('Tareekh daalo.');
+            const bills = selectedCustomerBills.filter(b => b.isOldKhataEntry), open = Math.round(bills.reduce((a, b) => a + (parseFloat(b.pendingAmount) || 0), 0) * 100) / 100;
+            if (!bills.length) return alert('Is grahak ki koi purani udhari (Purana khata) baaki nahi hai.\n\nPurani book ka paisa sirf purani udhari par lagta hai.');
+            if (amt > open + 0.005) return alert(`Purani udhari sirf ₹${open.toLocaleString('en-IN')} baaki hai. Isse zyada nahi likh sakte.`);
+            const btn = document.getElementById('btnProcessPayment'); btn.disabled = true;
+            try {
+                let left = amt;
+                for (const b of bills) {
+                    if (left <= 0.004) break;
+                    const take = Math.min(parseFloat(b.pendingAmount) || 0, left);
+                    await updateItem('sales', BJOld.billPay(b, take, new Date(day).toISOString()));
+                    left = Math.round((left - take) * 100) / 100;
+                }
+                const id = selectedCustData.id;
+                await loadData(); openKhataById(id);
+                showToast(`₹${amt.toLocaleString('en-IN')} purani book ka jama likh diya. Daybook me nahi gaya.`, 'success');
+            } catch (e) { console.error(e); alert('Save nahi hua. Page refresh karke dekho.'); }
+            finally { btn.disabled = false; }
+        }
+        async function deleteOldBillJama(billId, idx) {
+            const b = allSales.find(s => String(s.id) === String(billId)), p = b && (b.payments || [])[idx];
+            if (!p || !p.oldBook) return;
+            if (!confirm(`Purani book ka jama ₹${Number(p.amount).toLocaleString('en-IN')} (${new Date(p.date).toLocaleDateString('en-IN')}) hata dein? Udhari utni wapas badh jayegi.`)) return;
+            try {
+                const n = JSON.parse(JSON.stringify(b)), r2 = v => Math.round(v * 100) / 100;
+                n.payments.splice(idx, 1);
+                n.pendingAmount = r2((parseFloat(n.pendingAmount) || 0) + Number(p.amount)); n.paidAmount = r2((parseFloat(n.paidAmount) || 0) - Number(p.amount));
+                await updateItem('sales', n);
+                await loadData(); openKhataById(b.customerId);
+            } catch (e) { console.error(e); alert('Nahi hata. Dobara karo.'); }
+        }
+        function renderOldJama(k) {
+            const rows = [];
+            allSales.filter(s => String(s.customerId) === String(k.id) && s.isOldKhataEntry && s.status !== 'cancelled').forEach(s => (s.payments || []).forEach((p, i) => { if (p && p.oldBook) rows.push({ s, p, i }); }));
+            rows.sort((a, b) => new Date(a.p.date) - new Date(b.p.date));
+            document.getElementById('kOldJama').innerHTML = rows.length ? `<div style="color:#fde68a; font-weight:700; margin:10px 0 4px;">📒 Purani book me aaya paisa (daybook me nahi)</div>` + rows.map(r => `<div style="display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px dashed #555;"><span>${new Date(r.p.date).toLocaleDateString('en-IN')}</span><span style="color:#86efac; font-weight:700;">₹${Number(r.p.amount).toLocaleString('en-IN')} <a onclick="deleteOldBillJama('${escHtml(String(r.s.id))}', ${r.i})" title="Hatao" style="cursor:pointer; margin-left:8px;">🗑</a></span></div>`).join('') : '';
         }
 
         // --- KHATA PANEL PAYMENT LOGIC (Adjust Bills FIFO) ---
@@ -870,6 +922,7 @@
             let paymentInput = parseFloat(document.getElementById('kPayAmt').value);
             if (isNaN(paymentInput) || paymentInput <= 0) return alert("Please enter a valid payment amount.");
             
+            if (currentPayMode === BJOld.MODE) return oldBookPayment(paymentInput);
             const btn = document.getElementById('btnProcessPayment');
             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
             btn.disabled = true;
@@ -970,6 +1023,7 @@
             btn.disabled = true;
 
             const now = new Date().toISOString();
+            if (currentPayMode === BJOld.MODE) { btn.innerHTML = 'Confirm'; btn.disabled = false; return alert('Wapas dene ke liye pehle Cash / UPI / Bank chuno. Purani book se paisa wapas nahi hota.'); }
 
             try {
                 if (type === 'OUT') {
@@ -1121,6 +1175,7 @@
         function openBulkOldKhataModal() {
             resetBulkSearch();
             document.getElementById('bulkAmount').value = '';
+            document.getElementById('bulkOldJama').innerHTML = '';
             setBulkType('DUE');
             document.getElementById('bulkOldKhataModal').style.display = 'flex';
         }
@@ -1134,6 +1189,7 @@
                 document.getElementById('bulkTypeAdv').className = 'radio-btn active out';
             }
             document.getElementById('bulkTypeVal').value = type;
+            document.getElementById('bulkOldJamaSec').style.display = type === 'DUE' ? 'block' : 'none';
         }
 
         function searchBulkCustomer() {
@@ -1183,6 +1239,10 @@
             if(!custId) return showToast("Select a Customer!", "error");
             if(isNaN(amount) || amount <= 0) return showToast("Enter a valid amount", "error");
             if(!dateStr) return showToast("Select a Date!", "error");
+            const jama = type === 'DUE' ? BJOld.readRows(document.getElementById('bulkOldJama')) : [];
+            if (typeof jama === 'string') return alert(jama);
+            const jamaSum = Math.round(jama.reduce((a, j) => a + j.amt, 0) * 100) / 100;
+            if (jamaSum > amount) return alert(`Purana jama ₹${jamaSum.toLocaleString('en-IN')} kul udhari ₹${amount.toLocaleString('en-IN')} se zyada hai.\n\nUpar poori udhari likho (jo shuru me thi), baaki app khud nikaalega.`);
 
             const btn = document.getElementById('btnSaveBulk');
             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
@@ -1192,7 +1252,7 @@
                 // If it is DUE, we store it as a special sales bill so it adds to totalDue.
                 if (type === 'DUE') {
                     // Create a dummy sale bill for old due
-                    const dummySale = {
+                    let dummySale = {
                         customerId: parseInt(custId),
                         date: new Date(dateStr).toISOString(),
                         invoiceNo: 'OLD-DUE-' + Date.now().toString().slice(-4),
@@ -1204,6 +1264,7 @@
                         isOldKhataEntry: true,
                         note: note
                     };
+                    jama.forEach(j => { dummySale = BJOld.billPay(dummySale, j.amt, new Date(j.day).toISOString()); });
                     await addItem('sales', dummySale);
                 } 
                 // If it is ADVANCE, we store it as special deposit so it adds to totalAdvance
