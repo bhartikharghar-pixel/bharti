@@ -600,12 +600,20 @@
         </div>
         <ul class="cat-list" id="catListDisplay"></ul>
         <div style="display:flex; gap:10px; align-items:center; background:#f8fafc; padding:15px; border-radius:10px; border:1px solid #e2e8f0; flex-wrap: wrap;">
-            <input type="text" id="newCatName" placeholder="Category Name" style="margin:0; flex:1; min-width:150px;">
-            <select id="newCatMode" style="margin:0; width:auto; padding:12px; font-weight:600; color:#333;">
+            <input type="text" id="newCatName" placeholder="Category Name" oninput="catCodeAuto()" style="margin:0; flex:1; min-width:150px;">
+            <select id="newCatMode" onchange="catCodeAuto()" style="margin:0; width:auto; padding:12px; font-weight:600; color:#333;">
                 <option value="individual">Unique Item</option>
                 <option value="bulk">Bulk / Loose Item</option>
             </select>
             <button class="btn-primary" style="margin:0; width:auto; padding:12px 20px;" onclick="addCategory()">Add</button>
+            <div id="newCatCodeBox" style="display:none; flex-basis:100%; min-width:0;">
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <label for="newCatCode" style="font-size:0.85rem; font-weight:600; color:#334155;">Tag ke akshar</label>
+                    <input type="text" id="newCatCode" maxlength="3" autocomplete="off" style="margin:0; width:90px; text-transform:uppercase; font-weight:700; text-align:center;" oninput="catCodeTyped()">
+                    <span id="newCatCodeEg" style="font-size:0.8rem; color:#64748b;"></span>
+                </div>
+                <div id="newCatCodeErr" style="font-size:0.82rem; color:#c62828; margin-top:6px;"></div>
+            </div>
         </div>
     </div>
 </div>
@@ -975,6 +983,7 @@
 <script src="db.js"></script>
 <script src="metal-milan.js?v=1"></script>
 <script src="silver-product.js?v=1"></script>
+<script src="cat-code.js?v=1"></script>
 <script src="silver-view.js?v=2"></script>
 <script src="auto-bhav.js?v=1"></script>
 <script src="android-bridge.js?v=4"></script>
@@ -1442,6 +1451,7 @@
         const savedSilvCats = await getSetting('silver_categories');
         const savedModes = await getSetting('category_modes');
         const sc = await getSetting('sub_categories');
+        await BJCode.load();
         if (savedGoldCats && Array.isArray(savedGoldCats)) goldCategories = savedGoldCats;
         if (savedSilvCats && Array.isArray(savedSilvCats)) silverCategories = savedSilvCats;
         if (savedModes) categoryModes = savedModes;
@@ -1682,7 +1692,7 @@
         activeCatManagerMode = mode;
         document.getElementById('catTabGold').className = mode === 'Gold' ? 'cat-tab active' : 'cat-tab';
         document.getElementById('catTabSilver').className = mode === 'Silver' ? 'cat-tab active' : 'cat-tab';
-        renderCatList();
+        renderCatList(); catCodeAuto();
     }
     function isDefaultCat(cat) { return ['fine', 'mix'].includes(String(cat || '').toLowerCase()); }
     function catKindBadge(cat) {
@@ -1701,8 +1711,38 @@
                 __bh3 += `<li class="cat-item" style="border-left:4px solid #b8860b;"><span><b style="color:#b8860b;">${cat}</b> <span class="kind-fine">Default</span> <small style="color:#64748b;">99.5 / 99.9 - Langadi khaane me</small></span><i class="fas fa-lock" style="color:#94a3b8;" title="Default category - delete nahi hogi"></i></li>`;
                 return;
             }
-            __bh3 += `<li class="cat-item"><span>${cat} ${modeLabel}</span><i class="fas fa-trash cat-del" onclick="deleteCategory(${idx})"></i></li>`;
+            const bjc = activeCatManagerMode === 'Gold' && getCategoryMode(cat) !== 'bulk' ? ` <small style="color:#64748b;">${BJCode.of(cat)}</small>` : '';
+            __bh3 += `<li class="cat-item"><span>${cat} ${modeLabel}${bjc}</span><i class="fas fa-trash cat-del" onclick="deleteCategory(${idx})"></i></li>`;
         }); if (__bh3) list.innerHTML += __bh3;
+    }
+    // Nayi category ke tag ke akshar (cat-code.js): app khud bharti hai, pehle se kisi ke ho to mana
+    let catCodeOwn = false;
+    const catCodeAll = () => [...goldCategories, ...silverCategories];
+    function catCodeOn() { return activeCatManagerMode === 'Gold' && document.getElementById('newCatMode').value !== 'bulk' && document.getElementById('newCatName').value.trim() !== ''; }
+    function catCodeAuto() {
+        const box = document.getElementById('newCatCodeBox'), inp = document.getElementById('newCatCode'), name = document.getElementById('newCatName').value.trim();
+        if (!name) { catCodeOwn = false; inp.value = ''; }
+        box.style.display = catCodeOn() ? 'block' : 'none';
+        if (!catCodeOwn) inp.value = name.toUpperCase().replace(/[^A-Z]/g, '').substring(0, 3);
+        catCodeCheck();
+    }
+    function catCodeTyped() {
+        const inp = document.getElementById('newCatCode');
+        inp.value = inp.value.toUpperCase().replace(/[^A-Z]/g, ''); catCodeOwn = inp.value !== '';
+        catCodeCheck();
+    }
+    function catCodePick(c) { catCodeOwn = true; document.getElementById('newCatCode').value = c; catCodeCheck(); }
+    function catCodeCheck() {
+        const err = document.getElementById('newCatCodeErr'), eg = document.getElementById('newCatCodeEg');
+        const code = document.getElementById('newCatCode').value, name = document.getElementById('newCatName').value.trim();
+        err.innerHTML = ''; eg.textContent = '';
+        if (!catCodeOn()) return '';
+        const w = BJCode.why(code, name, catCodeAll(), allInventory);
+        if (!w) { eg.textContent = `Tag aise banenge: ${code}001`; return ''; }
+        err.textContent = w;
+        const s = BJCode.suggest(name, catCodeAll(), allInventory);
+        if (s && s !== code) { const b = document.createElement('button'); b.type = 'button'; b.id = 'newCatCodeSug'; b.textContent = s + ' rakho'; b.style.cssText = 'margin-left:8px; padding:6px 12px; border:1px solid #1565c0; background:#fff; color:#1565c0; border-radius:8px; font-weight:700; cursor:pointer;'; b.onclick = () => catCodePick(s); err.appendChild(b); }
+        return w;
     }
     async function addCategory() {
         const val = document.getElementById('newCatName').value.trim();
@@ -1714,10 +1754,16 @@
             appAlert("Yeh category pehle se maujood hai! Dobara nahi bana sakte.");
             return;
         }
+        if (activeCatManagerMode === 'Gold') {
+            await BJCode.load(); // doosre phone ne abhi koi category banayi ho
+            if (mode !== 'bulk' && catCodeCheck()) return;
+            const code = mode !== 'bulk' ? document.getElementById('newCatCode').value : BJCode.suggest(formatted, catCodeAll(), allInventory);
+            if (code) await BJCode.save(formatted, code);
+        }
         if (activeCatManagerMode === 'Gold') { goldCategories.push(formatted); await updateItem('settings', { key: 'gold_categories', value: goldCategories }); } 
         else { silverCategories.push(formatted); await updateItem('settings', { key: 'silver_categories', value: silverCategories }); }
         categoryModes[formatted] = mode; await updateItem('settings', { key: 'category_modes', value: categoryModes });
-        document.getElementById('newCatName').value = ''; renderCatList(); buildFilterBar();
+        document.getElementById('newCatName').value = ''; catCodeAuto(); renderCatList(); buildFilterBar();
     }
     async function deleteCategory(idx) {
         const cats = activeCatManagerMode === 'Gold' ? goldCategories : silverCategories;
@@ -1734,6 +1780,7 @@
             if (activeCatManagerMode === 'Gold') { 
                 goldCategories.splice(idx, 1); 
                 await updateItem('settings', { key: 'gold_categories', value: goldCategories }); 
+                if (BJCode.saved(catToDelete) && !goldCategories.includes(catToDelete)) await BJCode.save(catToDelete, ''); // akshar khaali ho gaye
             } else { 
                 silverCategories.splice(idx, 1); 
                 await updateItem('settings', { key: 'silver_categories', value: silverCategories }); 
@@ -1752,7 +1799,7 @@
     }
     function generateSafeBarcode(category) {
         let strCat = String(category);
-        const prefix = strCat === 'MIX' ? 'MIX' : (strCat.length >= 3 ? strCat.substring(0, 3).toUpperCase() : strCat.toUpperCase());
+        const prefix = strCat === 'MIX' ? 'MIX' : BJCode.of(strCat); // nayi category ke apne akshar
         let maxNum = 0;
         allInventory.forEach(i => {
             if (i.barcode && String(i.barcode).startsWith(prefix)) {
