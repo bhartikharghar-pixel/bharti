@@ -276,7 +276,11 @@ def box_after(label):
     """label ke neeche wala pehla khaana"""
     nd = nodes(); y = [b[3] for t, _, b in nd if t == label]; m = sorted((b for _, c, b in nd if c.endswith("EditText") and y and b[1] >= y[-1] - 10), key=lambda b: (b[1], b[0])); return m[0] if m else None
 girvi(); tap("TEST GRAHAK", exact=False, wait=2.5); tap("Chain", exact=False, wait=2.5) if not has("Jama / Chhudao") else None
-j = tap("Jama / Chhudao", wait=2.5); o = tap("📒 Purani book", wait=1.2); shot("girvi_purani_book"); ok("girvi jama me Purani book", j and o and has("Daybook, galla, bank me nahi"), texts()[:30])
+shot("girvi_sale_udhari"); ok("v179 girvi page par upar Sale udhari ka dabba", has("SALE UDHARI BAAKI") and has("Dekho →"), texts()[:25])
+d = tap("Dekho →", wait=3); shot("girvi_dekho_khata"); ok("v179 Dekho se usi grahak ka khata", d and has("TEST GRAHAK") and (has("Jama / Nama khaata") or has("KUL HISAB")), texts()[:25])
+for _ in range(2): adb("shell", "input", "keyevent", "4"); time.sleep(1.5)
+girvi(); tap("TEST GRAHAK", exact=False, wait=2.5); tap("Chain", exact=False, wait=2.5) if not has("Jama / Chhudao") else None
+j = tap("Jama / Chhudao", wait=2.5); ok("v179 Jama / Chhudao me Sale udhari ki yaad", has("Sale Udhari bhi baaki hai"), texts()[:20]); o = tap("📒 Purani book", wait=1.2); shot("girvi_purani_book"); ok("girvi jama me Purani book", j and o and has("Daybook, galla, bank me nahi"), texts()[:30])
 b = box_after("Cash"); put(b, "700") if b else None
 scrollto("Record Jama"); tap("Record Jama", wait=4); shot("girvi_purani_save"); lp = docs("loans").get("92", {}).get("payments", [])
 ok("girvi me purana jama likha", len(lp) == 1 and lp[0].get("oldBook") is True and float(lp[0]["totalAmount"]) == 700 and lp[0].get("mode") == "Purani book" and float(lp[0]["interestPaid"]) > 0, lp)

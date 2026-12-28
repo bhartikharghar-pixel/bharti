@@ -293,6 +293,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
             if (l == null) { if (loans.loading) ShimmerList() else Empty(Icons.Rounded.Savings, "Loan nahi mila"); return@Column }
             val st = remember(l) { Calc.loan(l) }
             val closed = l["status"] != "active" || st.closed
+            val due = rememberSaleDue(l.str("customerId")) // v179
             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.navigationBarsPadding()) {
                 item {
                     Glass(Modifier.fillMaxWidth(), highlight = true) {
@@ -312,6 +313,7 @@ fun LoanDetailScreen(nav: Nav, docId: String) {
                         }
                     }
                 }
+                if (due.shown) item { GirviDueBanner(due) { KhataOpen.id.value = l.str("customerId"); nav.go("custkhata") } } // v179: grahak ki Sale udhari upar
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         KV("Grahak", loanName(l, cmap)); loanMobile(l, cmap).takeIf { it.isNotBlank() }?.let { KV("Mobile", it) }

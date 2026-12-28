@@ -142,6 +142,7 @@ fun LoanPaySheet(l: Doc, title: String, onClose: () -> Unit) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, color = C.Text, style = MaterialTheme.typography.titleMedium)
             Text("Kul baaki ${Fmt.rs(net.net)}  •  Byaaj baaki ${Fmt.rs(net.interest)}", color = C.Text2, style = MaterialTheme.typography.bodySmall)
+            GirviDueNote(l.str("customerId")) // v179: sirf dikhana, jama me nahi judta
             if (!sm) Seg(listOf("Jama", "Top-up"), tab, { tab = it; err = null })
             if (tab == "Jama") {
                 if (sm) Text("Jama date: aaj (salesman sirf aaj ki date me, sirf Cash)", color = C.Text3, style = MaterialTheme.typography.bodySmall)

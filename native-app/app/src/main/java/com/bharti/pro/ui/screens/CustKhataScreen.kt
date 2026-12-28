@@ -80,6 +80,8 @@ fun CustKhataScreen(nav: Nav) {
     }
     val all = remember(cust.docs, sales.docs, dep.docs) { CustKhata.calc(cust.docs, sales.docs, dep.docs) }
     val shown = remember(all, q) { val t = q.trim().lowercase(); all.filter { t.isEmpty() || it.c.str("name").lowercase().contains(t) || it.c.str("mobile").contains(t) } }
+    // v179: Girvi page ke "Dekho →" se aaye to seedha usi grahak ka khata
+    LaunchedEffect(all, loading) { KhataOpen.id.value?.let { w -> if (all.any { it.id == w }) { openId = w; KhataOpen.id.value = null } else if (!loading) KhataOpen.id.value = null } }
     val dues = all.sumOf { if (it.net < 0) -it.net else 0.0 }
     val advs = all.sumOf { if (it.net > 0) it.net else 0.0 }
 
