@@ -37,6 +37,7 @@ Ye har Claude ke liye hai (dono Claude ek hi `native-app` branch par kaam karte 
 | Patti ke tab | beech me Menu se doosra page khola ho, phir bhi tab apna hi page khole |
 | Restart | app band karke data bacha, bina login andar |
 | Payment par bhav kata | Sona / Chaandi hisaab aur Paisa Diya me "Isi waqt bhav kaato": aaj ka bhav bhara, 1 g fine, payment + Rate Cut record, paisa wahi, sona badla |
+| Order bill (v181) | tayyar order (₹5,114, advance ₹1,000): Final bill ₹4,000 par baaki ₹4,000, ₹1,000 Cash jodo to ₹3,000; save par round off −114, kul ₹5,000, cashbook me sirf ₹1,000 |
 | Quick Book hisaab | opening + girvi + bill ke baad Jama / Naame me farak ki chetawani na aaye |
 
 ## Jo yahan test nahi hota (asli phone par malik dekhe)

@@ -103,7 +103,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
     val tickRead = tick // item badalne par dobara hisaab
     val fin = finalAmt.trim().toDoubleOrNull()
     val c = if (tickRead < 0) error("") else OrderBillWriter.calc(o, items, ogs, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0, discount.toDoubleOrNull() ?: 0.0, gstOn, pays, fin, roundOff.toDoubleOrNull() ?: 0.0, sibAdv, extraTot)
-    val finLiya = if (fin != null && Math.abs(fin) > 0 && c.side == "liya") Math.round(Math.abs(fin) * 100) / 100.0 else null
+    val finLiya: Double? = null // v181: "Final bill" paisa nahi; paisa sirf Payment lines se
     val excess = OrderBillWriter.excessOf(o, c, finLiya)
     val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + o.str("id").padStart(3, '0') }
 
@@ -124,6 +124,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
         err = null
         if (o.str("customerId").isEmpty()) { err = "Order me grahak nahi hai — website se bill banayein"; return }
         if (items.any { it.net <= 0 }) { err = "Har item ka wazan bharein"; return }
+        if ((payAmt.toDoubleOrNull() ?: 0.0) > 0) { err = "Payment me ${Fmt.rs(payAmt.toDouble())} likha hai par \"+ Jodo\" nahi dabaya. Jodo dabao ya khaana khaali karo."; return }
         OrderBillWriter.payError(c, fin, excess, refundMode)?.let { err = it; return }
         busy = true
         scope.launch {
@@ -131,6 +132,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             busy = false
             val t = buildString {
                 append("Bill: ${Fmt.rs(c.grand)}")
+                if (c.roundOff != 0.0) append("\nRound off: " + (if (c.roundOff > 0) "+" else "−") + Fmt.rs(Math.abs(c.roundOff), decimals = true))
                 if (c.og > 0) append("\nPurana sona: −${Fmt.rs(c.og)}")
                 if (c.adv > 0) append("\nAdvance: −${Fmt.rs(c.adv)}")
                 val paidNow = c.paid + (finLiya ?: 0.0)
@@ -264,16 +266,15 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                 Line2(if (c.netDue < 0) "Refund dena" else "Abhi lena", Fmt.rs(Math.abs(c.netDue)), if (c.netDue < 0) C.Purple else C.Red, bold = true)
             }
             Spacer(Modifier.height(10.dp))
-            FLabel(if (c.side == "diya") "Final diya ₹ (customer ko)" else "Final liya ₹ (customer se)")
-            FField(finalAmt, { finalAmt = it }, "Hisaab se ${Fmt.rs(c.need)}", number = true, prefix = "₹")
+            FLabel(if (c.side == "diya") "Final diya ₹ (customer ko)" else "Final bill ₹ (grahak se kitna lena tay hua)")
+            FField(finalAmt, { finalAmt = it }, "Hisaab se ${Fmt.rs(if (c.side == "diya") c.need else Math.max(0.0, c.due0))}", number = true, prefix = "₹")
             Text(if (c.side == "diya") "Hisaab se customer ko ${Fmt.rs(c.need)} dena banta hai. Asal me jitna diya, wahi likho — farak round off ban jayega."
-                else "Hisaab se ${Fmt.rs(c.need)} lena banta hai. Asal me jitna liya, wahi likho — farak round off ban jayega. Khaali chhodo to baaki udhaar rahega.",
+                else "Advance aur purana maal ke baad hisaab se ${Fmt.rs(Math.max(0.0, c.due0))} banta hai. Jitna tay hua wo likho (jaise ₹4,000), farak round off banega. Ye paisa liya nahi maana jaata: jo liya wo neeche Payment me jodo, baaki udhaar rahega.",
                 color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-            if (c.side == "liya" && fin != null) { Spacer(Modifier.height(6.dp)); FChips(listOf("Cash", "UPI"), finalMode) { finalMode = it } }
             if (fin == null) { Spacer(Modifier.height(6.dp)); FLabel("Round off (₹)"); FField(roundOff, { v -> roundOff = v.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "0") }
             if (c.side == "liya" || pays.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                FLabel("Aur payment (alag mode)")
+                FLabel("Payment liya (Cash / UPI, jitni lines chaho)")
                 pays.forEachIndexed { k, p ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${Fmt.rs(p.amount)}  ${p.mode}", color = C.Green, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -286,12 +287,11 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                     Text("+ Jodo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
                         val a = payAmt.toDoubleOrNull() ?: 0.0
                         if (a <= 0) err = "Sahi raqam likhein"
-                        else if (fin != null && Math.abs(fin) > 0 && c.need - Math.abs(fin) <= 0) err = "Poora paisa \"Final liya\" me likha ja chuka hai. Do jagah mat likho."
                         else if (c.side == "diya") err = "Is bill me customer ko paisa DENA hai. Jo diya wo upar 'Final diya' me likho."
-                        else { pays.add(OrderBillWriter.Pay(payMode, a)); payAmt = "" }
+                        else { pays.add(OrderBillWriter.Pay(payMode, a)); payAmt = ""; err = null }
                     })
                 }
-                Text("Baaki udhaar: ${Fmt.rs(Math.max(0.0, c.netDue - c.paid - (finLiya ?: 0.0)))}", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                Text("Baaki udhaar: ${Fmt.rs(Math.max(0.0, c.netDue - c.paid))}", color = C.Red, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
             }
             if (excess > 0) {
                 Spacer(Modifier.height(10.dp))

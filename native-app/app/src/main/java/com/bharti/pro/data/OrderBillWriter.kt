@@ -139,7 +139,7 @@ object OrderBillWriter {
     fun extraTotal(e: Extra, rates: Map<String, Any?>) = jsRound(pf(e.weight) * extraRate(e.purity, rates) + pf(e.makingCharge))
 
     class Calc(val mainBase: Double, val pure: Double, val gst: Double, val rawGrand: Double, val og: Double, val adv: Double, val paid: Double,
-               val roundOff: Double, val grand: Double, val side: String, val need: Double) {
+               val roundOff: Double, val grand: Double, val side: String, val need: Double, val due0: Double = 0.0) {
         val netDue get() = grand - og - adv
         val remaining get() = Math.max(0.0, netDue - paid)
     }
@@ -156,18 +156,19 @@ object OrderBillWriter {
         val paid = pays.sumOf { it.amount }
         val rawNet = raw - ogV - adv - paid
         val side = if (raw - ogV - adv < 0) "diya" else "liya" // v165: abhi liya paisa zyada hone se khaana chupchap "Final diya" na bane
+        // v181 (malik ki haan 29 Dec): "liya" taraf ab "Final bill" = advance / purana maal ke baad grahak se kitna lena TAY hua (jaise ₹4,000).
+        // Ye paisa liya nahi maana jaata: paisa sirf neeche ki Payment lines (pays) se. Baaki udhaar = Final bill - payments.
+        // "diya" taraf pehle jaisa: jitna asal me wapas diya.
         val ro = if (finalAmt != null) {
             val f = Math.abs(finalAmt)
-            val r = if (side == "diya") (ogV + adv + paid - f - raw) else (ogV + adv + paid + f - raw)
+            val r = if (side == "diya") (ogV + adv + paid - f - raw) else (ogV + adv + f - raw)
             Math.round(r * 100) / 100.0
         } else roundOffTyped
-        return Calc(main, pure, gst, raw, ogV, adv, paid, ro, raw + ro, side, jsRound(if (side == "liya") Math.max(0.0, rawNet) else Math.abs(rawNet)))
+        return Calc(main, pure, gst, raw, ogV, adv, paid, ro, raw + ro, side, jsRound(if (side == "liya") Math.max(0.0, rawNet) else Math.abs(rawNet)), jsRound(raw - ogV - adv))
     }
 
     /** v165: bill save se pehle. null = theek. Wajah: ₹1,100 "+ Jodo" aur "Final" dono me likha, app ne ₹1,100 Cash wapas likh diya */
     fun payError(c: Calc, finalAmt: Double?, excess: Double, refundMode: String): String? {
-        val f = Math.abs(finalAmt ?: 0.0)
-        if (c.side == "liya" && f > 0 && c.paid > 0 && c.need <= 0) return "Paisa do jagah likha hai: ${Fmt.rs(c.paid)} \"+ Jodo\" me aur ${Fmt.rs(f)} \"Final liya\" me. Ek jagah se hatao."
         if (c.side == "diya" && c.paid > 0) return "Is bill me grahak ko paisa dena banta hai, par ${Fmt.rs(c.paid)} liya hua bhi likha hai. \"Aur payment\" me se wo hatao."
         if (excess > 0 && refundMode.isEmpty()) return "${Fmt.rs(excess)} zyada hai. Neeche chuno: bill me jodo, wapas diya, ya khaate me jama."
         return null
@@ -211,8 +212,7 @@ object OrderBillWriter {
         val now = Instant.now().toString()
         val billing = ArrayList<LinkedHashMap<String, Any?>>()
         pays.forEach { p -> billing.add(linkedMapOf("mode" to p.mode, "amount" to jsNum(p.amount), "date" to now, "stage" to "billing")) }
-        if (finalAmt != null && Math.abs(finalAmt) > 0 && c.side == "liya")
-            billing.add(linkedMapOf("mode" to finalMode.ifEmpty { "Cash" }, "amount" to jsNum(Math.round(Math.abs(finalAmt) * 100) / 100.0), "date" to now, "stage" to "billing", "note" to "Final liya"))
+        // v181: "Final bill" (liya taraf) paisa nahi hai, sirf tay rakam; isliye yahan koi payment nahi judti
         val roundOff = c.roundOff
 
         val updated = items.mapIndexed { idx, it ->

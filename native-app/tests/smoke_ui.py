@@ -44,13 +44,19 @@ data = {
    "orderItems": [{"id": "oi_old", "category": "Ring", "description": "Purana design", "purity": "22K", "metal": "Gold", "grossWt": 5, "stoneWt": 0, "netWt": 5, "rate": 11916, "makingType": "pct", "makingVal": 12, "makingTotal": 7149.6, "baseTotal": 66729.6, "fromStock": False}],
    "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 10000, "mode": "Cash"}], "advancePaid": 10000, "estAmount": 66730, "grandTotal": 66730},
   "901": {"id": "901", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(2)[:10] + "T00:00:00.000Z", "invoiceNo": "ORD-INV901", "status": "billed", "billedSaleId": "91", "category": "Ring", "description": "Galat wapsi",
-   "purity": "22K", "netWt": 1, "orderItems": [], "payments": [{"date": NOW, "amount": 1100, "mode": "Cash", "stage": "billing"}], "advancePaid": 0, "grandTotal": 0, "roundOff": -1080, "excessRefund": {"amount": 1100, "mode": "Cash", "date": NOW}}},
+   "purity": "22K", "netWt": 1, "orderItems": [], "payments": [{"date": NOW, "amount": 1100, "mode": "Cash", "stage": "billing"}], "advancePaid": 0, "grandTotal": 0, "roundOff": -1080, "excessRefund": {"amount": 1100, "mode": "Cash", "date": NOW}},
+  # v181: tayyar order, item ₹5,114, advance ₹1,000 (Final bill ₹4,000 ki jaanch)
+  "902": {"id": "902", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(3)[:10] + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
+   "invoiceNo": "ORD-INV902", "status": "ready", "category": "Ring", "description": "Final bill jaanch", "purity": "22K", "grossWt": 0.4, "netWt": 0.4, "stoneWt": 0,
+   "orderItems": [{"id": "oi_902", "category": "Ring", "description": "Final bill jaanch", "purity": "22K", "metal": "Gold", "grossWt": 0.4, "stoneWt": 0, "netWt": 0.4, "finalNet": 0.4, "finalGross": 0.4, "rate": 11916, "makingType": "per_gram", "makingVal": 869, "makingTotal": 347.6, "finalMaking": 347.6, "baseTotal": 5114, "fromStock": False}],
+   "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 1000, "mode": "Cash"}], "advancePaid": 1000, "estAmount": 5114, "grandTotal": 5114}},
  "sales": {"801": {"id": 801, "customerId": 1, "date": ago(200), "invoiceNo": "OLD-DUE-1234", "status": "completed", "grandTotal": 10000, "pendingAmount": 10000, "paidAmount": 0, "items": [], "isOldKhataEntry": True, "note": "purani diary"}, "91": {"id": "91", "invoiceNo": "ORD-INV901", "date": NOW, "customerId": "1", "jobType": "Order", "orderId": "901", "orderIds": ["901"], "status": "completed", "items": [], "subTotal": 1080, "roundOff": -1080, "grandTotal": 0, "paidAmount": 0, "pendingAmount": 0,
    "orderPayments": [{"mode": "Cash", "amount": 1100, "stage": "billing"}, {"mode": "Cash", "amount": -1100, "stage": "billing"}]}, "21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
    "items": [{"id": 9, "barcode": "CHN9", "category": "Chain", "name": "Chain", "metal": "Gold", "purity": "22K", "grossWt": 8.0, "netWt": 8.0, "weight": 8.0, "rate": 11915.8, "price": 95326, "making": 9532, "total": 104858}],
    "subtotal": 104858, "gstAmount": 3146, "grandTotal": 108004, "paidAmount": 108004, "pendingAmount": 0, "payments": [{"mode": "Cash", "amount": 108004}]}},
  "cashflow": {"31": {"id": 31, "date": ago(1, 10), "type": "IN", "amount": 108004, "mode": "Cash", "category": "Sales", "note": "Bill 122601"},
               "32": {"id": 32, "date": ago(3, 11), "type": "IN", "amount": 10000, "mode": "Cash", "category": "Order Advance", "note": "ORD-INV900"},
+              "35": {"id": 35, "date": ago(3, 11), "type": "IN", "amount": 1000, "mode": "Cash", "category": "Order Advance", "note": "ORD-INV902"},
               "33": {"id": "33", "date": NOW, "type": "IN", "amount": 1100, "mode": "Cash", "category": "Order Final Payment", "note": "Final pay for ORD-INV901", "orderId": "901"},
               "34": {"id": "34", "date": NOW, "type": "OUT", "amount": 1100, "mode": "Cash", "category": "Order Excess Refund", "note": "Zyada advance wapas: ORD-INV901", "orderId": "901", "refId": "901", "customerId": "1"}},
 }
@@ -406,6 +412,40 @@ if b:
     ok("wapsi ki entry hati", "34" not in cf); ok("paisa UPI me gaya", cf.get("33", {}).get("mode") == "UPI", cf.get("33"))
     ok("order ka bill 1,100", float(o.get("grandTotal", 0)) == 1100 and float(o.get("roundOff", 0)) == 20 and not o.get("excessRefund"), [o.get("grandTotal"), o.get("roundOff"), o.get("excessRefund")])
     ok("sale ka bill 1,100", float(sl.get("grandTotal", 0)) == 1100 and float(sl.get("paidAmount", 0)) == 1100 and len(sl.get("orderPayments", [])) == 1, [sl.get("grandTotal"), sl.get("paidAmount"), sl.get("orderPayments")])
+
+# ---------- 9d. v181: Order bill me Final bill (tay rakam) alag, payment alag
+section("Order bill: Final bill aur payment")
+def field_below(label):
+    nd = nodes(); lb = [b for t, _, b in nd if t.startswith(label)]
+    if not lb: return None
+    fs = [b for _, c, b in nd if c.endswith("EditText") and b[1] >= lb[0][3] - 5]
+    return fs[0] if fs else None
+def find_field(label):
+    for _ in range(6):
+        fb = field_below(label)
+        if fb and fb[3] < 2200: return fb
+        up()
+    return None
+bar("Order"); f = fields()
+if not f: tap("Dhoondo", exact=False, wait=1.5); f = fields()
+if f: put(f[0], "INV902"); time.sleep(1.5)
+t = tap("ORD-INV902", exact=False, wait=3); b = tap("Bill banao", wait=3, scroll=4); shot("fb_sheet")
+ok("tayyar order ka bill khula", t and b and not crash(), texts()[-25:])
+fb = find_field("Final bill")
+if fb:
+    put(fb, "4000"); time.sleep(1); shot("fb_4000")
+    ok("Final bill 4000 par baaki udhaar 4,000", has("Baaki udhaar: ₹4,000"), [x for x in texts() if "Baaki" in x or "Round" in x])
+    pa = find_field("Payment liya")
+    if pa: put(pa, "1000"); tap("+ Jodo", wait=1.5, scroll=2); shot("fb_1000_cash")
+    ok("₹1,000 Cash jodne par baaki 3,000", has("Baaki udhaar: ₹3,000"), [x for x in texts() if "Baaki" in x or "Cash" in x])
+    S0, C0 = docs("sales"), docs("cashflow")
+    tap("Bill banao", last=True, wait=2, scroll=4); shot("fb_puchha"); tap("Haan, bill banao", wait=5); shot("fb_baad")
+    ns = [x for k, x in docs("sales").items() if k not in S0 and str(x.get("orderId")) == "902"]; nc = [x for k, x in docs("cashflow").items() if k not in C0 and str(x.get("orderId")) == "902"]
+    sl = ns[0] if ns else {}
+    ok("bill: round off -114, kul 5,000, baaki 3,000", ns and abs(float(sl.get("roundOff", 0)) + 114) < .01 and abs(float(sl.get("grandTotal", 0)) - 5000) < .01 and abs(float(sl.get("pendingAmount", 0)) - 3000) < .01,
+       [sl.get("roundOff"), sl.get("grandTotal"), sl.get("paidAmount"), sl.get("pendingAmount")])
+    ok("cashbook me sirf ₹1,000 Cash (4,000 nahi)", len(nc) == 1 and float(nc[0].get("amount", 0)) == 1000 and nc[0].get("mode") == "Cash", [[x.get("amount"), x.get("mode")] for x in nc])
+else: ok("Final bill ka khaana mila", False, texts()[-25:])
 
 # ---------- 10. Logout, galat password, sahi login
 section("Logout / Login")
