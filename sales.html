@@ -751,7 +751,7 @@
             </div>
             <div id="cAdvBox" style="display:none; background:#e8f5e9; border:1px solid #a5d6a7; border-radius:8px; padding:10px; margin-bottom:12px; font-size:0.88rem;">
                 💰 Is bill ka <b id="cAdvAmt">₹0</b> advance grahak ke khaate me hai (zyada diya paisa).<br>
-                <label style="display:inline-flex; align-items:center; gap:6px; margin-top:6px;"><input type="radio" name="cAdvWay" value="back" checked> Advance bhi wapas do</label>
+                <label style="display:inline-flex; align-items:center; gap:6px; margin-top:6px;"><input type="radio" name="cAdvWay" value="back" checked> <span id="cAdvBackTxt">Advance bhi wapas do</span></label>
                 <label style="display:inline-flex; align-items:center; gap:6px; margin-left:12px;"><input type="radio" name="cAdvWay" value="keep"> Khaate me rehne do</label>
                 <input type="hidden" id="cAdvVal" value="0">
             </div>
@@ -779,7 +779,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 
-    <script src="db.js?v=96"></script>
+    <script src="db.js?v=97"></script>
 <script src="metal-milan.js?v=1"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="auto-bhav.js?v=1"></script>
@@ -2146,6 +2146,27 @@
             return mx + 1;
         }
 
+        // Teen button wala sawaal -> chuni hui value, band kiya to ''
+        function bjChoose(title, text, opts) {
+            return new Promise(res => {
+                const w = document.createElement('div');
+                w.id = 'bjChoose';
+                w.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:100000; display:flex; align-items:center; justify-content:center; padding:16px;';
+                const b = document.createElement('div');
+                b.style.cssText = 'background:#fff; color:#1e293b; border-radius:14px; max-width:420px; width:100%; padding:18px; box-sizing:border-box;';
+                const h = document.createElement('div'); h.style.cssText = 'font-weight:800; font-size:1.05rem; margin-bottom:6px;'; h.textContent = title;
+                const p = document.createElement('div'); p.style.cssText = 'font-size:.9rem; white-space:pre-line; margin-bottom:10px;'; p.textContent = text;
+                b.append(h, p);
+                const done = v => { w.remove(); res(v); };
+                opts.concat([['', 'Ruko, bill theek karna hai']]).forEach(([v, t]) => {
+                    const k = document.createElement('button'); k.type = 'button'; k.dataset.v = v; k.textContent = t;
+                    k.style.cssText = 'width:100%; border:0; border-radius:10px; padding:12px; font-weight:700; font-family:inherit; font-size:.95rem; cursor:pointer; margin-top:8px;' + (v ? 'background:#1976d2; color:#fff;' : 'background:#f1f5f9; color:#334155;');
+                    k.onclick = () => done(v); b.append(k);
+                });
+                w.append(b); document.body.append(w);
+            });
+        }
+
         async function saveSale() {
             const cid = document.getElementById('custId').value;
             if(!cid) return alert("Select Customer");
@@ -2170,8 +2191,24 @@
             const discVal = getSafeNum(document.getElementById('sumDiscVal').value);
             const grandTotalText = document.getElementById('sumGrand').innerText.replace(/₹|,/g,'');
             const grand = parseFloat(grandTotalText);
-            const paid = payments.reduce((a,b)=>a+b.amount,0);
-            const pendingDue = grand - paid;
+            let paid = payments.reduce((a,b)=>a+b.amount,0);
+            let pendingDue = grand - paid;
+
+            // 30 Dec 2026 (malik ki haan): purana sona bill se zyada, grahak ko dena bacha hai. Pehle bina bataye save hota tha
+            // aur khaate me dikhta hi nahi tha. Ab: abhi diya (Cash / UPI) ya khaate me jama.
+            let denaAdv = false;
+            if (grand < 0 && pendingDue < -0.5) {
+                const dena = Math.round(-pendingDue * 100) / 100, rsD = '₹' + dena.toLocaleString('en-IN');
+                const ch = await bjChoose(`Grahak ko ${rsD} dena baaki hai`, `Purana maal bill se zyada ka hai.${paid < 0 ? ` ₹${Math.round(-paid).toLocaleString('en-IN')} diya ja chuka hai.` : ''}\nBaaki ${rsD} ka kya kiya?`,
+                    [['Cash', `Abhi diya: Cash ${rsD}`], ['UPI', `Abhi diya: UPI ${rsD}`]].concat(SM() ? [] : [['ADV', `Khaate me jama ${rsD}`]]));
+                if (!ch) return;
+                if (ch === 'ADV') denaAdv = true;
+                else {
+                    payments.push({ mode: ch, amount: -dena, date: new Date().toISOString(), isNew: true });
+                    renderPayments();
+                    paid = payments.reduce((a, b) => a + b.amount, 0); pendingDue = grand - paid;
+                }
+            }
 
             if (SM() && pendingDue > 0.5) {
                 return alert(`Abhi ₹${Math.round(pendingDue).toLocaleString('en-IN')} baaki hai.\n\nSalesman udhaar bill nahi bana sakta - pura paisa lo. Udhaar dena ho to malik se bill banwayein.`);
@@ -2195,6 +2232,10 @@
                 if (SM()) alert(`Customer ne ₹${overPaid.toLocaleString('en-IN')} zyada diya hai - itna Cash wapas karein (Cashbook OUT).`); // salesman advance (deposits) nahi likh sakta
                 else overPaidAdv = confirm(`Customer ne ₹${overPaid.toLocaleString('en-IN')} zyada diya hai.\n\nOK = Advance me rakho (customer ke khate me jama)\nCancel = Wapas karo (Cashbook OUT, Cash)`);
             }
+
+            if (denaAdv) { overPaid = Math.round((paid - grand) * 100) / 100; overPaidAdv = true; } // dena bacha = khaate me jama
+
+            if (!(await bjLockAsk())) return; // din lock + Cancel: stock / bill kuch mat badlo (30 Dec)
 
             // HUID nahi to yahin bharne ka dabba (Settings me HUID chalu ho tab)
             if (typeof askMissingHuid === 'function') await askMissingHuid(cart);
@@ -2320,7 +2361,7 @@
                         const oc = await getItem('customers', cid).catch(() => null);
                         await addItem('deposits', {
                             date: nowIso, customerId: cid, custName: (oc && oc.name) || '', type: 'IN', amount: overPaid,
-                            mode: isEditSave ? 'Bill Edit' : 'POS Bill', saleId: sid, note: `Bill #${invNo}${isEditSave ? ' edit' : ''}: zyada diya paisa advance me`
+                            mode: isEditSave ? 'Bill Edit' : 'POS Bill', saleId: sid, note: denaAdv ? `Bill #${invNo}: purana maal zyada, dena baaki khaate me` : `Bill #${invNo}${isEditSave ? ' edit' : ''}: zyada diya paisa advance me`
                         });
                     } else {
                         await addItem('cashflow', {
@@ -2644,6 +2685,10 @@
                     if (String(d.customerId) === String(sale.customerId)) left += d.type === 'IN' ? a : (d.type === 'OUT' ? -a : 0);
                 });
                 const can = Math.max(0, Math.min(bill, left));
+                // Order ka bill (order wapas Ready) ya purana maal zyada wala bill: khaate ka jama sirf hatega, paisa nahi jaata
+                const noCash = isOrdBill || (parseFloat(sale.grandTotal) || 0) < 0;
+                document.getElementById('cAdvVal').dataset.nocash = noCash ? '1' : '';
+                document.getElementById('cAdvBackTxt').innerText = noCash ? 'Khaate se hatao (paisa nahi dena)' : 'Advance bhi wapas do';
                 if (can > 0.5 && advBox) {
                     document.getElementById('cAdvAmt').innerText = '₹' + can.toLocaleString('en-IN');
                     document.getElementById('cAdvVal').value = String(can);
@@ -2661,6 +2706,10 @@
             try {
                 const sale = await getItem('sales', id);
                 if(!sale) return;
+                // Bill par grahak ko diya paisa (minus payment): cancel par wapas lena hai, yaad dilao
+                const givenBack = (sale.payments || sale.orderPayments || []).filter(p => p && parseFloat(p.amount) < 0 && !/advance/i.test(String(p.mode))).reduce((a, p) => a - parseFloat(p.amount), 0);
+                if (givenBack > 0.5 && !confirm(`Is bill par grahak ko ₹${Math.round(givenBack).toLocaleString('en-IN')} diya gaya tha.\n\nBill cancel karne se wo paisa apne aap galle me nahi aata. Grahak se wapas lo to Quick Book me "Paisa aaya" likhna.\n\nCancel karein?`)) return;
+                if (!(await bjLockAsk())) return; // din lock: kuch mat badlo
                 const ordIds = [...new Set([sale.orderId, ...(sale.orderIds || [])].filter(x => x !== undefined && x !== null && x !== '').map(String))];
                 const isOrdBill = ordIds.length > 0;
 
@@ -2723,9 +2772,10 @@
                     let cn = '';
                     try { const c = await getItem('customers', sale.customerId); cn = (c && c.name) || ''; } catch (e) {}
                     const inv0 = sale.invoiceNo || formatInv(id);
+                    const noCash = document.getElementById('cAdvVal').dataset.nocash === '1';
                     await addItem('deposits', { customerId: sale.customerId, custName: cn, date: new Date().toISOString(), type: 'OUT',
-                        amount: advBack, mode: refundMode, saleId: sale.id, note: `Bill #${inv0} cancel: advance wapas` });
-                    await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: refundMode, category: 'Deposit Return (Nikal)',
+                        amount: advBack, mode: noCash ? 'Bill Cancel' : refundMode, saleId: sale.id, note: `Bill #${inv0} cancel: advance wapas` });
+                    if (!noCash) await addItem('cashflow', { date: new Date().toISOString(), type: 'OUT', mode: refundMode, category: 'Deposit Return (Nikal)',
                         amount: advBack, note: `Refund to ${cn} (Bill #${inv0} cancel: advance)` });
                 }
 
