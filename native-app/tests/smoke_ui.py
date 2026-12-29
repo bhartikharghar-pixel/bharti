@@ -55,6 +55,12 @@ data = {
    "invoiceNo": "ORD-INV903", "status": "ready", "category": "Ring", "description": "Dena jaanch", "purity": "22K", "grossWt": 0.4, "netWt": 0.4, "stoneWt": 0,
    "orderItems": [{"id": "oi_903", "category": "Ring", "description": "Dena jaanch", "purity": "22K", "metal": "Gold", "grossWt": 0.4, "stoneWt": 0, "netWt": 0.4, "finalNet": 0.4, "finalGross": 0.4, "rate": 11916, "makingType": "per_gram", "makingVal": 869, "makingTotal": 347.6, "finalMaking": 347.6, "baseTotal": 5114, "fromStock": False}],
    "oldGoldItems": [{"metal": "Gold", "description": "Purani ring", "purity": "22K", "grossWt": 0.7, "stoneWt": 0, "netWt": 0.7, "fineWt": 0.641, "rate": 12476, "exchangePct": 100, "value": 8000}], "oldGoldValue": 8000, "oldGoldNet": 0.7, "oldGoldGross": 0.7, "oldGoldPurity": "22K",
+   "payments": [], "advancePaid": 0, "estAmount": 5114, "grandTotal": 5114},
+  # v183: cancel ka hisaab (purana sona ₹8,000 rakha, charge ₹500)
+  "904": {"id": "904", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(3)[:10] + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
+   "invoiceNo": "ORD-INV904", "status": "pending", "category": "Ring", "description": "Cancel jaanch", "purity": "22K", "grossWt": 0.4, "netWt": 0.4, "stoneWt": 0,
+   "orderItems": [{"id": "oi_904", "category": "Ring", "description": "Cancel jaanch", "purity": "22K", "metal": "Gold", "grossWt": 0.4, "stoneWt": 0, "netWt": 0.4, "finalNet": 0.4, "finalGross": 0.4, "rate": 11916, "makingType": "per_gram", "makingVal": 869, "makingTotal": 347.6, "finalMaking": 347.6, "baseTotal": 5114, "fromStock": False}],
+   "oldGoldItems": [{"metal": "Gold", "description": "Purani ring", "purity": "22K", "grossWt": 0.7, "stoneWt": 0, "netWt": 0.7, "fineWt": 0.641, "rate": 12476, "exchangePct": 100, "value": 8000}], "oldGoldValue": 8000, "oldGoldNet": 0.7, "oldGoldGross": 0.7, "oldGoldPurity": "22K",
    "payments": [], "advancePaid": 0, "estAmount": 5114, "grandTotal": 5114}},
  "sales": {"801": {"id": 801, "customerId": 1, "date": ago(200), "invoiceNo": "OLD-DUE-1234", "status": "completed", "grandTotal": 10000, "pendingAmount": 10000, "paidAmount": 0, "items": [], "isOldKhataEntry": True, "note": "purani diary"}, "91": {"id": "91", "invoiceNo": "ORD-INV901", "date": NOW, "customerId": "1", "jobType": "Order", "orderId": "901", "orderIds": ["901"], "status": "completed", "items": [], "subTotal": 1080, "roundOff": -1080, "grandTotal": 0, "paidAmount": 0, "pendingAmount": 0,
    "orderPayments": [{"mode": "Cash", "amount": 1100, "stage": "billing"}, {"mode": "Cash", "amount": -1100, "stage": "billing"}]}, "21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
@@ -475,6 +481,29 @@ if dc:
     ok("cashbook me sirf ₹1,000 Cash gaya", len(nc) == 1 and nc[0].get("type") == "OUT" and nc[0].get("mode") == "Cash" and float(nc[0].get("amount", 0)) == 1000, [[x.get("type"), x.get("mode"), x.get("amount")] for x in nc])
     ok("khaate me ₹1,886 jama", len(nd) == 1 and nd[0].get("type") == "IN" and abs(float(nd[0].get("amount", 0)) - 1886) < .01, [[x.get("type"), x.get("amount")] for x in nd])
 else: ok("Cash diya ka khaana mila", False, texts()[-25:])
+
+# ---------- 9f. v183: order cancel, purana sona rakha, cancel charge, thoda cash, baaki khaate me
+section("Order cancel ka hisaab")
+bar("Order"); f = fields()
+if not f: tap("Dhoondo", exact=False, wait=1.5); f = fields()
+if f and tap("Saaf", wait=1.5): f = fields()
+if f: put(f[0], "INV904"); time.sleep(1.5)
+t = tap("ORD-INV904", exact=False, wait=3); b = tap("Order cancel karo, paise wapas", exact=False, wait=3, scroll=5); shot("cancel_sheet")
+k = tap("Dukaan ne rakha, paisa denge", wait=1.5, scroll=4); shot("cancel_rakha")
+ok("cancel me purane maal ka sawaal", t and b and k and not crash(), texts()[-25:])
+if k:
+    cc = find_field("Cancel charge")
+    if cc: put(cc, "500"); time.sleep(1)
+    cd = find_field("Cash diya")
+    if cd: put(cd, "1000"); time.sleep(1); shot("cancel_1000")
+    C0, D0 = docs("cashflow"), docs("deposits")
+    tap("Order cancel karo", last=True, wait=3, scroll=4); shot("cancel_puchha"); tap("Haan, cancel karo", wait=5); shot("cancel_baad")
+    o = docs("orders")["904"]; cs = o.get("cancelSettle") or {}; p = float(cs.get("ogPrice", 0)); net = float(cs.get("net", 0))
+    nc = [x for k2, x in docs("cashflow").items() if k2 not in C0]; nd = [x for k2, x in docs("deposits").items() if k2 not in D0]
+    ok("order cancel, purana sona dukaan me", o.get("status") == "cancelled" and o.get("oldGoldReturned") is False, [o.get("status"), o.get("oldGoldReturned"), cs])
+    ok("dena = daam − 500, daam 8,000 se zyada nahi", 0 < p <= 8000 and abs(net - (p - 500)) < .01, cs)
+    ok("cashbook me ₹1,000 Cash gaya", len(nc) == 1 and nc[0].get("type") == "OUT" and float(nc[0].get("amount", 0)) == 1000, [[x.get("type"), x.get("mode"), x.get("amount")] for x in nc])
+    ok("baaki khaate me jama", len(nd) == 1 and nd[0].get("type") == "IN" and abs(float(nd[0].get("amount", 0)) - (net - 1000)) < .01, [[x.get("type"), x.get("amount")] for x in nd])
 
 # ---------- 10. Logout, galat password, sahi login
 section("Logout / Login")

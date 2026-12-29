@@ -125,6 +125,10 @@ fun OrderStatusInfo(o: Doc, all: List<Doc>, label: (Doc) -> String) {
         val adv = o.num("advancePaid") + o.num("partsAdvancePaid")
         if (adv > 0) Ln("Advance mila tha", Fmt.rs(adv))
         if (o.num("oldGoldValue") > 0) Ln("Purana sona", if (o["oldGoldReturned"] == true) "Customer ko wapas" else "Dukaan me rakha")
+        o.map("cancelSettle")?.let { c -> // v183
+            if (c.num("charge") > 0) Ln("Cancel charge", Fmt.rs(c.num("charge")))
+            if (c.num("rest") > 0) Ln(if (c.num("net") >= 0) "Khaate me jama" else "Udhari me", Fmt.rs(c.num("rest")))
+        }
     }
     OrderView.parts(o, all).filter { !OrderView.isRepair(it) }.takeIf { it.isNotEmpty() }?.let { l ->
         Box0("Isi order ke aur hisse", C.Blue) { l.forEach { p -> Ln(p.str("invoiceNo"), p.list("orderItems").joinToString(", ") { it.str("category") } + " • " + label(p)) } }

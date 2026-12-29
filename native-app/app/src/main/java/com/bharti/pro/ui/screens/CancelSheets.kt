@@ -65,7 +65,17 @@ fun CancelSheet(o: Doc, allOrders: List<Doc>, onClose: () -> Unit) {
     val maxRef = if (isRep) Math.max(0.0, QuickDay.pf(o["advancePaid"])) else CancelWriter.refundMax(o)
     var refund by remember { mutableStateOf(ns(maxRef)) }
     var mode by remember { mutableStateOf("Cash") }
-    var returnOld by remember { mutableStateOf(true) }
+    // v183: poora hisaab (CancelWriter.Settle)
+    val ogVal = if (isRep) 0.0 else Math.round(QuickDay.pf(o["oldGoldValue"])).toDouble()
+    val ogTod = if (ogVal > 0) CancelWriter.ogToday(o, rates) else 0.0
+    var way by remember { mutableStateOf(if (ogVal > 0) "" else "none") }
+    var price by remember(ogTod) { mutableStateOf(ns(if (ogTod > 0) Math.min(ogVal, ogTod) else ogVal)) }
+    val flows by remember { Repo.live("cashflow") }.collectAsStateWithLifecycle()
+    val pehle = if (isRep) 0.0 else flows.docs.filter { it.str("category") == "Order Excess Refund" && it.str("type") == "OUT" && it.str("orderId") == o.str("id") }.sumOf { QuickDay.pf(it["amount"]) }
+    var given by remember(pehle) { mutableStateOf(ns(Math.round(pehle).toDouble())) }
+    var charge by remember { mutableStateOf("") }; var cashAmt by remember { mutableStateOf("") }; var upiAmt by remember { mutableStateOf("") }
+    val st = CancelWriter.Settle(way, ogVal, ogTod, price.toDoubleOrNull() ?: 0.0, maxRef, if (pehle > 0) (given.toDoubleOrNull() ?: 0.0) else 0.0, charge.toDoubleOrNull() ?: 0.0, cashAmt.toDoubleOrNull() ?: 0.0, upiAmt.toDoubleOrNull() ?: 0.0)
+    var askGo by remember { mutableStateOf<String?>(null) }
     val withK = !isRep && CancelWriter.withKarigar(o) && o["karigarCancelSettle"] == null
     var kReturn by remember { mutableStateOf(false) }
     var kRet by remember { mutableStateOf(ns(QuickDay.pf(o["issuedGrossWt"]))) }
@@ -86,9 +96,9 @@ fun CancelSheet(o: Doc, allOrders: List<Doc>, onClose: () -> Unit) {
                 val r = refund.toDoubleOrNull() ?: 0.0
                 if (isRep) { CancelWriter.cancelRepair(o, r, mode, rl, cl); doneMsg = "Repair cancel ho gaya" + if (r > 0) ", ${Fmt.rs(r)} wapas ($mode)" else "" }
                 else {
-                    val moved = CancelWriter.cancelOrder(o, CancelWriter.OrderIn(r, mode, returnOld, kReturn, kRet.toDoubleOrNull() ?: 0.0, kPur.toDoubleOrNull() ?: 0.0,
+                    val moved = CancelWriter.cancelOrder(o, CancelWriter.OrderIn(st, kReturn, kRet.toDoubleOrNull() ?: 0.0, kPur.toDoubleOrNull() ?: 0.0,
                         recv.filter { pick[it.str("id")] != false }), rates, rl, cl)
-                    doneMsg = "Order cancel ho gaya, stock wapas" + (if (r > 0) ", ${Fmt.rs(r)} wapas ($mode)" else "") +
+                    doneMsg = "Order cancel ho gaya, stock wapas" + (if (st.cash + st.upi > 0) ", ${Fmt.rs(st.cash + st.upi)} ${if (st.dena) "diya" else "liya"}" else "") + (if (st.rest > 0) ", ${Fmt.rs(st.rest)} ${if (st.dena) "khaate me jama" else "udhari me"}" else "") +
                         (if (moved.isNotEmpty()) ".\n\n${moved.size} item naye tag ke saath stock me aaye: ${moved.joinToString()}. Tag print: Stock page." else "") +
                         (if (parts.isNotEmpty()) "\n\nIs order ke ${parts.size} aur hisse hain (${parts.joinToString { it.str("invoiceNo") }}). Unhe ek-ek karke cancel karo." else "")
                 }
@@ -108,6 +118,20 @@ fun CancelSheet(o: Doc, allOrders: List<Doc>, onClose: () -> Unit) {
             containerColor = C.Card)
     }
 
+    askGo?.let { t ->
+        AlertDialog(onDismissRequest = { askGo = null }, containerColor = C.Card, title = { Text("Order cancel karein?") }, text = { Text(t) },
+            confirmButton = { TextButton({
+                askGo = null; busy = true
+                scope.launch {
+                    val rl = if (withK) try { OfficeWriter.recordLock() } catch (_: Exception) { null } else null
+                    val cl = if (st.cash + st.upi > 0 || st.rest > 0) try { Writer.checkLock() } catch (_: Exception) { null } else null
+                    busy = false
+                    if (rl != null || cl != null) ask = rl to cl else save(null, null)
+                }
+            }) { Text("Haan, cancel karo", color = C.Red) } },
+            dismissButton = { TextButton({ askGo = null }) { Text("Nahi", color = C.Text2) } })
+    }
+
     AppSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = C.Card) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text((if (isRep) "Repair cancel • " else "Order cancel • ") + o.str("invoiceNo"), color = C.Red, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -118,13 +142,13 @@ fun CancelSheet(o: Doc, allOrders: List<Doc>, onClose: () -> Unit) {
             }
             if (isRep && QuickDay.pf(com.bharti.pro.data.RepairFlow.meta(o)["custOldWt"]) > 0)
                 Text("Grahak ka maal: ${ns(QuickDay.pf(com.bharti.pro.data.RepairFlow.meta(o)["custOldWt"]))} g (grahak ko wapas dena)", color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-            if (!isRep && QuickDay.pf(o["oldGoldValue"]) > 0) Text("Purana maal (order me): ${Fmt.rs(QuickDay.pf(o["oldGoldValue"]))}", color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            if (ogVal > 0) Text("Purana maal (order me): ${Fmt.rs(QuickDay.pf(o["oldGoldValue"]))}", color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (isRep) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FField(refund, { refund = it }, "Paisa wapas ₹", Modifier.weight(1f), number = true, prefix = "₹")
                 Column(Modifier.width(150.dp)) { FChips(listOf("Cash", "UPI"), mode) { mode = it } }
             }
-            Text("Max ${Fmt.rs(maxRef)} (jitna advance mila)", color = C.Text3, style = MaterialTheme.typography.labelSmall)
+            if (isRep) Text("Max ${Fmt.rs(maxRef)} (jitna advance mila)", color = C.Text3, style = MaterialTheme.typography.labelSmall)
 
             if (withK) {
                 Spacer(Modifier.height(12.dp))
@@ -159,14 +183,17 @@ fun CancelSheet(o: Doc, allOrders: List<Doc>, onClose: () -> Unit) {
                     if (recv.isNotEmpty()) Text("☑️ tick wala karigar ka maal dukaan ke Tagged stock me naye tag ke saath jayega", color = C.Text3, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            if (!isRep) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                Checkbox(returnOld, { returnOld = it })
-                Text("Purana sona grahak ko wapas?", color = C.Text, style = MaterialTheme.typography.bodyMedium)
-            }
+            if (!isRep) CancelSettleBox(st, way, { way = it }, price, { price = it }, pehle > 0, given, { given = it }, charge, { charge = it }, cashAmt, { cashAmt = it }, upiAmt, { upiAmt = it })
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(12.dp))
             FButton(if (isRep) "Repair cancel karo" else "Order cancel karo", brush = androidx.compose.ui.graphics.SolidColor(C.Red), textColor = Color.White, busy = busy) {
                 err = null
+                if (!isRep) {
+                    st.error()?.let { err = it; return@FButton }
+                    busy = true
+                    scope.launch { askGo = cancelSummary(o, st, rates); busy = false }
+                    return@FButton
+                }
                 val r = refund.toDoubleOrNull() ?: 0.0
                 if (r < 0) { err = "Refund minus me nahi ho sakta"; return@FButton }
                 if (r > maxRef) { err = "Advance (${Fmt.rs(maxRef)}) se zyada wapas nahi kar sakte"; return@FButton }

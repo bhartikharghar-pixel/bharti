@@ -119,7 +119,8 @@ object OrderView {
         if (oldV > 0) b.append(row("Less Old Gold", "-" + rs(oldV)))
         b.append(row("Less Advance", "-" + rs(adv)))
         b.append(row(if (due < 0) "<b>Customer ko wapas</b>" else "<b>BAAKI (Balance)</b>", "<b>${rs(Math.abs(due))}</b>", "border-top:2px solid $m; font-size:15px; color:${if (due < 0) "#2e7d32" else "#d32f2f"}; padding-top:6px;"))
-        b.append("</div></div><div style=\"font-size:10.5px; margin-top:8px; color:#333;\">* Final bill taiyar maal ke asli wazan ke hisab se banega.<br>* Maal lene aate waqt ye receipt saath laayein.</div>" +
+        b.append("</div></div><div style=\"font-size:10.5px; margin-top:8px; color:#333;\">* Final bill taiyar maal ke asli wazan ke hisab se banega.<br>* Maal lene aate waqt ye receipt saath laayein.<br>* " +
+            (if (o.num("oldGoldValue") > 0) "Order cancel hone par purane sone / chandi ka daam order ya cancel ke din ke bhav me se jo kam ho, wahi milega. Cancel charge alag." else "Order cancel hone par cancel charge lagega.") + "</div>" +
             "<div style=\"display:flex; justify-content:space-between; margin-top:28px; font-size:11px; font-weight:bold;\"><span>Customer Signature</span><span style=\"color:$m;\">For ${esc(Shop.name)}</span></div></div></body></html>")
         return b.toString()
     }

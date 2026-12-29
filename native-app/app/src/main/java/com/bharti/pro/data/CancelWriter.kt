@@ -93,16 +93,46 @@ object CancelWriter {
         return moved
     }
 
-    class OrderIn(val refund: Double, val mode: String, val returnOld: Boolean, val kReturn: Boolean, val kRetWt: Double, val kPurity: Double, val recvPick: List<Doc>)
+    /**
+     * v183 (malik ki haan 30 Dec): cancel ka poora hisaab, website orders.html cSettleGet hubahu.
+     * purana maal (rakha to uska daam) + advance - pehle diya - cancel charge = dena (+) / lena (-). way: "return" | "keep" | "none" | "" (chuna nahi)
+     */
+    data class Settle(val way: String, val ogOrder: Double, val ogToday: Double, val ogPriceIn: Double, val advIn: Double, val givenIn: Double, val chargeIn: Double, val cashIn: Double, val upiIn: Double) {
+        private fun r(v: Double) = Math.round(Math.max(0.0, v)).toDouble()
+        val ogPrice = if (way == "keep") r(ogPriceIn) else 0.0
+        val adv = r(advIn); val given = r(givenIn); val charge = r(chargeIn)
+        val net = ogPrice + adv - given - charge
+        val cash = if (net == 0.0) 0.0 else r(cashIn); val upi = if (net == 0.0) 0.0 else r(upiIn)
+        val rest = Math.abs(net) - cash - upi
+        val dena get() = net >= 0
+        fun error(): String? = when {
+            way == "" -> "Purane maal ka kya kiya? Pehle chuno: grahak ko wapas diya, ya dukaan ne rakha."
+            way == "keep" && ogPrice <= 0 -> "Purane maal ka daam likho"
+            rest < 0 -> "${if (dena) "Dena" else "Lena"} ${Fmt.rs(Math.abs(net))} hai, par Cash + UPI ${Fmt.rs(cash + upi)} likha hai. Rakam theek karo."
+            else -> null
+        }
+    }
+    /** cOgToday: aaj ke bhav se purane maal ka daam, bhav na ho to 0 */
+    fun ogToday(o: Doc, rates: Map<String, Any?>): Double {
+        var v = 0.0
+        for (g in o.list("oldGoldItems")) {
+            val rt = if (g.str("metal") == "Silver") pf(rates["rateSilver"]) / 1000 else pf(rates["rate24k"]) / 10
+            val fine = pf(g["fineWt"])
+            if (rt <= 0 || fine <= 0) return 0.0
+            v += fine * rt * (pf(g["exchangePct"]).takeIf { it != 0.0 } ?: 100.0) / 100
+        }
+        return Math.round(v).toDouble()
+    }
+
+    class OrderIn(val s: Settle, val kReturn: Boolean, val kRetWt: Double, val kPurity: Double, val recvPick: List<Doc>)
 
     /** Lautata hai naye tag (barcode) jo stock me aaye */
     suspend fun cancelOrder(o0: Doc, x: OrderIn, rates: Map<String, Any?>, rec: OfficeWriter.DayLock?, cash: Writer.Lock?): List<String> = pakka { cancelOrder0(o0, x, rates, rec, cash) } // v116
     private suspend fun cancelOrder0(o0: Doc, x: OrderIn, rates: Map<String, Any?>, rec: OfficeWriter.DayLock?, cash: Writer.Lock?): List<String> {
         orderStillIn(o0, o0.str("status"))
         val o = LinkedHashMap(o0)
-        val maxRef = refundMax(o)
-        if (x.refund < 0) throw IllegalStateException("Refund minus me nahi ho sakta")
-        if (x.refund > maxRef) throw IllegalStateException("Refund ${Fmt.rs(x.refund)} hai, par is order pe advance sirf ${Fmt.rs(maxRef)} mila hai. Advance se zyada wapas nahi kar sakte.")
+        val s = x.s
+        s.error()?.let { throw IllegalStateException(it) }
         val upd = linkedMapOf<String, Any?>()
         val now = Instant.now().toString()
         if (withKarigar(o) && !truthy(o["karigarCancelSettle"])) {
@@ -144,20 +174,33 @@ object CancelWriter {
             if (truthy(o["issuedPurityPending"]) && c.pct > 0) { upd["issuedPurity"] = "${RepairFlow.js(jsFixed(c.pct, 2))}%"; upd["issuedPurityPending"] = false }
             upd["karigarCancelSettle"] = linkedMapOf("mode" to if (x.kReturn) "return" else "keep", "returnedWt" to j(c.ret), "keptWt" to j(c.short), "keptFine" to j(c.naamFine), "date" to now)
         }
-        upd["status"] = "cancelled"; upd["isDeleted"] = false; upd["refundedAmount"] = j(x.refund); upd["refundMode"] = x.mode
+        upd["status"] = "cancelled"; upd["isDeleted"] = false; upd["refundedAmount"] = j(if (s.dena) s.cash + s.upi else 0.0)
+        upd["refundMode"] = if (s.cash > 0 && s.upi > 0) "Cash + UPI" else if (s.upi > 0) "UPI" else "Cash"
         upd["cancelledAt"] = o["cancelledAt"]?.takeIf { truthy(it) } ?: now
-        upd["oldGoldReturned"] = x.returnOld
+        upd["oldGoldReturned"] = s.way != "keep"
+        upd["cancelSettle"] = linkedMapOf("og" to s.way, "ogOrderValue" to j(s.ogOrder), "ogTodayValue" to j(s.ogToday), "ogPrice" to j(s.ogPrice), "advance" to j(s.adv), "given" to j(s.given),
+            "charge" to j(s.charge), "net" to j(s.net), "cash" to j(s.cash), "upi" to j(s.upi), "rest" to j(s.rest), "date" to upd["cancelledAt"])
         db.collection("orders").document(oid(o)).bSet(upd, SetOptions.merge())
         releaseReserved(o)
         val moved = if (x.recvPick.isNotEmpty()) moveRecv(x.recvPick, o) else emptyList()
-        if (x.refund > 0) {
-            val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + o.str("id").padStart(3, '0') }
-            val already = try { db.collection("cashflow").whereEqualTo("orderId", o["id"]).bGet().documents.any { it.getString("category") == "Job Cancel Refund" } } catch (_: Exception) { false }
-            if (!already) {
-                val id = newId()
-                db.collection("cashflow").document(id).bSet(linkedMapOf("date" to (lockIso(cash) ?: now), "type" to "OUT", "mode" to x.mode, "category" to "Job Cancel Refund",
-                    "amount" to j(x.refund), "note" to "${if (x.mode == "Cash") "Cash" else "UPI/GPay"} Refund for $inv", "orderId" to o["id"], "id" to id))
-            }
+        val inv = o.str("invoiceNo").ifEmpty { "ORD-INV" + o.str("id").padStart(3, '0') }
+        val dt = lockIso(cash) ?: now
+        // Pichhli baar beech me ruka ho to dobara mat likho
+        val cfOld = try { db.collection("cashflow").whereEqualTo("orderId", o["id"]).bGet().documents.filter { it.getString("category") in setOf("Job Cancel Refund", "Order Cancel Charge") }.mapNotNull { it.getString("mode") } } catch (_: Exception) { emptyList() }
+        for ((m, a) in listOf("Cash" to s.cash, "UPI" to s.upi)) {
+            if (a <= 0 || m in cfOld) continue
+            val id = newId()
+            db.collection("cashflow").document(id).bSet(linkedMapOf("date" to dt, "type" to if (s.dena) "OUT" else "IN", "mode" to m, "category" to if (s.dena) "Job Cancel Refund" else "Order Cancel Charge",
+                "amount" to j(a), "note" to if (s.dena) "${if (m == "Cash") "Cash" else "UPI/GPay"} Refund for $inv" else "Order cancel ka hisaab: $inv", "orderId" to o["id"], "customerId" to o["customerId"], "id" to id))
+        }
+        val depOld = try { db.collection("deposits").whereEqualTo("orderId", o["id"]).bGet().documents.any { it.get("orderCancel") == true } } catch (_: Exception) { false }
+        if (s.rest > 0 && !depOld) {
+            val id = newId()
+            val cn = o.str("custName").ifEmpty { try { db.collection("customers").document(o.str("customerId")).bGet().data?.str("name") ?: "" } catch (_: Exception) { "" } }
+            val m = linkedMapOf<String, Any?>("date" to dt, "customerId" to o["customerId"], "custName" to cn, "amount" to j(s.rest), "mode" to "Order Cancel", "orderId" to o["id"], "orderCancel" to true, "id" to id)
+            if (s.dena) { m["type"] = "IN"; m["note"] = "Order $inv cancel: grahak ko dena baaki" }
+            else { m["type"] = "DUE_CORRECTION"; m["source"] = "udhari_given"; m["origAmount"] = j(s.rest); m["payments"] = emptyList<Any>(); m["note"] = "Order $inv cancel: grahak se lena baaki" }
+            db.collection("deposits").document(id).bSet(m)
         }
         return moved
     }
