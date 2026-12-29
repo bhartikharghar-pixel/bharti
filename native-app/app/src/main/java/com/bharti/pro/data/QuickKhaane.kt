@@ -537,13 +537,16 @@ object QuickKhaane {
                 val dup = posOg.any { it.first == ds && it.second == wt && it.third.first == amt && it.third.second == cn }
                 if (dup || truthy(d["saleId"]) || truthy(d["isPos"])) continue
                 if (amt > 0) {
+                    // v180: website ki split kharid (Cash + UPI) - har mode ki cashflow isi kharid ki, do baar na dikhe
+                    val ogPays = L(d["payments"]).takeIf { it.size > 1 }
                     cFlows.forEach { cf ->
                         if (!truthy(cf["alreadyHandled"]) && same(cf["date"], today)) {
                             val cat = lower(cf["category"]); val note = lower(cf["note"])
-                            if (Math.abs(pn(cf["amount"])) == amt && (cat.contains("old") || note.contains("ref #${S(d["id"])}"))) cf["alreadyHandled"] = true
+                            if (ogPays != null && S(cf["oldGoldId"]) == S(d["id"])) { cf["alreadyHandled"] = true }
+                            else if (Math.abs(pn(cf["amount"])) == amt && (cat.contains("old") || note.contains("ref #${S(d["id"])}"))) { cf["alreadyHandled"] = true }
                         }
                     }
-                    push("OldGold", amt, cn, d["description"]?.takeIf { truthy(it) }?.let { js(it) } ?: "Direct Buy", splitStr(null, d["mode"], amt, amt), false, if (!isSilv && wt > 0) listOf(Metal(wt, "Old")) else emptyList())
+                    push("OldGold", amt, cn, d["description"]?.takeIf { truthy(it) }?.let { js(it) } ?: "Direct Buy", splitStr(ogPays, d["mode"], amt, amt), false, if (!isSilv && wt > 0) listOf(Metal(wt, "Old")) else emptyList())
                 }
             }
         }
