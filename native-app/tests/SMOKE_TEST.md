@@ -40,7 +40,8 @@ Ye har Claude ke liye hai (dono Claude ek hi `native-app` branch par kaam karte 
 | Order bill (v181) | tayyar order (₹5,114, advance ₹1,000): Final bill ₹4,000 par baaki ₹4,000, ₹1,000 Cash jodo to ₹3,000; save par round off −114, kul ₹5,000, cashbook me sirf ₹1,000 |
 | Order bill, grahak ko dena (v182) | tayyar order (₹5,114, purana sona ₹8,000): Cash diya ₹1,000 par baaki ₹1,886 khaate me; bill ₹5,114 hi, round off 0, cashbook OUT ₹1,000, deposits IN ₹1,886 |
 | Order cancel ka hisaab (v183) | purana sona ₹8,000 rakha, charge ₹500, ₹1,000 Cash: baaki khaate me, order cancelled |
+| Voice kharcha (v184) | Settings > 🎧 Voice mode chalu (service, crash nahi), dabba khule, likh kar "kharcha chai 150 cash" → readback (save nahi), akele "haan" par save nahi, "save" par cashbook OUT ₹150 Cash Tea & Snacks note chai, "cancel" par kuch nahi |
 | Quick Book hisaab | opening + girvi + bill ke baad Jama / Naame me farak ki chetawani na aaye |
 
 ## Jo yahan test nahi hota (asli phone par malik dekhe)
-Asli phone ka look, camera / gallery se photo, Bluetooth / A4 / TSC printer, kanta (laptop), Google account chunna, Drive backup, Bharti Pro ka asli data (login ke baad ke page).
+Asli phone ka look, Bluetooth earbud ka tap aur asli awaaz (Voice mode: sunna / bolna), camera / gallery se photo, Bluetooth / A4 / TSC printer, kanta (laptop), Google account chunna, Drive backup, Bharti Pro ka asli data (login ke baad ke page).
