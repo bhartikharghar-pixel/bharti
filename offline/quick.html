@@ -1626,7 +1626,7 @@
 <script src="voice-pay.js?v=2"></script>
     <script src="smart-voice.js?v=3"></script>
 <script src="voice-hub.js?v=4"></script>
-    <script src="loan-engine.js?v=2"></script>
+    <script src="loan-engine.js?v=3"></script>
     <script src="kanta.js?v=2"></script>
 
 <script>
@@ -3503,7 +3503,9 @@
             if (amount < net && !confirm(`Poora chhudane ke liye ₹${net.toLocaleString('en-IN')} chahiye. Aap ₹${amount.toLocaleString('en-IN')} le rahe hain, loan chalu rahega.\n\nPhir bhi itna jama karein?`)) return false;
         }
         // Cash + bank dono: ek hi jama (cashAmount + bankAmount), cashbook me do entry - Girvi page jaisa
-        const cashA = parts ? parts.cash : (isBank ? 0 : amount), bankA = parts ? parts.bank : (isBank ? amount : 0);
+        let cashA = parts ? parts.cash : (isBank ? 0 : amount), bankA = parts ? parts.bank : (isBank ? amount : 0);
+        const cutX = loanExtraAsk(l, d.toISOString(), cashA, bankA); if (!cutX) return false; // 30 Dec: baaki se zyada
+        cashA = cutX.cash; bankA = cutX.bank; amount = cutX.cash + cutX.bank;
         if (!l.payments) l.payments = [];
         l.payments.push({ date: d.toISOString(), totalAmount: amount, cashAmount: cashA, bankAmount: bankA, interestPaid: 0, principalPaid: 0 });
         recalculateLoanLedger(l);
@@ -6197,7 +6199,10 @@
                 let advance = Math.abs(parseNum(s.advanceAmount || 0));
                 let isOrderBill = advance > 0 || String(s.jobType || s.orderType || '').toLowerCase().includes('order');
                 let cName = s.customerName || getCustName(s.customerId);
-                let currentUdhari = Math.abs(parseNum(s.pendingAmount));
+                let currentUdhari = Math.max(0, parseNum(s.pendingAmount));
+                // 30 Dec: minus baaki = grahak ko DENA (purana maal zyada), udhari nahi. "Khaate me jama" wala hissa bhi yahin.
+                const denaBaaki = Math.max(0, -parseNum(s.pendingAmount));
+                const khaateJama = denaBaaki + (s.payments || []).filter(p => p && p.mode === 'Advance' && parseNum(p.amount) < 0 && isSameDay(p.date || s.date, today)).reduce((a, p) => a - parseNum(p.amount), 0);
                 // Bill ke baad ke dino me (khata se) aaya paisa us din ka hai, bill wale din ka nahi -> bill ke din wo udhari tha
                 let laterPaid = (s.payments || [])
                     .filter(p => p.date && toLocalDateStr(p.date) > today)
@@ -6289,16 +6294,18 @@
                 });
 
                 let saleTopLbl = `${itemNameOnly} ${netWtSold > 0 ? netWtSold.toFixed(3) : ''}`.trim();
-                let jamaAmt = paid + udhari + og;
+                let jamaAmt = paid + udhari + og - denaBaaki;
 
                 if(jamaAmt > 0) {
-                    let spl = getSplitStr(s.payments, s.mode, paid, jamaAmt);
+                    const asliPay = (s.payments || []).filter(p => !(p && p.mode === 'Advance'));
+                    let spl = getSplitStr(asliPay, s.mode, (s.payments || []).length && !asliPay.length ? 0 : paid, jamaAmt);
                     pushLog('Sale', jamaAmt, `${cName} - ${itemNameOnly}`, s.salesmanName ? `Salesman: ${s.salesmanName}` : '', spl, true, [{val: -netWtSold, label:'Net'}], null, saleTopLbl);
                 } else if (netWtSold > 0) {
                     pushLog('Sale', 0, `${cName} - ${itemNameOnly}`, s.salesmanName ? `Delivered · Salesman: ${s.salesmanName}` : 'Delivered', '', true, [{val: -netWtSold, label:'Net'}], '₹0', saleTopLbl);
                 }
                 
                 if(udhari > 0) pushLog('SaleDueGiven', udhari, cName, 'Udhari', '', false);
+                if(khaateJama > 0) pushLog('Other In', khaateJama, cName, 'Khaate me jama (dena hai)', '', true); // paisa nahi, sirf hisaab
                 if(og > 0) {
                     let ogItemObj = (s.items || []).find(i => i.isOldGold);
                     let isOgSilv = ogItemObj && (ogItemObj.metal === 'Silver' || checkIsSilver(ogItemObj.purity));

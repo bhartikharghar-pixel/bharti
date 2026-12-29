@@ -931,6 +931,17 @@
             const originalPaymentInput = paymentInput; 
 
             try {
+                if (!(await bjLockAsk(new Date(payDate)))) return; // din lock + Cancel: kuch mat badlo (30 Dec)
+                // Pehle Cashbook, phir bill / advance (cash na likha jaye to udhari bhi na ghate)
+                await addItem('cashflow', {
+                    date: new Date(payDate).toISOString(),
+                    type: 'IN',
+                    mode: currentPayMode,
+                    category: 'Customer Due Recovery',
+                    amount: originalPaymentInput,
+                    note: `Received payment from ${selectedCustData.name}`
+                });
+
                 // 1. FIFO Logic: Update Sales Bills
                 for (let i = 0; i < selectedCustomerBills.length; i++) {
                     if (paymentInput <= 0) break;
@@ -965,16 +976,6 @@
                         note: 'Advance deposit via Khata page'
                     });
                 }
-
-                // 3. Add single entry to Cashflow
-                await addItem('cashflow', {
-                    date: new Date(payDate).toISOString(),
-                    type: 'IN',
-                    mode: currentPayMode,
-                    category: 'Customer Due Recovery',
-                    amount: originalPaymentInput,
-                    note: `Received payment from ${selectedCustData.name}`
-                });
 
                 alert(`Payment of ₹${originalPaymentInput.toLocaleString()} successfully recorded!`);
                 await loadData(); 
