@@ -265,6 +265,7 @@ fun SettingsScreen(nav: Nav) {
                 if (!Repo.isSalesman) item { DriveCard() }
                 if (!Repo.isSalesman && !com.bharti.pro.data.Cloud.OFFLINE) item { ShopPageCard() }
                 if (!Repo.isSalesman) item { BackupCard() }
+                if (!Repo.isSalesman) item { com.bharti.pro.voice.VoiceModeCard() } // v183
                 item { LangCard() }
                 // v98: printer aur WhatsApp app me (PrinterCard.kt), website wali phone setting hi likhta hai
                 item { val st = rememberWebStore(); Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ThermalPrinterCard(st); A4PrinterCard(st); WhatsAppCard(st); BarMicCard(st) } }

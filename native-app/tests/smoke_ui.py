@@ -476,6 +476,33 @@ if dc:
     ok("khaate me ₹1,886 jama", len(nd) == 1 and nd[0].get("type") == "IN" and abs(float(nd[0].get("amount", 0)) - 1886) < .01, [[x.get("type"), x.get("amount")] for x in nd])
 else: ok("Cash diya ka khaana mila", False, texts()[-25:])
 
+# ---------- 9f. v183: Voice mode (bina net). Emulator par earbud / asli awaaz nahi, isliye likh kar: Settings switch, service, Kharcha readback, akela "haan" par save nahi, "save" par cashbook
+section("Voice kharcha (likh kar)")
+for p in ("android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.BLUETOOTH_CONNECT"): adb("shell", "pm", "grant", PKG, p)
+def vfield():
+    nd = nodes(); h = [b for t, _, b in nd if t.startswith("Ya likho")]
+    if not h: return None
+    y = (h[0][1] + h[0][3]) // 2; fs = [b for _, c, b in nd if c.endswith("EditText") and b[1] - 20 <= y <= b[3] + 20]
+    return fs[0] if fs else None
+def vsay(v):
+    f = vfield()
+    if not f: info("voice ka likhne wala khaana nahi mila", texts()[:20]); return False
+    put(f, v.replace(" ", "%s")); tap("Aage", last=True, wait=3); return True
+menu("Settings"); tap("🎧 Voice mode (earbud)", wait=1, scroll=16); sw = tap("Voice mode switch", wait=4); shot("voice_settings")
+ok("Voice mode chalu hua (crash nahi)", sw and has("Abhi bolo") and not crash(), texts()[-15:])
+tap("🎤 Abhi bolo", wait=4); shot("voice_dabba"); ok("Voice ka dabba khula", has("🎧 Voice") and not crash(), texts()[:20])
+CFv = docs("cashflow")
+if vsay("kharcha chai 150 cash"):
+    shot("voice_readback"); ok("kharcha ka readback aaya (abhi save nahi)", has("सेव करूं") and has("chai") and len(docs("cashflow")) == len(CFv), [x for x in texts() if "सेव" in x or "chai" in x or "₹" in x][:8])
+    vsay("haan"); shot("voice_haan"); ok("akele haan par save nahi hua", len(docs("cashflow")) == len(CFv) and has("सेव बोलिए"), texts()[:12])
+    vsay("save"); time.sleep(2)
+    if has("डालूं"): info("din lock: agle din me daala"); vsay("haan"); time.sleep(2)
+    shot("voice_save"); nv = [x for k, x in docs("cashflow").items() if k not in CFv]
+    ok("save par cashbook me ₹150 Cash kharcha (Tea & Snacks)", len(nv) == 1 and nv[0].get("type") == "OUT" and float(nv[0].get("amount", 0)) == 150 and nv[0].get("mode") == "Cash" and nv[0].get("category") == "Tea & Snacks" and nv[0].get("note") == "chai",
+       [[x.get("type"), x.get("amount"), x.get("mode"), x.get("category"), x.get("note")] for x in nv])
+    vsay("kharcha petrol 500"); vsay("cancel"); shot("voice_cancel"); ok("cancel par kuch save nahi", len(docs("cashflow")) == len(CFv) + 1, texts()[:12])
+tap("  ✕", wait=1)
+
 # ---------- 10. Logout, galat password, sahi login
 section("Logout / Login")
 home(); tap("Menu", last=True, wait=1.2); tap("Logout", last=True, wait=1.5, scroll=3); tap("Logout", last=True, wait=3); shot("logout"); ok("logout", "Login karo" in texts(), texts()[:8])

@@ -110,6 +110,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
 
     var slipOpen by remember { mutableStateOf(false) }
     var voiceOpen by remember { mutableStateOf(false) }
+    val vctx = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         if (slipOpen) PhotoSlipSheet(nav) { slipOpen = false }
         if (voiceOpen) VoiceSheet(nav) { voiceOpen = false }
@@ -118,7 +119,7 @@ fun HomeScreen(nav: Nav, bottomPad: PaddingValues) {
             Text(com.bharti.pro.data.Shop.name, color = C.GoldLight, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!sm) {
                 TopIcon(Icons.Rounded.PhotoCamera, "Parchi ki photo") { slipOpen = true }
-                if (!BarPrefs.micOff.value) TopIcon(Icons.Rounded.Mic, "Bol kar entry") { voiceOpen = true }
+                if (!BarPrefs.micOff.value) TopIcon(Icons.Rounded.Mic, "Bol kar entry") { if (com.bharti.pro.voice.VoicePrefs.on(vctx)) com.bharti.pro.voice.VoiceBrain.tap(vctx) else voiceOpen = true } // v183: Voice mode chalu = naya bina-net voice
                 TopIcon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Rakam chhupao" else "Rakam dikhao") { show = !show }
             }
         }

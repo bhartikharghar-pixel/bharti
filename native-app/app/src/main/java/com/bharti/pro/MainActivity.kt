@@ -245,6 +245,8 @@ private fun AppShell() {
             }
         }
 
+        com.bharti.pro.voice.VoiceOverlay(goTab) // v183: Voice mode ka dabba (earbud se kharcha)
+
         // Sidebar: website jaisa daayein (right) se khulta hai
         androidx.activity.compose.BackHandler(menuOpen) { menuOpen = false }
         androidx.compose.animation.AnimatedVisibility(menuOpen, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
