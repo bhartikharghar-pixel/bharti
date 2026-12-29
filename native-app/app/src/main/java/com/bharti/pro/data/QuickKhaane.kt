@@ -279,8 +279,11 @@ object QuickKhaane {
             val advance = Math.abs(pn(s["advanceAmount"] ?: 0))
             val isOrderBill = advance > 0 || js(s.or("jobType", "orderType") ?: "").lowercase().contains("order")
             val cName = s["customerName"]?.takeIf { truthy(it) }?.let { js(it) } ?: custName(s["customerId"])
-            var curUdh = Math.abs(pn(s["pendingAmount"]))
+            var curUdh = Math.max(0.0, pn(s["pendingAmount"]))
             val pays = L(s["payments"])
+            // v182: minus baaki = grahak ko DENA (udhari nahi). "Khaate me jama" wala hissa bhi yahin (website quick.html hubahu)
+            val denaBaaki = Math.max(0.0, -pn(s["pendingAmount"]))
+            val khaateJama = denaBaaki + pays.filter { p -> S(p["mode"]) == "Advance" && pn(p["amount"]) < 0 && same(p["date"]?.takeIf { truthy(it) } ?: s["date"], today) }.sumOf { -pn(it["amount"]) }
             val laterPaid = pays.filter { p -> truthy(p["date"]) && day(p["date"]) > today }.sumOf { Math.abs(pn(it["amount"])) }
             curUdh += laterPaid
             if (isOrderBill) {
@@ -330,11 +333,13 @@ object QuickKhaane {
             val itemNameOnly = if (items.isNotEmpty()) (items[0].or("category", "name", "barcode")?.let { js(it) } ?: "undefined") else "Item"
             var netSold = 0.0; var oldWt = 0.0
             items.forEach { i -> if (truthy(i["isOldGold"])) { if (!isSilver(i["purity"])) oldWt += pf(i["weight"]) } else netSold += safeNet(i) }
-            val jamaAmt = paid + udhari + og
+            val jamaAmt = paid + udhari + og - denaBaaki
+            val asliPay = pays.filter { S(it["mode"]) != "Advance" }
             val sm = if (truthy(s["salesmanName"])) js(s["salesmanName"]) else null
-            if (jamaAmt > 0) push("Sale", jamaAmt, "$cName - $itemNameOnly", sm?.let { "Salesman: $it" } ?: "", splitStr(if (s["payments"] is List<*>) pays else null, s["mode"], paid, jamaAmt), true, listOf(Metal(-netSold, "Net")))
+            if (jamaAmt > 0) push("Sale", jamaAmt, "$cName - $itemNameOnly", sm?.let { "Salesman: $it" } ?: "", splitStr(if (s["payments"] is List<*>) asliPay else null, s["mode"], if (pays.isNotEmpty() && asliPay.isEmpty()) 0.0 else paid, jamaAmt), true, listOf(Metal(-netSold, "Net")))
             else if (netSold > 0) push("Sale", 0.0, "$cName - $itemNameOnly", sm?.let { "Delivered · Salesman: $it" } ?: "Delivered", "", true, listOf(Metal(-netSold, "Net")), "₹0")
             if (udhari > 0) push("SaleDueGiven", udhari, cName, "Udhari", "", false)
+            if (khaateJama > 0) push("Other In", khaateJama, cName, "Khaate me jama (dena hai)", "", true)
             if (og > 0) push("OldGold", og, cName, "Bill Exch", "", false, if (oldWt > 0) listOf(Metal(oldWt, "Old")) else emptyList())
         }
 

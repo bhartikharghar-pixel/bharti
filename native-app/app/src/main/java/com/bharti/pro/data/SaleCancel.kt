@@ -16,6 +16,12 @@ object SaleCancel {
 
     fun isOrdBill(s: Doc) = ordIds(s).isNotEmpty()
 
+    /** v182: order ka bill (order wapas Ready) ya purana maal zyada wala bill: cancel par khaate ka jama sirf hatega, paisa nahi jaata */
+    fun advNoCash(s: Doc) = isOrdBill(s) || pf(s["grandTotal"]) < 0
+    /** v182: is bill par grahak ko diya paisa (minus payment). Cancel par wo apne aap wapas nahi aata */
+    fun givenBack(s: Doc): Double = s.list(if (s.list("payments").isNotEmpty()) "payments" else "orderPayments")
+        .filter { pf(it["amount"]) < 0 && !it.str("mode").contains("advance", true) }.sumOf { -pf(it["amount"]) }
+
     /** openCancelModal: refund pehle se mila hua paisa, order bill me 0 */
     fun defaultRefund(s: Doc): Double = if (isOrdBill(s)) 0.0 else Math.max(0.0, s.num("paidAmount"))
 
@@ -146,8 +152,8 @@ object SaleCancel {
             val cn = try { sb.read(db.collection("customers").document(QuickDay.js(c)))?.str("name") ?: "" } catch (_: Exception) { "" }
             val did = (n++).toString()
             sb.set(db.collection("deposits").document(did), linkedMapOf("id" to did, "date" to cfIso, "customerId" to c, "custName" to cn, "type" to "OUT",
-                "amount" to j(advBack), "mode" to refundMode, "saleId" to sale["id"], "note" to "Bill #$inv cancel: advance wapas"))
-            cash("OUT", refundMode, "Deposit Return (Nikal)", advBack, "Refund to $cn (Bill #$inv cancel: advance)")
+                "amount" to j(advBack), "mode" to if (advNoCash(sale)) "Bill Cancel" else refundMode, "saleId" to sale["id"], "note" to "Bill #$inv cancel: advance wapas"))
+            if (!advNoCash(sale)) cash("OUT", refundMode, "Deposit Return (Nikal)", advBack, "Refund to $cn (Bill #$inv cancel: advance)")
         }
         sb.commit()
 

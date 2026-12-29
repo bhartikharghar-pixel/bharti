@@ -158,7 +158,7 @@ object OrderBillWriter {
         val side = if (raw - ogV - adv < 0) "diya" else "liya" // v165: abhi liya paisa zyada hone se khaana chupchap "Final diya" na bane
         // v181 (malik ki haan 29 Dec): "liya" taraf ab "Final bill" = advance / purana maal ke baad grahak se kitna lena TAY hua (jaise ₹4,000).
         // Ye paisa liya nahi maana jaata: paisa sirf neeche ki Payment lines (pays) se. Baaki udhaar = Final bill - payments.
-        // "diya" taraf pehle jaisa: jitna asal me wapas diya.
+        // v182: "diya" taraf bhi tay rakam ("Dena tay hua"). Jitna abhi diya wo Refund (Cash / UPI) se, baaki khaate me jama.
         val ro = if (finalAmt != null) {
             val f = Math.abs(finalAmt)
             val r = if (side == "diya") (ogV + adv + paid - f - raw) else (ogV + adv + f - raw)
@@ -168,10 +168,18 @@ object OrderBillWriter {
     }
 
     /** v165: bill save se pehle. null = theek. Wajah: ₹1,100 "+ Jodo" aur "Final" dono me likha, app ne ₹1,100 Cash wapas likh diya */
-    fun payError(c: Calc, finalAmt: Double?, excess: Double, refundMode: String): String? {
+    fun payError(c: Calc, finalAmt: Double?, excess: Double, ref: Refund): String? {
         if (c.side == "diya" && c.paid > 0) return "Is bill me grahak ko paisa dena banta hai, par ${Fmt.rs(c.paid)} liya hua bhi likha hai. \"Aur payment\" me se wo hatao."
-        if (excess > 0 && refundMode.isEmpty()) return "${Fmt.rs(excess)} zyada hai. Neeche chuno: bill me jodo, wapas diya, ya khaate me jama."
+        if (excess > 0 && ref.given > excess + 0.5) return "Grahak ko ${Fmt.rs(excess)} dena hai, par Cash + UPI ${Fmt.rs(ref.given)} likha hai. Rakam theek karo."
         return null
+    }
+
+    /** v182 (malik ki haan 30 Dec): grahak ko dena = abhi diya (Cash / UPI) + baaki khaate me jama. Website orders.html refParts / billRefGet hubahu */
+    data class Refund(val cash: Double = 0.0, val upi: Double = 0.0) {
+        val given get() = cash + upi
+        /** [mode, rakam]; ADV = khaate me jama */
+        fun parts(excess: Double): List<Pair<String, Double>> = if (excess <= 0) emptyList() else
+            listOf("Cash" to jsRound(cash), "UPI" to jsRound(upi), "ADV" to excess - jsRound(cash) - jsRound(upi)).filter { it.second > 0 }
     }
 
     data class Locks(val rec: OfficeWriter.DayLock?, val cash: Writer.Lock?)
@@ -194,12 +202,12 @@ object OrderBillWriter {
     suspend fun bill(
         o: Doc, custId: String, custName: String, items: List<Item>, ogIn: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, other: Double, discount: Double, gstOn: Boolean, pays: List<Pay>, finalAmt: Double?, finalMode: String,
-        roundOffTyped: Double, refundMode: String, locks: Locks, sibs: List<Doc> = emptyList(), extras: List<Extra> = emptyList(),
-    ): Result = pakka { bill0(o, custId, custName, items, ogIn, rates, mkAdj, other, discount, gstOn, pays, finalAmt, finalMode, roundOffTyped, refundMode, locks, sibs, extras) } // v116
+        roundOffTyped: Double, ref: Refund, locks: Locks, sibs: List<Doc> = emptyList(), extras: List<Extra> = emptyList(),
+    ): Result = pakka { bill0(o, custId, custName, items, ogIn, rates, mkAdj, other, discount, gstOn, pays, finalAmt, finalMode, roundOffTyped, ref, locks, sibs, extras) } // v116
     private suspend fun bill0(
         o: Doc, custId: String, custName: String, items: List<Item>, ogIn: List<LinkedHashMap<String, Any?>>, rates: Map<String, Any?>,
         mkAdj: Double, other: Double, discount: Double, gstOn: Boolean, pays: List<Pay>, finalAmt: Double?, finalMode: String,
-        roundOffTyped: Double, refundMode: String, locks: Locks, sibs: List<Doc>, extras: List<Extra>,
+        roundOffTyped: Double, ref: Refund, locks: Locks, sibs: List<Doc>, extras: List<Extra>,
     ): Result {
         orderStillIn(o, "completed", "ready"); sibs.forEach { orderStillIn(it, "completed", "ready") }
         val docId = o.str("_docId"); val oid = o["id"] ?: docId
@@ -282,8 +290,10 @@ object OrderBillWriter {
         val payList = ArrayList<Any?>((o["payments"] as? List<*>) ?: emptyList<Any>())
         sibs.forEach { x -> ((x["payments"] as? List<*>) ?: emptyList<Any>()).forEach { p -> payList.add(LinkedHashMap((p as? Map<String, Any?>) ?: emptyMap()).also { it["partInvoiceNo"] = x.str("invoiceNo") }) } }
         payList.addAll(billing)
-        if (excess > 0) payList.add(linkedMapOf("mode" to if (refundMode == "ADV") "Advance" else refundMode, "amount" to jsNum(-excess), "date" to Instant.now().toString(),
-            "stage" to "billing", "note" to if (refundMode == "ADV") "Zyada advance: khaate me jama" else "Zyada advance wapas"))
+        if (excess > 0 && ref.given > excess + 0.5) throw IllegalStateException("Wapas ki rakam zyada likhi hai")
+        val refParts = ref.parts(excess)
+        refParts.forEach { (m, a) -> payList.add(linkedMapOf("mode" to if (m == "ADV") "Advance" else m, "amount" to jsNum(-a), "date" to Instant.now().toString(),
+            "stage" to "billing", "note" to if (m == "ADV") "Zyada advance: khaate me jama" else "Zyada advance wapas")) }
         val billPaid = if (excess > 0) totalCash - excess else totalCash
         val recDate = locks.rec?.let { lockIso(it.target) } ?: Instant.now().toString()
         val saleId = newId()
@@ -336,16 +346,18 @@ object OrderBillWriter {
         }
         if (excess > 0) {
             val ex = Instant.now().toString()
-            if (refundMode == "ADV") {
+            refParts.forEach { (m, a) -> if (m == "ADV") {
                 val did = newId()
                 db.collection("deposits").document(did).bSet(linkedMapOf("id" to did, "date" to (locks.rec?.let { lockIso(it.target) } ?: ex), "customerId" to custId, "custName" to custName,
-                    "type" to "IN", "amount" to jsNum(excess), "mode" to "Order Advance", "note" to "Order $inv ka zyada advance", "orderId" to oid))
+                    "type" to "IN", "amount" to jsNum(a), "mode" to "Order Advance", "note" to "Order $inv ka zyada advance", "orderId" to oid, "saleId" to saleId))
             } else {
                 val cid = newId()
-                db.collection("cashflow").document(cid).bSet(linkedMapOf("id" to cid, "date" to (cfDate ?: ex), "type" to "OUT", "mode" to refundMode, "category" to "Order Excess Refund",
-                    "amount" to jsNum(excess), "note" to "Zyada advance wapas: $inv", "refId" to oid, "orderId" to oid, "customerId" to custId))
-            }
-            ordRef.bSet(mapOf("excessRefund" to linkedMapOf("amount" to jsNum(excess), "mode" to refundMode, "date" to ex)), SetOptions.merge())
+                db.collection("cashflow").document(cid).bSet(linkedMapOf("id" to cid, "date" to (cfDate ?: ex), "type" to "OUT", "mode" to m, "category" to "Order Excess Refund",
+                    "amount" to jsNum(a), "note" to "Zyada advance wapas: $inv", "refId" to oid, "orderId" to oid, "customerId" to custId))
+            } }
+            val exr = linkedMapOf<String, Any?>("amount" to jsNum(excess), "mode" to if (refParts.size == 1) refParts[0].first else "Mix", "date" to ex)
+            if (refParts.size > 1) exr["parts"] = refParts.map { linkedMapOf("mode" to it.first, "amount" to jsNum(it.second)) }
+            ordRef.bSet(mapOf("excessRefund" to exr), SetOptions.merge())
         }
         return Result(saleId, excess)
     }

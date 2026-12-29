@@ -142,6 +142,7 @@ fun NewBillScreen(nav: Nav) {
     var saveAgain by remember { mutableStateOf(false) } // v131: likha paisa judne ke baad taaza hisaab se save
     var huidAsk by remember { mutableStateOf<List<Int>?>(null) } // v131: bina HUID wale sone ke item (askMissingHuid)
     var askNewOver by remember { mutableStateOf(false) }
+    var askDena by remember { mutableStateOf(false) } // v182
     var smOver by remember { mutableStateOf(false) }
     var newOverAdv by remember { mutableStateOf(false) }
     LaunchedEffect(custs.docs.size) {
@@ -231,7 +232,8 @@ fun NewBillScreen(nav: Nav) {
             edit != null && grand >= 0 && paid > grand + 0.5 -> askOver = true
             grand >= 0 && paid > grand + 0.5 -> if (sm) smOver = true else askNewOver = true
             sm && due > 0.5 -> err = "Abhi ${Fmt.rs(due)} baaki hai. Salesman udhaar bill nahi bana sakta - pura paisa lo."
-            due > 0.5 || (grand < 0 && due < -0.5) -> askDue = true
+            grand < 0 && due < -0.5 -> askDena = true // v182: pehle minus baaki chupchap save hota tha
+            due > 0.5 -> askDue = true
             else -> afterDue()
         }
     }
@@ -257,12 +259,18 @@ fun NewBillScreen(nav: Nav) {
         dismissButton = { TextButton({ smOver = false }) { Text("Nahi", color = C.Text2) } },
         text = { Text("Customer ne ${Fmt.rs(Math.round((paid - grand) * 100) / 100.0)} zyada diya hai - itna Cash wapas karein (Cashbook OUT).") })
     if (askOver) BillEditOverDialog(paid - grand, onPick = { a -> askOver = false; edit?.overAdv = a; afterDue() }, onClose = { askOver = false })
+    if (askDena) DenaDialog(Math.round(-due * 100) / 100.0, canAdv = !sm, onPick = { w ->
+        askDena = false
+        newOverAdv = w == "ADV"; edit?.overAdv = w == "ADV"
+        if (w != "ADV") pays.add(Payment(w, Math.round(due * 100) / 100.0))
+        afterDue()
+    }, onClose = { askDena = false })
     if (askDue) AlertDialog(
         onDismissRequest = { askDue = false },
         confirmButton = { TextButton({ askDue = false; afterDue() }) { Text("Haan, udhaar me", color = C.Ink) } },
         dismissButton = { TextButton({ askDue = false }) { Text("Nahi", color = C.Text2) } },
-        title = { Text(if (due < 0) "Grahak ko dena baaki" else "Baaki rahega") },
-        text = { Text(if (due < 0) "Grahak ko ${Fmt.rs(-due)} abhi dena baaki rahega. Bill save karein?" else "Customer ka ${Fmt.rs(due)} baaki rahega aur unke khate me judega. Bill save karein?") },
+        title = { Text("Baaki rahega") },
+        text = { Text("Customer ka ${Fmt.rs(due)} baaki rahega aur unke khate me judega. Bill save karein?") },
         containerColor = C.Card,
     )
     askLock?.let { l ->

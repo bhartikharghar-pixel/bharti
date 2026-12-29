@@ -18,7 +18,7 @@ object OrderRefundFix {
         if (Repo.isSalesman || o.str("jobType") == "Repair" || o.str("status") !in setOf("billed", "delivered")) return null
         val ex = o.map("excessRefund") ?: return null
         val amt = anyNum(ex["amount"]); val md = ex.str("mode")
-        if (amt <= 0 || md == "ADV" || o.str("billedSaleId").isEmpty()) return null
+        if (amt <= 0 || md == "ADV" || md == "Mix" || o.str("billedSaleId").isEmpty()) return null
         val oid = js(o["id"])
         val cf = db.collection("cashflow").whereEqualTo("category", "Order Excess Refund").bGet().documents.mapNotNull { it.data }
         val out = cf.filter { mine(it, oid) && it.str("type") == "OUT" }

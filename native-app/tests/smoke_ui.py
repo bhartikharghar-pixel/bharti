@@ -49,7 +49,13 @@ data = {
   "902": {"id": "902", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(3)[:10] + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
    "invoiceNo": "ORD-INV902", "status": "ready", "category": "Ring", "description": "Final bill jaanch", "purity": "22K", "grossWt": 0.4, "netWt": 0.4, "stoneWt": 0,
    "orderItems": [{"id": "oi_902", "category": "Ring", "description": "Final bill jaanch", "purity": "22K", "metal": "Gold", "grossWt": 0.4, "stoneWt": 0, "netWt": 0.4, "finalNet": 0.4, "finalGross": 0.4, "rate": 11916, "makingType": "per_gram", "makingVal": 869, "makingTotal": 347.6, "finalMaking": 347.6, "baseTotal": 5114, "fromStock": False}],
-   "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 1000, "mode": "Cash"}], "advancePaid": 1000, "estAmount": 5114, "grandTotal": 5114}},
+   "oldGoldItems": [], "payments": [{"date": ago(3, 11), "amount": 1000, "mode": "Cash"}], "advancePaid": 1000, "estAmount": 5114, "grandTotal": 5114},
+  # v182: item ₹5,114, purana sona ₹8,000: grahak ko ₹2,886 dena
+  "903": {"id": "903", "jobType": "Order", "metal": "Gold", "customerId": "1", "orderDate": ago(3)[:10] + "T00:00:00.000Z", "dueDate": TODAY + "T00:00:00.000Z",
+   "invoiceNo": "ORD-INV903", "status": "ready", "category": "Ring", "description": "Dena jaanch", "purity": "22K", "grossWt": 0.4, "netWt": 0.4, "stoneWt": 0,
+   "orderItems": [{"id": "oi_903", "category": "Ring", "description": "Dena jaanch", "purity": "22K", "metal": "Gold", "grossWt": 0.4, "stoneWt": 0, "netWt": 0.4, "finalNet": 0.4, "finalGross": 0.4, "rate": 11916, "makingType": "per_gram", "makingVal": 869, "makingTotal": 347.6, "finalMaking": 347.6, "baseTotal": 5114, "fromStock": False}],
+   "oldGoldItems": [{"metal": "Gold", "description": "Purani ring", "purity": "22K", "grossWt": 0.7, "stoneWt": 0, "netWt": 0.7, "fineWt": 0.641, "rate": 12476, "exchangePct": 100, "value": 8000}], "oldGoldValue": 8000, "oldGoldNet": 0.7, "oldGoldGross": 0.7, "oldGoldPurity": "22K",
+   "payments": [], "advancePaid": 0, "estAmount": 5114, "grandTotal": 5114}},
  "sales": {"801": {"id": 801, "customerId": 1, "date": ago(200), "invoiceNo": "OLD-DUE-1234", "status": "completed", "grandTotal": 10000, "pendingAmount": 10000, "paidAmount": 0, "items": [], "isOldKhataEntry": True, "note": "purani diary"}, "91": {"id": "91", "invoiceNo": "ORD-INV901", "date": NOW, "customerId": "1", "jobType": "Order", "orderId": "901", "orderIds": ["901"], "status": "completed", "items": [], "subTotal": 1080, "roundOff": -1080, "grandTotal": 0, "paidAmount": 0, "pendingAmount": 0,
    "orderPayments": [{"mode": "Cash", "amount": 1100, "stage": "billing"}, {"mode": "Cash", "amount": -1100, "stage": "billing"}]}, "21": {"id": 21, "invoiceNo": "122601", "date": ago(1, 10), "customerId": 1, "custName": "TEST GRAHAK", "status": "completed",
    "items": [{"id": 9, "barcode": "CHN9", "category": "Chain", "name": "Chain", "metal": "Gold", "purity": "22K", "grossWt": 8.0, "netWt": 8.0, "weight": 8.0, "rate": 11915.8, "price": 95326, "making": 9532, "total": 104858}],
@@ -447,6 +453,28 @@ if fb:
        [sl.get("roundOff"), sl.get("grandTotal"), sl.get("paidAmount"), sl.get("pendingAmount")])
     ok("cashbook me sirf ₹1,000 Cash (4,000 nahi)", len(nc) == 1 and float(nc[0].get("amount", 0)) == 1000 and nc[0].get("mode") == "Cash", [[x.get("amount"), x.get("mode")] for x in nc])
 else: ok("Final bill ka khaana mila", False, texts()[-25:])
+
+# ---------- 9e. v182: grahak ko dena: abhi diya Cash alag, baaki khaate me jama (round off me gum nahi)
+section("Order bill: grahak ko dena")
+bar("Order"); f = fields()
+if not f: tap("Dhoondo", exact=False, wait=1.5); f = fields()
+if f and tap("Saaf", wait=1.5): f = fields()
+if f: put(f[0], "INV903"); time.sleep(1.5)
+t = tap("ORD-INV903", exact=False, wait=3); b = tap("Bill banao", wait=3, scroll=4); shot("dena_sheet")
+ok("purana maal zyada wala order ka bill khula", t and b and not crash(), texts()[-25:])
+dc = find_field("Cash diya")
+if dc:
+    ok("kuch na likho to poora khaate me", has("Khaate me jama rahega: ₹2,886"), [x for x in texts() if "haate" in x or "dena" in x])
+    put(dc, "1000"); time.sleep(1); shot("dena_1000")
+    ok("₹1,000 Cash par baaki 1,886 khaate me", has("Khaate me jama rahega: ₹1,886"), [x for x in texts() if "haate" in x])
+    S0, C0, D0 = docs("sales"), docs("cashflow"), docs("deposits")
+    tap("Bill banao", last=True, wait=2, scroll=4); shot("dena_puchha"); tap("Haan, bill banao", wait=5); shot("dena_baad")
+    ns = [x for k, x in docs("sales").items() if k not in S0 and str(x.get("orderId")) == "903"]; nc = [x for k, x in docs("cashflow").items() if k not in C0]; nd = [x for k, x in docs("deposits").items() if k not in D0]
+    sl = ns[0] if ns else {}
+    ok("bill ₹5,114 hi, round off 0, baaki 0", ns and abs(float(sl.get("grandTotal", 0)) - 5114) < .01 and abs(float(sl.get("roundOff", 0))) < .01 and float(sl.get("pendingAmount", 1)) == 0, [sl.get("grandTotal"), sl.get("roundOff"), sl.get("pendingAmount")])
+    ok("cashbook me sirf ₹1,000 Cash gaya", len(nc) == 1 and nc[0].get("type") == "OUT" and nc[0].get("mode") == "Cash" and float(nc[0].get("amount", 0)) == 1000, [[x.get("type"), x.get("mode"), x.get("amount")] for x in nc])
+    ok("khaate me ₹1,886 jama", len(nd) == 1 and nd[0].get("type") == "IN" and abs(float(nd[0].get("amount", 0)) - 1886) < .01, [[x.get("type"), x.get("amount")] for x in nd])
+else: ok("Cash diya ka khaana mila", False, texts()[-25:])
 
 # ---------- 10. Logout, galat password, sahi login
 section("Logout / Login")

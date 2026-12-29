@@ -524,7 +524,7 @@ private fun KistSheet(s: Doc, onClose: () -> Unit) {
             Text("${rememberNames().cust(s.str("customerId")).ifBlank { s.str("custName") }} • ${Fmt.rs(base)}/mahina • $pending kist baaki", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(12.dp))
             FField(amt, { amt = it }, "Raqam", number = true, prefix = "₹")
-            Text(if (months > 0) "$months kist jama hogi = ${Fmt.rs(months * base)}" else "Kam se kam ${Fmt.rs(base)} (1 kist)", color = C.GoldDeep, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+            Text(if (months > 0 && pending > 0) { val mm = months.coerceAtMost(pending); val b = a - mm * base; "$mm kist jama hogi = ${Fmt.rs(mm * base)}" + if (b > 0.005) " + ${Fmt.rs(b)} khaate me" else "" } else "Kam se kam ${Fmt.rs(base)} (1 kist)", color = C.GoldDeep, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(10.dp))
             FChips(listOf("Cash", "UPI", "Bank"), mode) { mode = it }
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
@@ -537,8 +537,8 @@ private fun KistSheet(s: Doc, onClose: () -> Unit) {
                 scope.launch {
                     val l = try { com.bharti.pro.data.Writer.checkLock() } catch (_: Exception) { null }
                     busy = false
-                    val rem = a % base
-                    val t = (if (rem != 0.0) "${Fmt.rs(a)} kist ${Fmt.rs(base)} ka poora guna nahi hai. Sirf ${months.coerceAtMost(pending)} kist jama hogi (${Fmt.rs(months.coerceAtMost(pending) * base)}).\n\n" else "${months.coerceAtMost(pending)} kist = ${Fmt.rs(months.coerceAtMost(pending) * base)} ($mode)") +
+                    val mm = months.coerceAtMost(pending); val bacha = Math.round((a - mm * base) * 100) / 100.0 // v182
+                    val t = "$mm kist = ${Fmt.rs(mm * base)} ($mode)" + (if (bacha > 0) "\n+ ${Fmt.rs(bacha)} bacha, grahak ke khaate me jama hoga.\n\nRakam galat hai to Nahi dabao." else "") +
                         (l?.let { "\n\n${it.why}\nCashbook entry agle khule din par." } ?: "")
                     ask = t to l
                 }

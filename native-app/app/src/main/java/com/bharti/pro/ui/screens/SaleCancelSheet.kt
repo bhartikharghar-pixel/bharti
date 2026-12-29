@@ -58,9 +58,11 @@ fun SaleCancelSheet(s: Doc, nav: Nav, onClose: () -> Unit) {
     val refund = amt.toDoubleOrNull() ?: 0.0
     // v115: is bill ka advance (zyada diya paisa jo grahak ke khaate me gaya)
     var adv by remember { mutableStateOf<SaleCancel.Adv?>(null) }
-    var advWay by remember { mutableStateOf("Advance bhi wapas do") }
+    val noCash = SaleCancel.advNoCash(s); val given = SaleCancel.givenBack(s) // v182
+    val backTxt = if (noCash) "Khaate se hatao (paisa nahi dena)" else "Advance bhi wapas do"
+    var advWay by remember { mutableStateOf(backTxt) }
     LaunchedEffect(s.str("id")) { adv = try { SaleCancel.billAdvance(s) } catch (_: Exception) { null } }
-    val advBack = if (advWay.startsWith("Advance bhi")) (adv?.canBack ?: 0.0) else 0.0
+    val advBack = if (advWay == backTxt) (adv?.canBack ?: 0.0) else 0.0
     val needsCash = refund > 0 || advBack > 0.5 || (anyNum(s["oldGoldDeduction"]) > 0 && !isOrd)
 
     fun go(lock: Writer.Lock?) {
@@ -134,10 +136,12 @@ fun SaleCancelSheet(s: Doc, nav: Nav, onClose: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Text("💰 Is bill ka ${Fmt.rs(a.canBack)} advance grahak ke khaate me hai (zyada diya paisa).", color = C.Text, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(6.dp))
-                FChips(listOf("Advance bhi wapas do", "Khaate me rehne do"), advWay) { advWay = it }
-                if (advBack > 0.5) Text("Grahak ko kul ${Fmt.rs(refund + advBack)} (${mode}) wapas: bill ka ${Fmt.rs(refund)} + advance ${Fmt.rs(advBack)}.",
+                FChips(listOf(backTxt, "Khaate me rehne do"), advWay) { advWay = it }
+                if (advBack > 0.5 && !noCash) Text("Grahak ko kul ${Fmt.rs(refund + advBack)} (${mode}) wapas: bill ka ${Fmt.rs(refund)} + advance ${Fmt.rs(advBack)}.",
                     color = C.Text2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
+            if (given > 0.5) Text("⚠️ Is bill par grahak ko ${Fmt.rs(given)} diya gaya tha. Cancel karne se wo galle me apne aap nahi aata: grahak se wapas lo to \"Paisa aaya\" me likhna.",
+                color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(10.dp))
             Text("☑ Maal apne aap stock me wapas aayega.", color = C.Text2, style = MaterialTheme.typography.bodySmall)
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }

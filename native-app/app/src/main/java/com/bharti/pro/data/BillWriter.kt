@@ -140,8 +140,9 @@ object BillWriter {
         val grand = SaleRules.grand(sub + gst - oldTot - discount - bcApplied, roundOff)
         val paid = payments.sumOf { it.amount }
         // Zyada paisa (saveBill): total se zyada jama -> advance (grahak ke khaate me) ya Cash wapas. Salesman advance nahi likh sakta.
-        val overPaid = if (grand >= 0 && grand - paid < -0.5) Math.round((paid - grand) * 100) / 100.0 else 0.0
         val adv = overAdv && !Repo.isSalesman
+        // v182: total minus (purana maal zyada) aur dena bacha = khaate me jama (DenaDialog "ADV")
+        val overPaid = if ((grand >= 0 || adv) && grand - paid < -0.5) Math.round((paid - grand) * 100) / 100.0 else 0.0
         val nowIso = now.toString()
 
         // v115: bill number counter se (do phone par bhi double nahi)
@@ -208,7 +209,7 @@ object BillWriter {
             if (adv) {
                 val cn = try { db.collection("customers").document(customerId).get().await().data?.str("name") ?: "" } catch (_: Exception) { "" }
                 sb.set(db.collection("deposits").document(id), linkedMapOf("date" to dateIso, "customerId" to customerId, "custName" to cn, "type" to "IN", "amount" to amt,
-                    "mode" to "POS Bill", "saleId" to saleId, "note" to "Bill #$invNo: zyada diya paisa advance me", "id" to id))
+                    "mode" to "POS Bill", "saleId" to saleId, "note" to if (grand < 0) "Bill #$invNo: purana maal zyada, dena baaki khaate me" else "Bill #$invNo: zyada diya paisa advance me", "id" to id))
             } else {
                 sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to dateIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Extra Refund", "amount" to amt,
                     "customerId" to customerId, "refId" to saleId, "note" to "Bill #$invNo: zyada diya paisa wapas", "id" to id))

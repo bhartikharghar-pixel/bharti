@@ -95,7 +95,8 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
     val extraTot = extras.sumOf { OrderBillWriter.extraTotal(it, rates) }
     var payAmt by remember { mutableStateOf("") }; var payMode by remember { mutableStateOf("Cash") }
     var finalAmt by remember { mutableStateOf("") }; var finalMode by remember { mutableStateOf("Cash") }
-    var refundMode by remember { mutableStateOf("") } // v165: apne aap Cash nahi
+    var refCash by remember { mutableStateOf("") }; var refUpi by remember { mutableStateOf("") } // v182: abhi kitna diya; baaki khaate me jama
+    val ref = OrderBillWriter.Refund(Math.max(0.0, refCash.toDoubleOrNull() ?: 0.0), Math.max(0.0, refUpi.toDoubleOrNull() ?: 0.0))
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Pair<String, OrderBillWriter.Locks>?>(null) }
@@ -113,7 +114,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             try {
                 val cid = o.str("customerId")
                 val r = OrderBillWriter.bill(o, cid, custName, items.toList(), ogs.map { LinkedHashMap(it) }, rates, mkAdj.toDoubleOrNull() ?: 0.0, other.toDoubleOrNull() ?: 0.0,
-                    discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, refundMode, l, onSibs, extras.toList())
+                    discount.toDoubleOrNull() ?: 0.0, gstOn, pays.toList(), fin, finalMode, roundOff.toDoubleOrNull() ?: 0.0, ref, l, onSibs, extras.toList())
                 android.widget.Toast.makeText(ctx, "Order ka bill ban gaya ✓", android.widget.Toast.LENGTH_LONG).show()
                 onClose()
                 nav.go("sale/${r.saleDocId}")
@@ -125,7 +126,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
         if (o.str("customerId").isEmpty()) { err = "Order me grahak nahi hai — website se bill banayein"; return }
         if (items.any { it.net <= 0 }) { err = "Har item ka wazan bharein"; return }
         if ((payAmt.toDoubleOrNull() ?: 0.0) > 0) { err = "Payment me ${Fmt.rs(payAmt.toDouble())} likha hai par \"+ Jodo\" nahi dabaya. Jodo dabao ya khaana khaali karo."; return }
-        OrderBillWriter.payError(c, fin, excess, refundMode)?.let { err = it; return }
+        OrderBillWriter.payError(c, fin, excess, ref)?.let { err = it; return }
         busy = true
         scope.launch {
             val l = try { OrderBillWriter.locks() } catch (_: Exception) { OrderBillWriter.Locks(null, null) }
@@ -137,7 +138,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                 if (c.adv > 0) append("\nAdvance: −${Fmt.rs(c.adv)}")
                 val paidNow = c.paid + (finLiya ?: 0.0)
                 if (paidNow > 0) append("\nAbhi liya: ${Fmt.rs(paidNow)}")
-                if (excess > 0) append("\n\nRefund Payable ${Fmt.rs(excess)}: " + when (refundMode) { "ADV" -> "customer ke khaate me jama (advance) rahega"; "UPI" -> "UPI / GPay se wapas diya (cashbook OUT)"; else -> "Cash (Galla) se wapas diya (cashbook OUT)" })
+                if (excess > 0) append("\n\nGrahak ko ${Fmt.rs(excess)} dena hai:" + ref.parts(excess).joinToString("") { (m, a) -> "\n- " + if (m == "ADV") "${Fmt.rs(a)} abhi NAHI diya, khaate me jama rahega" else "${Fmt.rs(a)} ${if (m == "Cash") "Cash (Galla)" else "UPI / GPay"} se diya" })
                 else { val rem = Math.max(0.0, c.grand - c.og - c.adv - paidNow); if (rem > 0) append("\nUdhaar baaki: ${Fmt.rs(rem)}") }
                 l.rec?.let { append("\n\n${it.why}\nBill agle khule din ki date par darj hoga.") }
                 l.cash?.let { append("\n${it.why}\nCashbook entry agle khule din par.") }
@@ -266,9 +267,9 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                 Line2(if (c.netDue < 0) "Refund dena" else "Abhi lena", Fmt.rs(Math.abs(c.netDue)), if (c.netDue < 0) C.Purple else C.Red, bold = true)
             }
             Spacer(Modifier.height(10.dp))
-            FLabel(if (c.side == "diya") "Final diya ₹ (customer ko)" else "Final bill ₹ (grahak se kitna lena tay hua)")
+            FLabel(if (c.side == "diya") "Dena tay hua ₹ (grahak ko)" else "Final bill ₹ (grahak se kitna lena tay hua)")
             FField(finalAmt, { finalAmt = it }, "Hisaab se ${Fmt.rs(if (c.side == "diya") c.need else Math.max(0.0, c.due0))}", number = true, prefix = "₹")
-            Text(if (c.side == "diya") "Hisaab se customer ko ${Fmt.rs(c.need)} dena banta hai. Asal me jitna diya, wahi likho — farak round off ban jayega."
+            Text(if (c.side == "diya") "Hisaab se customer ko ${Fmt.rs(c.need)} dena banta hai. Jitna dena tay hua wo likho (khaali = poora), farak round off banega. Ye paisa diya nahi maana jaata: jo abhi diya wo neeche Cash / UPI me likho, baaki khaate me jama rahega."
                 else "Advance aur purana maal ke baad hisaab se ${Fmt.rs(Math.max(0.0, c.due0))} banta hai. Jitna tay hua wo likho (jaise ₹4,000), farak round off banega. Ye paisa liya nahi maana jaata: jo liya wo neeche Payment me jodo, baaki udhaar rahega.",
                 color = C.Text3, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             if (fin == null) { Spacer(Modifier.height(6.dp)); FLabel("Round off (₹)"); FField(roundOff, { v -> roundOff = v.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "0") }
@@ -287,7 +288,7 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
                     Text("+ Jodo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
                         val a = payAmt.toDoubleOrNull() ?: 0.0
                         if (a <= 0) err = "Sahi raqam likhein"
-                        else if (c.side == "diya") err = "Is bill me customer ko paisa DENA hai. Jo diya wo upar 'Final diya' me likho."
+                        else if (c.side == "diya") err = "Is bill me customer ko paisa DENA hai. Jo diya wo 'Cash diya / UPI diya' me likho."
                         else { pays.add(OrderBillWriter.Pay(payMode, a)); payAmt = ""; err = null }
                     })
                 }
@@ -295,11 +296,11 @@ fun OrderBillSheet(o0: Doc, custName: String, nav: Nav, onClose: () -> Unit, ord
             }
             if (excess > 0) {
                 Spacer(Modifier.height(10.dp))
-                FLabel("${Fmt.rs(excess)} zyada hai. Kya kiya?")
-                FChips((if (fin == null) listOf("Bill me jodo") else emptyList()) + listOf("Cash wapas diya", "UPI wapas diya", "Khaate me jama"), when (refundMode) { "UPI" -> "UPI wapas diya"; "ADV" -> "Khaate me jama"; "Cash" -> "Cash wapas diya"; else -> "" }) {
-                    if (it == "Bill me jodo") { roundOff = OrderWriter.jsNum(Math.round(((roundOff.toDoubleOrNull() ?: 0.0) + excess) * 100) / 100.0).toString(); refundMode = "" }
-                    else refundMode = when (it) { "UPI wapas diya" -> "UPI"; "Khaate me jama" -> "ADV"; else -> "Cash" }
-                }
+                FLabel(if (c.side == "diya") "Grahak ko ${Fmt.rs(excess)} dena hai. Abhi kitna diya?" else "${Fmt.rs(excess)} zyada hai. Abhi kitna wapas diya?")
+                RefundSplitBox(excess, ref, refCash, { refCash = it }, refUpi, { refUpi = it })
+                if (fin == null) Text("Bill me jodo (round off)", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press {
+                    roundOff = OrderWriter.jsNum(Math.round(((roundOff.toDoubleOrNull() ?: 0.0) + excess) * 100) / 100.0).toString(); refCash = ""; refUpi = ""
+                }.padding(vertical = 8.dp))
             }
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(14.dp))

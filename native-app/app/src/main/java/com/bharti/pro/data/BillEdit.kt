@@ -145,8 +145,8 @@ object BillEdit {
         val kept = e.oldPays.toList()
         val paid = kept.sumOf { it.num("amount") } + newPays.sumOf { it.amount }
         val pendingDue = grand - paid
-        val overPaid = if (grand >= 0 && pendingDue < -0.5) Math.round((paid - grand) * 100) / 100.0 else 0.0
         val adv = e.overAdv
+        val overPaid = if ((grand >= 0 || adv) && pendingDue < -0.5) Math.round((paid - grand) * 100) / 100.0 else 0.0 // v182: minus bill ka dena bhi khaate me
         val payments = ArrayList<Any?>(kept)
         newPays.forEach { payments.add(linkedMapOf("mode" to it.mode, "amount" to j(it.amount), "date" to payIso)) }
         if (overPaid > 0) payments.add(linkedMapOf("mode" to if (adv) "Advance" else "Cash", "amount" to j(-overPaid), "date" to payIso, // v125: lock din
@@ -201,7 +201,7 @@ object BillEdit {
             if (adv) {
                 val cn = sb.read(db.collection("customers").document(cid))?.str("name") ?: ""
                 sb.set(db.collection("deposits").document(id), linkedMapOf("date" to payIso, "customerId" to cid, "custName" to cn, "type" to "IN", "amount" to j(overPaid),
-                    "mode" to "Bill Edit", "saleId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa advance me", "id" to id))
+                    "mode" to "Bill Edit", "saleId" to sid, "note" to if (grand < 0) "Bill #$invNo: purana maal zyada, dena baaki khaate me" else "Bill #$invNo edit: zyada diya paisa advance me", "id" to id))
             } else {
                 sb.set(db.collection("cashflow").document(id), linkedMapOf("date" to payIso, "type" to "OUT", "mode" to "Cash", "category" to "Bill Edit Refund", "amount" to j(overPaid),
                     "customerId" to cid, "refId" to sid, "note" to "Bill #$invNo edit: zyada diya paisa wapas", "id" to id))

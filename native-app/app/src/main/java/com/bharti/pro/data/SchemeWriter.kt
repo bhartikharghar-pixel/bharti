@@ -36,6 +36,17 @@ object SchemeWriter {
             "date" to (lock?.let { it.target.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString() } ?: now),
             "type" to "IN", "mode" to mode, "category" to "Scheme Installment", "amount" to OrderWriter.jsNum(applied),
             "note" to "Paid $marked month(s) for Scheme #${if (s.str("schemeNo").isNotEmpty()) "BC-" + s.str("schemeNo") else sid.toString()}", "schemeId" to sid))
+        // v182 (malik ki haan 30 Dec): kist se upar ka paisa gum na ho, grahak ke khaate me jama (website payInstallment hubahu)
+        val bacha = Math.round((payAmt - applied) * 100) / 100.0
+        if (bacha > 0) {
+            val nm = s.str("custName"); val why = "BC ${if (s.str("schemeNo").isNotEmpty()) "BC-" + s.str("schemeNo") else sid.toString()} kist se bacha"
+            val dt = lock?.let { it.target.atTime(0, 5).atZone(ZoneId.systemDefault()).toInstant().toString() } ?: now
+            val c2 = newId(); val dp = newId()
+            db.collection("cashflow").document(c2).bSet(linkedMapOf("id" to c2, "date" to dt, "type" to "IN", "mode" to mode, "category" to "Customer Deposit (Jama)",
+                "amount" to OrderWriter.jsNum(bacha), "customerId" to s["customerId"], "customerName" to nm, "note" to "$nm - $why"))
+            db.collection("deposits").document(dp).bSet(linkedMapOf("id" to dp, "date" to dt, "customerId" to s["customerId"], "custName" to nm, "type" to "IN",
+                "amount" to OrderWriter.jsNum(bacha), "mode" to mode, "note" to why))
+        }
         val upd = linkedMapOf<String, Any?>("ledger" to ledger)
         var matured = false
         val paidCount = ledger.count { it["status"] == "paid" }
