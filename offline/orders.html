@@ -1301,7 +1301,7 @@
             </div>
             <div style="background:#f5f7fa; border:1px solid #cfd8dc; border-radius:8px; padding:10px; margin-bottom:12px;">
                 <div id="cGivenRow" class="form-group" style="display:none;"><label for="cGiven">Grahak ko pehle diya ₹</label><input type="number" id="cGiven" inputmode="numeric" oninput="cSettleCalc()"><small style="color:#777;">Bill ke waqt diya tha. Grahak ne lauta diya ho to 0 karo.</small></div>
-                <div class="form-group"><label for="cCharge">Cancel charge ₹</label><input type="number" id="cCharge" inputmode="numeric" min="0" placeholder="0" oninput="cSettleCalc()"></div>
+                <div class="form-group"><label for="cCharge">Cancel charge ₹</label><input type="number" id="cCharge" inputmode="numeric" min="0" placeholder="0" oninput="cSettleCalc()"><small id="cChargeHint" style="color:#777;"></small></div>
                 <div id="cSettleSum" style="font-size:0.86rem;"></div>
                 <div id="cMoneyRow" style="display:none; margin-top:8px;">
                     <div style="display:flex; gap:8px;">
@@ -1318,6 +1318,7 @@
 
     <script src="db.js"></script>
 <script src="shop-opening.js?v=1"></script>
+    <script src="order-terms.js?v=1"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="cat-code.js?v=2"></script>
     <script src="auto-bhav.js?v=1"></script>
@@ -5321,7 +5322,17 @@
             el('cOgPriceInfo').innerHTML = `Order ke din: <b>${rs(og)}</b> · Aaj ke bhav se: <b>${today > 0 ? rs(today) : 'bhav nahi mila'}</b><br>Kam wala bhara hai, badal sakte ho.`;
             ['cCharge', 'cCash', 'cUpi', 'cGiven'].forEach(id => { el(id).value = ''; });
             el('cGivenRow').style.display = 'none';
+            el('cChargeHint').innerText = '';
             cSettleCalc();
+            // Cancel charge apne aap: poore order ki rakam ka % (Settings), badal sakte ho
+            BJOrderTerms.load().then(T => {
+                if (!cSet || cSet.oid !== String(o.id) || el('cCharge').value !== '') return;
+                const val = Math.round(parseFloat(o.grandTotal) || parseFloat(o.estAmount) || 0), c = Math.round(val * T.pct / 100);
+                if (!(c > 0)) return;
+                el('cCharge').value = c;
+                el('cChargeHint').innerText = `Order ₹${val.toLocaleString('en-IN')} ka ${T.pct}%. Kam kar sakte ho; galti dukaan ki ho to 0 karo.`;
+                cSettleCalc();
+            });
             // Is order ke bill par grahak ko diya cash (bill baad me cancel hua): khud ghatao
             db.collection('cashflow').where('orderId', '==', o.id).get().then(sn => {
                 if (!cSet || cSet.oid !== String(o.id)) return;
@@ -5996,6 +6007,7 @@
             const isFinal = (o.status === 'completed' || o.status === 'billed' || o.status === 'delivered');
             const invoiceNo = o.invoiceNo || 'ORD-INV' + String(o.id).padStart(3, '0');
             const designSrc = await getOrderDesign(o);
+            const terms = await BJOrderTerms.load(), tOn = BJOrderTerms.show(terms);
 
             const M = '#6c1122';
             const esc = escHtmlV;
@@ -6085,9 +6097,10 @@
                     ${row(due < 0 ? '<b>Customer ko wapas</b>' : '<b>BAAKI (Balance)</b>', '<b>' + rs(Math.abs(due)) + '</b>', `border-top:2px solid ${M}; font-size:15px; color:${due < 0 ? '#2e7d32' : '#d32f2f'}; padding-top:6px;`)}
                 </div>
             </div>
-            <div style="font-size:10.5px; margin-top:8px; color:#333;">* Final bill taiyar maal ke asli wazan ke hisab se banega.<br>* Maal lene aate waqt ye receipt saath laayein.<br>* ${o.oldGoldValue > 0 ? 'Order cancel hone par purane sone / chandi ka daam order ya cancel ke din ke bhav me se jo kam ho, wahi milega. Cancel charge alag.' : 'Order cancel hone par cancel charge lagega.'}</div>
+            <div style="font-size:10.5px; margin-top:8px; color:#333;">* Final bill taiyar maal ke asli wazan ke hisab se banega.<br>* Maal lene aate waqt ye receipt saath laayein.<br>* ${terms.pct > 0 ? `Order cancel hone par order ki rakam ka ${terms.pct}% cancel charge lagega.` : ''}${o.oldGoldValue > 0 ? ' Cancel par purane sone / chandi ka daam order ya cancel ke din ke bhav me se jo kam ho, wahi milega.' : ''}${tOn ? ' Baaki niyam peeche.' : ''}</div>
+            ${tOn ? '<div style="font-size:11px; font-weight:bold; margin-top:12px;">I have read and accept the terms overleaf.</div>' : ''}
             <div style="display:flex; justify-content:space-between; margin-top:28px; font-size:11px; font-weight:bold;"><span>Customer Signature</span><span style="color:${M};">For Bharti Jewellers</span></div>
-            </div>`;
+            </div>` + BJOrderTerms.pageHtml(terms, invoiceNo);
 
             document.getElementById('challan-area').innerHTML = ''; 
             document.getElementById('invoice-area').innerHTML = html;
