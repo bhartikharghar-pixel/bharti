@@ -424,7 +424,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-    <script src="db.js?v=96"></script>
+    <script src="db.js?v=97"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="review-link.js?v=3"></script>
     <script src="thermal-print.js?v=5"></script>
@@ -1064,12 +1064,11 @@
                 return alert(`Amount must be at least ₹${baseAmt} (1 Installment)`);
             }
 
-            const monthsToPay = Math.floor(payAmt / baseAmt);
-            const remainder = payAmt % baseAmt;
-            
-            if (remainder !== 0) {
-                if(!confirm(`Amount ₹${payAmt} is not an exact multiple of ₹${baseAmt}. The system will only mark ${monthsToPay} exact month(s) as paid. Proceed?`)) return;
-            }
+            const monthsToPay = Math.min(Math.floor(payAmt / baseAmt), s.ledger.filter(m => m.status === 'pending').length);
+            if (monthsToPay === 0) return alert("No pending months left to pay!");
+            // 30 Dec 2026 (malik ki haan): kist se upar ka paisa gum na ho - ya rakam theek karo, ya bacha hua grahak ke khaate me jama
+            const bacha = Math.round((payAmt - monthsToPay * baseAmt) * 100) / 100;
+            if (bacha > 0 && !confirm(`₹${payAmt.toLocaleString('en-IN')} me ${monthsToPay} kist (₹${(monthsToPay * baseAmt).toLocaleString('en-IN')}) lagegi, ₹${bacha.toLocaleString('en-IN')} bachega.\n\nOK = ${monthsToPay} kist + ₹${bacha.toLocaleString('en-IN')} grahak ke khaate me jama\nCancel = ruko, rakam theek karni hai`)) return;
 
             let monthsMarked = 0;
 
@@ -1094,6 +1093,13 @@
                 date: new Date().toISOString(), type: 'IN', mode: payMode,
                 category: 'Scheme Installment', amount: appliedAmount, note: `Paid ${monthsMarked} month(s) for Scheme #${s.schemeNo ? 'BC-' + s.schemeNo : s.id}`, schemeId: s.id
             });
+
+            if (bacha > 0) { // deposits + cashbook, Khata page ke "Advance" jaisa
+                await new Promise(r => setTimeout(r, 5)); // id = Date.now(): do entry ek hi id na le
+                const now2 = new Date().toISOString(), nm = s.custName || '', why = `BC ${s.schemeNo ? 'BC-' + s.schemeNo : s.id} kist se bacha`;
+                await addItem('cashflow', { date: now2, type: 'IN', mode: payMode, category: 'Customer Deposit (Jama)', amount: bacha, customerId: s.customerId, customerName: nm, note: `${nm} - ${why}` });
+                await addItem('deposits', { customerId: s.customerId, custName: nm, date: now2, type: 'IN', amount: bacha, mode: payMode, note: why });
+            }
 
             // DYNAMIC BONUS LOGIC
             const paidCount = s.ledger.filter(m => m.status === 'paid').length;
