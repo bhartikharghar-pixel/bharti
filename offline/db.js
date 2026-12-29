@@ -326,6 +326,14 @@ async function _applyDayLockGuard(storeName, data) {
     }
 }
 
+// 30 Dec 2026 (malik ki haan): save shuru karne se PEHLE lock ka sawaal. false = Cancel, kuch bhi mat likho.
+// (Pehle bill / girvi / stock badal jaata tha aur Cancel par sirf cash entry rukti thi.)
+async function bjLockAsk(dateLike) {
+    const iso = dateLike ? (dateLike instanceof Date ? dateLike.toISOString() : String(dateLike)) : new Date().toISOString();
+    try { await _applyDayLockGuard('cashflow', { date: iso }); return true; }
+    catch (e) { if (/lock hai/.test(String(e && e.message))) return false; throw e; }
+}
+
 // Naya customer: mobile pehle se kisi customer ka ho to rokna (purane customers ko nahi chhedte)
 function _normMobile(v) { return String(v || '').replace(/\D/g, '').slice(-10); }
 async function _checkDuplicateCustomerMobile(data) {

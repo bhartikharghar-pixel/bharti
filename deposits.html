@@ -490,7 +490,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-    <script src="db.js?v=96"></script>
+    <script src="db.js?v=97"></script>
     <script src="old-book.js?v=1"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="android-bridge.js?v=4"></script>
@@ -928,6 +928,17 @@
             const originalPaymentInput = paymentInput; 
 
             try {
+                if (!(await bjLockAsk(new Date(payDate)))) return; // din lock + Cancel: kuch mat badlo (30 Dec)
+                // Pehle Cashbook, phir bill / advance (cash na likha jaye to udhari bhi na ghate)
+                await addItem('cashflow', {
+                    date: new Date(payDate).toISOString(),
+                    type: 'IN',
+                    mode: currentPayMode,
+                    category: 'Customer Due Recovery',
+                    amount: originalPaymentInput,
+                    note: `Received payment from ${selectedCustData.name}`
+                });
+
                 // 1. FIFO Logic: Update Sales Bills
                 for (let i = 0; i < selectedCustomerBills.length; i++) {
                     if (paymentInput <= 0) break;
@@ -962,16 +973,6 @@
                         note: 'Advance deposit via Khata page'
                     });
                 }
-
-                // 3. Add single entry to Cashflow
-                await addItem('cashflow', {
-                    date: new Date(payDate).toISOString(),
-                    type: 'IN',
-                    mode: currentPayMode,
-                    category: 'Customer Due Recovery',
-                    amount: originalPaymentInput,
-                    note: `Received payment from ${selectedCustData.name}`
-                });
 
                 alert(`Payment of ₹${originalPaymentInput.toLocaleString()} successfully recorded!`);
                 await loadData(); 
