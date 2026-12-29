@@ -320,16 +320,24 @@
 
             <div class="form-group">
                 <label>Payment Mode (Given to Customer)</label>
-                <select id="bMode">
-                    <option value="Cash">Cash</option>
-                    <option value="UPI">UPI</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
-                </select>
+                <!-- 29 Dec: ek se zyada mode (jaise Cash + UPI). Ek hi line ho to poori rakam usi mode me -->
+                <div id="bPayLines">
+                    <div class="bj-pay-line" style="display:flex; gap:8px; align-items:center; min-width:0;">
+                        <select id="bMode" style="flex:1; min-width:0;" onchange="bjPayStatus()">
+                            <option value="Cash">Cash</option>
+                            <option value="UPI">UPI</option>
+                            <option value="Bank Transfer">Bank Transfer</option>
+                        </select>
+                        <input type="number" class="bj-pay-amt" inputmode="numeric" placeholder="₹" oninput="bjPayEdit(this)" style="display:none; flex:1; min-width:0;">
+                    </div>
+                </div>
+                <button type="button" onclick="bjPayAddLine()" style="margin-top:8px; width:100%; padding:8px; border:1.5px dashed #ab47bc; border-radius:8px; background:#faf5fc; color:#7b1fa2; font-weight:600; cursor:pointer;">+ Aur mode jodo</button>
+                <div id="bPayStatus" style="font-size:0.82rem; font-weight:600; margin-top:6px;"></div>
             </div>
 
             <div style="background:#f9f9f9; padding:15px; border-radius:8px; border: 1px solid #ddd; margin-bottom:15px; text-align:center;">
                 <span style="font-size:0.9rem; color:#666; font-weight:600;">Final Amount Paid to Customer (₹)</span><br>
-                <input type="number" id="bFinalAmount" style="font-size:1.8rem; color:var(--out-red); font-weight:bold; text-align:center; padding:10px; border:2px dashed #ffccbc; border-radius:8px; background:#fff; width:100%; max-width:200px; margin:0 auto; display:block;" placeholder="0">
+                <input type="number" id="bFinalAmount" oninput="bjPayStatus()" style="font-size:1.8rem; color:var(--out-red); font-weight:bold; text-align:center; padding:10px; border:2px dashed #ffccbc; border-radius:8px; background:#fff; width:100%; max-width:200px; margin:0 auto; display:block;" placeholder="0">
             </div>
 
             <button class="btn-primary" onclick="saveDirectPurchase()"><i class="fas fa-check-circle"></i> Save & Record Payment</button>
@@ -615,6 +623,7 @@
                         netWt: parseFloat(d.netWt), rate: d.rate,
                         amount: parseFloat(d.amount),
                         mode: d.mode || 'Cash',
+                        payments: Array.isArray(d.payments) ? d.payments : null,
                         isSilverItem: isSilv
                     });
                 }
@@ -725,7 +734,10 @@
                 }
 
                 let amountText = t.source === 'MELT' ? `(Fee) ₹${t.amount.toLocaleString()}` : (t.source === 'KARIGAR' ? '-' : `₹${t.amount.toLocaleString()}`);
-                if(t.source === 'DIRECT') amountText += `<br><span style="font-size:0.75rem; color:#666;"><i class="fas fa-wallet"></i> ${t.mode}</span>`;
+                if(t.source === 'DIRECT') {
+                    const modeTxt = (t.payments && t.payments.length > 1) ? t.payments.map(p => `${p.mode} ₹${(parseFloat(p.amount) || 0).toLocaleString('en-IN')}`).join(' + ') : t.mode;
+                    amountText += `<br><span style="font-size:0.75rem; color:#666;"><i class="fas fa-wallet"></i> ${modeTxt}</span>`;
+                }
 
                 const wtColor = t.netWt < 0 ? 'color:var(--out-red);' : '';
                 const sign = t.netWt < 0 ? '' : '+';
@@ -754,6 +766,7 @@
             document.getElementById('bStoneWt').value = '';
             document.getElementById('bExchangePct').value = 100;
             document.getElementById('bFinalAmount').value = '';
+            bjPayReset();
             // Chaandi: har baar touch % khud daalna (100% maan kar zyada paisa na jaye)
             if (currentMetal === 'Silver') document.getElementById('bPurity').selectedIndex = 0;
             document.getElementById('buyModal').style.display = 'flex';
@@ -798,6 +811,82 @@
             const rate = parseFloat(document.getElementById('bRate').value) || 0;
             const finalTotal = Math.round((netWt * rate) * (parseFloat(document.getElementById('bExchangePct').value || 100) / 100));
             document.getElementById('bFinalAmount').value = finalTotal;
+            bjPayStatus();
+        }
+
+        // ---- Split payment (29 Dec): Payment Mode ki kai line, har line = mode + rakam ----
+        function bjPayRows() { return [...document.querySelectorAll('#bPayLines .bj-pay-line')]; }
+        function bjPayFinal() { return Math.round(parseFloat(document.getElementById('bFinalAmount').value) || 0); }
+        function bjPayReset() {
+            bjPayRows().slice(1).forEach(r => r.remove());
+            const a = document.querySelector('#bPayLines .bj-pay-amt');
+            if (a) { a.value = ''; a.style.display = 'none'; }
+            bjPayStatus();
+        }
+        function bjPayAddLine() {
+            const rows = bjPayRows();
+            const fin = bjPayFinal();
+            if (rows.length === 1) { // pehli line me ab rakam bhi likhni hogi, shuru me poori rakam
+                const a0 = rows[0].querySelector('.bj-pay-amt');
+                a0.style.display = '';
+                if (!a0.value) a0.value = fin || '';
+            }
+            const used = rows.map(r => r.querySelector('select').value);
+            const next = ['Cash', 'UPI', 'Bank Transfer'].find(m => !used.includes(m)) || 'Cash';
+            const sum = rows.reduce((t, r) => t + (parseFloat(r.querySelector('.bj-pay-amt').value) || 0), 0);
+            const div = document.createElement('div');
+            div.className = 'bj-pay-line';
+            div.style.cssText = 'display:flex; gap:8px; align-items:center; min-width:0; margin-top:6px;';
+            div.innerHTML = `<select style="flex:1; min-width:0;" onchange="bjPayStatus()"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Bank Transfer">Bank Transfer</option></select>
+                <input type="number" class="bj-pay-amt" inputmode="numeric" placeholder="₹" oninput="bjPayEdit(this)" style="flex:1; min-width:0;">
+                <button type="button" onclick="bjPayRemove(this)" title="Hatao" style="border:none; background:#ffebee; color:#c62828; border-radius:6px; padding:8px 10px; cursor:pointer; flex:0 0 auto;">✕</button>`;
+            div.querySelector('select').value = next;
+            const rest = fin - sum;
+            if (rest > 0) div.querySelector('.bj-pay-amt').value = rest;
+            document.getElementById('bPayLines').appendChild(div);
+            bjPayStatus();
+        }
+        function bjPayRemove(btn) {
+            const row = btn.closest('.bj-pay-line'); if (row) row.remove();
+            const rows = bjPayRows();
+            if (rows.length === 1) { const a = rows[0].querySelector('.bj-pay-amt'); a.style.display = 'none'; a.value = ''; }
+            bjPayStatus();
+        }
+        // Do hi line ho to ek likhte hi doosri me baaki rakam apne aap
+        function bjPayEdit(inp) {
+            const rows = bjPayRows();
+            if (rows.length === 2) {
+                const other = rows.find(r => r.querySelector('.bj-pay-amt') !== inp).querySelector('.bj-pay-amt');
+                const rest = bjPayFinal() - (parseFloat(inp.value) || 0);
+                other.value = rest > 0 ? rest : '';
+            }
+            bjPayStatus();
+        }
+        // Lines -> [{mode, amount}] (ek hi mode do baar ho to jod do). Ek line = poori rakam
+        function bjPayList() {
+            const rows = bjPayRows(), fin = bjPayFinal();
+            if (rows.length === 1) return [{ mode: rows[0].querySelector('select').value, amount: fin }];
+            const out = [];
+            rows.forEach(r => {
+                const mode = r.querySelector('select').value;
+                const amt = Math.round(parseFloat(r.querySelector('.bj-pay-amt').value) || 0);
+                if (amt <= 0) return;
+                const ex = out.find(p => p.mode === mode);
+                if (ex) ex.amount += amt; else out.push({ mode, amount: amt });
+            });
+            return out;
+        }
+        function bjPayStatus() {
+            const el = document.getElementById('bPayStatus'); if (!el) return true;
+            const rows = bjPayRows();
+            if (rows.length < 2) { el.textContent = ''; return true; }
+            const fin = bjPayFinal();
+            const sum = bjPayList().reduce((t, p) => t + p.amount, 0);
+            const fmt = v => '₹' + Math.abs(v).toLocaleString('en-IN');
+            if (sum === fin && fin > 0) { el.style.color = '#2e7d32'; el.textContent = `✓ Jod sahi: ${fmt(sum)}`; return true; }
+            el.style.color = '#c62828';
+            el.textContent = sum < fin ? `Baaki ${fmt(fin - sum)} (jod ${fmt(sum)}, kul ${fmt(fin)})` : `${fmt(sum - fin)} zyada (jod ${fmt(sum)}, kul ${fmt(fin)})`;
+            return false;
         }
 
         async function saveDirectPurchase() {
@@ -817,6 +906,11 @@
             }
             if(!desc || netWt <= 0 || finalTotal <= 0) return showToast("Missing Fields", "error");
 
+            const pays = bjPayList();
+            const isSplit = pays.length > 1 || bjPayRows().length > 1;
+            if (isSplit && !bjPayStatus()) return showToast("Payment ka jod Final Amount ke barabar nahi", "error");
+            const payMode = pays.map(p => p.mode).join(' + ');
+
             const c = allCustomers.find(x => x.id == custId);
             const now = new Date().toISOString();
 
@@ -826,14 +920,20 @@
                 grossWt: parseFloat(document.getElementById('bGrossWt').value) || 0,
                 stoneWt: parseFloat(document.getElementById('bStoneWt').value) || 0,
                 netWt: netWt, rate: parseFloat(document.getElementById('bRate').value) || 0,
-                amount: finalTotal, mode: document.getElementById('bMode').value
+                amount: finalTotal, mode: payMode,
+                ...(pays.length > 1 ? { payments: pays } : {})
             });
 
-            await addItem('cashflow', {
-                date: now, type: 'OUT', mode: document.getElementById('bMode').value,
-                category: `Old ${currentMetal} Direct Purchase`, amount: finalTotal,
-                note: `Bought ${netWt}g from ${c.name} (Ref #${txId})`, oldGoldId: txId
-            });
+            // Har mode ki alag Cashbook entry (ek mode ho to pehle jaisi ek hi)
+            for (let i = 0; i < pays.length; i++) {
+                const p = pays[i];
+                if (i > 0) await new Promise(r => setTimeout(r, 5)); // id = Date.now(): do entry ek hi id na le
+                await addItem('cashflow', {
+                    date: now, type: 'OUT', mode: p.mode,
+                    category: `Old ${currentMetal} Direct Purchase`, amount: pays.length > 1 ? p.amount : finalTotal,
+                    note: `Bought ${netWt}g from ${c.name} (Ref #${txId})`, oldGoldId: txId
+                });
+            }
 
             showToast("Purchase Saved!", "success");
             closeModal('buyModal');
