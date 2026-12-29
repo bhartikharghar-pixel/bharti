@@ -428,6 +428,7 @@ def find_field(label):
     return None
 bar("Order"); f = fields()
 if not f: tap("Dhoondo", exact=False, wait=1.5); f = fields()
+if f and tap("Saaf", wait=1.5): f = fields() # pichhli jaanch ka "INV901" search me bacha rehta hai
 if f: put(f[0], "INV902"); time.sleep(1.5)
 t = tap("ORD-INV902", exact=False, wait=3); b = tap("Bill banao", wait=3, scroll=4); shot("fb_sheet")
 ok("tayyar order ka bill khula", t and b and not crash(), texts()[-25:])
