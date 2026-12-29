@@ -492,8 +492,7 @@ t = tap("ORD-INV904", exact=False, wait=3); b = tap("Order cancel karo, paise wa
 k = tap("Dukaan ne rakha, paisa denge", wait=1.5, scroll=4); shot("cancel_rakha")
 ok("cancel me purane maal ka sawaal", t and b and k and not crash(), texts()[-25:])
 if k:
-    cc = find_field("Cancel charge")
-    if cc: put(cc, "500"); time.sleep(1)
+    ok("cancel charge 10% apne aap", has("ka 10%"), [x for x in texts() if "%" in x or "charge" in x]) # v185: 5,114 ka 10% = 511
     cd = find_field("Cash diya")
     if cd: put(cd, "1000"); time.sleep(1); shot("cancel_1000")
     C0, D0 = docs("cashflow"), docs("deposits")
@@ -501,7 +500,7 @@ if k:
     o = docs("orders")["904"]; cs = o.get("cancelSettle") or {}; p = float(cs.get("ogPrice", 0)); net = float(cs.get("net", 0))
     nc = [x for k2, x in docs("cashflow").items() if k2 not in C0]; nd = [x for k2, x in docs("deposits").items() if k2 not in D0]
     ok("order cancel, purana sona dukaan me", o.get("status") == "cancelled" and o.get("oldGoldReturned") is False, [o.get("status"), o.get("oldGoldReturned"), cs])
-    ok("dena = daam − 500, daam 8,000 se zyada nahi", 0 < p <= 8000 and abs(net - (p - 500)) < .01, cs)
+    ok("dena = daam − 511 (10%), daam 8,000 se zyada nahi", 0 < p <= 8000 and abs(net - (p - 511)) < .01, cs)
     ok("cashbook me ₹1,000 Cash gaya", len(nc) == 1 and nc[0].get("type") == "OUT" and float(nc[0].get("amount", 0)) == 1000, [[x.get("type"), x.get("mode"), x.get("amount")] for x in nc])
     ok("baaki khaate me jama", len(nd) == 1 and nd[0].get("type") == "IN" and abs(float(nd[0].get("amount", 0)) - (net - 1000)) < .01, [[x.get("type"), x.get("amount")] for x in nd])
 # ---------- 9g. v184: Voice mode (bina net). Emulator par earbud / asli awaaz nahi, isliye likh kar: Settings switch, service, Kharcha readback, akela "haan" par save nahi, "save" par cashbook

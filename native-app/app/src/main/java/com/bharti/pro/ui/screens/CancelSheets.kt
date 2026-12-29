@@ -76,6 +76,14 @@ fun CancelSheet(o: Doc, allOrders: List<Doc>, onClose: () -> Unit) {
     var charge by remember { mutableStateOf("") }; var cashAmt by remember { mutableStateOf("") }; var upiAmt by remember { mutableStateOf("") }
     val st = CancelWriter.Settle(way, ogVal, ogTod, price.toDoubleOrNull() ?: 0.0, maxRef, if (pehle > 0) (given.toDoubleOrNull() ?: 0.0) else 0.0, charge.toDoubleOrNull() ?: 0.0, cashAmt.toDoubleOrNull() ?: 0.0, upiAmt.toDoubleOrNull() ?: 0.0)
     var askGo by remember { mutableStateOf<String?>(null) }
+    // v185: cancel charge apne aap (order ki rakam ka %, Settings me), badal sakte ho
+    var chargeHint by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(o.str("id")) {
+        if (!isRep) try {
+            val t = com.bharti.pro.data.OrderTerms.load(); val c = t.charge(o)
+            if (c > 0 && charge.isEmpty()) { charge = ns(c); chargeHint = "Order ${Fmt.rs(com.bharti.pro.data.OrderTerms.value(o))} ka ${t.pctText}%. Kam kar sakte ho; galti dukaan ki ho to 0 karo." }
+        } catch (_: Exception) {}
+    }
     val withK = !isRep && CancelWriter.withKarigar(o) && o["karigarCancelSettle"] == null
     var kReturn by remember { mutableStateOf(false) }
     var kRet by remember { mutableStateOf(ns(QuickDay.pf(o["issuedGrossWt"]))) }
@@ -183,7 +191,7 @@ fun CancelSheet(o: Doc, allOrders: List<Doc>, onClose: () -> Unit) {
                     if (recv.isNotEmpty()) Text("☑️ tick wala karigar ka maal dukaan ke Tagged stock me naye tag ke saath jayega", color = C.Text3, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            if (!isRep) CancelSettleBox(st, way, { way = it }, price, { price = it }, pehle > 0, given, { given = it }, charge, { charge = it }, cashAmt, { cashAmt = it }, upiAmt, { upiAmt = it })
+            if (!isRep) CancelSettleBox(st, way, { way = it }, price, { price = it }, pehle > 0, given, { given = it }, charge, { charge = it }, chargeHint, cashAmt, { cashAmt = it }, upiAmt, { upiAmt = it })
             err?.let { Text(it, color = C.Red, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(12.dp))
             FButton(if (isRep) "Repair cancel karo" else "Order cancel karo", brush = androidx.compose.ui.graphics.SolidColor(C.Red), textColor = Color.White, busy = busy) {

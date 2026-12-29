@@ -62,6 +62,8 @@ fun BillFormatScreen(nav: Nav) {
         val c = f["common"] as Map<String, Any?>
         listOf("logoTop", "logoSub", "gstin", "gstType", "mobile", "cityPin", "state", "signLabel", "tcSideText", "address", "reviewUrl").forEach { vals["common.$it"] = c[it]?.toString() ?: "" }
         vals["common.tcList"] = ((c["tcList"] as? List<*>) ?: emptyList<Any>()).joinToString("\n")
+        val ot = com.bharti.pro.data.OrderTerms.of(c) // v185
+        vals["common.orderTcList"] = ot.list.joinToString("\n"); vals["common.orderCancelPct"] = ot.pctText; flags["common.orderTcPage"] = ot.page
         flags["common.showReviewQr"] = c["showReviewQr"] != false; flags["common.reviewInWa"] = c["reviewInWa"] != false
         for (m in listOf("gold", "silver")) {
             val F = f[m] as Map<String, Any?>
@@ -81,6 +83,9 @@ fun BillFormatScreen(nav: Nav) {
         c["reviewUrl"] = (vals["common.reviewUrl"] ?: "").trim()
         c["showReviewQr"] = flags["common.showReviewQr"] == true; c["reviewInWa"] = flags["common.reviewInWa"] == true
         c["tcList"] = (vals["common.tcList"] ?: "").split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+        c["orderTcList"] = (vals["common.orderTcList"] ?: "").split("\n").map { it.trim() }.filter { it.isNotEmpty() } // v185
+        c["orderCancelPct"] = com.bharti.pro.data.OrderWriter.jsNum((vals["common.orderCancelPct"] ?: "").trim().toDoubleOrNull()?.takeIf { it in 0.0..100.0 } ?: 10.0)
+        c["orderTcPage"] = flags["common.orderTcPage"] == true
         f["common"] = c
         for (m in listOf("gold", "silver")) {
             val F = LinkedHashMap(f[m] as Map<String, Any?>)
@@ -128,6 +133,11 @@ fun BillFormatScreen(nav: Nav) {
                         Txt("common.reviewUrl", "Review link (https://g.page/r/.../review)")
                         Chk("common.showReviewQr", "Bill pe rating ka QR chhape"); Chk("common.reviewInWa", "Customer ke WhatsApp message me link bheje")
                         Txt("common.tcList", "Terms & Conditions (har sharat nayi line me)", 8)
+                        Spacer(Modifier.height(6.dp))
+                        FLabel("Order receipt ke niyam (doosra panna)")
+                        Chk("common.orderTcPage", "Order receipt ke peeche niyam chhape")
+                        Txt("common.orderCancelPct", "Cancel charge (order ki rakam ka %)")
+                        Txt("common.orderTcList", "Order ke niyam (har niyam nayi line me, {pct} = upar wala %)", 8)
                     } else {
                         val m = if (tab == "Sona") "gold" else "silver"
                         Glass(Modifier.fillMaxWidth()) {

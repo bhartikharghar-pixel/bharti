@@ -59,7 +59,7 @@ object OrderView {
     // ---------------- Customer ki receipt (A4) ----------------
     private fun esc(t: Any?) = (t ?: "").toString().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    fun receipt(o: Doc, all: List<Doc>, name: String, mobile: String, design: String, factor: (String) -> Double, day: (Any?) -> String, dayTime: (Any?) -> String, today: String): String {
+    fun receipt(o: Doc, all: List<Doc>, name: String, mobile: String, design: String, factor: (String) -> Double, day: (Any?) -> String, dayTime: (Any?) -> String, today: String, terms: OrderTerms.T = OrderTerms.of(null)): String {
         val final = o.str("status") == "completed" || done(o)
         val inv = o.str("invoiceNo").ifBlank { "ORD-INV" + o.str("id").padStart(3, '0') }
         val m = "#6c1122"; val met = metal(o)
@@ -120,8 +120,10 @@ object OrderView {
         b.append(row("Less Advance", "-" + rs(adv)))
         b.append(row(if (due < 0) "<b>Customer ko wapas</b>" else "<b>BAAKI (Balance)</b>", "<b>${rs(Math.abs(due))}</b>", "border-top:2px solid $m; font-size:15px; color:${if (due < 0) "#2e7d32" else "#d32f2f"}; padding-top:6px;"))
         b.append("</div></div><div style=\"font-size:10.5px; margin-top:8px; color:#333;\">* Final bill taiyar maal ke asli wazan ke hisab se banega.<br>* Maal lene aate waqt ye receipt saath laayein.<br>* " +
-            (if (o.num("oldGoldValue") > 0) "Order cancel hone par purane sone / chandi ka daam order ya cancel ke din ke bhav me se jo kam ho, wahi milega. Cancel charge alag." else "Order cancel hone par cancel charge lagega.") + "</div>" +
-            "<div style=\"display:flex; justify-content:space-between; margin-top:28px; font-size:11px; font-weight:bold;\"><span>Customer Signature</span><span style=\"color:$m;\">For ${esc(Shop.name)}</span></div></div></body></html>")
+            (if (terms.pct > 0) "Order cancel hone par order ki rakam ka ${terms.pctText}% cancel charge lagega." else "") +
+            (if (o.num("oldGoldValue") > 0) " Cancel par purane sone / chandi ka daam order ya cancel ke din ke bhav me se jo kam ho, wahi milega." else "") + (if (terms.show) " Baaki niyam peeche." else "") + "</div>" +
+            (if (terms.show) "<div style=\"font-size:11px; font-weight:bold; margin-top:12px;\">I have read and accept the terms overleaf.</div>" else "") +
+            "<div style=\"display:flex; justify-content:space-between; margin-top:28px; font-size:11px; font-weight:bold;\"><span>Customer Signature</span><span style=\"color:$m;\">For ${esc(Shop.name)}</span></div></div>" + OrderTerms.pageHtml(terms, inv) + "</body></html>")
         return b.toString()
     }
 

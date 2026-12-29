@@ -36,7 +36,7 @@ private const val W_KEEP = "Dukaan ne rakha, paisa denge"
 
 @Composable
 fun CancelSettleBox(st: CancelWriter.Settle, way: String, onWay: (String) -> Unit, price: String, onPrice: (String) -> Unit, showGiven: Boolean, given: String, onGiven: (String) -> Unit,
-                    charge: String, onCharge: (String) -> Unit, cash: String, onCash: (String) -> Unit, upi: String, onUpi: (String) -> Unit) {
+                    charge: String, onCharge: (String) -> Unit, chargeHint: String, cash: String, onCash: (String) -> Unit, upi: String, onUpi: (String) -> Unit) {
     if (st.ogOrder > 0) {
         Spacer(Modifier.height(12.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF3E0)).padding(12.dp)) {
@@ -58,6 +58,7 @@ fun CancelSettleBox(st: CancelWriter.Settle, way: String, onWay: (String) -> Uni
             Spacer(Modifier.height(6.dp))
         }
         FLabel("Cancel charge"); FField(charge, onCharge, "0", number = true, prefix = "₹")
+        if (chargeHint.isNotEmpty()) Text(chargeHint, color = C.Text3, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(6.dp))
         if (st.ogPrice > 0) L("Purane maal ka", "+" + Fmt.rs(st.ogPrice))
         if (st.adv > 0) L("Advance mila tha", "+" + Fmt.rs(st.adv))

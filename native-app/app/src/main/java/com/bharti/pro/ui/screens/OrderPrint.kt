@@ -60,7 +60,7 @@ fun OrderPrintButtons(o0: Doc, all: List<Doc>, name: String, mobile: String, onB
                 fun f(v: Any?, pat: String) = com.bharti.pro.data.Fmt.parse(v)?.atZone(zone)?.format(java.time.format.DateTimeFormatter.ofPattern(pat, java.util.Locale.ENGLISH))
                 val rates = try { (Repo.setting("gold_rates").value as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap() } catch (_: Exception) { emptyMap<String, Any?>() }
                 val html = com.bharti.pro.data.OrderView.receipt(o, all, o.str("custName"), o.str("custMobile"), OrderDesignStore.full(o0, all), { com.bharti.pro.data.OrderWriter.purityFactor(it, rates) },
-                    { f(it, "dd/MM/yyyy") ?: "-" }, { f(it, "dd MMM yyyy, hh:mm a") ?: "" }, java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+                    { f(it, "dd/MM/yyyy") ?: "-" }, { f(it, "dd MMM yyyy, hh:mm a") ?: "" }, java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")), com.bharti.pro.data.OrderTerms.load())
                 com.bharti.pro.web.HtmlPrinter.print(ctx, "Receipt_" + o.str("invoiceNo"), html)
             }
         }
