@@ -1243,10 +1243,10 @@
                     <span id="bOrdNetLabel">Net Due Now:</span> <strong id="bOrdNet" style="color:var(--active-red);">₹0</strong>
                 </div>
                 <div id="billFinalBox" class="form-group" style="margin:10px 0 0; background:#e8f5e9; border:1px solid #a5d6a7; border-radius:8px; padding:8px;">
-                    <label id="billFinalLabel" for="billFinalAmt" style="color:#1b5e20; font-weight:700;">Final liya ₹ (customer se)</label>
+                    <label id="billFinalLabel" for="billFinalAmt" style="color:#1b5e20; font-weight:700;">Final bill ₹ (grahak se kitna lena tay hua)</label>
                     <div style="display:flex; gap:8px;">
                         <input type="number" id="billFinalAmt" placeholder="Asal rakam" oninput="calcBillingAdjustment()" style="flex:1; min-width:0; font-weight:bold; font-size:1.05rem;">
-                        <select id="billFinalPayMode" style="width:auto;"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select>
+                        <select id="billFinalPayMode" style="width:auto; display:none;"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select>
                     </div>
                     <div id="billFinalHint" style="font-size:0.8rem; color:#555; margin-top:4px;"></div>
                 </div>
@@ -4794,7 +4794,9 @@
             const roundEl = document.getElementById('billRoundOff');
             if (finalTyped) {
                 const F = Math.abs(parseFloat(finalRaw));
-                const ro = finalSide === 'diya' ? (ogForFinal + advForFinal + paidForFinal - F - rawGrand) : (ogForFinal + advForFinal + paidForFinal + F - rawGrand);
+                // 29 Dec 2026 (malik ki haan): lena taraf "Final bill" = advance / purana maal ke baad kitna lena TAY hua. Ye paisa nahi:
+                // paisa sirf neeche "Receive Final Payment" ki lines se. Baaki udhaar = Final bill - payment. (native app v181 OrderBillWriter.calc)
+                const ro = finalSide === 'diya' ? (ogForFinal + advForFinal + paidForFinal - F - rawGrand) : (ogForFinal + advForFinal + F - rawGrand);
                 roundEl.value = Math.round(ro * 100) / 100;
                 roundEl.readOnly = true; roundEl.style.background = '#eee';
             } else {
@@ -4803,16 +4805,16 @@
             }
             {
                 const lbl = document.getElementById('billFinalLabel'), hint = document.getElementById('billFinalHint'), box = document.getElementById('billFinalBox');
-                const need = Math.round(finalSide === 'liya' ? Math.max(0, rawNet) : Math.abs(rawNet));
-                document.getElementById('billFinalPayMode').style.display = finalSide === 'liya' ? '' : 'none';
+                const need = Math.round(finalSide === 'liya' ? Math.max(0, rawNet + paidForFinal) : Math.abs(rawNet));
+                document.getElementById('billFinalPayMode').style.display = 'none'; // paisa ab sirf neeche ki payment lines se
                 if (finalSide === 'diya') {
                     lbl.innerText = 'Final diya ₹ (customer ko)'; lbl.style.color = '#e65100';
                     box.style.background = '#fff3e0'; box.style.borderColor = '#ffcc80';
                     hint.innerHTML = `Hisaab se customer ko <b>₹${need.toLocaleString('en-IN')}</b> dena banta hai. Asal me jitna diya, wahi likho. Farak apne aap round off ban jayega, aur Quick Book me yahi rakam jayegi.`;
                 } else {
-                    lbl.innerText = 'Final liya ₹ (customer se)'; lbl.style.color = '#1b5e20';
+                    lbl.innerText = 'Final bill ₹ (grahak se kitna lena tay hua)'; lbl.style.color = '#1b5e20';
                     box.style.background = '#e8f5e9'; box.style.borderColor = '#a5d6a7';
-                    hint.innerHTML = `Hisaab se customer se <b>₹${need.toLocaleString('en-IN')}</b> lena banta hai. Asal me jitna liya, wahi likho. Farak apne aap round off ban jayega. Khaali chhodo to baaki udhaar rahega.`;
+                    hint.innerHTML = `Advance aur purana maal ke baad hisaab se <b>₹${need.toLocaleString('en-IN')}</b> banta hai. Jitna tay hua wo likho (jaise ₹4,000), farak round off banega. Ye paisa liya nahi maana jaata: jo liya wo neeche "Receive Final Payment" me jodo (Cash / UPI, jitni lines chaho), baaki udhaar rahega.`;
                 }
                 if (finalTyped) {
                     const ro = parseFloat(roundEl.value) || 0;
@@ -4837,7 +4839,7 @@
             const netEl = document.getElementById('bOrdNet');
             const netLbl = document.getElementById('bOrdNetLabel');
             {
-                const finLiya = finalTyped && finalSide === 'liya' ? Math.abs(parseFloat(finalRaw)) || 0 : 0;
+                const finLiya = 0; // 29 Dec: "Final bill" paisa nahi
                 const excess = Math.round(Math.max(0, adv + totalOldGold + paidForFinal + finLiya - newGrandTotal)); // confirmFinalBill ka excessRefund
                 window.__bjBillPay = { side: finalSide, need: Math.round(Math.max(0, rawNet)), paid: paidForFinal, finLiya, excess, finalTyped };
                 document.getElementById('billRefundBox').style.display = excess > 0 ? 'block' : 'none';
@@ -4868,7 +4870,8 @@
         // Save se pehle: null = theek (native app: OrderBillWriter.payError)
         function billPayError() {
             const x = window.__bjBillPay || {}, rs = v => '₹' + Math.round(v).toLocaleString('en-IN');
-            if (x.side === 'liya' && x.finLiya > 0 && x.paid > 0 && x.need <= 0) return `Paisa do jagah likha hai: ${rs(x.paid)} neeche payment me aur ${rs(x.finLiya)} "Final liya" me.\n\nEk jagah se hatao.`;
+            const pa = parseFloat((document.getElementById('billPayAmt') || {}).value);
+            if (pa > 0) return `Payment me ${rs(pa)} likha hai par "Add Payment" nahi dabaya.\n\nAdd Payment dabao ya khaana khaali karo.`;
             if (x.side === 'diya' && x.paid > 0) return `Is bill me customer ko paisa DENA banta hai, par ${rs(x.paid)} liya hua bhi likha hai.\n\nNeeche payment me se wo hatao.`;
             if (x.excess > 0 && !document.getElementById('billRefundMode').value) return `${rs(x.excess)} zyada hai.\n\nChuno: bill me jodo, wapas diya, ya customer ke khaate me jama.`;
             return null;
@@ -4880,7 +4883,6 @@
             if(!amt || amt <= 0) return showToast("Enter a valid payment amount", "error");
             {
                 const x = window.__bjBillPay || {};
-                if (x.side === 'liya' && x.finLiya > 0 && x.need - x.finLiya <= 0) { alert('Poora paisa "Final liya" me likha ja chuka hai. Do jagah mat likho.'); return; }
                 if (x.side === 'diya') {
                     alert("Is bill me customer ko paisa DENA hai, lena nahi.\n\nYe khana customer se liye paise ka hai. Jo paisa customer ko diya, woh upar 'Final diya ₹' me likho.");
                     return;
@@ -4905,10 +4907,7 @@
             const adjustedGrandTotal = parseFloat(document.getElementById('billUpdatedGrandTotal').value) || 0;
             const totalOldGold = billEditOldGoldItems.reduce((sum, og) => sum + (parseFloat(og.value) || 0), 0);
             let netDue = adjustedGrandTotal - totalOldGold - billTotalAdv(o);
-            { // Final liya likha hai to woh bhi jama gino (save par payment banta hai)
-                const fv = document.getElementById('billFinalAmt').value, fl = document.getElementById('billFinalLabel').innerText || '';
-                if (fv !== '' && fl.startsWith('Final liya')) paidNow += Math.abs(parseFloat(fv)) || 0;
-            }
+            // 29 Dec: "Final bill" paisa nahi, isliye yahan nahi judta
             document.getElementById('billRemainingDue').innerText = "₹" + Math.max(0, netDue - paidNow).toLocaleString();
         }
 
@@ -4943,7 +4942,7 @@
                 const fr = document.getElementById('billFinalAmt').value;
                 const F = Math.abs(parseFloat(fr));
                 const lblTxt = document.getElementById('billFinalLabel').innerText;
-                if (fr !== '' && F > 0 && lblTxt.startsWith('Final liya')) {
+                if (false && fr !== '' && F > 0 && lblTxt.startsWith('Final liya')) { // 29 Dec: Final bill se ab koi payment nahi banti
                     finalLiyaPay = { mode: document.getElementById('billFinalPayMode').value || 'Cash', amount: Math.round(F * 100) / 100, date: new Date().toISOString(), stage: 'billing', note: 'Final liya' };
                     billingPayments.push(finalLiyaPay);
                 }
