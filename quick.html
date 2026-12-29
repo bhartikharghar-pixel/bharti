@@ -6628,17 +6628,20 @@
                     if (isPosDuplicate || d.saleId || d.isPos) return;
 
                     if (amt > 0) {
+                        // 29 Dec: split payment (Cash + UPI) - har mode ki Cashbook entry isi kharid ki, do baar na dikhe
+                        const ogPays = Array.isArray(d.payments) && d.payments.length > 1 ? d.payments : null;
                         cFlows.forEach(cf => {
                             if (!cf.alreadyHandled && isSameDay(cf.date, today)) {
                                 let cfCat = String(cf.category || '').toLowerCase();
                                 let cfNote = String(cf.note || '').toLowerCase();
+                                if (ogPays && String(cf.oldGoldId) === String(d.id)) { cf.alreadyHandled = true; return; }
                                 if (Math.abs(parseNum(cf.amount)) === amt && (cfCat.includes('old') || cfNote.includes(`ref #${d.id}`))) {
                                     cf.alreadyHandled = true;
                                 }
                             }
                         });
 
-                        let spl = getSplitStr(null, d.mode, amt, amt);
+                        let spl = getSplitStr(ogPays, d.mode, amt, amt);
                         let itemCaption = `${d.description || d.category || 'Old'} ${wt > 0 ? wt.toFixed(3) : ''}`.trim();
                         pushLog('OldGold', amt, custName, d.description || 'Direct Buy', spl, false, !isSilv && wt > 0 ? [{val: wt, label: 'Old'}] : [], null, itemCaption);
                     }
