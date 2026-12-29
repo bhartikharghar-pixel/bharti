@@ -627,6 +627,7 @@ service cloud.firestore {
 <script src="photo-store.js?v=1"></script>
 <script src="qrcode-gen.js?v=1"></script>
 <script src="bill-print.js?v=6"></script>
+<script src="order-terms.js?v=1"></script>
 <script src="android-bridge.js?v=4"></script>
 <script src="kaam-badge.js?v=3"></script>
 <script src="voice-kharcha.js?v=3"></script>
@@ -749,6 +750,7 @@ service cloud.firestore {
     function bfRenderCommon() {
         const C = bfFmt.common;
         const inp = (id, label, v) => `<div class="form-group"><label>${label}</label><input id="bfc_${id}" value="${bfEsc(v)}"></div>`;
+        const OT = BJOrderTerms.of(C);
         document.getElementById('bfCommon').innerHTML = `
             <div class="form-grid">
                 ${inp('logoTop', 'Naam (bada)', C.logoTop)}${inp('logoSub', 'Naam ke neeche', C.logoSub)}
@@ -764,7 +766,11 @@ service cloud.firestore {
                 <label class="bf-chip"><input type="checkbox" id="bfc_reviewInWa" ${C.reviewInWa !== false ? 'checked' : ''}> Customer ke WhatsApp message me link bheje</label>
             </div>
             <div class="form-group" style="margin-top:10px;"><label>Pata (har line nayi line me)</label><textarea id="bfc_address" rows="3" style="width:100%; box-sizing:border-box;">${bfEsc(C.address)}</textarea></div>
-            <div class="form-group" style="margin-top:10px;"><label>Terms &amp; Conditions (har sharat nayi line me)</label><textarea id="bfc_tcList" rows="9" style="width:100%; box-sizing:border-box; font-size:0.8rem;">${bfEsc((C.tcList || []).join('\n'))}</textarea></div>`;
+            <div class="form-group" style="margin-top:10px;"><label>Terms &amp; Conditions (har sharat nayi line me)</label><textarea id="bfc_tcList" rows="9" style="width:100%; box-sizing:border-box; font-size:0.8rem;">${bfEsc((C.tcList || []).join('\n'))}</textarea></div>
+            <div class="bf-sec">Order receipt ke niyam (doosra panna)</div>
+            <div class="bf-chips"><label class="bf-chip"><input type="checkbox" id="bfc_orderTcPage" ${OT.page ? 'checked' : ''}> Order receipt ke peeche niyam chhape</label></div>
+            <div class="form-group" style="margin-top:10px;"><label>Cancel charge (order ki rakam ka %)</label><input type="number" id="bfc_orderCancelPct" min="0" max="100" step="0.5" value="${OT.pct}"></div>
+            <div class="form-group" style="margin-top:10px;"><label>Order ke niyam (har niyam nayi line me)</label><textarea id="bfc_orderTcList" rows="12" style="width:100%; box-sizing:border-box; font-size:0.8rem;">${bfEsc(OT.list.join('\n'))}</textarea><small style="color:#777;">{pct} ki jagah upar wala % apne aap chhapega.</small></div>`;
     }
     function bfCollect() {
         if (!bfFmt) return;
@@ -788,6 +794,9 @@ service cloud.firestore {
             C.showReviewQr = document.getElementById('bfc_showReviewQr').checked;
             C.reviewInWa = document.getElementById('bfc_reviewInWa').checked;
             C.tcList = document.getElementById('bfc_tcList').value.split('\n').map(x => x.trim()).filter(Boolean);
+            C.orderTcPage = document.getElementById('bfc_orderTcPage').checked;
+            { const p = parseFloat(document.getElementById('bfc_orderCancelPct').value); C.orderCancelPct = p >= 0 && p <= 100 ? p : 10; }
+            C.orderTcList = document.getElementById('bfc_orderTcList').value.split('\n').map(x => x.trim()).filter(Boolean);
         }
     }
     async function bfInit() {
