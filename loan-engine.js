@@ -237,3 +237,21 @@ function loanNetPayable(l) {
     (l.topUps || []).forEach(t => (t.ledger || []).forEach(r => remInt += (r.interestCharged - (r.paidInterest || 0))));
     return { net: Math.round(totalUdhar - totalJama), interest: Math.round(Math.max(0, remInt)) };
 }
+
+// 30 Dec 2026 (malik ki haan): baaki (mool + byaaj) se zyada jama ho to pehle poochho, galle me utna hi jaye jitna girvi me laga.
+// Girvi page (loans.html processPayment) ka hi niyam, Quick / Dashboard ke liye. Cancel = null.
+function loanExtraAsk(l, dateIso, cash, bank) {
+    const pay = cash + bank, t = JSON.parse(JSON.stringify(l));
+    if (!t.payments) t.payments = [];
+    t.payments.push({ date: dateIso, totalAmount: pay, cashAmount: cash, bankAmount: bank, interestPaid: 0, principalPaid: 0, _probe: true });
+    recalculateLoanLedger(t);
+    const p = t.payments.find(x => x._probe);
+    const applied = p ? Math.round((parseFloat(p.interestPaid) || 0) + (parseFloat(p.principalPaid) || 0)) : pay;
+    const extra = Math.round(pay - applied);
+    if (extra < 1) return { cash, bank };
+    const rs = v => '₹' + v.toLocaleString('en-IN');
+    if (applied <= 0) { alert('Is girvi me ab kuch baaki nahi hai.'); return null; }
+    if (!confirm(`${rs(extra)} zyada hai. Wapas karna hai to OK, amount theek karna hai to Cancel.\n\n(OK par sirf ${rs(applied)} jama hoga, zyada wala customer ko wapas)`)) return null;
+    const cutCash = Math.min(cash, extra);
+    return { cash: cash - cutCash, bank: Math.max(0, bank - (extra - cutCash)) };
+}
