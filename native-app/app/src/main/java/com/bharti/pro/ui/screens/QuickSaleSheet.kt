@@ -124,7 +124,7 @@ fun QuickSaleSheet(day: String, nav: Nav, onClose: () -> Unit) {
         Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             Text("Quick Sale • ${Fmt.date(day)}", color = C.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            Seg(listOf("Haath se", "Stock se"), src, { src = it; item = null; rateTouched = false })
+            Seg(listOf("Stock se", "Haath se"), src, { src = it; item = null; rateTouched = false }) // v187: Stock se left, Haath se right (malik)
             Spacer(Modifier.height(8.dp))
             if (src == "Stock se") {
                 val sel = item
