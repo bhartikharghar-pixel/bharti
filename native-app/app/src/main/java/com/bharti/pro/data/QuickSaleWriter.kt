@@ -145,6 +145,9 @@ object QuickSaleWriter {
                 "rate" to j(if (x.rate != 0.0) x.rate else base), "makingType" to "pct", "makingRate" to j(x.mkPct), "makingAmount" to j(x.mkAmt),
                 "baseAmount" to j(base), "gstPct" to j(if (x.gstOn) x.gstPct else 0.0), "gstAmount" to j(gst), "total" to j(gross))
             desc = "${iv.str("category")} (${iv.str("barcode")})"
+            // v188: chaandi product (Payal) ka loose box = bill par product ka naam (Naya Bill SilverSale.tag jaisa)
+            iv.str("product").trim().takeIf { it.isNotBlank() && iv.str("barcode").uppercase().startsWith("LOOSE") }?.let { p ->
+                item["product"] = p; item["itemName"] = p; desc = "$p (${iv.str("category")})" }
             val cat = iv.str("category").uppercase()
             val bulk = sv || cat.contains("LOOSE") || cat.contains("MIX") || iv.str("barcode").uppercase().startsWith("LOOSE") || pcs > 1
             val upd = linkedMapOf<String, Any?>()

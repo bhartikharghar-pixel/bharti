@@ -61,7 +61,7 @@ fun QuickSaleSheet(day: String, nav: Nav, onClose: () -> Unit) {
     val ratesV by remember { Repo.setting("gold_rates") }.collectAsStateWithLifecycle()
     val rates = (ratesV as? Map<String, Any?>) ?: emptyMap()
 
-    var src by remember { mutableStateOf("Haath se") }
+    var src by remember { mutableStateOf("Stock se") } // v188: kholte hi Stock se (malik)
     var iq by remember { mutableStateOf("") }
     var item by remember { mutableStateOf<Doc?>(null) }
     var sellWt by remember { mutableStateOf("") }
@@ -130,7 +130,8 @@ fun QuickSaleSheet(day: String, nav: Nav, onClose: () -> Unit) {
                 val sel = item
                 if (sel != null) {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Field).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("✓ ${sel.str("barcode")} • ${sel.str("category")} • ${sel.str("purity")}", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        val selP = sel.str("product").trim().takeIf { it.isNotBlank() && sel.str("barcode").uppercase().startsWith("LOOSE") } // v188
+                        Text(if (selP != null) "✓ $selP • ${sel.str("category")} • ${sel.str("purity")} • bacha ${n2(com.bharti.pro.data.Calc.itemWt(sel))} g" else "✓ ${sel.str("barcode")} • ${sel.str("category")} • ${sel.str("purity")}", color = C.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Text("Badlo", color = C.Blue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.press { item = null })
                     }
                     Spacer(Modifier.height(6.dp))
@@ -138,7 +139,11 @@ fun QuickSaleSheet(day: String, nav: Nav, onClose: () -> Unit) {
                 } else {
                     SearchBox(iq, { iq = it }, "Barcode / category")
                     val t = iq.trim().uppercase()
-                    if (t.length >= 2) inv.docs.filter { it.str("status") == "stock" && (it.str("barcode").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("huid").uppercase().contains(t)) }.take(10).forEach { d ->
+                    // v188: chaandi product se (Naya Bill jaisa): "payal" = har box me Payal kitna bacha; wazan khaali, khud likho
+                    val pGroups = SilverSale.matches(iq, inv.docs, emptySet())
+                    val pIds = pGroups.flatMap { g -> g.second.map { it.str("id") } }.toSet()
+                    SilverSaleList(pGroups) { d -> item = d; sellWt = ""; iq = ""; rateTouched = false }
+                    if (t.length >= 2) inv.docs.filter { it.str("id") !in pIds && it.str("status") == "stock" && (it.str("barcode").uppercase().contains(t) || it.str("category").uppercase().contains(t) || it.str("huid").uppercase().contains(t)) }.take(10).forEach { d ->
                         val aw = QuickDay.pf(d["netWt"].takeIf { com.bharti.pro.data.truthy(it) } ?: d["grossWt"].takeIf { com.bharti.pro.data.truthy(it) } ?: d["weight"])
                         Text("${d.str("barcode")} • ${d.str("category")} • ${d.str("purity")} • ${n2(aw)} g", color = C.Text, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.fillMaxWidth().press { item = d; sellWt = n2(aw); iq = ""; rateTouched = false }.padding(vertical = 6.dp))
@@ -223,6 +228,7 @@ fun QuickSaleSheet(day: String, nav: Nav, onClose: () -> Unit) {
                 err = null
                 if (!typed) { err = "'Customer se kitna liya' khali hai. Rakam likho ya 'Ye rakam lo' dabao."; return@FButton }
                 if (src == "Stock se" && item == null) { err = "Stock se item chuno"; return@FButton }
+                if (src == "Stock se" && (sellWt.toDoubleOrNull() ?: 0.0) <= 0.0 && item?.str("product")?.isNotBlank() == true && item?.str("barcode")?.uppercase()?.startsWith("LOOSE") == true) { err = "Kitna wazan becha, likho"; return@FButton } // v188
                 busy = true
                 scope.launch {
                     try {
