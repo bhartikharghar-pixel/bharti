@@ -65,7 +65,7 @@ class VoiceService : Service() {
         ears = VoiceEars(this, object : VoiceEars.Cb {
             override fun partial(t: String) { VoiceBus.partial = t }
             override fun results(alts: List<String>) { VoiceBus.listening = false; VoiceBrain.input(alts.first()) }
-            override fun error(code: Int) { VoiceBus.listening = false; VoiceBus.partial = ""; onEarError(code) }
+            override fun error(code: Int, both: Boolean, mode: String) { VoiceBus.listening = false; VoiceBus.partial = ""; onEarError(code, both, mode) }
         })
         session = MediaSession(this, "bj_voice").apply {
             setCallback(object : MediaSession.Callback() {
@@ -138,7 +138,8 @@ class VoiceService : Service() {
 
     fun say(text: String, thenListen: Boolean) {
         ears.cancel(); VoiceBus.listening = false
-        mouth.say(text) { if (thenListen) listen() else mouth.releaseLater() }
+        // v186: sawaal ke baad thoda ruk kar suno (earbud ki awaaz "bolne" se "sunne" par badle)
+        mouth.say(text) { if (thenListen) main.postDelayed({ if (!mouth.speaking) listen() }, 600) else mouth.releaseLater() }
     }
 
     fun idle() = mouth.releaseLater()
@@ -148,15 +149,18 @@ class VoiceService : Service() {
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     } catch (_: Exception) { false }
 
-    private fun onEarError(code: Int) {
-        when (code) {
-            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceBrain.silence()
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceBrain.trouble("माइक की इजाज़त नहीं है।", "Mic ki ijaazat nahi hai. Phone ki Settings > Apps me mic chalu karo.")
-            VoiceEars.NONE -> VoiceBrain.trouble("इस फ़ोन में सुनने वाला सिस्टम नहीं मिला।", "Phone me bolne-se-likhne wala system (Google) nahi mila.")
-            12, 13, SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER, 11 ->
-                if (!online() || code == 12 || code == 13) VoiceBrain.trouble("बिना नेट हिंदी सुनने का पैक नहीं मिला। सेटिंग्स में वॉइस मोड देखिए।", "Bina net Hindi sunne ka pack nahi mila. Settings > Voice mode me \"Hindi pack\" dekho (ek baar net chahiye).")
-                else VoiceBrain.trouble("सुनने में दिक्कत हुई, फिर से टैप कीजिए।", "Sunne me dikkat (code $code). Dobara tap karo.")
-            else -> VoiceBrain.trouble("सुनने में दिक्कत हुई, फिर से टैप कीजिए।", "Sunne me dikkat (code $code). Dobara tap karo.")
+    /** v186: "pack nahi" sirf tab jab dono tareeke Hindi na hone / bina net na chalne ki galti dein; screen par code bhi */
+    private fun onEarError(code: Int, both: Boolean, mode: String) {
+        val tag = "(code $code, $mode)"
+        val lang = code == 12 || code == 13
+        val net = code == SpeechRecognizer.ERROR_NETWORK || code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || code == SpeechRecognizer.ERROR_SERVER
+        when {
+            code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceBrain.silence()
+            code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceBrain.trouble("माइक की इजाज़त नहीं है।", "Mic ki ijaazat nahi hai. Phone ki Settings > Apps me mic chalu karo. $tag")
+            code == VoiceEars.NONE -> VoiceBrain.trouble("इस फ़ोन में सुनने वाला सिस्टम नहीं मिला।", "Phone me bolne-se-likhne wala system (Google) nahi mila. $tag")
+            both && (lang || net && !online()) -> VoiceBrain.trouble("बिना नेट हिंदी सुनने का पैक नहीं मिला। सेटिंग्स में वॉइस मोड देखिए।",
+                "Bina net Hindi sunne ka pack nahi mila $tag. Settings > Voice mode me \"Jaanch\" dabao.")
+            else -> VoiceBrain.trouble("सुनने में दिक्कत हुई, फिर से टैप कीजिए।", "Sunne me dikkat $tag. Dobara tap karo.")
         }
     }
 

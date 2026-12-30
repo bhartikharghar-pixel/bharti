@@ -18,7 +18,7 @@ object VoiceKharcha {
         "वाला", "वाले", "वाली", "लिए", "लिये", "दिया", "दिए", "दी", "लिया", "गया", "गए", "गई", "हुआ", "हुए", "एंट्री", "entry", "नोट", "note", "भाई", "जी", "अभी", "आज",
         "ka", "ki", "ke", "ko", "me", "mein", "se", "hai", "likho", "likh", "daalo", "dalo", "karo", "kar", "wala", "wale", "wali", "liye", "diya", "liya", "gaya", "hua",
         "bhai", "abhi", "aaj", "mode", "मोड", "पेमेंट", "payment", "दोनों", "दोनो", "dono", "सब", "sab", "सारे", "पैसा", "पैसे", "paisa", "paise", "मैंने", "हमने", "maine",
-        "ok", "ओके", "बस", "bas", "हां", "हाँ", "haan", "और", "aur", "यह", "ये", "ye", "yeh", "है।",
+        "ok", "ओके", "बस", "bas", "किए", "किया", "किये", "kiye", "kiya", "kia", "हो", "गये", "हां", "हाँ", "haan", "और", "aur", "यह", "ये", "ye", "yeh", "है।",
     )
     private val verbBeforeDo = f("लिख", "कर", "डाल", "दे", "जोड़", "बना", "लगा", "likh", "kar", "daal", "dal", "de", "jod", "bana", "laga", "चढ़ा")
     private val sep = f("और", "aur", "तथा", "plus", "फिर", "phir", "then", "एवं", "evam", "साथ")

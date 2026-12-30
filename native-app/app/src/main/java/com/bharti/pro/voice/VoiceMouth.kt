@@ -71,6 +71,8 @@ class VoiceMouth(private val ctx: Context, private val onReleased: () -> Unit) {
                 .setUsage(if (scoUp) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT).build()
             t.setAudioAttributes(attrs)
             curId = "v" + (++n); this.then = then; speaking = true; VoiceBus.speaking = true
+            val id = curId // v186: kuch phone onDone nahi bhejte: andaaze ke samay baad khud aage badho
+            main.postDelayed({ finished(id) }, 4000L + text.length * 110L)
             val p = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, if (scoUp) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC) }
             if (t.speak(text, TextToSpeech.QUEUE_FLUSH, p, curId) != TextToSpeech.SUCCESS) { speaking = false; VoiceBus.speaking = false; this.then = null; then() }
         }

@@ -41,13 +41,27 @@ object VoiceWords {
 }
 
 object VoiceRouter {
-    /** Sirf pehle 3 shabd dekhte hain: "chai ka bill nahi, kharcha" jaisa beech ka shabd galti se kaam na badle */
-    fun route(text: String, head: Int = 3): Intent {
+    /** "बिजली का बिल" / "light bill" / "फोन बिल" = kharche ka bill, bikri nahi */
+    private val utility = setOf("बिजली", "लाइट", "light", "bijli", "electric", "फोन", "फ़ोन", "phone", "मोबाइल", "mobile", "नेट", "net", "wifi", "वाईफाई",
+        "पानी", "pani", "paani", "गैस", "gas", "रिचार्ज", "recharge", "dth", "केबल", "cable").map { VoiceText.fold(it) }.toSet()
+
+    /**
+     * v186: poore vaakya me kaam ka shabd ("500 रुपये का खर्च" me "खर्च" chautha shabd hai). Do alag kaam ke shabd hon to MULTI (poochho).
+     * head = sirf pehle itne shabd (kharcha chalte waqt beech me doosra kaam pakadne ke liye 2).
+     */
+    fun route(text: String, head: Int = 1000): Intent {
         val t = VoiceText.tokens(text).take(head)
-        val found = t.mapNotNull { VoiceWords.intentOf(it) }.toSet()
-        return when (found.size) { 0 -> Intent.NONE; 1 -> found.first(); else -> Intent.MULTI }
+        val found = HashSet<Intent>()
+        t.forEachIndexed { i, w ->
+            val it0 = VoiceWords.intentOf(w) ?: return@forEachIndexed
+            // "बिजली का बिल" jaisa bill = kharche ka, jab saath me kharcha bhi bola ho
+            if (it0 == Intent.BILL && (t.getOrNull(i - 1) in utility || t.getOrNull(i - 2) in utility)) { found.add(Intent.NONE); return@forEachIndexed }
+            found.add(it0)
+        }
+        val real = found - Intent.NONE
+        return when (real.size) { 0 -> Intent.NONE; 1 -> real.first(); else -> Intent.MULTI }
     }
 
-    /** "kaunsa kaam?" ke jawab me: poore chhote jawab me dhoondo */
-    fun answer(text: String): Intent = route(text, head = 6)
+    /** "kaunsa kaam?" ke jawab me */
+    fun answer(text: String): Intent = route(text)
 }

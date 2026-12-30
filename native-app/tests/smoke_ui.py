@@ -515,9 +515,9 @@ def vsay(v):
     f = vfield()
     if not f: info("voice ka likhne wala khaana nahi mila", texts()[:20]); return False
     put(f, v.replace(" ", "%s")); tap("Aage", last=True, wait=3); return True
-menu("Settings"); tap("🎧 Voice mode (earbud)", wait=1, scroll=16); sw = tap("Voice mode switch", wait=4); shot("voice_settings")
+menu("Settings"); tap("🎧 Voice mode (earbud)", wait=1, scroll=16); sw = tap("Voice mode switch", wait=4); up(); shot("voice_settings")
 ok("Voice mode chalu hua (crash nahi)", sw and has("Abhi bolo") and not crash(), texts()[-15:])
-tap("🎤 Abhi bolo", wait=4); shot("voice_dabba"); ok("Voice ka dabba khula", has("🎧 Voice") and not crash(), texts()[:20])
+tap("🎤 Abhi bolo", wait=4, scroll=3); shot("voice_dabba"); ok("Voice ka dabba khula", has("Ya likho") and not crash(), texts()[:20])
 CFv = docs("cashflow")
 if vsay("kharcha chai 150 cash"):
     shot("voice_readback"); ok("kharcha ka readback aaya (abhi save nahi)", has("सेव करूं") and has("chai") and len(docs("cashflow")) == len(CFv), [x for x in texts() if "सेव" in x or "chai" in x or "₹" in x][:8])
