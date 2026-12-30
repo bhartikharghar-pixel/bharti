@@ -536,15 +536,16 @@ if vsay("kharcha chai 150 cash"):
     vsay("kharcha petrol 500"); vsay("cancel"); shot("voice_cancel"); ok("cancel par kuch save nahi", len(docs("cashflow")) == len(CFv) + 1, texts()[:12])
 # v189: bol kar bill -> bhara hua Naya Bill, save khud dabane par hi
 SLv = docs("sales"); CFb = docs("cashflow")
-if vsay("bill mahesh chandi payal 50 gram 12000 cash"):
-    shot("voice_bill"); ok("bill ka readback (daam, wazan, grahak)", has("बिल खोलूं") and has("50 g") and has("mahesh") and has("₹12,000"), [x for x in texts() if "₹" in x or "बिल" in x][:8])
+if vsay("bill mahesh chandi payal 50 gram 12000 upi plus cash"):
+    shot("voice_bill_dono"); ok("UPI plus cash par kitna-kitna poocha", has("कैश कितना"), [x for x in texts() if "₹" in x or "कैश" in x][:8]) # v190
+    vsay("7000 cash"); shot("voice_bill"); ok("bill ka readback (daam, wazan, grahak)", has("बिल खोलूं") and has("50 g") and has("mahesh") and has("₹12,000"), [x for x in texts() if "₹" in x or "बिल" in x][:8])
     vsay("haan"); time.sleep(3); shot("voice_bill_khula")
     ok("bhara hua Naya Bill khula", has("Bol kar bhara") and not crash(), texts()[:25]); ok("bolne se bill save nahi hua", len(docs("sales")) == len(SLv))
     tap("Save Bill", exact=False, wait=4)
     for w in ("Haan", "Save karo", "Bina HUID ke save karo"): tap(w, wait=2)
     time.sleep(2); shot("voice_bill_save"); ns = [x for k, x in docs("sales").items() if k not in SLv]
     ok("bola hua bill ₹12,000 ka save", len(ns) == 1 and abs(float(ns[0].get("grandTotal", 0)) - 12000) <= 1, [[x.get("invoiceNo"), x.get("grandTotal"), x.get("customerName")] for x in ns])
-    nc = [x for k, x in docs("cashflow").items() if k not in CFb]; ok("₹12,000 Cash galle me", len(nc) == 1 and nc[0].get("mode") == "Cash" and abs(float(nc[0].get("amount", 0)) - 12000) <= 1, [[x.get("type"), x.get("mode"), x.get("amount")] for x in nc])
+    nc = [x for k, x in docs("cashflow").items() if k not in CFb]; ok("₹7,000 Cash aur ₹5,000 UPI alag", sorted((x.get("mode"), round(float(x.get("amount", 0)))) for x in nc) == [("Cash", 7000), ("UPI", 5000)], [[x.get("type"), x.get("mode"), x.get("amount")] for x in nc])
     tap("Bill dekhein", wait=2)
 else: tap("  ✕", wait=1)
 

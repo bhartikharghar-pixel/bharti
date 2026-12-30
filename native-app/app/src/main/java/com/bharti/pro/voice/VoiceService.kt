@@ -64,7 +64,7 @@ class VoiceService : Service() {
         mouth = VoiceMouth(this) { silence() }
         ears = VoiceEars(this, object : VoiceEars.Cb {
             override fun partial(t: String) { VoiceBus.partial = t }
-            override fun results(alts: List<String>) { VoiceBus.listening = false; VoiceBrain.input(alts.first()) }
+            override fun results(alts: List<String>) { VoiceBus.listening = false; VoiceBrain.heard(alts) }
             override fun error(code: Int, both: Boolean, mode: String) { VoiceBus.listening = false; VoiceBus.partial = ""; onEarError(code, both, mode) }
         })
         session = MediaSession(this, "bj_voice").apply {

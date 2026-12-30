@@ -38,6 +38,18 @@ class VoiceTalk {
     private fun has(t: String, set: Set<String>) = toks(t).any { it in set }
     private fun only(t: String, set: Set<String>) = toks(t).let { it.isNotEmpty() && it.all { w -> w in set } }
 
+    private val saveTail = VoiceWords.change + VoiceWords.yes + setOf("दो", "do", "दीजिए")
+    /** v190: "सेव करूं?" ke jawab me "सेव" ya usse milta shabd ("सेब"), aur kuch nahi. Akela "सब" bhi (phone "सेव" ko aise bhi sunta hai) */
+    private fun saveOnly(t: String): Boolean = toks(t).let { l -> l == listOf("सब") || l.size in 1..4 && (l[0] in VoiceWords.save || l[0] in VoiceWords.saveLike) && l.drop(1).all { it in saveTail } }
+
+    /** v190: phone ke 3 andaazon me se chuno. Sirf "सेव करूं?" / "बिल खोलूं?" ke jawab me; kisi me bhi cancel / nahi ho to pehla hi */
+    fun pick(alts: List<String>): String {
+        val a = alts.first()
+        if (st != St.KH_READY && st != St.SL_READY || alts.any { has(it, VoiceWords.cancel) || has(it, VoiceWords.no) }) return a
+        if (toks(a).size > 3 || toks(a).any { VoiceNum.isNumWord(it) || VoiceWords.modeOf(it) != null }) return a // badlaav bola hai, save nahi
+        return alts.firstOrNull { if (st == St.KH_READY) saveOnly(it) else saveOnly(it) || VoiceSale.wantsOpen(it) } ?: a
+    }
+
     private fun next(): Out {
         tries = 0
         val m = VoiceKharcha.missing(rows)
@@ -85,7 +97,7 @@ class VoiceTalk {
                 else { tries++; if (tries >= 3) Out("समझ नहीं आया। ड्राफ्ट रखा है, टैप करके फिर बोलिए। " + VoiceSale.question(d, m), false) else Out("समझ नहीं आया। " + VoiceSale.question(d, m), true) }
             }
             else -> when {
-                VoiceSale.wantsOpen(text) -> Out("", false, Act.Bill(d))
+                VoiceSale.wantsOpen(text) || saveOnly(text) -> Out("", false, Act.Bill(d))
                 only(text, VoiceWords.no) -> Out("क्या बदलना है? बोलिए, या कैंसिल।", true)
                 VoiceSale.edit(d, text) != VoiceKharcha.Edit.NOTHING -> saleNext()
                 else -> Out("समझ नहीं आया। खोलो बोलिए, कैंसिल बोलिए, या जो बदलना है वो।", true)
@@ -140,7 +152,7 @@ class VoiceTalk {
                 else { tries++; if (tries >= 3) { Out("समझ नहीं आया। ड्राफ्ट रखा है, टैप करके फिर बोलिए। " + VoiceKharcha.question(rows, m), false) } else Out(VoiceKharcha.question(rows, m), true) }
             }
             St.KH_READY -> when {
-                has(text, VoiceWords.save) -> { print = has(text, VoiceWords.print); Out("", false, Act.Save(rows.map { it.copy() }, false, print)) }
+                has(text, VoiceWords.save) || saveOnly(text) -> { print = has(text, VoiceWords.print); Out("", false, Act.Save(rows.map { it.copy() }, false, print)) }
                 only(text, VoiceWords.yes) -> Out("पक्का करने के लिए सेव बोलिए, या कैंसिल।", true)
                 only(text, VoiceWords.no) -> Out("क्या बदलना है? बोलिए, या कैंसिल।", true)
                 else -> when (VoiceKharcha.edit(rows, text)) {

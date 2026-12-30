@@ -14,6 +14,8 @@ object VoiceWords {
     val vyapari = f("व्यापारी", "वैपारी", "बेपारी", "ब्यापारी", "व्यपारी", "vyapari", "vyapaari", "vyopari", "byapari", "bepari", "merchant", "मर्चेंट", "वेपारी")
 
     val save = f("सेव", "save", "सेफ", "seve")
+    /** v190: akela "सेव" phone aksar aise sunta hai. Sirf "सेव करूं?" ke jawab me, aur sirf jab poori baat itni hi ho */
+    val saveLike = f("सेब", "सेवा", "शेव", "सेवे", "सेवन", "सेफ", "सव", "साव", "safe", "seb", "sev", "sewa", "shave", "seva")
     val print = f("प्रिंट", "print", "प्रिंटर")
     val yes = f("हां", "हाँ", "हा", "हान", "haan", "han", "ha", "haa", "ok", "okay", "ओके", "ठीक", "theek", "thik", "सही", "sahi", "जी", "ji", "डाल", "डालो", "daalo", "dalo")
     val no = f("नहीं", "नही", "नई", "nahi", "nahin", "na", "ना", "no", "मत", "mat")
@@ -24,7 +26,7 @@ object VoiceWords {
     val change = f("करो", "करिए", "कीजिए", "karo", "kar", "बदलो", "badlo", "बदल", "change")
     val all = f("दोनों", "दोनो", "dono", "सब", "सारे", "sab", "sabhi", "सभी", "teeno", "तीनों")
 
-    val cash = f("कैश", "केश", "कैस", "नकद", "नगद", "cash", "nakad", "nagad", "kash", "galla", "गल्ला", "गल्ले")
+    val cash = f("कैश", "केश", "कैस", "केस", "कॅश", "case", "नकद", "नगद", "cash", "nakad", "nagad", "kash", "galla", "गल्ला", "गल्ले")
     val upi = f("यूपीआई", "यूपीआइ", "upi", "gpay", "phonepe", "paytm", "पेटीएम", "ऑनलाइन", "आनलाइन", "online", "बैंक", "bank", "स्कैनर", "scanner", "qr", "क्यूआर", "गूगल", "google", "जीपे")
 
     /** Kis ka shabd hai: kharcha ke liye "खर्च..." se shuru koi bhi roop (खर्चा, खर्चे, kharche) */

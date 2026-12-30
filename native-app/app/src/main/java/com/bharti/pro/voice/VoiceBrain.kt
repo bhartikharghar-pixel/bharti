@@ -81,6 +81,9 @@ object VoiceBrain {
         handle(talk.heard(text, now()), fromTalk = true)
     }
 
+    /** v190: kaan se aaye 3 andaaze */
+    fun heard(alts: List<String>) = input(talk.pick(alts))
+
     fun silence() = handle(talk.noSpeech(now()))
 
     fun cancelDraft() { if (talk.active) input("कैंसिल") }

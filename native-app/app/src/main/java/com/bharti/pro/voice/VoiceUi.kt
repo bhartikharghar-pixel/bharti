@@ -124,7 +124,7 @@ fun VoiceOverlay(goTab: (String) -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 var typed by remember { mutableStateOf("") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FField(typed, { typed = it }, "Ya likho: खर्चा चाय 150 कैश", Modifier.weight(1f))
+                    FField(typed, { typed = it }, if (VoiceBus.sale.isNotEmpty()) "Ya likho: 6000 कैश 4000 यूपीआई" else "Ya likho: खर्चा चाय 150 कैश", Modifier.weight(1f))
                     FButton("Aage", Modifier.weight(0.35f)) { VoiceBrain.input(typed); typed = "" }
                 }
                 Spacer(Modifier.height(6.dp))

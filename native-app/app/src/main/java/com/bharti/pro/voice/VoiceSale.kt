@@ -12,12 +12,14 @@ class SaleDraft {
     /** Poora (ya bacha hua) paisa is tareeke se */
     var full: Boolean? = null
     var credit = false
+    /** v190: Cash aur UPI dono bola, par kitna-kitna nahi */
+    var split = false
     var balance: Long? = null
     var discount = 0L
     val notes = LinkedHashSet<String>()
 
     val total: Long get() = items.sumOf { it.price ?: 0L } - discount
-    val payKnown get() = pays.isNotEmpty() || full != null || credit && balance == null
+    val payKnown get() = !split && (pays.isNotEmpty() || full != null || credit && balance == null)
     fun payments(): List<Pair<Boolean, Long>> {
         val said = pays.sumOf { it.second }; val rest = total - said - (balance ?: 0L); val f = full
         return if (f != null && rest > 0) pays + (f to rest) else pays.toList()
@@ -81,9 +83,9 @@ object VoiceSale {
     private val openW = f("खोलो", "खोल", "खोलिए", "खोलें", "भरो", "भर", "बनाओ", "बना", "kholo", "khol", "bharo", "banao", "bana", "open")
     private val filler = f(
         "का", "की", "के", "को", "ने", "में", "मे", "से", "है", "हैं", "था", "थी", "लिखो", "लिख", "डालो", "करो", "कर", "वाला", "वाले", "वाली", "लिए", "दिया", "दिए", "दी", "लिया", "ली", "लिए",
-        "गया", "गई", "हुआ", "हुई", "भाई", "जी", "अभी", "आज", "पैसा", "पैसे", "पेमेंट", "मोड", "नया", "नई", "एंट्री", "वजन", "वज़न", "वेट", "रकम", "कीमत", "दाम", "नंबर", "मोबाइल", "फोन", "पर", "बस", "यह", "ये", "एक", "पीस", "नग", "जोड़ी", "जोड़", "वो", "हम", "हमने", "मैंने", "गए", "मिला", "मिले", "समेत", "जीएसटी", "सही", "बदलो", "ठीक", "हो",
+        "गया", "गई", "हुआ", "हुई", "भाई", "जी", "अभी", "आज", "पैसा", "पैसे", "पेमेंट", "मोड", "नया", "नई", "एंट्री", "वजन", "वज़न", "वेट", "रकम", "कीमत", "दाम", "नंबर", "मोबाइल", "फोन", "पर", "बस", "यह", "ये", "एक", "पीस", "नग", "जोड़ी", "जोड़", "वो", "हम", "हमने", "मैंने", "गए", "मिला", "मिले", "समेत", "जीएसटी", "सही", "बदलो", "ठीक", "हो", "दोनों", "दोनो", "आधा", "आधे", "फिर", "बोला", "मिलाकर",
         "ka", "ki", "ke", "ko", "ne", "me", "mein", "se", "hai", "likho", "likh", "daalo", "dalo", "karo", "kar", "wala", "wale", "wali", "liye", "diya", "liya", "li", "di", "gaya", "bhai", "ji", "aaj", "abhi",
-        "paisa", "paise", "payment", "naya", "nayi", "entry", "wajan", "vajan", "weight", "raqam", "rakam", "kimat", "daam", "number", "mobile", "phone", "par", "bas", "ye", "piece", "pcs", "jodi", "gst", "mila", "badlo", "ho",
+        "paisa", "paise", "payment", "naya", "nayi", "entry", "wajan", "vajan", "weight", "raqam", "rakam", "kimat", "daam", "number", "mobile", "phone", "par", "bas", "ye", "piece", "pcs", "jodi", "gst", "mila", "badlo", "ho", "dono", "aadha", "adha",
     )
 
     fun wantsOpen(text: String) = VoiceText.tokens(text).let { t -> t.isNotEmpty() && t.all { it in openW || it in VoiceWords.yes || it in VoiceWords.save || it in VoiceWords.bill || it in filler || it == "दो" || it == "do" } && t.any { it in openW || it in VoiceWords.yes || it in VoiceWords.save } }
@@ -92,12 +94,16 @@ object VoiceSale {
     private class Got {
         val items = ArrayList<SItem>()
         val bare = ArrayList<Long>(); val bound = ArrayList<Pair<Boolean, Long>>()
+        /** kai tareeke bina rakam ke: dono */
+        var both = false
         var lone: Boolean? = null; var rest: Boolean? = null; var credit = false
         var balance: Long? = null; var discount: Long? = null; var total: Long? = null
         val name = ArrayList<String>(); var marked = false; var mobile = ""
         val notes = ArrayList<String>()
         /** kai item: item ke saath bola paisa hi uska daam */
         var priceMode: Boolean? = null
+        /** ek tareeke ki rakam boli, doosra tareeka bina rakam */
+        var other: Boolean? = null
     }
 
     private fun scan(text: String): Got {
@@ -215,7 +221,7 @@ object VoiceSale {
             when {
                 p >= 0 && n(p) != null && !used[p] && p !in mode -> mode[p] = m
                 n(i + 1) != null && !used[i + 1] -> mode[i + 1] = m
-                else -> g.lone = m
+                else -> { if (g.lone != null && g.lone != m) g.both = true; g.lone = m }
             }
         }
         // tukde ("और" se)
@@ -267,6 +273,9 @@ object VoiceSale {
         for (k in nums) if (k !in taken) { val v = Math.round(n(k)!!); if (v > 0) { val m = mode[k]; if (m != null) g.bound.add(m to v) else g.bare.add(v) } }
         for (sg in got) if (sg.item.purity in setOf("14K", "20K", "23K")) { g.notes.add("Purity ${sg.item.purity} boli thi: bill me khud badlo"); sg.item.purity = "" }
         g.items.addAll(got.map { it.item })
+        // "4000 यूपीआई और कैश": baaki doosre tareeke se
+        val b1 = g.bound.singleOrNull()
+        if (b1 != null && g.lone != null && g.lone != b1.first && g.rest == null) g.other = g.lone
         return g
     }
 
@@ -282,16 +291,17 @@ object VoiceSale {
             val it = d.items[0]; val paidSum = g.bound.sumOf { b -> b.second }
             val b = if (g.total != null) listOf(g.total!!) else g.bare
             when {
-                b.size == 1 && paidSum <= b[0] -> { it.price = b[0]; d.pays.addAll(g.bound); d.full = g.rest ?: g.lone.takeIf { g.bound.isEmpty() } }
+                b.size == 1 && paidSum <= b[0] -> { it.price = b[0]; d.pays.addAll(g.bound); d.split = g.both && g.bound.isEmpty() || g.other != null && paidSum >= b[0]; if (d.split) d.pays.clear() else d.full = g.rest ?: g.other ?: g.lone.takeIf { g.bound.isEmpty() } }
                 b.isNotEmpty() -> d.full = null // do khule ank ya paisa daam se zyada: poochho
-                g.bound.size == 1 && g.balance == null && !g.credit && g.rest == null -> { it.price = g.bound[0].second; d.full = g.bound[0].first }
+                g.bound.size == 1 && g.balance == null && !g.credit && g.rest == null -> { it.price = g.bound[0].second; if (g.other != null) d.split = true else d.full = g.bound[0].first }
                 g.bound.size == 1 && (g.credit && g.balance == null || g.rest != null) -> { d.pays.addAll(g.bound); d.full = g.rest } // "4000 कैश बाकी उधार": daam nahi bola
                 g.bound.isNotEmpty() -> { it.price = paidSum + (g.balance ?: 0); d.pays.addAll(g.bound) }
-                else -> d.full = g.lone
+                else -> if (g.both) d.split = true else d.full = g.lone
             }
         } else if (d.items.size > 1) {
             d.pays.addAll(g.bound)
-            d.full = g.rest ?: (g.priceMode ?: g.lone).takeIf { g.bound.isEmpty() }
+            if (g.bound.isEmpty() && (g.both || g.priceMode != null && g.lone != null && g.lone != g.priceMode)) d.split = true
+            else d.full = g.rest ?: g.other ?: (g.priceMode ?: g.lone).takeIf { g.bound.isEmpty() }
             if (g.bare.isNotEmpty()) d.notes.add("Ye raqam samajh nahi aayi: " + g.bare.joinToString(", ") { "₹$it" })
         }
         return d
@@ -299,7 +309,7 @@ object VoiceSale {
 
     fun empty(d: SaleDraft) = d.items.isEmpty() && d.cust.isBlank() && d.mobile.isBlank()
 
-    sealed class Miss { object Item : Miss(); data class Metal(val i: Int) : Miss(); data class Weight(val i: Int) : Miss(); data class Price(val i: Int) : Miss(); object Pay : Miss(); object Cust : Miss() }
+    sealed class Miss { object Item : Miss(); data class Metal(val i: Int) : Miss(); data class Weight(val i: Int) : Miss(); data class Price(val i: Int) : Miss(); object Pay : Miss(); object Split : Miss(); object Left : Miss(); object Cust : Miss() }
 
     fun missing(d: SaleDraft): Miss? {
         if (d.items.isEmpty()) return Miss.Item
@@ -311,7 +321,9 @@ object VoiceSale {
             }
             if (x.price == null) return Miss.Price(i)
         }
+        if (d.split) return Miss.Split
         if (!d.payKnown) return Miss.Pay
+        if (!d.credit && d.full == null && d.total > d.paid) return Miss.Left // chupchap udhaar nahi
         return if (d.custDone) null else Miss.Cust
     }
 
@@ -323,6 +335,8 @@ object VoiceSale {
         is Miss.Weight -> "${hi(d.items[m.i])} का वज़न कितने ग्राम?"
         is Miss.Price -> "${hi(d.items[m.i])} के कितने रुपये, जीएसटी समेत?"
         is Miss.Pay -> if (d.balance != null) "जो पैसा मिला वो कैश या यूपीआई?" else "पैसा कैश, यूपीआई, या उधार?"
+        is Miss.Split -> "कुल ${VoiceText.rupees(d.total)}। कैश कितना, यूपीआई कितना?"
+        is Miss.Left -> "बाकी ${VoiceText.rupees(d.total - d.paid)} उधार, कैश या यूपीआई?"
         is Miss.Cust -> "ग्राहक का नाम?"
     }
 
@@ -330,7 +344,7 @@ object VoiceSale {
     fun answer(d: SaleDraft, m: Miss, text: String): Boolean {
         val g = scan(text)
         fun money(): Long? = (listOfNotNull(g.total) + g.bare + g.bound.map { it.second }).singleOrNull()
-        fun modeOnly() = if (g.credit) null else g.bound.singleOrNull()?.first ?: g.lone
+        fun modeOnly() = if (g.credit || g.both || g.other != null) null else g.bound.singleOrNull()?.first ?: g.lone
         return when (m) {
             is Miss.Item -> {
                 val x = g.items.firstOrNull()
@@ -345,9 +359,40 @@ object VoiceSale {
             is Miss.Metal -> { val x = g.items.firstOrNull { it.metal.isNotEmpty() } ?: return false; d.items[m.i].metal = x.metal; if (x.purity.isNotEmpty()) d.items[m.i].purity = x.purity; true }
             is Miss.Weight -> { val v = g.items.firstOrNull { it.weight != null }?.weight ?: VoiceNum.pieces(VoiceText.tokens(text)).filter { it.num != null }.singleOrNull()?.num; if (v == null || v <= 0) return false; d.items[m.i].weight = v; true }
             is Miss.Price -> { val v = money() ?: return false; if (v <= 0) return false; d.items[m.i].price = v; if (!d.payKnown) d.full = modeOnly(); true }
-            is Miss.Pay -> pay(d, g)
+            is Miss.Pay -> pay(d, g, text)
+            is Miss.Split -> {
+                val b = g.bound; val n = g.bare
+                val ok = when {
+                    b.isEmpty() && n.size == 1 && n[0] <= d.total -> { d.pays.clear(); d.pays.add(true to n[0]); d.full = false; true } // akeli rakam = Cash (pehle wahi poocha), baaki UPI; readback me sunai deta hai
+                    b.isEmpty() && n.size == 2 && n[0] + n[1] == d.total -> { d.pays.clear(); d.pays.add(true to n[0]); d.pays.add(false to n[1]); d.full = null; true }
+                    b.isEmpty() && n.isEmpty() && !g.both && g.lone != null -> { d.pays.clear(); d.full = g.lone; true } // "सब कैश"
+                    n.isEmpty() && b.size == 1 && b[0].second <= d.total -> { d.pays.clear(); d.pays.addAll(b); d.full = if (g.credit) null else !b[0].first; d.credit = g.credit; d.balance = null; true }
+                    n.isEmpty() && b.size > 1 -> { d.pays.clear(); d.pays.addAll(b); d.full = g.rest; d.credit = g.credit; d.balance = null; true }
+                    n.isEmpty() && b.isEmpty() && g.credit -> { d.pays.clear(); d.full = null; d.credit = true; d.balance = g.balance; true }
+                    else -> false
+                }
+                if (ok) d.split = false
+                ok
+            }
+            is Miss.Left -> {
+                val m1 = g.rest ?: g.lone; val left = d.total - d.paid
+                when {
+                    g.bare.isNotEmpty() || g.both -> false
+                    g.bound.isNotEmpty() -> { if (g.bound.sumOf { it.second } == d.total) d.pays.clear(); d.pays.addAll(g.bound); if (g.bound.sumOf { it.second } > left && d.paid > d.total) { repeat(g.bound.size) { d.pays.removeAt(d.pays.size - 1) }; false } else { if (g.credit) d.credit = true; true } }
+                    m1 != null -> { d.full = m1; true }
+                    g.credit || VoiceText.tokens(text).any { it in VoiceWords.yes } -> { d.credit = true; true }
+                    else -> false
+                }
+            }
             is Miss.Cust -> {
                 val t = VoiceText.tokens(text)
+                // v190: naam ke sawaal par paisa bola = paisa, naam nahi
+                if (g.bound.isNotEmpty() || g.lone != null || g.both || g.credit) {
+                    if (!pay(d, g, text)) return false
+                    if (g.name.isNotEmpty()) { d.cust = nameOf(g); d.custDone = true }
+                    if (g.mobile.isNotEmpty()) { d.mobile = g.mobile; d.custDone = true }
+                    return true
+                }
                 if (t.all { it in VoiceWords.yes }) return false
                 val nm = t.filter { it !in filler && it !in custMark && it !in VoiceWords.skip && VoiceNum.plainOf(it) == null && it.any { c -> c.isLetter() } }
                 if (g.mobile.isNotEmpty()) d.mobile = g.mobile
@@ -368,12 +413,18 @@ object VoiceSale {
         if (o.metal == "Silver" && o.purity.endsWith("K") || o.metal == "Gold" && o.purity == "92.5") o.purity = ""
     }
 
-    private fun pay(d: SaleDraft, g: Got): Boolean {
+    private val dono = f("दोनों", "दोनो", "dono", "आधा", "आधे", "aadha", "adha")
+    private fun pay(d: SaleDraft, g: Got, text: String): Boolean {
         val mode = g.rest ?: g.lone
+        if (g.bare.isNotEmpty() && g.bound.isNotEmpty()) return false // v190: koi rakam samajh nahi aayi: dobara poochho, udhaar me mat daalo
+        if (g.both && g.bound.isEmpty() || mode == null && g.bound.isEmpty() && VoiceText.tokens(text).any { it in dono } || g.other != null && g.bound[0].second >= d.total) {
+            d.split = true; d.pays.clear(); d.full = null; d.credit = false; d.balance = null; return true
+        }
         if (g.bound.isEmpty() && mode == null && !g.credit) return false
-        if (g.bound.isNotEmpty()) { d.pays.clear(); d.pays.addAll(g.bound); d.full = g.rest; d.balance = null; d.credit = g.credit || d.credit }
+        if (g.bound.isNotEmpty()) { d.pays.clear(); d.pays.addAll(g.bound); d.full = g.rest ?: g.other; d.balance = null; d.credit = g.credit }
         else if (mode != null) { d.pays.clear(); d.full = mode; d.credit = g.credit; d.balance = g.balance ?: d.balance.takeIf { _ -> d.balance != null && g.balance == null && !g.credit } }
         else { d.pays.clear(); d.full = null; d.credit = true; d.balance = g.balance }
+        d.split = false
         return true
     }
 
@@ -385,6 +436,7 @@ object VoiceSale {
             if (g.items.size == 1 && g.items[0].price == null) g.items[0].price = (g.bare + g.bound.map { it.second }).singleOrNull()
             d.items.addAll(g.items.filter { it.name.isNotBlank() || it.code.isNotEmpty() }); d.notes.addAll(g.notes); return VoiceKharcha.Edit.ADDED
         }
+        if (g.total == null && g.bare.isNotEmpty() && g.bound.isNotEmpty()) return VoiceKharcha.Edit.NOTHING // v190
         val x = g.items.firstOrNull()
         val at = if (x != null && x.name.isNotBlank()) d.items.indices.filter { d.items[it].name == x.name } else emptyList()
         val target = if (at.size == 1) d.items[at[0]] else if (d.items.size == 1) d.items[0] else null
@@ -394,7 +446,7 @@ object VoiceSale {
         val price = g.total ?: g.bare.singleOrNull() ?: if (at.size == 1 && d.items.size > 1) x?.price else null
         if (price != null) { if (target == null) return VoiceKharcha.Edit.NOTHING; target.price = price; ch = true }
         if (g.discount != null) { d.discount = g.discount!!; ch = true }
-        if (pay(d, g)) ch = true
+        if (pay(d, g, text)) ch = true
         if (g.marked && g.name.isNotEmpty()) { d.cust = nameOf(g); d.mobile = g.mobile; d.custDone = true; ch = true } else if (g.mobile.isNotEmpty()) { d.mobile = g.mobile; ch = true }
         d.notes.addAll(g.notes)
         return if (ch) VoiceKharcha.Edit.CHANGED else VoiceKharcha.Edit.NOTHING
