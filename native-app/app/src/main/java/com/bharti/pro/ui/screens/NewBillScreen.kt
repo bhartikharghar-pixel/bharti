@@ -122,12 +122,18 @@ fun NewBillScreen(nav: Nav) {
     var askLock by remember { mutableStateOf<Writer.Lock?>(null) }
     var done by remember { mutableStateOf<BillWriter.Result?>(null) }
     // 📷 Sale ki parchi se bhara (SaleSlip.kt)
-    val slip = remember { com.bharti.pro.data.SaleSlip.pending.also { com.bharti.pro.data.SaleSlip.pending = null } }
+    var slip by remember { mutableStateOf(com.bharti.pro.data.SaleSlip.pending.also { com.bharti.pro.data.SaleSlip.pending = null }) }
     var slipWarns by remember { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(rates, inv.docs.size, custs.docs.size) {
+    LaunchedEffect(com.bharti.pro.data.SaleSlip.seq) { // v189: bol kar bana bill, Naya Bill pehle se khula (khaali) ho tab bhi
+        val p = com.bharti.pro.data.SaleSlip.pending ?: return@LaunchedEffect
+        if (cart.isNotEmpty() || olds.isNotEmpty() || pays.isNotEmpty()) return@LaunchedEffect
+        com.bharti.pro.data.SaleSlip.pending = null; cust = null; cnName = ""; cnMob = ""; disc = ""; payAmt = ""; slipWarns = null; slip = p
+    }
+    LaunchedEffect(rates, inv.docs.size, custs.docs.size, slip) {
+        val slip = slip // is chaal ka
         if (slip == null || slipWarns != null || rates.isNullOrEmpty() || inv.docs.isEmpty() || custs.docs.isEmpty()) return@LaunchedEffect
         val b = com.bharti.pro.data.SaleSlip.build(slip, inv.docs, custs.docs, rates, modes, gstDefault, applyGst)
-        if (b.cust != null) cust = b.cust else { newCust = true; ncName = b.name; ncMob = b.mobile }
+        if (b.cust != null) cust = b.cust else if (slip.voice) { newCust = false; cnName = b.name; cnMob = b.mobile } else { newCust = true; ncName = b.name; ncMob = b.mobile }
         cart.addAll(b.lines); olds.addAll(b.olds); pays.addAll(b.pays)
         if (b.discount > 0 && !sm) disc = com.bharti.pro.data.OrderWriter.jsNum(b.discount).toString()
         slipWarns = b.warns + (if (b.discount > 0 && sm) listOf("Parchi par discount hai, salesman discount nahi de sakta") else emptyList())
@@ -314,7 +320,7 @@ fun NewBillScreen(nav: Nav) {
                 Modifier.imePadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 146.dp + barH),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                slipWarns?.let { w -> item { SaleSlipBanner(w) } }
+                slipWarns?.let { w -> item { SaleSlipBanner(w, slip?.voice == true) } }
                 // ---- Customer ----
                 item {
                     Glass(Modifier.fillMaxWidth()) {

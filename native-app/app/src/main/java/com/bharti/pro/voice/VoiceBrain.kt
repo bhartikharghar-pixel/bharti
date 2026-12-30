@@ -27,6 +27,8 @@ object VoiceBus {
     var ask by mutableStateOf("") // draft ka aakhri sawaal / readback (chup ya dikkat wale sandesh se nahi badalta)
     var rows by mutableStateOf<List<KRow>>(emptyList())
     var ready by mutableStateOf(false)
+    var sale by mutableStateOf<List<Pair<String, String>>>(emptyList()) // v189: bill ka draft
+    var saleReady by mutableStateOf(false)
     var active by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null)
     var openRoute by mutableStateOf<String?>(null)
@@ -89,6 +91,7 @@ object VoiceBrain {
     private fun sync() {
         VoiceBus.rows = talk.rows.map { it.copy() }
         VoiceBus.ready = talk.ready
+        VoiceBus.sale = talk.sale?.let { VoiceSale.lines(it) } ?: emptyList(); VoiceBus.saleReady = talk.saleReady
         VoiceBus.active = talk.active
         if (talk.active && !ticking) { ticking = true; main.postDelayed(tick, 10_000) }
     }
@@ -111,8 +114,27 @@ object VoiceBrain {
                 else { service?.notifyOpen(r); speak(o.say + " फ़ोन पर नोटिफिकेशन दबाइए।", false) }
             }
             is VoiceTalk.Act.Save -> save(a)
+            is VoiceTalk.Act.Bill -> openBill(a.d)
             else -> speak(o.say, o.listen)
         }
+    }
+
+    /** v189: draft -> parchi wala hi raasta (SaleSlip) -> bhara hua Naya Bill. Yahan kuch save nahi hota. */
+    private fun openBill(d: SaleDraft) {
+        if (com.bharti.pro.ui.screens.SwipeTabs.block) { VoiceBus.problem = "Naya Bill me pehle se maal bhara hai. Use save ya khaali karo, phir \"खोलो\"."; handle(talk.billBlocked(), fromTalk = true); return }
+        val items = org.json.JSONArray()
+        d.items.forEach { x ->
+            items.put(org.json.JSONObject().put("name", (if (x.qty > 1) "${x.qty} " else "") + x.name).put("code", x.code).put("metal", x.metal).put("purity", x.purity)
+                .put("gross_g", x.weight ?: 0.0).put("amount", x.price ?: 0L))
+        }
+        val pays = org.json.JSONArray()
+        d.payments().forEach { (cash, v) -> pays.put(org.json.JSONObject().put("amount", v).put("mode", if (cash) "c" else "u")) }
+        val r = org.json.JSONObject().put("type", "sale").put("items", items).put("payments", pays).put("discount", d.discount).put("customer_name", d.cust).put("mobile", d.mobile)
+        com.bharti.pro.data.SaleSlip.offer(com.bharti.pro.data.SaleSlip.Pre(r, voice = true, notes = d.notes.toList()))
+        val out = talk.billOpened()
+        VoiceBus.openRoute = "sales"; VoiceBus.problem = null
+        if (VoiceBus.uiVisible) { handle(out); VoiceBus.panel = false }
+        else { service?.notifyOpen("sales"); handle(out.copy(say = out.say + " फ़ोन पर नोटिफिकेशन दबाइए।")) }
     }
 
     private val monthHi = arrayOf("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")

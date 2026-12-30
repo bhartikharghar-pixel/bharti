@@ -45,13 +45,13 @@ object VoiceNum {
     fun pieces(tokens: List<String>): List<Piece> {
         val out = ArrayList<Piece>()
         var total = 0.0; var cur = 0.0; var has = false; var lastMult = false; var pend = 0.0; var pendOn = false
-        var started = false; var onlyEk = true; var count = 0
+        var started = false; var onlyEk = true; var count = 0; var big = 0.0
         fun emit() {
             if (started) {
                 val v = total + cur
                 out.add(Piece(num = v, word1 = onlyEk && count == 1 && v == 1.0))
             }
-            total = 0.0; cur = 0.0; has = false; lastMult = false; pend = 0.0; pendOn = false; started = false; onlyEk = true; count = 0
+            total = 0.0; cur = 0.0; has = false; lastMult = false; pend = 0.0; pendOn = false; started = false; onlyEk = true; count = 0; big = 0.0
         }
         for (w in tokens) {
             val pv = plainOf(w)
@@ -65,6 +65,9 @@ object VoiceNum {
                     if (w != "एक" && w != "ek") onlyEk = false
                 }
                 m != null -> {
+                    // v189: "6 हज़ार 4 हज़ार" = do alag rakam, 10,000 nahi
+                    if (m >= 1000 && big > 0 && m >= big && has) { val c = cur; cur = 0.0; emit(); cur = c; has = true; count = 1 }
+                    if (m >= 1000) big = m
                     started = true
                     if (pendOn && !has) { cur = 1.0 + pend; has = true; pend = 0.0; pendOn = false } // "सवा सौ" = 125
                     if (m == 100.0) { cur = (if (has) cur else 1.0) * 100.0; has = true } else { total += (if (has) cur else 1.0) * m; cur = 0.0; has = false }

@@ -1,6 +1,8 @@
 package com.bharti.pro.data
 
 import com.bharti.pro.ui.screens.CustomItem
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 
 /**
@@ -9,8 +11,12 @@ import org.json.JSONObject
  * discount, jama. Save aadmi khud dabata hai.
  */
 object SaleSlip {
-    class Pre(val raw: JSONObject)
+    /** voice = bol kar bana (VoiceSale): naam Hindi me ho sakta hai, notes = jo bola par bhar nahi sakte */
+    class Pre(val raw: JSONObject, val voice: Boolean = false, val notes: List<String> = emptyList())
     @Volatile var pending: Pre? = null
+    /** v189: Naya Bill pehle se khula ho to bhi pata chale */
+    var seq by androidx.compose.runtime.mutableIntStateOf(0); private set
+    fun offer(p: Pre) { pending = p; seq++ }
 
     /** 🎤 boli hui sale ({intent:"sale", sale:{amount,item_name,item_code,metal,purity,weight_g,payments,customer_name,mobile}}) -> parchi jaisa JSON */
     fun fromVoice(r: JSONObject): JSONObject {
@@ -47,7 +53,7 @@ object SaleSlip {
         if (Regex("^18|75").containsMatchIn(x)) return "18K"
         return "22K"
     }
-    private fun modeOf(l: String) = when (l.trim().lowercase()) { "b" -> "Bank Transfer"; "c" -> "Cash"; else -> "" }
+    private fun modeOf(l: String) = when (l.trim().lowercase()) { "b" -> "Bank Transfer"; "c" -> "Cash"; "u" -> "UPI"; else -> "" }
 
     /** solveMaking: GST ke saath total T ho, isliye making */
     private class Sol(val mk: Double, val total: Double)
@@ -148,6 +154,16 @@ object SaleSlip {
         if (slipBal != null && Math.abs(bal - slipBal) > 1) warns.add("Parchi par Balance ${Fmt.rs(slipBal)}, app ka ${Fmt.rs(bal)}")
 
         val name = s(r, "customer_name"); val mobile = s(r, "mobile").filter { it.isDigit() }.takeLast(10)
+        if (p.voice) {
+            val byMob = if (mobile.length == 10) OrderSlip.findCust(custs, "", mobile) else null
+            val near = if (byMob != null || name.isBlank()) emptyList() else com.bharti.pro.voice.VoiceName.find(name, custs) { it.str("name") }
+            val c = byMob ?: near.singleOrNull()
+            if (c != null) warns.add("Grahak ${c.str("name")} maana hai" + (c.str("mobile").takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") + ", sahi hai na? Dekh lo")
+            else if (near.size > 1) warns.add("Is naam ke ${near.size} grahak hain, sahi wala chuno")
+            else warns.add("Grahak purani list me nahi mila: chuno, ya naam aur mobile dekh lo (naya ban jayega)")
+            if (lines.any { it.invId.startsWith("manual_") }) warns.add("Item Custom juda hai, stock se nahi ghatega. Stock ka maal ho to use hata kar Barcode se jodo")
+            return Built(c, com.bharti.pro.voice.VoiceName.roman(name), mobile, lines, olds, disc, pays.map { Payment(it.second.ifEmpty { "Cash" }, it.first) }, p.notes + warns)
+        }
         val cust = OrderSlip.findCust(custs, name, mobile)
         if (cust == null && (name.isBlank() || mobile.length != 10)) warns.add("Grahak nahi mila: naam aur 10 ank ka mobile daalo, ya purana grahak chuno")
         return Built(cust, name, mobile, lines, olds, disc, pays.map { Payment(it.second.ifEmpty { "Cash" }, it.first) }, warns)

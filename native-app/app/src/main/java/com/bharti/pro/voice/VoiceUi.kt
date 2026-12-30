@@ -103,6 +103,24 @@ fun VoiceOverlay(goTab: (String) -> Unit) {
                         FButton("✕ Cancel", Modifier.weight(1f), brush = androidx.compose.ui.graphics.SolidColor(C.RedSoft), textColor = C.Red) { VoiceBrain.cancelDraft() }
                     }
                 }
+                val sale = VoiceBus.sale
+                if (VoiceBus.active && sale.isNotEmpty()) { // v189
+                    Spacer(Modifier.height(8.dp))
+                    Text("🧾 Bill (draft, abhi save nahi)", color = C.GoldDeep, style = MaterialTheme.typography.labelMedium)
+                    sale.forEach { (a, b) ->
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(C.Field).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(a, color = C.Text2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(b, color = if (b == "₹ ?") C.Red else C.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                if (VoiceBus.active && (sale.isNotEmpty() || VoiceBus.saleReady)) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (VoiceBus.saleReady) FButton("🧾 Bill kholo", Modifier.weight(1f)) { VoiceBrain.input("खोलो") }
+                        FButton("✕ Cancel", Modifier.weight(1f), brush = androidx.compose.ui.graphics.SolidColor(C.RedSoft), textColor = C.Red) { VoiceBrain.cancelDraft() }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 var typed by remember { mutableStateOf("") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -172,7 +190,7 @@ fun VoiceModeCard() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("🎧 Voice mode (earbud)", color = C.Text, style = MaterialTheme.typography.titleSmall)
-                Text("Earbud par tap karke bolo, bina net. Abhi sirf Kharcha: \"खर्चा चाय 150 और पानी 50 कैश\". App padh kar sunayegi, save sirf \"सेव\" bolne par.",
+                Text("Earbud par tap karke bolo, bina net. Kharcha: \"खर्चा चाय 150 और पानी 50 कैश\", save sirf \"सेव\" bolne par. Bill: \"बिल रमेश चांदी की पायल 50 ग्राम 6000 कैश\", bhara hua Naya Bill khulega, Save khud dabana.",
                     color = C.Text3, style = MaterialTheme.typography.bodySmall)
             }
             Switch(on, { v ->

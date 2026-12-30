@@ -9,10 +9,12 @@ class VoiceTalk {
     sealed class Act {
         object None : Act()
         data class Open(val intent: Intent) : Act()
+        /** v189: bhara hua Naya Bill kholo (save nahi) */
+        data class Bill(val d: SaleDraft) : Act()
         data class Save(val rows: List<KRow>, val useLock: Boolean, val print: Boolean) : Act()
     }
     data class Out(val say: String, val listen: Boolean, val act: Act = Act.None)
-    enum class St { IDLE, ASK_INTENT, KH_START, KH_ASK, KH_READY, KH_LOCK }
+    enum class St { IDLE, ASK_INTENT, KH_START, KH_ASK, KH_READY, KH_LOCK, SL_START, SL_ASK, SL_READY }
 
     var st = St.IDLE; private set
     val rows = ArrayList<KRow>()
@@ -23,10 +25,14 @@ class VoiceTalk {
     private var tries = 0
     private var print = false
 
+    var sale: SaleDraft? = null; private set
+    var saleMiss: VoiceSale.Miss? = null; private set
+    val saleReady get() = st == St.SL_READY
+
     val active get() = st != St.IDLE
     val ready get() = st == St.KH_READY
 
-    fun reset() { st = St.IDLE; rows.clear(); miss = null; original = ""; silent = 0; tries = 0; print = false }
+    fun reset() { st = St.IDLE; rows.clear(); miss = null; original = ""; silent = 0; tries = 0; print = false; sale = null; saleMiss = null }
 
     private fun toks(t: String) = VoiceText.tokens(t)
     private fun has(t: String, set: Set<String>) = toks(t).any { it in set }
@@ -48,6 +54,48 @@ class VoiceTalk {
         return next()
     }
 
+    // ---------- v189 Bill (VoiceSale)
+    private fun saleNext(): Out {
+        tries = 0
+        val d = sale!!; val m = VoiceSale.missing(d); saleMiss = m
+        return if (m != null) { st = St.SL_ASK; Out(VoiceSale.question(d, m), true) } else { st = St.SL_READY; Out(VoiceSale.readback(d), true) }
+    }
+
+    private fun startSale(text: String, fallback: String = ""): Out {
+        var d = VoiceSale.parse(text)
+        if (VoiceSale.empty(d) && fallback.isNotBlank()) d = VoiceSale.parse(fallback)
+        sale = d; tries = 0
+        if (VoiceSale.empty(d)) { st = St.SL_START; return Out("बोलिए, किसको क्या बेचा, कितने ग्राम, कितने रुपये?", true) }
+        return saleNext()
+    }
+
+    private fun saleHeard(text: String): Out {
+        val other = VoiceRouter.route(text, 2)
+        if (other == Intent.KHARCHA || other == Intent.GIRVI || other == Intent.VYAPARI) return Out("पहले यह बिल खोलिए या कैंसिल कीजिए।", true)
+        val d = sale!!
+        return when (st) {
+            St.SL_START -> {
+                val n = VoiceSale.parse(text)
+                if (VoiceSale.empty(n)) { tries++; if (tries >= 2) { reset(); Out("समझ नहीं आया। फिर से टैप कीजिए।", false) } else Out("जैसे बोलिए: रमेश को चांदी की पायल, पचास ग्राम, छह हज़ार, कैश।", true) }
+                else { sale = n; saleNext() }
+            }
+            St.SL_ASK -> {
+                val m = saleMiss!!
+                if (VoiceSale.answer(d, m, text)) saleNext()
+                else { tries++; if (tries >= 3) Out("समझ नहीं आया। ड्राफ्ट रखा है, टैप करके फिर बोलिए। " + VoiceSale.question(d, m), false) else Out("समझ नहीं आया। " + VoiceSale.question(d, m), true) }
+            }
+            else -> when {
+                VoiceSale.wantsOpen(text) -> Out("", false, Act.Bill(d))
+                only(text, VoiceWords.no) -> Out("क्या बदलना है? बोलिए, या कैंसिल।", true)
+                VoiceSale.edit(d, text) != VoiceKharcha.Edit.NOTHING -> saleNext()
+                else -> Out("समझ नहीं आया। खोलो बोलिए, कैंसिल बोलिए, या जो बदलना है वो।", true)
+            }
+        }
+    }
+
+    fun billOpened(): Out { reset(); return Out("बिल भर दिया। देखकर सेव आप दबाइए।", false) }
+    fun billBlocked(): Out = Out("पहले से खुला बिल भरा हुआ है। उसे सेव या खाली कीजिए, फिर खोलो बोलिए।", false)
+
     private val notYet = "यह अभी आवाज़ से नहीं होता, स्क्रीन खोल रहा हूँ।"
 
     fun heard(text0: String, now: Long): Out {
@@ -55,20 +103,23 @@ class VoiceTalk {
         if (text.isEmpty()) return noSpeech(now)
         lastAt = now; silent = 0
         // Cancel kabhi bhi (par naam ke sawaal me "रहने दो" = naam chhodo)
-        val cancelSet = if (st == St.KH_ASK && miss is VoiceKharcha.Miss.Note) VoiceWords.cancel - VoiceWords.skip else VoiceWords.cancel
+        val cancelSet = if (st == St.KH_ASK && miss is VoiceKharcha.Miss.Note || st == St.SL_ASK && saleMiss is VoiceSale.Miss.Cust) VoiceWords.cancel - VoiceWords.skip else VoiceWords.cancel
         if (st != St.IDLE && has(text, cancelSet)) { reset(); return Out("ठीक है, कैंसिल। कुछ सेव नहीं हुआ।", false) }
 
         when (st) {
             St.IDLE -> return when (val i = VoiceRouter.route(text)) {
                 Intent.KHARCHA -> startKharcha(text)
-                Intent.BILL, Intent.GIRVI, Intent.VYAPARI -> Out(notYet, false, Act.Open(i))
+                Intent.BILL -> startSale(text)
+                Intent.GIRVI, Intent.VYAPARI -> Out(notYet, false, Act.Open(i))
                 else -> { st = St.ASK_INTENT; original = text; Out("यह खर्चा है, बिल है, गिरवी है, या व्यापारी पेमेंट?", true) }
             }
             St.ASK_INTENT -> return when (val i = VoiceRouter.answer(text)) {
                 Intent.KHARCHA -> startKharcha(text, original)
-                Intent.BILL, Intent.GIRVI, Intent.VYAPARI -> { reset(); Out(notYet, false, Act.Open(i)) }
+                Intent.BILL -> startSale(text, original)
+                Intent.GIRVI, Intent.VYAPARI -> { reset(); Out(notYet, false, Act.Open(i)) }
                 else -> { reset(); Out("समझ नहीं आया। फिर से टैप करके बोलिए, पहले काम का नाम, जैसे खर्चा।", false) }
             }
+            St.SL_START, St.SL_ASK, St.SL_READY -> return saleHeard(text)
             else -> {}
         }
         // Kharcha chal raha hai: beech me doosra kaam nahi
