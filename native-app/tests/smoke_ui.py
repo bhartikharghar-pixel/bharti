@@ -319,6 +319,9 @@ if not has("📒 Purani book"):
 o = tap("📒 Purani book", last=True, wait=1.2); b = box_after("Paisa mila (purane bill pehle, bacha advance)"); put(b, "4000") if b else None
 scrollto("Payment save karo"); shot("khata_purani_book"); tap("Payment save karo", wait=4); s1 = docs("sales").get("801", {})
 ok("purani udhari me jama", k and o and float(s1.get("pendingAmount", 0)) == 6000 and float(s1.get("paidAmount", 0)) == 4000 and s1.get("payments", [{}])[0].get("oldBook") is True, s1); ok("udhari ka purana jama cashbook me nahi", set(docs("cashflow")) == set(CF1)); ok("purani book me crash nahi", not crash())
+# v191: bahi jaisa: poora bill Nama (10,000), payment Jama (4,000), baaki wahi 6,000
+home(); menu("Dues & Deposit"); time.sleep(1.5); tap("Jama-Nama", wait=1.2); tap("TEST GRAHAK", wait=2.5); shot("khata_bill_payment"); tt = texts()
+ok("khata: poora bill Nama aur payment Jama", "₹10,000" in tt and "₹4,000" in tt and any("baki ₹6,000" in x for x in tt), tt[:45]); adb("shell", "input", "keyevent", "4"); time.sleep(1.2); tap("Card", wait=1.2)
 
 # ---------- 6c. Cashbook se hatao (v173): PIN, rokad + khaata ek saath
 section("Cashbook hatao")

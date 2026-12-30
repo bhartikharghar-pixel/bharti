@@ -64,6 +64,26 @@ object CustKhata {
 
     class Row(val t: Long, val text: String, val note: String, val jama: Double, val nama: Double)
 
+    /** v191 (deposits.html billLedgerRows): poora bill Nama, us bill ka har payment apni tareekh par Jama. Baaki wahi: Nama - Jama = pendingAmount.
+     *  Jo paisa payments me nahi likha wo ek alag Jama line; payments zyada nikle to purana tareeka: sirf baaki. */
+    fun billRows(b: Doc): List<Row> {
+        val pend = pf(b["pendingAmount"]); val tot = pf(b["grandTotal"]); val t = ts(b["date"]); val no = billNo(b)
+        val pays = ((b["payments"] as? List<*>) ?: emptyList<Any>()).mapNotNull { it as? Map<*, *> }.filter { pf(it["amount"]) != 0.0 }
+        val rest = r2(tot - pend - pays.sumOf { pf(it["amount"]) })
+        val old = if (truthy(b["isOldKhataEntry"])) b.str("note") else ""
+        if (tot - pend <= 0.5 || rest < -0.5 || pays.any { pf(it["amount"]) < 0 })
+            return listOf(Row(t, "Bill $no", if (tot > pend) "Bill ${Fmt.rs(tot)}, baki ${Fmt.rs(pend)}" else old, 0.0, pend))
+        val small = Math.abs(rest) <= 0.5 // paise ka farak: khate ka baaki hu-ba-hu rahe
+        val out = arrayListOf(Row(t, "Bill $no", (if (old.isNotEmpty()) "$old — " else "") + "baki ${Fmt.rs(pend)}", 0.0, if (small) r2(tot - rest) else tot))
+        fun day(x: Long) = Instant.ofEpochMilli(x).atZone(ZoneId.systemDefault()).toLocalDate()
+        pays.forEach { p ->
+            val pt = ts(p["date"]); val m = p["mode"]?.toString().orEmpty()
+            out.add(Row(if (pt == 0L || pt < t && day(pt) == day(t)) t else pt, if (m == "ADV") "Advance se" else "Jama (${m.ifEmpty { "Paisa" }})", "Bill $no", pf(p["amount"]), 0.0))
+        }
+        if (!small) out.add(Row(t, "Jama / adjust", "Bill $no (tareekh nahi likhi)", rest, 0.0))
+        return out
+    }
+
     /** renderLedger: rows (purane pehle) */
     fun ledger(k: K): List<Row> {
         val rows = ArrayList<Row>()
@@ -80,8 +100,7 @@ object CustKhata {
             }
         }
         k.bills.forEach { b ->
-            val pend = pf(b["pendingAmount"]); val tot = pf(b["grandTotal"])
-            rows.add(Row(ts(b["date"]), "Bill " + billNo(b), if (tot > pend) "Bill ${Fmt.rs(tot)}, baki ${Fmt.rs(pend)}" else if (truthy(b["isOldKhataEntry"])) b.str("note") else "", 0.0, pend))
+            rows.addAll(billRows(b))
         }
         return rows.sortedBy { it.t }
     }

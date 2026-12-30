@@ -22,7 +22,7 @@ import com.bharti.pro.data.str
 import com.bharti.pro.ui.theme.C
 
 /** v178: Dues & Deposit "Jama-Nama" look — grahak ka khata Girvi ke Jama | Nama bahi jaisa (LoanKhataUi ke BahiRow / BahiHead).
- *  Baayein JAMA (paisa mila, advance, deposit), daayein NAMA (bill baaki, udhari diya), dono purane pehle; neeche KUL HISAB.
+ *  Baayein JAMA (paisa mila, advance, deposit), daayein NAMA (v191: poora bill, udhari diya), dono purane pehle; neeche KUL HISAB.
  *  [rows] = CustKhata.ledger, purani clear wali pehle hi hata kar. Sirf dikhana, koi likhai nahi. */
 @Composable
 fun CustKhataBahi(k: CustKhata.K, rows: List<CustKhata.Row>) {
@@ -40,7 +40,7 @@ fun CustKhataBahi(k: CustKhata.K, rows: List<CustKhata.Row>) {
             Text("Koi entry nahi hai.", color = C.Text2, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(16.dp))
             return@Column
         }
-        BahiRow(jama = { BahiHead("JAMA", "Paisa mila / advance") }, nama = { BahiHead("NAMA", "Bill baaki / udhari") }, jw = 1f)
+        BahiRow(jama = { BahiHead("JAMA", "Paisa mila / advance") }, nama = { BahiHead("NAMA", "Bill / udhari") }, jw = 1f)
         Box(Modifier.fillMaxWidth().height(1.5.dp).background(BahiLal))
         for (i in 0 until maxOf(jama.size, nama.size)) {
             BahiRow(jama = { jama.getOrNull(i)?.let { Side(it, it.jama, C.Jama) } }, nama = { nama.getOrNull(i)?.let { Side(it, it.nama, BahiLal) } }, jw = 1f)
