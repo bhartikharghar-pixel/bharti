@@ -105,7 +105,7 @@
         .jn-total-row { display: flex; justify-content: space-between; font-size: 0.9rem; padding: 2px 0; }
         .jn-final { font-size: 1.05rem; font-weight: 800; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #555; }
 
-        .pay-chips { display: flex; gap: 8px; margin: 15px 0; }
+        .pay-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 15px 0; }
         .pay-chip { background: rgba(255,255,255,0.1); padding: 8px 15px; border-radius: 20px; font-size: 0.9rem; cursor: pointer; border: 1px solid transparent; color: white; transition: 0.2s;}
         .pay-chip.active { border-color: var(--accent-gold); color: var(--accent-gold); background: rgba(197, 160, 89, 0.1); font-weight: bold;}
         
@@ -147,6 +147,13 @@
         #toast.show { visibility: visible; opacity: 1; bottom: 50px; }
         #toast.success { background-color: var(--in-green); }
         #toast.error { background-color: var(--active-red); }
+        /* phone: paanchon khaane bina left-right scroll ke */
+        @media (max-width: 560px) {
+            #activeKhata table:has(#kLedgerBody) { width: 100%; min-width: 0; table-layout: auto; }
+            #activeKhata table:has(#kLedgerBody) th, #kLedgerBody td { padding: 7px 4px; font-size: 0.72rem; letter-spacing: 0; }
+            #kLedgerBody td.num { white-space: nowrap; }
+            #kLedgerBody .jn-sub { font-size: 0.66rem; }
+        }
     </style>
     <link rel="stylesheet" href="menu-colors.css?v=2">
 </head>
@@ -783,9 +790,34 @@
             return String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         }
 
-        // Jama / Nama ledger: Jama = money customer gave us, Nama = pending bills / money returned / due corrections
+        // Jama / Nama ledger: Jama = money customer gave us, Nama = bills / money returned / due corrections
         let ledgerShowAll = false, ledgerCustId = null;
         function toggleLedgerHistory() { ledgerShowAll = !ledgerShowAll; if (selectedCustData) renderLedger(selectedCustData); }
+
+        // Bahi jaisa: poora bill Nama, us bill ka har payment apni tareekh par Jama (baaki wahi: Nama - Jama = pendingAmount).
+        // Jo paisa payments me nahi likha (purana data / adjust) wo ek alag Jama line. Payments zyada nikle to purana tareeka: sirf baaki.
+        function billLedgerRows(b) {
+            const num = v => parseFloat(v) || 0, r2 = v => Math.round(v * 100) / 100, time = d => new Date(d).getTime(), inr = v => '₹' + v.toLocaleString('en-IN');
+            const pend = num(b.pendingAmount), tot = num(b.grandTotal);
+            const bNo = b.invoiceNo || `INV-${String(b.id).slice(-4).toUpperCase()}`;
+            const pays = (Array.isArray(b.payments) ? b.payments : []).filter(p => p && num(p.amount) !== 0);
+            const rest = r2(tot - pend - pays.reduce((x, p) => x + num(p.amount), 0));
+            const old = b.isOldKhataEntry ? (b.note || '') : '';
+            if (tot - pend <= 0.5 || rest < -0.5 || pays.some(p => num(p.amount) < 0))
+                return [{ date: b.date, text: 'Bill ' + escHtml(bNo), note: tot > pend ? `Bill ${inr(tot)}, baki ${inr(pend)}` : old, jama: 0, nama: pend }];
+            const out = [{ date: b.date, text: 'Bill ' + escHtml(bNo), note: (old ? old + ' — ' : '') + `baki ${inr(pend)}`, jama: 0, nama: tot }];
+            pays.forEach(p => {
+                // usi din ka paisa bill ke turant baad dikhe
+                const same = !p.date || isNaN(time(p.date)) || (new Date(p.date).toDateString() === new Date(b.date).toDateString() && time(p.date) < time(b.date));
+                out.push({ date: same ? b.date : p.date, text: p.mode === 'ADV' ? 'Advance se' : `Jama (${escHtml(p.mode || 'Paisa')})`, note: 'Bill ' + bNo, jama: num(p.amount), nama: 0 });
+            });
+            // paise ka farak bhi yahin, taaki khate ka baaki hu-ba-hu pendingAmount rahe
+            if (Math.abs(rest) >= 0.01) {
+                if (rest > 0.5) out.push({ date: b.date, text: 'Jama / adjust', note: `Bill ${bNo} (tareekh nahi likhi)`, jama: rest, nama: 0 });
+                else out[0].nama = r2(tot - rest);
+            }
+            return out;
+        }
 
         function renderLedger(k) {
             if (String(ledgerCustId) !== String(k.id)) { ledgerCustId = k.id; ledgerShowAll = false; }
@@ -801,10 +833,7 @@
                 else if (d.type === 'DUE_CORRECTION') rows.push({ date: d.date, text: 'Baki (Correction)', note: d.note, jama: 0, nama: amt });
             });
             (k.pendingBills || []).forEach(b => {
-                const pend = parseFloat(b.pendingAmount) || 0;
-                const bNo = b.invoiceNo || `INV-${String(b.id).slice(-4).toUpperCase()}`;
-                const tot = parseFloat(b.grandTotal) || 0;
-                rows.push({ date: b.date, text: 'Bill ' + escHtml(bNo), note: tot > pend ? `Bill ₹${tot.toLocaleString('en-IN')}, baki ₹${pend.toLocaleString('en-IN')}` : (b.isOldKhataEntry ? b.note : ''), jama: 0, nama: pend });
+                billLedgerRows(b).forEach(r => rows.push(r));
             });
             rows.forEach(r => { const t = new Date(r.date).getTime(); r._t = isNaN(t) ? 0 : t; });
             rows.sort((a, b) => a._t - b._t);
@@ -840,7 +869,7 @@
                 run += r.jama - r.nama;
                 if (i < hideCount) return;
                 tJ += r.jama; tN += r.nama;
-                const ds = r._t ? new Date(r._t).toLocaleDateString('en-IN') : '-';
+                const ds = r._t ? new Date(r._t).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '-';
                 const runCls = run > 0.5 ? 'jn-jama' : (run < -0.5 ? 'jn-nama' : '');
                 const runTxt = run > 0.5 ? f(run) + ' Jama' : (run < -0.5 ? f(run) + ' Baki' : '₹0');
                 html += `<tr>
