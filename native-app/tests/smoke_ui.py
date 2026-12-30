@@ -507,9 +507,13 @@ if k:
 section("Voice kharcha (likh kar)")
 for p in ("android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.BLUETOOTH_CONNECT"): adb("shell", "pm", "grant", PKG, p)
 def vfield():
+    """Voice ke dabbe ka likhne wala khaana: "Ya likho" ke paas, warna "🎧 Voice" ke neeche pehla khaana"""
     nd = nodes(); h = [b for t, _, b in nd if t.startswith("Ya likho")]
-    if not h: return None
-    y = (h[0][1] + h[0][3]) // 2; fs = [b for _, c, b in nd if c.endswith("EditText") and b[1] - 20 <= y <= b[3] + 20]
+    if h:
+        y = (h[0][1] + h[0][3]) // 2; fs = [b for _, c, b in nd if c.endswith("EditText") and b[1] - 20 <= y <= b[3] + 20]
+        if fs: return fs[0]
+    v = [b for t, _, b in nd if t == "🎧 Voice"]
+    fs = sorted((b for _, c, b in nd if c.endswith("EditText") and v and b[1] > v[0][3]), key=lambda b: b[1])
     return fs[0] if fs else None
 def vsay(v):
     f = vfield()
@@ -517,7 +521,9 @@ def vsay(v):
     put(f, v.replace(" ", "%s")); tap("Aage", last=True, wait=3); return True
 menu("Settings"); tap("🎧 Voice mode (earbud)", wait=1, scroll=16); sw = tap("Voice mode switch", wait=4); up(); shot("voice_settings")
 ok("Voice mode chalu hua (crash nahi)", sw and has("Abhi bolo") and not crash(), texts()[-15:])
-tap("🎤 Abhi bolo", wait=4, scroll=3); shot("voice_dabba"); ok("Voice ka dabba khula", has("Ya likho") and not crash(), texts()[:20])
+tap("Abhi bolo", exact=False, wait=4, scroll=3); shot("voice_dabba")
+vt = texts(); vi = vt.index("🎧 Voice") if "🎧 Voice" in vt else -1
+ok("Voice ka dabba khula", vi >= 0 and vfield() is not None and not crash(), vt[vi:vi + 20] if vi >= 0 else vt[-20:])
 CFv = docs("cashflow")
 if vsay("kharcha chai 150 cash"):
     shot("voice_readback"); ok("kharcha ka readback aaya (abhi save nahi)", has("सेव करूं") and has("chai") and len(docs("cashflow")) == len(CFv), [x for x in texts() if "सेव" in x or "chai" in x or "₹" in x][:8])
