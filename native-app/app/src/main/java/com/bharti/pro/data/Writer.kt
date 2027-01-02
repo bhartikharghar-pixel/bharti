@@ -14,7 +14,7 @@ import java.time.ZoneId
 object Writer {
     data class Lock(val why: String, val target: LocalDate)
 
-    private suspend fun lockedDays(): List<String> = try {
+    internal suspend fun lockedDays(): List<String> = try {
         val d = Repo.db.collection("settings").document("cash_milan_history").bGet()
         @Suppress("UNCHECKED_CAST")
         val h = (d.get("value") as? Map<String, Any?>) ?: emptyMap()

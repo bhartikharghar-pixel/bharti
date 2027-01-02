@@ -14,17 +14,17 @@ object MetalMilan {
     private fun net(i: Doc) = QuickDay.safeNet(i)
     private fun f3(v: Double) = String.format(java.util.Locale.US, "%.3f", v)
     private fun r3(v: Double) = OrderWriter.jsNum(jsFixed(v, 3))
-    private val FIELDS = listOf("id", "barcode", "stockId", "inventoryId", "itemId", "fromInventory", "category", "itemName", "name", "purity", "metal", "netWt", "grossWt", "stoneWt", "weight")
+    internal val FIELDS = listOf("id", "barcode", "stockId", "inventoryId", "itemId", "fromInventory", "category", "itemName", "name", "purity", "metal", "netWt", "grossWt", "stoneWt", "weight")
 
     // ---------- likhne wale ----------
     private fun slim(items: List<Doc>): List<Doc> = items.filter { !truthy(it["isOldGold"]) }.map { i ->
         LinkedHashMap<String, Any?>().also { o -> FIELDS.forEach { k -> i[k]?.let { v -> if (v is String || v is Number || v is Boolean) o[k] = v } } } }
     private fun idOf(i: Doc) = js(i.or("id", "stockId", "barcode"))
     private fun editKey(l: List<Doc>) = slim(l).map { idOf(it) + "|" + f3(anyNum(it.or("netWt", "weight"))) }.sorted().joinToString(",")
-    fun stockEdits(oldSale: Doc, newItems: List<Doc>): List<Doc> {
+    fun stockEdits(oldSale: Doc, newItems: List<Doc>, day: String? = null): List<Doc> {
         val prev = oldSale.list("stockEdits")
         if (editKey(oldSale.list("items")) == editKey(newItems)) return prev
-        return prev + mapOf("at" to Instant.now().toString(), "before" to slim(oldSale.list("items")))
+        return prev + (mapOf("at" to Instant.now().toString(), "before" to slim(oldSale.list("items"))) + if (day != null) mapOf("day" to day) else emptyMap())
     }
     fun backLog(item: Doc): List<Doc> = if (!truthy(item["removeDate"])) item.list("backLog") else
         item.list("backLog") + mapOf("out" to item["removeDate"], "back" to Instant.now().toString(), "wt" to r3(anyNum(item.or("netWt", "grossWt", "weight"))))
@@ -51,10 +51,10 @@ object MetalMilan {
         val d0 = day(s["date"])
         val st = ArrayList<St>()
         st.add(St(d0, if (ed.isNotEmpty()) ed[0].list("before") else items, ""))
-        ed.forEachIndexed { k, e -> st.add(St(maxOf(day(e["at"]), d0), if (k + 1 < ed.size) ed[k + 1].list("before") else items, "edit")) }
+        ed.forEachIndexed { k, e -> st.add(St(maxOf(day(e.or("day", "at")), d0), if (k + 1 < ed.size) ed[k + 1].list("before") else items, "edit")) }
         if (cancelled) {
             val stuck = if (s["stockReturned"] == false) items else items.filter { i -> inv[js(i.or("id", "stockId"))]?.let { js(it["status"]) == "sold" && js(it["id"]) !in active } == true }
-            st.add(St(maxOf(day(s.or("cancelledAt", "date")), d0), stuck, "cancel"))
+            st.add(St(maxOf(day(s.or("cancelDay", "cancelledAt", "date")), d0), stuck, "cancel"))
         }
         val days = ArrayList<St>()
         st.forEach { x -> val p = days.lastOrNull(); if (p != null && p.d == x.d) { p.l = x.l; p.y = x.y } else days.add(St(x.d, x.l, x.y)) }

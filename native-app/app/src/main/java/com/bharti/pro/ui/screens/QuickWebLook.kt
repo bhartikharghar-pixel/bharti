@@ -82,8 +82,8 @@ private fun n(v: Double) = QuickDay.fmtNum(v)
 private fun g(v: Double) = String.format(java.util.Locale.US, "%.3fg", v)
 
 /** khaane ka chhota naam (website .ab-t) */
-private val SEC = mapOf("Sale" to "Sale", "Girvi Chhudaya" to "Girvi", "Girvi Diya" to "Girvi Diya", "Order In" to "Order", "SaleDueRecv" to "Udhari Aayi", "SaleDueGiven" to "Udhari Diya", "Repair In" to "Repair", "Repair Out" to "Repair", "BC In" to "BC", "BC Out" to "BC", "Vyapari Aaya" to "Vyapari", "Vyapari Diya" to "Vyapari", "Purchase" to "Purchase", "PurchaseDue" to "Vyapari Udhari", "Other In" to "Other", "Other Out" to "Kharcha", "OldGold" to "Old Gold", "KarigarIn" to "Karigar Maal", "KarigarOut" to "Karigar Sona", "JangadIn" to "Jangad", "JangadOut" to "Jangad", "MeltIn" to "Refinery", "MeltOut" to "Refinery")
-private val EN = mapOf("SaleDueRecv" to "Dues received", "SaleDueGiven" to "Customer dues", "Girvi Chhudaya" to "Gold loan", "Girvi Diya" to "Loan given", "Vyapari Aaya" to "Merchant", "Vyapari Diya" to "Merchant",
+private val SEC = mapOf("Sale" to "Sale", "Girvi Chhudaya" to "Girvi", "Girvi Diya" to "Girvi Diya", "Order In" to "Order", "SaleDueRecv" to "Udhari Aayi", "SaleDueGiven" to "Udhari Diya", "SaleReturn" to "Maal Wapas", "Repair In" to "Repair", "Repair Out" to "Repair", "BC In" to "BC", "BC Out" to "BC", "Vyapari Aaya" to "Vyapari", "Vyapari Diya" to "Vyapari", "Purchase" to "Purchase", "PurchaseDue" to "Vyapari Udhari", "Other In" to "Other", "Other Out" to "Kharcha", "OldGold" to "Old Gold", "KarigarIn" to "Karigar Maal", "KarigarOut" to "Karigar Sona", "JangadIn" to "Jangad", "JangadOut" to "Jangad", "MeltIn" to "Refinery", "MeltOut" to "Refinery")
+private val EN = mapOf("SaleDueRecv" to "Dues received", "SaleDueGiven" to "Customer dues", "SaleReturn" to "Goods returned", "Girvi Chhudaya" to "Gold loan", "Girvi Diya" to "Loan given", "Vyapari Aaya" to "Merchant", "Vyapari Diya" to "Merchant",
     "PurchaseDue" to "Merchant credit", "Other Out" to "Expense", "KarigarIn" to "Karigar goods", "KarigarOut" to "Karigar gold")
 /** v116: khaane ka naam Settings ki bhasha me */
 private fun secName(k: String, d: String): String = when (com.bharti.pro.data.Lang.code) {
@@ -92,7 +92,7 @@ private fun secName(k: String, d: String): String = when (com.bharti.pro.data.La
     else -> d
 }
 private val JAMA = listOf("Sale", "Girvi Chhudaya", "Order In", "SaleDueRecv", "Repair In", "BC In", "Vyapari Aaya", "Other In", "PurchaseDue", "MeltIn", "KarigarIn", "JangadIn")
-private val NAMA = listOf("Purchase", "SaleDueGiven", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "OldGold", "KarigarOut", "JangadOut", "MeltOut")
+private val NAMA = listOf("Purchase", "SaleDueGiven", "SaleReturn", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "OldGold", "KarigarOut", "JangadOut", "MeltOut")
 
 /** v121: kaala header ek hi line me: din ke teer + tareekh, Cash Milan (lock), print */
 @Composable

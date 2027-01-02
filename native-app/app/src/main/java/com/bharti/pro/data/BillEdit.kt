@@ -180,7 +180,9 @@ object BillEdit {
         )
         old["madeIn"]?.let { sale["madeIn"] = it }
         old["salesmanEmail"]?.let { sale["salesmanEmail"] = it }
-        sale["stockEdits"] = MetalMilan.stockEdits(old, cart.map { it.toMap() }) // Quick Book: wapas aaya / naya gaya maal usi din dikhe
+        val lk = BillHist.lockDay()
+        sale["billHist"] = BillHist.add(old, sale, lk) // lock din ka page jaisa tha waisa hi, wapasi aaj ke page par
+        sale["stockEdits"] = MetalMilan.stockEdits(old, cart.map { it.toMap() }, lk.day) // Quick Book: wapas aaya / naya gaya maal usi din dikhe
         sb.set(ref, sale)
 
         // 5) purana sona dobara (POS Exchange)

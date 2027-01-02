@@ -113,7 +113,8 @@ object SaleCancel {
         val inv = sale.str("invoiceNo").ifBlank { id }
 
         val sb = SafeBatch() // v115: pakka save, sab ek saath
-        sb.set(ref, mapOf("status" to "cancelled", "cancelledAt" to nowIso, "refundedAmount" to j(refund)), merge = true)
+        val lk = BillHist.lockDay()
+        sb.set(ref, mapOf("status" to "cancelled", "cancelledAt" to nowIso, "cancelDay" to lk.day, "billHist" to BillHist.add(sale, null, lk), "refundedAmount" to j(refund)), merge = true) // billHist: lock din ka page waisa hi
 
         val bc = sale.num("bcWalletDeduction")
         if (bc > 0 && sale.str("customerId").isNotBlank()) {

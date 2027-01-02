@@ -203,7 +203,8 @@ object QuickDay {
         for (s in D.sales) {
             val isCancelled = js(s["status"]) == "cancelled"
             val mv = MetalMilan.saleMoves(s, mmInv, mmActive)
-            if (isCancelled && mv.flows.isEmpty() && mv.base.isEmpty()) continue
+            val bv = BillHist.view(s); val kept = bv !== s // lock din ka bill baad me badla / cancel: apne din par jaisa tha waisa hi
+            if (isCancelled && !kept && mv.flows.isEmpty() && mv.base.isEmpty()) continue
             val jt = jsOr(s, "jobType", "orderType").lowercase()
             val isOrderBill = jt.contains("repair") || js(s["jobType"]).lowercase().contains("order")
             val cx = custById[js(s["customerId"])]
@@ -211,7 +212,7 @@ object QuickDay {
             val who = cx?.get("name")?.let { js(it) } ?: jsOr(s, "customerName").ifEmpty { "Unknown" }
             val invTag = if (truthy(s["invoiceNo"])) " [${js(s["invoiceNo"])}]" else ""
             val sold = ArrayList<Triple<Doc, Double, Boolean>>()
-            for (item in (if (isCancelled) emptyList() else s.list("items").filter { truthy(it["isOldGold"]) }) + mv.base) {
+            for (item in (if (isCancelled && !kept) emptyList() else bv.list("items").filter { truthy(it["isOldGold"]) }) + mv.base) {
                 if (truthy(item["isOldGold"])) {
                     val sil = checkIsSilver(c, item["purity"])
                     val wt = pf(item["weight"]); val amt = Math.abs(pf(item["total"]))
@@ -223,7 +224,7 @@ object QuickDay {
                 } else if (isGold(c, item)) {
                     if (js(item["barcode"]).uppercase() == "CUSTOM" && !truthy(item["stockId"]) && !truthy(item["inventoryId"])) {
                         val w = safeNet(item)
-                        if (!isCancelled && w > 0 && day(s["date"]) == today) custom.add(MetalLine("", w, false, who + invTag, jsOr(item, "category", "itemName").ifEmpty { "Item" } + (if (truthy(item["purity"])) " (${js(item["purity"])})" else "")))
+                        if ((!isCancelled || kept) && w > 0 && day(s["date"]) == today) custom.add(MetalLine("", w, false, who + invTag, jsOr(item, "category", "itemName").ifEmpty { "Item" } + (if (truthy(item["purity"])) " (${js(item["purity"])})" else "")))
                         continue
                     }
                     val fromInv = truthy(item["stockId"]) || truthy(item["inventoryId"]) || truthy(item["barcode"]) || truthy(item["fromInventory"]) ||
@@ -243,6 +244,11 @@ object QuickDay {
                     ml(s["date"], if (lang) "MIX" else "NET", w, false, who, badge(i["category"], i["barcode"]) + (if (truthy(i["barcode"])) js(i["barcode"]) + " " else "") +
                         jsOr(i, "category", "itemName").ifEmpty { "Item" } + (if (truthy(i["purity"])) " (${js(i["purity"])})" else "") + "\nSale$invTag")
                 }
+            }
+            BillHist.ogMoves(s).forEach { f ->
+                val w = pf(f.item["weight"]); if (!(w > 0) || checkIsSilver(c, f.item["purity"])) return@forEach
+                logMetal(f.d, w, f.isIn, "OLD")
+                ml(f.d, "OLD", w, f.isIn, who, "${jsOr(f.item, "category").ifEmpty { "Old Gold" }} (${js(f.item["purity"])}) • ${if (f.isIn) "Bill badla, purana sona aaya" else "Bill badla / cancel, purana sona wapas"}$invTag")
             }
             if (notRepair) mv.flows.forEach { f ->
                 val i = f.item

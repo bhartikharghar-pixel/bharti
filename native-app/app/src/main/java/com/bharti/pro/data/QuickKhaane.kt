@@ -42,17 +42,17 @@ object QuickKhaane {
         "MeltIn" to "रिफाइनरी से आया (Refinery)", "KarigarIn" to "कारीगर से माल आया (Order Jama)", "JangadIn" to "जांगड़ आया (माल)",
     )
     val NAMA = listOf(
-        "Purchase" to "खरीदी (Purchase)", "SaleDueGiven" to "ग्राहक उधारी बाक़ी (Udhari Diya)", "Girvi Diya" to "गिरवी दिया / नया लोन (Girvi Diya)",
+        "Purchase" to "खरीदी (Purchase)", "SaleDueGiven" to "ग्राहक उधारी बाक़ी (Udhari Diya)", "SaleReturn" to "बिक्री वापसी (Maal Wapas)", "Girvi Diya" to "गिरवी दिया / नया लोन (Girvi Diya)",
         "Vyapari Diya" to "व्यापारी / कारीगर नामे (Vyapari)", "Repair Out" to "रिपेयरिंग नामे (Repair)", "BC Out" to "BC स्कीम नामे (BC)",
         "Other Out" to "दुकान खर्च / अन्य नामे (Kharcha)", "OldGold" to "पुराना सोना (Bill Exch / Buy)", "KarigarOut" to "कारीगर को सोना (Order)",
         "JangadOut" to "जांगड़ गया (माल)", "MeltOut" to "रिफाइनरी गया (Sent + Loss)",
     )
     /** Khaali ho to website ye khaane chhupa deti hai */
-    val AUTO = setOf("PurchaseDue", "OldGold", "MeltOut", "MeltIn", "KarigarOut", "KarigarIn", "JangadIn", "JangadOut")
+    val AUTO = setOf("PurchaseDue", "SaleReturn", "OldGold", "MeltOut", "MeltIn", "KarigarOut", "KarigarIn", "JangadIn", "JangadOut")
     private val KEYS = listOf("Sale", "Byaaj Jama", "Girvi Chhudaya", "Order In", "Repair In", "BC In", "Vyapari Aaya", "Other In", "SaleDueRecv", "PurchaseDue", "MeltIn",
-        "Purchase", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "Expense", "SaleDueGiven", "OldGold", "MeltOut", "KarigarOut", "KarigarIn", "JangadIn", "JangadOut")
+        "Purchase", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "Expense", "SaleDueGiven", "SaleReturn", "OldGold", "MeltOut", "KarigarOut", "KarigarIn", "JangadIn", "JangadOut")
     private val PRINT = setOf("Sale", "Byaaj Jama", "Girvi Chhudaya", "Order In", "SaleDueRecv", "Repair In", "BC In", "Vyapari Aaya", "Other In", "PurchaseDue",
-        "Purchase", "SaleDueGiven", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "OldGold", "KarigarIn", "JangadIn", "JangadOut")
+        "Purchase", "SaleDueGiven", "SaleReturn", "Girvi Diya", "Vyapari Diya", "Repair Out", "BC Out", "Other Out", "OldGold", "KarigarIn", "JangadIn", "JangadOut")
 
     /** quick.html getMoneyType */
     fun moneyType(mode: Any?): String {
@@ -273,7 +273,12 @@ object QuickKhaane {
         }
 
         // ---------- sales ----------
-        for (s in D.sales.filter { S(it["status"]) != "cancelled" && same(it["date"], today) }) {
+        // Lock din ka bill aaj badla / cancel hua: wapasi aaj ke page par (Jama = Nama, galla nahi badalta)
+        D.sales.forEach { s -> BillHist.lines(s, today) { id -> custById[S(id)]?.let { js(it["name"]) } }.forEach { l ->
+            logTimeRec = l.rec
+            push(l.key, l.amt, l.mid, l.right, "", l.isIn)
+        } }
+        for (s in D.sales.map { BillHist.view(it) }.filter { S(it["status"]) != "cancelled" && same(it["date"], today) }) {
             logTimeRec = s
             if (js(s.or("jobType", "type") ?: "").lowercase().contains("repair")) continue
             val advance = Math.abs(pn(s["advanceAmount"] ?: 0))
