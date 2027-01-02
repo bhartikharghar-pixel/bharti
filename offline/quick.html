@@ -1410,6 +1410,7 @@
             <div class="action-wrapper"><a href="purchases.html" class="action-btn btn-out"><i class="fas fa-shopping-cart"></i> <span class="ab-t" title="Purchase (Khareedi)">Purchase</span></a><div id="log-Purchase" class="mini-log"></div></div>
             
             <div class="action-wrapper" id="wrap-SaleDueGiven"><button type="button" onclick="openUniversalModal('OUT', 'customer_out')" class="action-btn btn-out"><i class="fas fa-book"></i> <span class="ab-t" title="Customer Udhari Given">Udhari Diya</span></button><div id="log-SaleDueGiven" class="mini-log"></div></div>
+            <div class="action-wrapper" id="wrap-SaleReturn" style="display:none;"><div class="action-btn btn-auto-out"><i class="fas fa-undo"></i> <span class="ab-t" title="Bikri wapasi (bill edit / cancel)">Maal Wapas</span></div><div id="log-SaleReturn" class="mini-log"></div></div>
 
             <div class="action-wrapper"><a href="loans.html" class="action-btn btn-out"><i class="fas fa-hand-holding-usd"></i> <span class="ab-t" title="Girvi Diya (New Loan)">Girvi Diya</span></a><div id="log-Girvi Diya" class="mini-log"></div></div>
             <div class="action-wrapper"><button type="button" onclick="openUniversalModal('OUT', 'merchant_out')" class="action-btn btn-out"><i class="fas fa-truck"></i> <span class="ab-t" title="Payment Diya / Vyapari">Vyapari</span></button><div id="log-Vyapari Diya" class="mini-log"></div></div>
@@ -1607,7 +1608,7 @@
 <script src="db.js"></script>
 <script src="shop-opening.js?v=1"></script>
     <script src="old-book.js?v=1"></script>
-<script src="metal-milan.js?v=1"></script>
+<script src="metal-milan.js?v=2"></script>
     <script src="bill-no.js?v=1"></script>
 <script src="parchi-group.js?v=2"></script>
     <script src="cust-pick.js?v=1"></script>
@@ -1873,6 +1874,7 @@
         'Order In': ['#1d4ed8', '#dbeafe'],        // Order - neela
         'SaleDueRecv': ['#0f766e', '#ccfbf1'],     // Udhari - firozi
         'SaleDueGiven': ['#0f766e', '#ccfbf1'],
+        'SaleReturn': ['#b91c1c', '#fee2e2'],      // Maal wapas - laal
         'Repair In': ['#475569', '#e2e8f0'],       // Repair - slate
         'Repair Out': ['#475569', '#e2e8f0'],
         'BC In': ['#be185d', '#fce7f3'],           // BC - gulabi
@@ -5435,8 +5437,9 @@
             sales.forEach(s => {
                 const isCancelled = s.status === 'cancelled';
                 const mv = bjMetal.saleMoves(s, mmH, mmInv, mmActive);
-                if (isCancelled && !mv.flows.length && !mv.base.length) return;
-                const saleItems = (isCancelled ? [] : (s.items || []).filter(i => i && i.isOldGold)).concat(mv.base);
+                const bv = bjMetal.billView(s), kept = bv !== s; // kept: lock din ka bill baad me badla / cancel - apne din par jaisa tha waisa hi
+                if (isCancelled && !kept && !mv.flows.length && !mv.base.length) return;
+                const saleItems = (isCancelled && !kept ? [] : (bv.items || []).filter(i => i && i.isOldGold)).concat(mv.base);
                 let isOrderBill = String(s.jobType || s.orderType || '').toLowerCase().includes('repair') || String(s.jobType || '').toLowerCase().includes('order');
                 let c = allCustomers.find(x => String(x.id) === String(s.customerId));
                 let custName = c ? c.name : (s.customerName || 'Unknown');
@@ -5468,7 +5471,7 @@
                             }
                         } else if (isGold(item)) {
                             if (String(item.barcode || '').toUpperCase() === 'CUSTOM' && !item.stockId && !item.inventoryId) {
-                                if (!isCancelled && isSameDay(s.date, today) && getSafeNet(item) > 0) customSoldToday.push({ cust: custName, inv: s.invoiceNo || '', cat: item.category || item.itemName || 'Item', pur: item.purity || '', wt: getSafeNet(item) });
+                                if ((!isCancelled || kept) && isSameDay(s.date, today) && getSafeNet(item) > 0) customSoldToday.push({ cust: custName, inv: s.invoiceNo || '', cat: item.category || item.itemName || 'Item', pur: item.purity || '', wt: getSafeNet(item) });
                                 return;
                             }
                             let isFromInventory = item.stockId || item.inventoryId || item.barcode || item.fromInventory || item.itemId || (item.id && !String(item.id).startsWith('qs_item_'));
@@ -5497,6 +5500,11 @@
                         });
                     }
                 }
+                bjMetal.ogMoves(s).forEach(f => {
+                    const wt = parseFloat(f.item.weight) || 0; if (!(wt > 0) || checkIsSilver(f.item.purity)) return;
+                    logMetal(f.d, wt, f.isIn, 'OLD');
+                    if (f.d === today) pushMetalLog(wt, 'Old', custName, `${f.item.category || 'Old Gold'} (${f.item.purity || ''}) • ${f.isIn ? 'Bill badla, purana sona aaya' : 'Bill badla / cancel, purana sona wapas'}${invTag}`, f.isIn);
+                });
                 if (!isOrderBill || s.jobType !== 'Repair') mv.flows.forEach(f => {
                     const item = f.item;
                     if (!isGold(item) || (String(item.barcode || '').toUpperCase() === 'CUSTOM' && !item.stockId && !item.inventoryId)) return;
@@ -5961,12 +5969,12 @@
                 'Sale': [], 'Byaaj Jama': [], 'Girvi Chhudaya': [], 'Order In': [], 'Repair In': [], 'BC In': [], 'Vyapari Aaya': [], 'Other In': [], 
                 'SaleDueRecv': [], 'PurchaseDue': [], 'MeltIn': [],
                 'Purchase': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'Expense': [],
-                'SaleDueGiven': [], 'OldGold': [], 'MeltOut': [], 'KarigarOut': [], 'KarigarIn': [], 'JangadIn': [], 'JangadOut': []
+                'SaleDueGiven': [], 'SaleReturn': [], 'OldGold': [], 'MeltOut': [], 'KarigarOut': [], 'KarigarIn': [], 'JangadIn': [], 'JangadOut': []
             };
 
             let printRaw = {
                 'Sale': [], 'Byaaj Jama': [], 'Girvi Chhudaya': [], 'Order In': [], 'SaleDueRecv': [], 'Repair In': [], 'BC In': [], 'Vyapari Aaya': [], 'Other In': [], 'PurchaseDue': [],
-                'Purchase': [], 'SaleDueGiven': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'OldGold': [],
+                'Purchase': [], 'SaleDueGiven': [], 'SaleReturn': [], 'Girvi Diya': [], 'Vyapari Diya': [], 'Repair Out': [], 'BC Out': [], 'Other Out': [], 'OldGold': [],
                 'KarigarIn': [], 'JangadIn': [], 'JangadOut': []
             };
 
@@ -6191,7 +6199,12 @@
                 }
             });
 
-            sales.filter(s => s.status !== 'cancelled' && isSameDay(s.date, today)).forEach(s => {
+            // Lock din ka bill aaj badla / cancel hua: wapasi aaj ke page par (Jama = Nama, galla nahi badalta)
+            sales.forEach(s => bjMetal.billLines(s, today, id => { const c = allCustomers.find(x => String(x.id) === String(id)); return c ? c.name : ''; }).forEach(l => {
+                logTimeRec = l.rec;
+                pushLog(l.key, l.amt, l.mid, l.right, '', l.isIn, [], null, `${l.mid.split(' - ')[0]} ${l.right}`);
+            }));
+            sales.map(bjMetal.billView).filter(s => s.status !== 'cancelled' && isSameDay(s.date, today)).forEach(s => {
                 logTimeRec = s;
                 let isRepairSale = String(s.jobType || s.type || '').toLowerCase().includes('repair');
                 if (isRepairSale) return; 
@@ -6978,7 +6991,7 @@
                         if(wrapElement) wrapElement.style.display = 'block'; 
                     } else {
                         logElement.innerHTML = '<div class="empty-log">Aaj koi entry nahi</div>';
-                        if(wrapElement && ['PurchaseDue', 'OldGold', 'MeltOut', 'MeltIn', 'KarigarOut', 'KarigarIn', 'JangadIn', 'JangadOut'].includes(key)) {
+                        if(wrapElement && ['PurchaseDue', 'SaleReturn', 'OldGold', 'MeltOut', 'MeltIn', 'KarigarOut', 'KarigarIn', 'JangadIn', 'JangadOut'].includes(key)) {
                             wrapElement.style.display = 'none';
                         } else if(wrapElement) {
                             wrapElement.style.display = 'block';
@@ -7230,6 +7243,7 @@
                 { key: 'Purchase', title: 'खरीदी (Purchase)' },
                 { key: 'Girvi Diya', title: 'गिरवी दिया / नया लोन (Girvi Diya)' },
                 { key: 'SaleDueGiven', title: 'ग्राहक उधारी बाक़ी (Customer Udhari)' },
+                { key: 'SaleReturn', title: 'बिक्री वापसी (Maal Wapas)' },
                 { key: 'Vyapari Diya', title: 'व्यापारी / कारीगर नामे (Vyapari Diya)' },
                 { key: 'Repair Out', title: 'रिपेयरिंग नामे (Repair Out)' },
                 { key: 'BC Out', title: 'BC स्कीम नामे (BC Matured)' },

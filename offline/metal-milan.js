@@ -11,10 +11,10 @@
     const n3 = v => (parseFloat(v) || 0).toFixed(3);
     const idOf = i => String(i.id || i.stockId || i.barcode || '');
     const editKey = l => slim(l).map(i => idOf(i) + '|' + n3(i.netWt || i.weight)).sort().join(',');
-    window.bjStockEdits = function (oldSale, newItems) {
+    window.bjStockEdits = function (oldSale, newItems, day) {
         const prev = arr(oldSale && oldSale.stockEdits);
         if (!oldSale || editKey(oldSale.items) === editKey(newItems)) return prev;
-        return prev.concat([{ at: new Date().toISOString(), before: slim(oldSale.items) }]);
+        return prev.concat([Object.assign({ at: new Date().toISOString(), before: slim(oldSale.items) }, day ? { day } : {})]);
     };
     // Hataya maal wapas stock me: kab hata tha, kab wapas aaya
     window.bjBackLog = function (item, net) {
@@ -25,6 +25,97 @@
         const l = arr(item && item.wtLog);
         return Math.abs(before - after) < 0.0005 ? l : l.concat([{ date: new Date().toISOString(), before: +(+before).toFixed(3), after: +(+after).toFixed(3) }]);
     };
+
+    // ---------- LOCK ho chuke din ka bill (2 Jan 2027, malik ki haan) ----------
+    // Lock din ka bill edit / cancel ho to us waqt ka poora bill sale.billHist me rakho: purane din ka page jaisa tha waisa hi dikhe,
+    // aur wapasi usi din ke page par aaye jis din hui. { at, day, kind, before, val, og, pend, back, more }
+    // val = maal ki keemat kitni ghati (bikri wali line jitna hi hisaab), og = purana sona kitna wapas, back / more = maal ke naam.
+    const pad = v => String(v).padStart(2, '0');
+    const localDay = v => { const s = String(v || ''); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const d = new Date(v); return isNaN(d) ? '' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+    const plusDay = (s, n) => { const [y, m, d] = s.split('-').map(Number); return localDay(new Date(y, m - 1, d + n)); };
+    const num = v => parseFloat(v) || 0, r2 = v => Math.round(v * 100) / 100;
+    const BKEYS = ['invoiceNo', 'customerId', 'customerName', 'salesmanName', 'mode', 'jobType', 'orderType', 'type', 'orderId', 'advanceAmount', 'grandTotal', 'paidAmount', 'pendingAmount', 'oldGoldDeduction'];
+    const IKEYS = FIELDS.concat(['isOldGold', 'total', 'finalNet']);
+    const billSnap = s => {
+        const o = {};
+        BKEYS.forEach(k => { if (s[k] !== undefined) o[k] = s[k]; });
+        o.items = arr(s.items).filter(Boolean).map(i => { const x = {}; IKEYS.forEach(k => { if (i[k] !== undefined && i[k] !== null && typeof i[k] !== 'object') x[k] = i[k]; }); return x; });
+        if (Array.isArray(s.payments)) o.payments = s.payments.filter(Boolean).map(q => { const x = {}; ['mode', 'amount', 'date', 'note'].forEach(k => { if (q[k] !== undefined) x[k] = q[k]; }); return x; });
+        return o;
+    };
+    const isOrderBill = s => num(s.advanceAmount) !== 0 || String(s.jobType || s.orderType || '').toLowerCase().includes('order');
+    const isRepairBill = s => String(s.jobType || s.type || '').toLowerCase().includes('repair');
+    const netOf = i => num(i.netWt !== undefined && i.netWt !== null ? i.netWt : (i.weight || i.grossWt));
+    // Kaun sa maal kam / zyada hua, wazan ke saath
+    const itemDiff = (a, b) => {
+        const m = new Map();
+        const add = (l, g) => arr(l).forEach(i => { if (!i || i.isOldGold) return; const k = idOf(i) || String(i.category || i.itemName || i.name || ''); const x = m.get(k) || { n: i.category || i.itemName || i.name || 'Item', w: 0, c: 0 }; x.w += g * netOf(i); x.c += g; m.set(k, x); });
+        add(a, 1); add(b, -1);
+        const txt = s => [...m.values()].filter(x => s * x.w > 0.0005 || (Math.abs(x.w) <= 0.0005 && s * x.c > 0)).map(x => x.n + (Math.abs(x.w) > 0.0005 ? ' ' + Math.abs(x.w).toFixed(3) + 'g' : '')).join(', ');
+        return { back: txt(1), more: txt(-1) };
+    };
+    const billVal = s => num(s.paidAmount) + num(s.pendingAmount) + Math.abs(num(s.oldGoldDeduction));
+    // { day: aaj ki entry kis din jayegi (lock ho to agla khula din, db.js jaisa), last: aakhri lock din }
+    window.bjLockDay = async function () {
+        let days = [];
+        try { days = (await _getLockedDays(true)) || []; } catch (e) { console.warn('lock din', e); }
+        const last = days.length ? days[days.length - 1] : '';
+        let day = localDay(new Date());
+        if (last && day <= last) { day = plusDay(last, 1); while (days.includes(day)) day = plusDay(day, 1); }
+        return { day, last };
+    };
+    // newSale = null -> cancel. Lautata hai: nayi billHist list (lock din ka bill nahi to purani hi)
+    window.bjBillHist = function (oldSale, newSale, lk) {
+        const prev = arr(oldSale && oldSale.billHist);
+        if (!oldSale || oldSale.status === 'cancelled' || oldSale.isOldKhataEntry || isRepairBill(oldSale) || !lk || !lk.last || !(localDay(oldSale.date) <= lk.last)) return prev;
+        const e = { at: new Date().toISOString(), day: lk.day, kind: newSale ? 'edit' : 'cancel', before: billSnap(oldSale), pend: num(oldSale.pendingAmount) };
+        if (isOrderBill(oldSale)) { e.val = r2(Math.max(0, num(oldSale.pendingAmount)) - Math.max(0, newSale ? num(newSale.pendingAmount) : 0)); e.og = 0; e.order = true; }
+        else {
+            e.val = r2(billVal(oldSale) - (newSale ? billVal(newSale) : 0));
+            e.og = r2(Math.abs(num(oldSale.oldGoldDeduction)) - Math.abs(num(newSale && newSale.oldGoldDeduction)));
+        }
+        Object.assign(e, itemDiff(oldSale.items, newSale ? newSale.items : []));
+        return prev.concat([e]);
+    };
+    const hist = s => arr(s && s.billHist).filter(e => e && e.day && e.before);
+    // Bill ke apne din ka roop: lock ke waqt jaisa tha
+    function billView(s) {
+        const h = hist(s); if (!h.length) return s;
+        const v = Object.assign({}, s, { status: 'completed', items: arr(h[0].before.items), payments: h[0].before.payments });
+        BKEYS.forEach(k => { v[k] = h[0].before[k]; });
+        return v;
+    }
+    // Is din ki wapasi / badlav: [{ key, amt, isIn, mid, right, rec }] - Jama aur Nama hamesha barabar, paisa (cash / UPI) ki line alag se cashbook se aati hai
+    function billLines(s, day, custName) {
+        const out = [];
+        hist(s).forEach(e => {
+            if (e.day !== day) return;
+            const no = e.before.invoiceNo || s.invoiceNo || s.id, who = custName(e.before.customerId) || e.before.customerName || 'Customer';
+            const canc = e.kind === 'cancel', what = canc ? 'Bill cancel' : 'Bill badla', mid = `${who} - Bill #${no}`;
+            const rec = { id: s.id, items: [], grandTotal: 0, date: localDay(e.at) === day ? e.at : '' }; if (s.orderId) rec.orderId = s.orderId;
+            const V = num(e.val), O = num(e.og), C = r2(V - O);
+            const put = (key, amt, isIn, right) => { if (amt > 0.004) out.push({ key, amt, isIn, mid, right, rec }); };
+            const back = canc && s.stockReturned === false ? 'maal stock me nahi liya' : e.back ? `Maal wapas: ${e.back}` : 'Rakam kam hui';
+            put('SaleReturn', V, false, `${what}. ${back}`);
+            put('Sale', -V, true, `${what}. ${e.more ? 'Naya maal: ' + e.more : 'Rakam badhi'}`);
+            put('Other In', O, true, `${what}. Purana maal (exchange) wapas diya`);
+            put('OldGold', -O, false, `${what}. Purana maal aur aaya`);
+            put('SaleDueRecv', C, true, num(e.pend) > 0.5 ? 'Maal wapas, udhari kam (paisa nahi)' : 'Maal wapas, grahak ke naam jama (paisa nahi)');
+            put('SaleDueGiven', -C, false, 'Bill badla, grahak ke naam');
+        });
+        return out;
+    }
+    // Purana sona: bill badalne / cancel par us din kitna wapas gaya / aaya
+    function ogMoves(s) {
+        const h = hist(s), out = []; if (!h.length || s.orderId) return out;
+        const og = l => arr(l).filter(i => i && i.isOldGold), k = i => (i.purity || '') + '|' + n3(i.weight);
+        const less = (a, b) => { const c = {}; b.forEach(i => { c[k(i)] = (c[k(i)] || 0) + 1; }); return a.filter(i => { if (c[k(i)]) { c[k(i)]--; return false; } return true; }); };
+        h.forEach((e, n) => {
+            const a = og(e.before.items), b = n + 1 < h.length ? og(h[n + 1].before.items) : e.kind === 'cancel' ? [] : og(s.items);
+            less(a, b).forEach(i => out.push({ d: e.day, item: i, isIn: false })); less(b, a).forEach(i => out.push({ d: e.day, item: i, isIn: true }));
+        });
+        return out;
+    }
 
     // ---------- padhne wale (quick.html) ----------
     const key = (i, h) => idOf(i) + '|' + h.safeNet(i).toFixed(3);
@@ -38,9 +129,9 @@
         if (!cancelled && !ed.length) return { base: items, flows: [] };
         const D = h.day(s.date);
         const st = [{ d: D, l: ed.length ? ed[0].before : items, y: '' }];
-        ed.forEach((e, k) => { const d = h.day(e.at); st.push({ d: d < D ? D : d, l: k + 1 < ed.length ? ed[k + 1].before : items, y: 'edit' }); });
+        ed.forEach((e, k) => { const d = h.day(e.day || e.at); st.push({ d: d < D ? D : d, l: k + 1 < ed.length ? ed[k + 1].before : items, y: 'edit' }); });
         if (cancelled) {
-            const d = h.day(s.cancelledAt || s.date);
+            const d = h.day(s.cancelDay || s.cancelledAt || s.date);
             // cancel ke baad bhi stock me wapas nahi aaya maal (tick hataya tha / item abhi bhi bika hua)
             const stuck = s.stockReturned === false ? items : items.filter(i => { const v = inv[String(i.id || i.stockId || '')]; return v && v.status === 'sold' && !active.has(String(v.id)); });
             st.push({ d: d < D ? D : d, l: stuck, y: 'cancel' });
@@ -119,6 +210,6 @@
         return out;
     }
 
-    window.bjMetal = { saleMoves, itemMoves, reservedAt, clues };
+    window.bjMetal = { saleMoves, itemMoves, reservedAt, clues, billView, billLines, ogMoves };
     if (typeof module !== 'undefined') module.exports = window.bjMetal;
 })();

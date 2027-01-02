@@ -784,7 +784,7 @@
 
     <script src="db.js"></script>
 <script src="shop-opening.js?v=1"></script>
-<script src="metal-milan.js?v=1"></script>
+<script src="metal-milan.js?v=2"></script>
     <script src="cust-pick.js?v=1"></script>
     <script src="auto-bhav.js?v=1"></script>
 <script src="review-link.js?v=3"></script>
@@ -2329,7 +2329,11 @@
                     await updateStockStatusInternal(cart, 'sold'); 
                     editOriginalItems = null;
                     const beforeEdit = await getItem('sales', sid).catch(() => null);
-                    if (beforeEdit) saleData.stockEdits = bjStockEdits(beforeEdit, cart); // Quick Book: wapas aaya / naya gaya maal usi din dikhe
+                    if (beforeEdit) {
+                        const lk = await bjLockDay();
+                        saleData.stockEdits = bjStockEdits(beforeEdit, cart, lk.day); // Quick Book: wapas aaya / naya gaya maal usi din dikhe
+                        saleData.billHist = bjBillHist(beforeEdit, saleData, lk); // lock din ka page jaisa tha waisa hi, wapasi aaj ke page par
+                    }
                     await updateItem('sales', saleData);
                 } else {
                     await updateStockStatusInternal(cart, 'sold');
@@ -2729,6 +2733,9 @@
                     } catch (e) { console.warn('old gold box', e); }
                 }
 
+                const lk = await bjLockDay();
+                sale.billHist = bjBillHist(sale, null, lk); // lock din ka page jaisa tha waisa hi, wapasi aaj ke page par
+                sale.cancelDay = lk.day;
                 sale.status = 'cancelled';
                 sale.cancelledAt = new Date().toISOString(); // GST report: pichhle mahine ka bill = credit note
                 sale.refundedAmount = refundAmt;
